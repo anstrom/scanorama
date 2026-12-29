@@ -9,6 +9,7 @@ import { OnboardingWizard } from "../onboarding-wizard";
 import { SignInModal } from "../sign-in-modal";
 import { useKeyboardShortcuts } from "../../hooks/use-keyboard-shortcuts";
 import { useWs } from "../../lib/use-ws";
+import { useSessionCache } from "../../api/query-client";
 import { SESSION_CHECK_RETRY_MS, checkSession } from "../../api/session";
 import { Button } from "../button";
 import { useAuth } from "../../lib/auth";
@@ -164,6 +165,7 @@ function SessionCheckFailed() {
 // ── Root layout ────────────────────────────────────────────────────────────────
 
 export function RootLayout() {
+  useSessionCache();
   // Pages and the onboarding wizard run authenticated queries as soon as they
   // mount. Hold them back on first load until the session check has answered
   // and no sign-in is pending, so a signed-out load does not fire a wave of

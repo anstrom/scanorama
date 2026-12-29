@@ -1,6 +1,7 @@
-import { QueryClient } from "@tanstack/react-query";
+import { useLayoutEffect } from "react";
+import { QueryClient, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "./errors";
-import { getAuthState } from "../lib/auth";
+import { authGeneration, getAuthState, subscribe } from "../lib/auth";
 
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
@@ -76,4 +77,21 @@ export function createQueryClient(): QueryClient {
       },
     },
   });
+}
+
+/** Clear synchronously on session expiry, completed sign-out or a change of user.
+ * A failed sign-out keeps the same generation and its cached data. */
+export function useSessionCache() {
+  const client = useQueryClient();
+  useLayoutEffect(() => {
+    let generation = authGeneration();
+    let signedIn = getAuthState().signedIn;
+    return subscribe(() => {
+      if (generation === authGeneration()) return;
+      generation = authGeneration();
+      const next = getAuthState();
+      if (next.authRequired || signedIn) client.clear();
+      signedIn = next.signedIn;
+    });
+  }, [client]);
 }

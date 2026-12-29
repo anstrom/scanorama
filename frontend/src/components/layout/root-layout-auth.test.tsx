@@ -114,11 +114,13 @@ function renderLayout() {
     routeTree: rootRoute.addChildren([indexRoute]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
+  const client = createQueryClient();
   render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 // Node's experimental global localStorage shadows jsdom's and is unusable; the
@@ -272,6 +274,21 @@ describe("RootLayout authentication gate", () => {
     await waitFor(() => expect(requestedGroups()).toBe(true));
     expect(screen.queryByLabelText(/api key/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Sign-in required")).not.toBeInTheDocument();
+  });
+
+  it.each(["401", "sign-out", "user change"])("clears private queries on %s outside the sidebar", async (event) => {
+    stubApi({ auth_enabled: true, authenticated: true });
+    const client = renderLayout();
+    await screen.findByText("probe page");
+    client.setQueryData(["local-rules"], { revision: "sample-revision" });
+    if (event === "user change") act(() => markSignedIn());
+    else if (event === "401") act(() => markAuthRequired());
+    else {
+      vi.mocked(api.DELETE).mockResolvedValueOnce({ response: new Response() } as never);
+      await act(async () => { await signOut(); });
+    }
+    expect(getAuthState().authRequired).toBe(event !== "user change");
+    expect(client.getQueryData(["local-rules"])).toBeUndefined();
   });
 
   it("keeps the page mounted when a later 401 opens the sign-in prompt", async () => {

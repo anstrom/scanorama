@@ -21,6 +21,7 @@ vi.mock("../toast-provider", () => ({
 }));
 
 import { api } from "../../api/client";
+import { useSessionCache } from "../../api/query-client";
 import { Sidebar } from "./sidebar";
 import { authGeneration, getAuthState, markAuthRequired, markSignedIn, resetAuthForTests } from "../../lib/auth";
 import { createTestQueryClient } from "../../test/utils";
@@ -40,12 +41,13 @@ async function renderSidebar(url = "/") {
   const queryClient = createTestQueryClient();
   const clear = vi.spyOn(queryClient, "clear");
   const rootRoute = createRootRoute({
-    component: () => (
-      <>
+    component: function Layout() {
+      useSessionCache();
+      return (<>
         <Sidebar />
         <Outlet />
-      </>
-    ),
+      </>);
+    },
   });
   const paths = ["/", "/hosts", "/scans", "/scans/diff", "/networks", "/discovery", "/schedules", "/services"];
   const router = createRouter({
@@ -124,11 +126,12 @@ describe("Sidebar sign-out", () => {
   it("security fix: keeps the new session's cache when an earlier sign-out finishes", async () => {
     const finish = holdDelete();
     markSignedIn();
-    const { clear } = await renderSidebar();
+    const { queryClient } = await renderSidebar();
     fireEvent.click(screen.getByText("Sign out"));
     act(() => markSignedIn({ display_name: "test-b" }));
+    queryClient.setQueryData(["hosts"], ["test-b"]);
     await finish();
-    expect(clear).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(["hosts"])).toEqual(["test-b"]);
     expect(mockToastError).not.toHaveBeenCalled();
   });
 });
