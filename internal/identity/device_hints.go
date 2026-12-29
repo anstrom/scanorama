@@ -39,9 +39,10 @@ type deviceRule struct {
 }
 
 type brandHint struct {
-	deviceID      string
-	confirmFamily bool
-	pattern       *regexp.Regexp
+	adapterVendors []string
+	deviceID       string
+	confirmFamily  bool
+	pattern        *regexp.Regexp
 }
 
 // DeviceRecognition binds name and structured hints to hardware IDs. The device ID is
@@ -53,6 +54,7 @@ type DeviceRecognition struct {
 	byID         map[string]*productcatalog.Product
 	models       map[string][]ModelMatch
 	ambiguous    map[string]bool // model names shared with longer variants
+	names        []nameHint
 	brands       map[string][]brandHint
 	issuers      map[string][]brandHint
 	adapters     map[string][]brandHint
@@ -98,6 +100,7 @@ func LoadDeviceRecognitionFS(data []byte, root fs.FS) (*DeviceRecognition, error
 
 func loadDeviceRecognition(data []byte, byID map[string]*productcatalog.Product) (*DeviceRecognition, error) {
 	var config struct {
+		NameHints    []nameHint    `yaml:"name_hints"`
 		Corporations []Corporation `yaml:"corporations"`
 		Version      int           `yaml:"version"`
 		Devices      []deviceRule  `yaml:"devices"`
@@ -120,14 +123,15 @@ func loadDeviceRecognition(data []byte, byID map[string]*productcatalog.Product)
 	}
 	for i := range config.Devices {
 		rule := &config.Devices[i]
-		if !recognitionID.MatchString(rule.DeviceID) || r.vendors[rule.DeviceID] != "" ||
-			strings.TrimSpace(rule.Brand) == "" ||
-			len(rule.ModelHints)+len(rule.BrandHints)+len(rule.StructuredHints) == 0 && rule.Identifiers == nil {
+		if !r.validRule(rule) {
 			return nil, fmt.Errorf("invalid, empty or duplicate device rule %q", rule.DeviceID)
 		}
 		if err := r.addRule(rule); err != nil {
 			return nil, fmt.Errorf("device rule %s: %w", rule.DeviceID, err)
 		}
+	}
+	if err := r.indexNames(config.NameHints); err != nil {
+		return nil, err
 	}
 	if err := r.linkBrands(); err != nil {
 		return nil, err
@@ -139,6 +143,12 @@ func loadDeviceRecognition(data []byte, byID map[string]*productcatalog.Product)
 		return nil, err
 	}
 	return r, nil
+}
+
+func (r *DeviceRecognition) validRule(rule *deviceRule) bool {
+	return recognitionID.MatchString(rule.DeviceID) && r.vendors[rule.DeviceID] == "" &&
+		strings.TrimSpace(rule.Brand) != "" &&
+		(len(rule.ModelHints)+len(rule.BrandHints)+len(rule.StructuredHints) > 0 || rule.Identifiers != nil)
 }
 
 func (r *DeviceRecognition) addRule(rule *deviceRule) error {
@@ -254,13 +264,21 @@ func (r *DeviceRecognition) Vendor(id string) string { return r.vendors[id] }
 
 // MatchBrandName requires the appropriate device type and a unique whole-label match.
 func (r *DeviceRecognition) MatchBrandName(deviceType, name string) string {
+	return r.matchBrandName(deviceType, name, "")
+}
+
+func (h brandHint) matchesName(label, vendor string) bool {
+	return h.pattern.MatchString(label) && (len(h.adapterVendors) == 0 || matchesVendor(h.adapterVendors, vendor))
+}
+
+func (r *DeviceRecognition) matchBrandName(deviceType, name, vendor string) string {
 	label, _, _ := strings.Cut(strings.TrimSpace(name), ".")
 	if label == "" {
 		return ""
 	}
 	var id string
 	for _, hint := range r.brands[deviceType] {
-		if !hint.pattern.MatchString(label) {
+		if !hint.matchesName(label, vendor) {
 			continue
 		}
 		if id != "" && id != hint.deviceID {

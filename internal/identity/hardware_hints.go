@@ -99,7 +99,7 @@ func (r *DeviceRecognition) CorroboratesName(role, name, vendor, product string)
 			return false
 		}
 	} else if !slices.ContainsFunc(r.brands[role], func(h brandHint) bool {
-		return h.confirmFamily && h.pattern.MatchString(label) &&
+		return h.confirmFamily && h.matchesName(label, vendor) &&
 			r.HardwareID(ModelMatch{DeviceID: h.deviceID}) == product
 	}) {
 		return false
@@ -142,12 +142,8 @@ func (r *DeviceRecognition) NameProducts(role, name, vendor string) []string {
 }
 
 func (r *DeviceRecognition) appendName(products []string, role, name, vendor string) []string {
-	id := r.MatchBrandName(role, name)
-	// Envoy also names a proxy. Even a suggestion requires an Enphase adapter.
-	maker := strings.ToLower(strings.TrimSpace(vendor))
-	if id != "enphase-iq-gateway" || maker == "enphase" || maker == "enphase energy" {
-		products = r.appendProduct(products, ModelMatch{DeviceID: id})
-	}
+	id := r.matchBrandName(role, name, vendor)
+	products = r.appendProduct(products, ModelMatch{DeviceID: id})
 	return r.appendModel(products, name, vendor)
 }
 

@@ -3,6 +3,7 @@ package identity
 import (
 	"encoding/csv"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -49,6 +50,11 @@ func TestEntriesForOmittedAliasesNeedIndependentEvidence(t *testing.T) {
 			require.Empty(t, r.NameProducts("energy", row[1], ""))
 			require.Empty(t, r.CertificateProducts("energy", "", []string{row[1]}, "Example Networks"))
 			require.Empty(t, r.NameProducts("server", row[1], "Enphase"))
+			continue
+		}
+		if slices.ContainsFunc(r.names, func(h nameHint) bool { return h.Product == row[4] }) {
+			id, _ := r.ObservedName(row[1], "", "", nil)
+			require.Empty(t, id)
 			continue
 		}
 		if row[2] == "port" {
