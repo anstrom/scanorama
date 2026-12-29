@@ -50,7 +50,7 @@ import { useTags } from "../api/hooks/use-tags";
 import { useAddHostsToGroup } from "../api/hooks/use-groups";
 import { DeviceTypeBadge } from "../components/device-type-badge";
 import { isDeviceType, type DeviceType } from "../lib/device-types";
-import { ConfidenceCell, HostTags, OSCell, PortScanCell, ScanningPausedBadge, SkeletonRows } from "./hosts/list-parts";
+import { ConfidenceCell, HostTags, OSCell, PortScanCell, HostAlertBadges, SkeletonRows } from "./hosts/list-parts";
 import {
   BulkDeleteDialog,
   BulkDeviceTypeDialog,
@@ -185,6 +185,7 @@ function HostsView() {
   // Reclassify apply to when they act on every matching host.
   const filterParams: HostListFilters = {
     ...(statusFilter !== "all" ? { status: statusFilter } : {}),
+    ...(search.conflicts ? { pending_mac: search.conflicts === "pending" } : {}),
     ...(search.scanning ? { ignore_scanning: search.scanning === "paused" } : {}),
     ...(debouncedSearch ? { search: debouncedSearch } : {}),
     ...(osFilter ? { os: osFilter } : {}),
@@ -361,6 +362,7 @@ function HostsView() {
     pageSize,
     statusFilter,
     search.scanning,
+    search.conflicts,
     debouncedSearch,
     sortBy,
     sortOrder,
@@ -445,6 +447,7 @@ function HostsView() {
             onSearch={setSearchInput}
             status={statusFilter}
             scanning={search.scanning}
+            conflicts={search.conflicts}
             os={osFilter}
             osFamilies={osFamilies}
             deviceType={deviceTypeFilter}
@@ -813,7 +816,7 @@ function HostsView() {
                               </span>
                             )}
                           </span>
-                          {host.ignore_scanning && <ScanningPausedBadge />}
+                          <HostAlertBadges host={host} />
                         </Td>
                         {colVis.hostname && (
                           <Td

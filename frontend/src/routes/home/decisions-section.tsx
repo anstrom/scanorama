@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { CircleX, Layers, ShieldAlert } from "lucide-react";
+import { AlertTriangle, CircleX, Layers, ShieldAlert } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { getErrorMessage } from "../../api/errors";
+import { useStatsSummary } from "../../api/hooks/use-dashboard";
 import { useExpiringCerts, type ExpiringCertificate } from "../../api/hooks/use-expiring-certs";
 import { useFailedDiscoveries, useFailedScans } from "../../api/hooks/use-overview";
 import {
@@ -247,6 +248,9 @@ export function DecisionsSection({
   onOpenScan: (scan: ScanResponse) => void;
   onScanAgain: (targets: string[]) => void;
 }) {
+  const summary = useStatsSummary();
+  const reports = summary.data?.pending_mac_conflicts ?? 0;
+  const affected = summary.data?.hosts_with_mac_conflicts ?? 0;
   const certs = useExpiringCerts(CERT_DAYS);
   const scans = useFailedScans();
   const discoveries = useFailedDiscoveries();
@@ -259,14 +263,16 @@ export function DecisionsSection({
   const failedDiscoveries = groupFailures(discoveries.data ?? []);
   const recommendations = (recs.data ?? []).filter((r) => (r.host_count ?? 0) > 0);
   const rowCount =
+    Number(reports > 0) +
     urgent.length +
     rest.length +
     failedScans.length +
     failedDiscoveries.length +
     recommendations.length;
-  const isLoading = [certs, scans, discoveries, recs].some((q) => q.isLoading);
+  const isLoading = [summary, certs, scans, discoveries, recs].some((q) => q.isLoading);
   // A list that loaded before stays up when a refetch fails.
   const unavailable = [
+    { query: summary, message: "Could not load MAC conflicts." },
     { query: certs, message: "Could not load certificates." },
     { query: discoveries, message: "Could not load failed discoveries." },
     { query: scans, message: "Could not load failed scans." },
@@ -277,6 +283,17 @@ export function DecisionsSection({
     <Section title="Needs a decision">
       {rowCount > 0 && (
         <Rows>
+          {reports > 0 && (
+            <Row
+              mark={<AlertTriangle className="h-4 w-4 text-warning" />}
+              title={
+                <Link to="/hosts" search={{ conflicts: "pending" }} className={rowLink}>
+                  {plural(reports, "pending MAC conflict")} on {plural(affected, "host")}
+                </Link>
+              }
+              detail="Review the reported MAC addresses."
+            />
+          )}
           {urgent.map((c) => (
             <CertificateRow key={`${c.host_id}-${c.port}`} cert={c} now={now} />
           ))}

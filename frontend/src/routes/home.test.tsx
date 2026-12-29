@@ -273,6 +273,15 @@ describe("HomePage headline", () => {
     );
   });
 
+  it("opens the affected hosts, counting multiple reports on one host separately", async () => {
+    mockQuery(useStatsSummary, summary({ pending_mac_conflicts: 3, hosts_with_mac_conflicts: 2 }));
+    await renderWithRouter(<HomePage />);
+    expect(linkTarget("3 pending MAC conflicts on 2 hosts")).toMatchObject({
+      path: "/hosts", search: { conflicts: "pending" },
+    });
+    expect(section("Needs a decision").queryByText(/^Nothing right now/)).not.toBeInTheDocument();
+  });
+
   it("opens stale hosts with the rule and time the count uses", async () => {
     await renderWithRouter(<HomePage />);
     await userEvent.click(screen.getByRole("button", { name: "2 stale hosts" }));
@@ -734,12 +743,14 @@ describe("HomePage decisions", () => {
   });
 
   it("reports each list that fails to load and keeps the others", async () => {
+    mockQuery(useStatsSummary, undefined, failed);
     mockQuery(useExpiringCerts, undefined, failed);
     mockQuery(useFailedScans, undefined, failed);
     mockQuery(useFailedDiscoveries, undefined, failed);
     mockQuery(useProfileRecommendations, undefined, failed);
     await renderWithRouter(<HomePage />);
     const decisions = section("Needs a decision");
+    expect(decisions.getByText("Could not load MAC conflicts.")).toBeInTheDocument();
     expect(decisions.getByText("Could not load certificates.")).toBeInTheDocument();
     expect(decisions.getByText("Could not load failed scans.")).toBeInTheDocument();
     expect(decisions.getByText("Could not load failed discoveries.")).toBeInTheDocument();

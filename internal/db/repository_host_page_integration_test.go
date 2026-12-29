@@ -13,6 +13,41 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestPendingMACConflicts(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	repo := NewHostRepository(f.db)
+	a, b := f.host("192.0.2.1"), f.host("192.0.2.2")
+	f.host("192.0.2.3")
+	f.exec(`INSERT INTO host_mac_conflicts(host_id, reported_mac) VALUES
+		($1, '02:00:00:00:01:01'), ($1, '02:00:00:00:01:02'), ($2, '02:00:00:00:02:01')`, a, b)
+	f.exec(`UPDATE hosts SET ignore_scanning = true WHERE id = $1`, b)
+	reports, hosts, err := NewStatsRepository(f.db).MACConflictCounts(f.ctx)
+	require.NoError(t, err)
+	require.Equal(t, 3, reports)
+	require.Equal(t, 2, hosts)
+	pending := true
+	filter := &HostFilters{PendingMAC: &pending, SortBy: "ip_address", SortOrder: "asc"}
+	for offset, id := range []uuid.UUID{a, b} {
+		page, total, err := repo.ListHosts(f.ctx, filter, offset, 1)
+		require.NoError(t, err)
+		require.EqualValues(t, hosts, total)
+		require.Len(t, page, 1)
+		require.Equal(t, id, page[0].ID)
+		require.Equal(t, 2-offset, page[0].PendingMACConflicts)
+	}
+	paused := true
+	filter.IgnoreScanning = &paused
+	page, total, err := repo.ListHosts(f.ctx, filter, 0, 1)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, total)
+	require.Equal(t, b, page[0].ID)
+	pending = false
+	page, total, err = repo.ListHosts(f.ctx, filter, 0, 1)
+	require.NoError(t, err)
+	require.Zero(t, total)
+	require.Empty(t, page)
+}
+
 func TestListHostsPageMatchesUnpaginatedQuery(t *testing.T) {
 	t.Parallel()
 	f := newMigratedRetentionFixture(t)

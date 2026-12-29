@@ -4706,6 +4706,8 @@ export interface components {
             os_version?: string;
             /** @description OSVersion is the OS generation / version string returned by nmap. */
             os_version_detail?: string;
+            /** @description PendingMACConflicts is present on list rows with unresolved MAC reports. */
+            pending_mac_conflicts?: number;
             platform_hints?: components["schemas"]["devicetype.PlatformHint"][];
             ports?: components["schemas"]["db.PortInfo"][];
             previous_status?: string;
@@ -5330,7 +5332,9 @@ export interface components {
             hosts_by_status?: {
                 [key: string]: number;
             };
+            hosts_with_mac_conflicts?: number;
             knowledge_score_distribution?: components["schemas"]["handlers.KnowledgeScoreDistribution"];
+            pending_mac_conflicts?: number;
             stale_host_count?: number;
             top_ports?: components["schemas"]["handlers.PortCount"][];
         };
@@ -9593,6 +9597,8 @@ export interface operations {
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description Filter by device type; unknown includes unclassified hosts */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description Select hosts with (true) or without (false) pending MAC conflicts */
+                pending_mac?: boolean;
                 /** @description Select paused (true) or active (false) hosts */
                 ignore_scanning?: boolean;
                 /** @description Filter by where the device type came from; unclassified selects hosts never classified */
@@ -9804,6 +9810,8 @@ export interface operations {
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description With all_matching: filter by device type */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description With all_matching: select hosts with (true) or without (false) pending MAC conflicts */
+                pending_mac?: boolean;
                 /** @description With all_matching: select paused (true) or active (false) hosts */
                 ignore_scanning?: boolean;
                 /** @description With all_matching: filter by device type source */
@@ -9881,6 +9889,8 @@ export interface operations {
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description With all_matching: filter by device type */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description With all_matching: select hosts with (true) or without (false) pending MAC conflicts */
+                pending_mac?: boolean;
                 /** @description With all_matching: select paused (true) or active (false) hosts */
                 ignore_scanning?: boolean;
                 /** @description With all_matching: filter by device type source */
@@ -10062,6 +10072,8 @@ export interface operations {
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description Filter by device type; unknown includes unclassified hosts */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description Select hosts with (true) or without (false) pending MAC conflicts */
+                pending_mac?: boolean;
                 /** @description Select paused (true) or active (false) hosts */
                 ignore_scanning?: boolean;
                 /** @description Filter by where the device type came from; unclassified selects hosts never classified */
@@ -10186,6 +10198,8 @@ export interface operations {
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description Filter by device type; unknown includes unclassified hosts */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description Select hosts with (true) or without (false) pending MAC conflicts */
+                pending_mac?: boolean;
                 /** @description Select paused (true) or active (false) hosts */
                 ignore_scanning?: boolean;
                 /** @description Filter by where the device type came from; unclassified selects hosts never classified */
@@ -10288,6 +10302,8 @@ export interface operations {
                 sort_order?: "asc" | "desc";
                 /** @description Filter by device type; unknown includes unclassified hosts */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description Select hosts with (true) or without (false) pending MAC conflicts */
+                pending_mac?: boolean;
                 /** @description Select paused (true) or active (false) hosts */
                 ignore_scanning?: boolean;
                 /** @description Filter by where the device type came from; unclassified selects hosts never classified */
@@ -15764,6 +15780,8 @@ export interface operations {
                 status?: "up" | "down" | "unknown" | "gone";
                 /** @description With all_matching: filter by device type */
                 device_type?: "router" | "switch" | "access_point" | "firewall" | "server" | "workstation" | "laptop" | "hypervisor" | "nas" | "printer" | "camera" | "phone" | "tablet" | "tv_media" | "appliance" | "climate" | "energy" | "iot" | "smart_home" | "game_console" | "voip" | "unknown";
+                /** @description With all_matching: select hosts with (true) or without (false) pending MAC conflicts */
+                pending_mac?: boolean;
                 /** @description With all_matching: select paused (true) or active (false) hosts */
                 ignore_scanning?: boolean;
                 /** @description With all_matching: filter by device type source */

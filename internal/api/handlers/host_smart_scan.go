@@ -49,6 +49,7 @@ type triggerFilteredRequest struct {
 //	@Param	body body triggerFilteredRequest true "Hosts and stage"
 //	@Param	status query string false "With all_matching: filter by status" Enums(up,down,unknown,gone)
 //	@Param	device_type query string false "With all_matching: filter by device type" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown)
+//	@Param	pending_mac query bool false "With all_matching: select hosts with (true) or without (false) pending MAC conflicts"
 //	@Param	ignore_scanning query bool false "With all_matching: select paused (true) or active (false) hosts"
 //	@Param	device_type_source query string false "With all_matching: filter by device type source" Enums(inferred,confirmed,manual,unclassified)
 //	@Param	max_confidence query int false "With all_matching: inferred hosts at or below this confidence" minimum(0) maximum(100)

@@ -166,6 +166,17 @@ func (r *StatsRepository) TopOpenPorts(ctx context.Context) ([]PortCount, error)
 	return result, nil
 }
 
+// MACConflictCounts counts pending reports and distinct affected hosts in one snapshot.
+func (r *StatsRepository) MACConflictCounts(ctx context.Context) (reports, hosts int, err error) {
+	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
+	defer cancel()
+	row := r.db.QueryRowContext(ctx, "SELECT COUNT(*), COUNT(DISTINCT host_id) FROM host_mac_conflicts")
+	if err := row.Scan(&reports, &hosts); err != nil {
+		return 0, 0, fmt.Errorf("count pending MAC conflicts: %w", err)
+	}
+	return reports, hosts, nil
+}
+
 // StaleHostCount returns the number of hosts not seen for a week that are
 // not already marked gone.
 func (r *StatsRepository) StaleHostCount(ctx context.Context) (int, error) {

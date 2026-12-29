@@ -31,6 +31,31 @@ func (s scanningFilterService) ListHosts(
 	return s.list(filters, offset, limit)
 }
 
+func TestListHosts_PendingMAC(t *testing.T) {
+	svc := scanningFilterService{list: func(f *db.HostFilters, _, _ int) ([]*db.Host, int64, error) {
+		require.NotNil(t, f.PendingMAC)
+		require.True(t, *f.PendingMAC)
+		host := makeHost(uuid.New(), "192.0.2.5")
+		host.PendingMACConflicts = 2
+		return []*db.Host{host}, 1, nil
+	}}
+	h := NewHostHandler(svc, createTestLogger(), metrics.NewRegistry()).WithHostIdentities(mockHostIdentities{})
+	router := mux.NewRouter()
+	router.HandleFunc("/hosts", h.ListHosts).Methods(http.MethodGet)
+	for _, q := range []string{"invalid", "", "true&pending_mac=false", "true"} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/hosts?pending_mac="+q, nil))
+		if q != "true" {
+			require.Equal(t, http.StatusBadRequest, w.Code)
+			continue
+		}
+		require.Equal(t, http.StatusOK, w.Code)
+		var raw map[string]any
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+		require.EqualValues(t, 2, raw["data"].([]any)[0].(map[string]any)["pending_mac_conflicts"])
+	}
+}
+
 func TestListHosts_IgnoreScanning(t *testing.T) {
 	for _, tc := range []struct {
 		query string

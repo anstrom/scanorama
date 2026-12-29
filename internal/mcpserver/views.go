@@ -19,7 +19,8 @@ import (
 
 // hostSummary is one host in a list or a write result.
 type hostSummary struct {
-	PlatformHints []devicetype.PlatformHint `json:"platform_hints,omitempty"`
+	PendingMACConflicts int                       `json:"pending_mac_conflicts,omitempty"`
+	PlatformHints       []devicetype.PlatformHint `json:"platform_hints,omitempty"`
 
 	ID                   string     `json:"id"`
 	IPAddress            string     `json:"ip_address"`
@@ -186,6 +187,7 @@ func summarize(h *handlers.HostResponse) hostSummary {
 
 func summarizeWithLimit(h *handlers.HostResponse, limit int) hostSummary {
 	s := hostSummary{
+		PendingMACConflicts:  h.PendingMACConflicts,
 		ID:                   h.ID,
 		IPAddress:            h.IPAddress,
 		MACAddress:           h.MACAddress,

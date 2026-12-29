@@ -29,6 +29,7 @@ import (
 const (
 	slowScanParam       = "slow_scan_id"
 	slowTargetsParam    = "slow_targets"
+	pendingMACParam     = "pending_mac"
 	ignoreScanningParam = "ignore_scanning"
 	// excludeVacatedParam leaves out hosts whose address another host holds.
 	excludeVacatedParam = "exclude_vacated"
@@ -262,6 +263,8 @@ type HostResponse struct {
 	VIPReason *string `json:"vip_reason,omitempty"`
 	// VIPHint is advisory evidence on host detail. It never sets IsVIP.
 	VIPHint string `json:"vip_hint,omitempty"`
+	// PendingMACConflicts is present on list rows with unresolved MAC reports.
+	PendingMACConflicts int `json:"pending_mac_conflicts,omitempty"`
 	// IPVacated is true when another host took over this host's last known IP.
 	IPVacated bool `json:"ip_vacated"`
 	// DiscoveryMethod is how the host was first found.
@@ -362,6 +365,7 @@ type NameCandidateResponse struct {
 //	@Param	page_size query int false "Items per page" default(50) maximum(100)
 //	@Param	status query string false "Filter by status" Enums(up,down,unknown,gone)
 //	@Param	device_type query string false "Filter by device type; unknown includes unclassified hosts" Enums(router,switch,access_point,firewall,server,workstation,laptop,hypervisor,nas,printer,camera,phone,tablet,tv_media,appliance,climate,energy,iot,smart_home,game_console,voip,unknown)
+//	@Param	pending_mac query bool false "Select hosts with (true) or without (false) pending MAC conflicts"
 //	@Param	ignore_scanning query bool false "Select paused (true) or active (false) hosts"
 //	@Param	device_type_source query string false "Filter by where the device type came from; unclassified selects hosts never classified" Enums(inferred,confirmed,manual,unclassified)
 //	@Param	max_confidence query int false "Only inferred hosts whose device type confidence is at most this value" minimum(0) maximum(100)
@@ -837,20 +841,20 @@ func validateSlowTargets(r *http.Request) error {
 	return nil
 }
 
-// ignoreScanningFilter distinguishes an omitted filter from an explicit false.
-func ignoreScanningFilter(r *http.Request) (*bool, error) {
-	values, ok := r.URL.Query()[ignoreScanningParam]
+// hostBoolFilter distinguishes an omitted filter from an explicit false.
+func hostBoolFilter(r *http.Request, key string) (*bool, error) {
+	values, ok := r.URL.Query()[key]
 	if !ok {
 		return nil, nil
 	}
 	if len(values) != 1 {
-		return nil, fmt.Errorf("provide only one ignore_scanning value")
+		return nil, fmt.Errorf("provide only one %s value", key)
 	}
-	paused, err := strconv.ParseBool(values[0])
+	value, err := strconv.ParseBool(values[0])
 	if err != nil {
-		return nil, fmt.Errorf("ignore_scanning %q must be true or false", values[0])
+		return nil, fmt.Errorf("%s %q must be true or false", key, values[0])
 	}
-	return &paused, nil
+	return &value, nil
 }
 
 // validateHostFilterParams checks the filters shared by the list, counts,
@@ -890,7 +894,14 @@ func validateHostFilterParams(r *http.Request) error {
 			return fmt.Errorf("invalid filter: %w", err)
 		}
 	}
-	_, err := ignoreScanningFilter(r)
+	return validateHostBoolFilters(r)
+}
+
+func validateHostBoolFilters(r *http.Request) error {
+	if _, err := hostBoolFilter(r, pendingMACParam); err != nil {
+		return err
+	}
+	_, err := hostBoolFilter(r, ignoreScanningParam)
 	return err
 }
 
@@ -1337,7 +1348,8 @@ func (h *HostHandler) getHostFilters(r *http.Request) *db.HostFilters {
 	}
 
 	// Callers validate these first with validateHostFilterParams.
-	filters.IgnoreScanning, _ = ignoreScanningFilter(r)
+	filters.IgnoreScanning, _ = hostBoolFilter(r, ignoreScanningParam)
+	filters.PendingMAC, _ = hostBoolFilter(r, pendingMACParam)
 	filters.ExcludeVacated, _ = strconv.ParseBool(r.URL.Query().Get(excludeVacatedParam))
 	filters.DeviceType = r.URL.Query().Get(deviceTypeKey)
 	filters.DeviceTypeSource = r.URL.Query().Get(deviceTypeSourceKey)
@@ -1625,6 +1637,7 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 		VIPReason:             host.VIPReason,
 		VIPHint:               host.VIPHint,
 		IPVacated:             host.IPVacated,
+		PendingMACConflicts:   host.PendingMACConflicts,
 		Banners:               []*db.PortBanner{},
 		Certificates:          []*db.Certificate{},
 	}

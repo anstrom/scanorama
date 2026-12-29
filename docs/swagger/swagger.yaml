@@ -2718,6 +2718,10 @@ definitions:
       os_version_detail:
         description: OSVersion is the OS generation / version string returned by nmap.
         type: string
+      pending_mac_conflicts:
+        description: PendingMACConflicts is present on list rows with unresolved MAC
+          reports.
+        type: integer
       platform_hints:
         items:
           $ref: '#/definitions/devicetype.PlatformHint'
@@ -3883,8 +3887,12 @@ definitions:
         additionalProperties:
           type: integer
         type: object
+      hosts_with_mac_conflicts:
+        type: integer
       knowledge_score_distribution:
         $ref: '#/definitions/handlers.KnowledgeScoreDistribution'
+      pending_mac_conflicts:
+        type: integer
       stale_host_count:
         type: integer
       top_ports:
@@ -8325,6 +8333,10 @@ paths:
         in: query
         name: device_type
         type: string
+      - description: Select hosts with (true) or without (false) pending MAC conflicts
+        in: query
+        name: pending_mac
+        type: boolean
       - description: Select paused (true) or active (false) hosts
         in: query
         name: ignore_scanning
@@ -9667,6 +9679,11 @@ paths:
         in: query
         name: device_type
         type: string
+      - description: 'With all_matching: select hosts with (true) or without (false)
+          pending MAC conflicts'
+        in: query
+        name: pending_mac
+        type: boolean
       - description: 'With all_matching: select paused (true) or active (false) hosts'
         in: query
         name: ignore_scanning
@@ -9795,6 +9812,11 @@ paths:
         in: query
         name: device_type
         type: string
+      - description: 'With all_matching: select hosts with (true) or without (false)
+          pending MAC conflicts'
+        in: query
+        name: pending_mac
+        type: boolean
       - description: 'With all_matching: select paused (true) or active (false) hosts'
         in: query
         name: ignore_scanning
@@ -9998,6 +10020,10 @@ paths:
         in: query
         name: device_type
         type: string
+      - description: Select hosts with (true) or without (false) pending MAC conflicts
+        in: query
+        name: pending_mac
+        type: boolean
       - description: Select paused (true) or active (false) hosts
         in: query
         name: ignore_scanning
@@ -10162,6 +10188,10 @@ paths:
         in: query
         name: device_type
         type: string
+      - description: Select hosts with (true) or without (false) pending MAC conflicts
+        in: query
+        name: pending_mac
+        type: boolean
       - description: Select paused (true) or active (false) hosts
         in: query
         name: ignore_scanning
@@ -10351,6 +10381,10 @@ paths:
         in: query
         name: device_type
         type: string
+      - description: Select hosts with (true) or without (false) pending MAC conflicts
+        in: query
+        name: pending_mac
+        type: boolean
       - description: Select paused (true) or active (false) hosts
         in: query
         name: ignore_scanning
@@ -13737,6 +13771,11 @@ paths:
         in: query
         name: device_type
         type: string
+      - description: 'With all_matching: select hosts with (true) or without (false)
+          pending MAC conflicts'
+        in: query
+        name: pending_mac
+        type: boolean
       - description: 'With all_matching: select paused (true) or active (false) hosts'
         in: query
         name: ignore_scanning

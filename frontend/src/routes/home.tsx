@@ -143,7 +143,8 @@ export function HomePage() {
   const hosts = map ? hostTotal(map) : (stats.data?.hosts?.total ?? 0);
   const networkCount = map ? networks.length : (stats.data?.networks?.active ?? 0);
   const isEmpty = map !== undefined && networks.length === 0 && hosts === 0;
-  const isFirstRun = isEmpty && !recent.isLoading && !recent.data?.data?.length;
+  const isFirstRun = isEmpty && !recent.isLoading && !recent.data?.data?.length &&
+    !summary.data?.pending_mac_conflicts;
   const staleCount = summary.data?.stale_host_count ?? 0;
 
   const addNetwork = (variant: "primary" | "secondary") =>

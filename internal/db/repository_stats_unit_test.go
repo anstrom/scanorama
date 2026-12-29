@@ -162,6 +162,7 @@ func TestStatsRepository_QueryErrorsAreWrapped(t *testing.T) {
 		"HostsByOSFamily":   func(r *StatsRepository) error { _, err := r.HostsByOSFamily(ctx); return err },
 		"TopOpenPorts":      func(r *StatsRepository) error { _, err := r.TopOpenPorts(ctx); return err },
 		"HostsByDeviceType": func(r *StatsRepository) error { _, err := r.HostsByDeviceType(ctx); return err },
+		"MACConflictCounts": func(r *StatsRepository) error { _, _, err := r.MACConflictCounts(ctx); return err },
 		"StaleHostCount":    func(r *StatsRepository) error { _, err := r.StaleHostCount(ctx); return err },
 		"AvgScanDurationSeconds": func(r *StatsRepository) error {
 			_, err := r.AvgScanDurationSeconds(ctx)

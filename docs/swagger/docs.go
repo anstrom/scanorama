@@ -3587,6 +3587,12 @@ const docTemplate = `{
                     },
                     {
                         "type": "boolean",
+                        "description": "Select hosts with (true) or without (false) pending MAC conflicts",
+                        "name": "pending_mac",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
                         "description": "Select paused (true) or active (false) hosts",
                         "name": "ignore_scanning",
                         "in": "query"
@@ -3947,6 +3953,12 @@ const docTemplate = `{
                     },
                     {
                         "type": "boolean",
+                        "description": "With all_matching: select hosts with (true) or without (false) pending MAC conflicts",
+                        "name": "pending_mac",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
                         "description": "With all_matching: select paused (true) or active (false) hosts",
                         "name": "ignore_scanning",
                         "in": "query"
@@ -4112,6 +4124,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "With all_matching: filter by device type",
                         "name": "device_type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "With all_matching: select hosts with (true) or without (false) pending MAC conflicts",
+                        "name": "pending_mac",
                         "in": "query"
                     },
                     {
@@ -4389,6 +4407,12 @@ const docTemplate = `{
                     },
                     {
                         "type": "boolean",
+                        "description": "Select hosts with (true) or without (false) pending MAC conflicts",
+                        "name": "pending_mac",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
                         "description": "Select paused (true) or active (false) hosts",
                         "name": "ignore_scanning",
                         "in": "query"
@@ -4602,6 +4626,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Filter by device type; unknown includes unclassified hosts",
                         "name": "device_type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Select hosts with (true) or without (false) pending MAC conflicts",
+                        "name": "pending_mac",
                         "in": "query"
                     },
                     {
@@ -4839,6 +4869,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Filter by device type; unknown includes unclassified hosts",
                         "name": "device_type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Select hosts with (true) or without (false) pending MAC conflicts",
+                        "name": "pending_mac",
                         "in": "query"
                     },
                     {
@@ -11478,6 +11514,12 @@ const docTemplate = `{
                     },
                     {
                         "type": "boolean",
+                        "description": "With all_matching: select hosts with (true) or without (false) pending MAC conflicts",
+                        "name": "pending_mac",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
                         "description": "With all_matching: select paused (true) or active (false) hosts",
                         "name": "ignore_scanning",
                         "in": "query"
@@ -15690,6 +15732,10 @@ const docTemplate = `{
                     "description": "OSVersion is the OS generation / version string returned by nmap.",
                     "type": "string"
                 },
+                "pending_mac_conflicts": {
+                    "description": "PendingMACConflicts is present on list rows with unresolved MAC reports.",
+                    "type": "integer"
+                },
                 "platform_hints": {
                     "type": "array",
                     "items": {
@@ -17233,8 +17279,14 @@ const docTemplate = `{
                         "type": "integer"
                     }
                 },
+                "hosts_with_mac_conflicts": {
+                    "type": "integer"
+                },
                 "knowledge_score_distribution": {
                     "$ref": "#/definitions/handlers.KnowledgeScoreDistribution"
+                },
+                "pending_mac_conflicts": {
+                    "type": "integer"
                 },
                 "stale_host_count": {
                     "type": "integer"

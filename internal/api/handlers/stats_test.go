@@ -20,6 +20,7 @@ import (
 // mockStatsStore is a StatsStore whose methods are function fields; a nil
 // field returns the zero value, so a test sets only what it cares about.
 type mockStatsStore struct {
+	macCountsFn         func(context.Context) (int, int, error)
 	hostsByStatusFn     func(ctx context.Context) (map[string]int, error)
 	hostsByOSFamilyFn   func(ctx context.Context) ([]db.OSFamilyCount, error)
 	topOpenPortsFn      func(ctx context.Context) ([]db.PortCount, error)
@@ -48,6 +49,13 @@ func (m *mockStatsStore) TopOpenPorts(ctx context.Context) ([]db.PortCount, erro
 		return nil, nil
 	}
 	return m.topOpenPortsFn(ctx)
+}
+
+func (m *mockStatsStore) MACConflictCounts(ctx context.Context) (reports, hosts int, err error) {
+	if m.macCountsFn == nil {
+		return 0, 0, nil
+	}
+	return m.macCountsFn(ctx)
 }
 
 func (m *mockStatsStore) StaleHostCount(ctx context.Context) (int, error) {
@@ -81,6 +89,7 @@ func (m *mockStatsStore) HostsByDeviceType(ctx context.Context) ([]db.DeviceType
 // fullStatsStore returns a store with data for every aggregate.
 func fullStatsStore() *mockStatsStore {
 	return &mockStatsStore{
+		macCountsFn: func(context.Context) (reports, hosts int, err error) { return 3, 2, nil },
 		hostsByStatusFn: func(context.Context) (map[string]int, error) {
 			return map[string]int{"up": 10, "down": 3}, nil
 		},
@@ -133,6 +142,8 @@ func TestStatsHandler_GetStatsSummary_Success(t *testing.T) {
 		map[string]any{"port": 443.0, "count": 9.0},
 		map[string]any{"port": 22.0, "count": 6.0},
 	}, raw["top_ports"])
+	assert.EqualValues(t, 3, raw["pending_mac_conflicts"])
+	assert.EqualValues(t, 2, raw["hosts_with_mac_conflicts"])
 	assert.InDelta(t, 2, raw["stale_host_count"], 0)
 	assert.InDelta(t, 45.5, raw["avg_scan_duration_s"], 0.001)
 	assert.InDelta(t, 60, raw["avg_knowledge_score"], 0.001)
@@ -155,6 +166,8 @@ func TestStatsHandler_GetStatsSummary_EmptyCollectionsAreNotNull(t *testing.T) {
 	assert.Contains(t, body, `"hosts_by_os_family":[]`)
 	assert.Contains(t, body, `"top_ports":[]`)
 	assert.Contains(t, body, `"hosts_by_device_type":[]`)
+	assert.Contains(t, body, `"pending_mac_conflicts":0`)
+	assert.Contains(t, body, `"hosts_with_mac_conflicts":0`)
 	assert.Contains(t, body, `"stale_host_count":0`)
 	assert.Contains(t, body, `"avg_scan_duration_s":0`)
 	assert.NotContains(t, body, "null")
@@ -171,6 +184,9 @@ func TestStatsHandler_GetStatsSummary_StoreErrors(t *testing.T) {
 		},
 		"top ports": func(m *mockStatsStore) {
 			m.topOpenPortsFn = func(context.Context) ([]db.PortCount, error) { return nil, errStore }
+		},
+		"pending MAC conflicts": func(m *mockStatsStore) {
+			m.macCountsFn = func(context.Context) (reports, hosts int, err error) { return 0, 0, errStore }
 		},
 		"stale hosts": func(m *mockStatsStore) {
 			m.staleHostCountFn = func(context.Context) (int, error) { return 0, errStore }
