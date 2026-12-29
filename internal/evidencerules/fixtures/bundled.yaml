@@ -78,6 +78,14 @@
     - {signals: {os_text: [Embedded]}}
   suggested: []
 
+- name: freepbx-positive
+  observations: [{port: 443, signals: {http_title: ['FreePBX Administration']}}]
+  suggested: [freepbx]
+
+- name: freepbx-near-miss
+  observations: [{port: 443, signals: {http_title: ['FreePBX Administration Guide']}}]
+  suggested: []
+
 - name: cisco-asa-positive-1
   observations: [{signals: {snmp_oid: ['.1.3.6.1.4.1.9.1.669']}}]
   suggested: [cisco-asa]
