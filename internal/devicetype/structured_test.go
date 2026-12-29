@@ -103,7 +103,7 @@ func TestUniFiDiscoveryRole(t *testing.T) {
 		want                            Type
 	}{
 		{"USW-Flex", "UniFi Switch", "USW-Flex", Switch},
-		{"UDM-Pro", "UniFi Gateway", "UDM-Pro", Router},
+		{"UDM-Pro-Lab", "UniFi Gateway", "UDM-Pro", Router},
 		{"USW-Flex", description, "USW-Flex", Switch},
 		{"UFP-UAP-B", "UniFi Gateway", "UDM-Pro", Router},
 	} {
@@ -117,5 +117,21 @@ func TestUniFiDiscoveryRole(t *testing.T) {
 		require.Equal(t, map[Type]int{AccessPoint: 35, Router: 25, Switch: 30}, result.Scores, tc)
 		in.Hostnames = []string{tc.hostname}
 		require.Equal(t, tc.want, Classify(in).Type, tc)
+	}
+}
+
+func TestUniFiConsoleRole(t *testing.T) {
+	for _, code := range []string{"UDR7", "UDM-Pro", "UDMPRO", "UDR7X", "udr7", "UNVR"} {
+		reply := structured.Reply{Source: "ubiquiti.discovery", Fields: map[string]string{"platform": code}}
+		got := Classify(Signals{Structured: []structured.Reply{reply, reply}})
+		switch code {
+		case "UDR7", "UDM-Pro", "UDMPRO":
+			require.Equal(t, Router, got.Type, code)
+			require.Equal(t, map[Type]int{Router: 70}, got.Scores)
+			require.Len(t, got.Evidence, 1)
+			require.Equal(t, EvidenceStructured, got.Evidence[0].Source)
+		default:
+			require.Equal(t, Unknown, got.Type, code)
+		}
 	}
 }

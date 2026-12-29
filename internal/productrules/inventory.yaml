@@ -571,6 +571,7 @@ ubiquiti-edgeos:
   keywords: ["edgeos", "edgerouter"]
   hostnames: ["edgerouter"]
 ubiquiti-unifi:
+  # Structured gateway roles use UDR7, UDM-Pro and UDMPRO in ubiquiti.discovery.
   keywords: ["unifi", "unifi ap", "unifi os"]
   hostnames: ["unifi", "uap", "usw"]
 uniview:
