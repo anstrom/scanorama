@@ -57,6 +57,23 @@ beforeEach(() => {
   put.mockResolvedValue(ok({}));
 });
 
+it("shows Talos Linux once and explains the certificate without repeating a generic Linux guess", async () => {
+  const osAnswer = {
+    ...identity.os, state: "accepted", source: "observed", label: "Talos Linux", product_id: "talos-linux",
+    family: "Linux", evidence: { source: "certificate", state: "fresh", observed_at: "2026-01-01T00:00:00Z" },
+  };
+  get.mockResolvedValueOnce(ok({
+    id: "device", ip_address: "192.0.2.10", identity: { ...identity, os: osAnswer },
+    os_detected: { name: "Linux", family: "Linux" },
+  }));
+  await open(os);
+  expect(screen.getByRole("button", { name: "OS Talos Linux" })).toBeVisible();
+  expect(screen.getByText(/TLS certificate on TCP port 50000 names both talos and talos.default/)).toBeVisible();
+  await click(technical);
+  expect(screen.queryByText(/Nmap guess · Linux/)).toBeNull();
+  expect(screen.queryByText("Conflicting evidence")).toBeNull();
+});
+
 it("keeps the raw nmap match separate from the OS answer", async () => {
   get.mockResolvedValueOnce(ok({
     id: "device", ip_address: "192.0.2.10", identity,

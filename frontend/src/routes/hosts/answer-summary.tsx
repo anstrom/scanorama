@@ -14,7 +14,7 @@ function CatalogNote({ target }: { target: Target }) {
 type Evidence = NonNullable<Answer["evidence"]>;
 
 const evidenceNames = new Map(Object.entries({
-  "host-os": "Nmap guess", smb: "SMB",
+  "host-os": "Nmap guess", smb: "SMB", certificate: "TLS certificate",
   "banner-grab": "Service banner", "nmap-script": "Nmap script banner",
   "dns.reverse": "Reverse DNS", "mdns.name": "mDNS name", "mdns.service": "mDNS service",
   "mdns.device": "mDNS model", "ubiquiti.discovery": "UniFi discovery", snmp: "SNMP",
