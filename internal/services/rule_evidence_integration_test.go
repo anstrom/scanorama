@@ -366,7 +366,11 @@ rules: [{signal: http_title, operator: exact, pattern: Other player}]`}
 		got[i].ID = ""
 	}
 	for i := range want {
-		want[i].Source, want[i].ObservedAt = want[i].Target.ProductID, at.UTC()
+		want[i].Service, want[i].ObservedAt = want[i].Target.ProductID, at.UTC()
+		want[i].Source = db.SourceBannerGrab
+		if want[i].Kind == productcatalog.OS {
+			want[i].Source = "mdns.service"
+		}
 		want[i].Strength = identity.StrengthPrivate
 	}
 	assert.ElementsMatch(t, want, got, "shared text of the platform and the port report nothing")

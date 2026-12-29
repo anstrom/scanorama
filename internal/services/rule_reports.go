@@ -92,8 +92,8 @@ func ruleReports(result *evidencerules.Result, period int64, localOnly bool) []i
 }
 
 // matchReports has a report for each observation that identifies the product. The
-// public source is the observation. Local rules use their own IDs internally so
-// that rules that disagree conflict, and the resolver hides those IDs.
+// observation is the source of the evidence. Keep local rules separate for
+// replacement, even when they read the same source. Their IDs stay private.
 func matchReports(match *evidencerules.Match, period int64) []identity.Report {
 	reports := make([]identity.Report, 0, len(match.Evidence))
 	for i := range match.Evidence {
@@ -101,16 +101,16 @@ func matchReports(match *evidencerules.Match, period int64) []identity.Report {
 		if e.Shared || e.Supporting {
 			continue
 		}
-		source, strength := match.RuleID, identity.StrengthPrivate
+		service, strength := match.RuleID, identity.StrengthPrivate
 		if match.Source == evidencerules.SourceBundled {
-			source, strength = e.ReportedBy, identity.StrengthHint
+			service, strength = "", identity.StrengthHint
 		}
 		reports = append(reports, identity.Report{
 			ID: e.ObservationID, Kind: match.Kind, Period: period,
 			Endpoint: identity.Endpoint{Address: e.Subject.Address, Transport: e.Subject.Transport,
 				Port: e.Subject.Port, VirtualHost: e.Subject.VirtualHost},
 			Target: identity.Target{ProductID: match.ProductID},
-			Source: source, Strength: strength, ObservedAt: e.ObservedAt,
+			Source: e.ReportedBy, Service: service, Strength: strength, ObservedAt: e.ObservedAt,
 		})
 	}
 	return slices.Compact(reports) // two values of one observation
