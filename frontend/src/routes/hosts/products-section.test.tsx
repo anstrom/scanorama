@@ -445,6 +445,17 @@ describe("manual product", () => {
     await userEvent.click(screen.getByRole("button", { name }));
   }
 
+  it("keeps exact hits reachable above eight partial device matches", async () => {
+    const base = deviceCatalog().data.products[0];
+    deviceCatalog.mockReturnValue({ data: { products: Array.from({ length: 9 }, (_, i) => ({
+      ...base, id: `device-${i}`, aliases: ["FRITZ!OS router"],
+    })) } });
+    catalog.mockReturnValue({ data: [{ id: "avm-fritz-os", name: "FRITZ!OS", kind: "os", vendor: "AVM" }] });
+    await pick("FritzOS", /FRITZ!OS AVM/);
+    await userEvent.click(screen.getByRole("button", { name: "Add to host" }));
+    expect(add).toHaveBeenCalledWith({ product: "avm-fritz-os", version: undefined });
+  });
+
   it("finds a product by alias and adds it with a version", async () => {
     await pick("a1586", /iPhone 6/);
     await userEvent.type(screen.getByRole("textbox", { name: "Version (optional)" }), " 12.5 ");

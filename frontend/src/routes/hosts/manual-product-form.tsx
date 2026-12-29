@@ -5,6 +5,7 @@ import {
   useIdentityCatalog,
   type CatalogProduct,
 } from "../../api/hooks/use-identities";
+import { searchProducts } from "../../lib/product-search";
 import { useProducts } from "../../api/hooks/use-products";
 import { matchingModels, type DeviceChoice } from "./model-choices";
 import { Button, Skeleton } from "../../components";
@@ -14,16 +15,6 @@ import { cn } from "../../lib/utils";
 
 /** Catalog hits listed before the search has to be narrowed. */
 const MAX_RESULTS = 8;
-
-const matches = (product: CatalogProduct, term: string) =>
-  [
-    product.name,
-    product.vendor,
-    product.id,
-    product.family,
-    product.model,
-    ...(product.aliases ?? []),
-  ].some((text) => text?.toLowerCase().includes(term));
 
 function CatalogResults({
   query,
@@ -40,16 +31,16 @@ function CatalogResults({
   if (term === "") return null;
   // A known hardware family can accept a typed model even with no named variants.
   const hardware = new Map(data?.filter((p) => p.kind === "hardware" && !p.model).map((p) => [p.id, p]));
-  const brands = onChooseDevice ? (devices.data?.products ?? []).filter((p) =>
-    p.kind === "product" && (p.models?.length || hardware.get(p.id)?.vendor === p.manufacturer) &&
-    ([p.name, p.manufacturer, ...p.aliases].some((text) => text.toLowerCase().includes(term)) ||
-      matchingModels(p.models, term).length > 0)
-  ) : [];
-  const hits = (data ?? []).filter((p) => matches(p, term) &&
-    !(p.kind === "hardware" && !p.model && brands.some((brand) => brand.id === p.id)));
-  const limit = Math.max(0, MAX_RESULTS - brands.length);
-  const more = hits.length + brands.length - MAX_RESULTS;
-  if (!hits.length && !brands.length) {
+  const devicesWithModels = onChooseDevice ? (devices.data?.products ?? []).filter((p) =>
+    p.kind === "product" && (p.models?.length || hardware.get(p.id)?.vendor === p.manufacturer)
+  ).map((p) => ({ ...p, vendor: p.manufacturer })) : [];
+  const results = searchProducts([...devicesWithModels, ...(data ?? [])], term,
+    (p) => "models" in p && matchingModels(p.models, term).length > 0);
+  const deviceIds = new Set(results.filter((p) => "manufacturer" in p).map((p) => p.id));
+  const hits = results.filter((p) =>
+    "manufacturer" in p || p.kind !== "hardware" || p.model || !deviceIds.has(p.id));
+  const more = hits.length - MAX_RESULTS;
+  if (!hits.length) {
     if (isLoading || (onChooseDevice && devices.isLoading)) return <Skeleton className="h-6 w-40" />;
     if (isError || (onChooseDevice && devices.isError)) {
       return <p className="text-danger">Could not load the product catalog.</p>;
@@ -59,7 +50,7 @@ function CatalogResults({
   return (
     <>
       <ul aria-label="Matching products" className="space-y-0.5">
-        {brands.slice(0, MAX_RESULTS).map((p) => (
+        {hits.slice(0, MAX_RESULTS).map((p) => "manufacturer" in p ? (
           <li key={`device-${p.id}`}>
             <button
               type="button"
@@ -69,8 +60,7 @@ function CatalogResults({
               <span className="text-text-primary">{p.name}</span> · Choose model
             </button>
           </li>
-        ))}
-        {hits.slice(0, limit).map((p) => (
+        ) : (
           <li key={p.id}>
             <button
               type="button"
