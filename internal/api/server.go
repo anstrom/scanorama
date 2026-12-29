@@ -336,7 +336,6 @@ func (s *Server) Start(ctx context.Context) error {
 		}
 	}
 
-	s.startDeviceTypeBackfill(ctx)
 	s.startMaintenance(ctx)
 	if s.oidc != nil {
 		// Retries in the background: a provider outage delays OIDC sign-in
@@ -689,31 +688,15 @@ func getAPIConfigFromConfig(cfg *config.Config) Config {
 	return apiConfig
 }
 
-// startDeviceTypeBackfill classifies, in the background, hosts stored before
-// device type classification existed (or left unclassified by a failed run).
-// Later scans keep types current.
-func (s *Server) startDeviceTypeBackfill(ctx context.Context) {
-	if s.database != nil {
-		go s.backfillDeviceTypes(ctx)
-	}
-}
-
-// backfillDeviceTypes runs the one-off device type backfill and logs the
-// outcome. Errors never stop the server.
-func (s *Server) backfillDeviceTypes(ctx context.Context) {
+// keepDeviceTypes keeps inferred device types up to date until ctx ends. The vendors
+// come first, since they are evidence.
+func (s *Server) keepDeviceTypes(ctx context.Context) {
 	if n, err := services.BackfillVendors(ctx, s.deps.hostRepo, oui.RegistryVendor, s.logger); err != nil {
 		s.logger.Warn("Vendor backfill stopped early", "filled", n, "error", err)
 	} else if n > 0 {
 		s.logger.Info("Vendor backfill complete", "filled", n)
 	}
-	n, err := services.BackfillDeviceTypes(ctx, s.deps.hostRepo, s.logger)
-	if err != nil {
-		s.logger.Warn("Device type backfill stopped early", "classified", n, "error", err)
-		return
-	}
-	if n > 0 {
-		s.logger.Info("Device type backfill complete", "classified", n)
-	}
+	s.reclassifier.Run(ctx)
 }
 
 // metricsQueryTimeout bounds the running-discovery count read for the gauge.

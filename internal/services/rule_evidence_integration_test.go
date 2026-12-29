@@ -115,12 +115,17 @@ func (s *storedInventory) host(ip string) uuid.UUID {
 // port records the state in which a scan found a TCP port.
 func (s *storedInventory) port(id uuid.UUID, state string, at time.Time) {
 	s.t.Helper()
+	s.portState(id, storedPort, state, at)
+}
+
+func (s *storedInventory) portState(id uuid.UUID, port int, state string, at time.Time) {
+	s.t.Helper()
 	job := uuid.New()
 	s.exec(`INSERT INTO scan_jobs(id,status,created_at,started_at,completed_at)
 		VALUES($1,'completed',$2,$2,$2)`, job, at)
 	s.exec(`INSERT INTO port_scans(job_id,host_id,port,protocol,state,scanned_at,origin)
 		SELECT $1,id,$3,'tcp',$4,$5,ROW(ip_address,mac_address,$5,address_period(ip_address))::evidence_origin
-		FROM hosts WHERE id=$2`, job, id, storedPort, state, at)
+		FROM hosts WHERE id=$2`, job, id, port, state, at)
 }
 
 func (s *storedInventory) began(at time.Time) db.EvidenceRead {
