@@ -14036,7 +14036,9 @@ const docTemplate = `{
                 "host_id",
                 "port",
                 "protocol",
-                "title"
+                "redirect",
+                "title",
+                "version"
             ],
             "properties": {
                 "address": {
@@ -14054,7 +14056,13 @@ const docTemplate = `{
                 "protocol": {
                     "type": "string"
                 },
+                "redirect": {
+                    "type": "string"
+                },
                 "title": {
+                    "type": "string"
+                },
+                "version": {
                     "type": "string"
                 }
             }
@@ -14066,7 +14074,7 @@ const docTemplate = `{
                 "issuer",
                 "key",
                 "name",
-                "version"
+                "versions"
             ],
             "properties": {
                 "expires": {
@@ -14084,8 +14092,11 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
-                "version": {
-                    "type": "string"
+                "versions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

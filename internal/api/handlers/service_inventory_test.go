@@ -440,7 +440,7 @@ func TestServiceReport(t *testing.T) {
 		assert.Equal(t, "sample", f.Search)
 		assert.Equal(t, "host_count", f.SortBy)
 		assert.Equal(t, "desc", f.SortOrder)
-		return []db.ReportGroup{{Key: "row", Name: "Sample", Version: "1", HostCount: 1}}, 26, nil
+		return []db.ReportGroup{{Key: "row", Name: "Sample", Versions: []string{"1"}, HostCount: 1}}, 26, nil
 	}
 	w := serveServices(store, path+"web?search=sample&page=2&page_size=25")
 	require.Equal(t, http.StatusOK, w.Code)
@@ -449,7 +449,8 @@ func TestServiceReport(t *testing.T) {
 	row := raw["data"].([]any)[0].(map[string]any)
 	assert.Equal(t, "row", row["key"])
 	assert.Equal(t, "Sample", row["name"])
-	assert.Equal(t, "1", row["version"])
+	assert.Equal(t, []any{"1"}, row["versions"])
+	assert.NotContains(t, row, "version")
 	assert.NotContains(t, row, "devices")
 	assert.EqualValues(t, 1, row["host_count"])
 	assert.Equal(t, []any{}, decodeRaw(t, serveServices(store, path+"certificates"))["data"])
@@ -496,6 +497,8 @@ func TestReportDevices(t *testing.T) {
 	assert.Equal(t, "192.0.2.1", ep["address"])
 	assert.EqualValues(t, 80, ep["port"])
 	assert.Equal(t, "Sample", ep["title"])
+	assert.Equal(t, "", ep["version"])
+	assert.Equal(t, "", ep["redirect"])
 
 	assert.Equal(t, []any{}, decodeRaw(t, serveServices(store, path+"certificates/"+key+"/devices"))["data"])
 	assert.Equal(t, http.StatusInternalServerError, serveServices(store, path+"ssh/"+key+"/devices").Code)

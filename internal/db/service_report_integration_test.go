@@ -23,7 +23,7 @@ func TestServiceReports(t *testing.T) {
  FROM hosts h JOIN address_periods p USING(ip_address) WHERE h.id=$1`, id, port, service, server)
 	}
 	banner(a, 80, "http", "nginx/1.20")
-	banner(a, 443, "https", "nginx/1.20")
+	banner(a, 443, "https", "nginx/1.9")
 	banner(b, 8080, "http-proxy", "nginx/1.20")
 	banner(c, 443, "https", "nginx/1.21")
 	banner(c, 80, "http", "nginx")
@@ -55,17 +55,17 @@ func TestServiceReports(t *testing.T) {
 		return d
 	}
 	web := ReportFilters{Kind: ReportWeb, SortBy: "version", SortOrder: "desc"}
-	g := list(web, 0, 3)
-	require.Len(t, g, 3)
-	assert.Equal(t, "1.21", g[0].Version)
-	assert.Equal(t, "1.20", g[1].Version)
-	assert.Empty(t, g[2].Version)
-	d := devices(g[1], ReportWeb)
-	require.Len(t, d, 1)
-	assert.Len(t, d[0].Endpoints, 3)
-	assert.Equal(t, []ReportGroup{}, list(web, 100, 3))
-	web.Search = "NGINX/1.21"
-	assert.Equal(t, g[:1], list(web, 0, 1))
+	g := list(web, 0, 1)
+	require.Len(t, g, 1)
+	assert.Equal(t, []string{"1.21", "1.20", "1.9"}, g[0].Versions)
+	d := devices(g[0], ReportWeb)
+	require.Len(t, d, 2)
+	require.Len(t, d[0].Endpoints, 3)
+	assert.Equal(t, "1.9", d[0].Endpoints[1].Version)
+	assert.Empty(t, d[1].Endpoints[0].Version)
+	assert.Equal(t, []ReportGroup{}, list(web, 100, 1))
+	web.Search = "1.9"
+	assert.Equal(t, g, list(web, 0, 1))
 	cert := list(ReportFilters{Kind: ReportCertificates}, 0, 1)
 	require.Len(t, cert, 1)
 	assert.Len(t, devices(cert[0], ReportCertificates), 2)
@@ -85,7 +85,7 @@ func TestServiceReports(t *testing.T) {
 		if answer.Scope.Port == 22 {
 			assert.Equal(t, answer.Shown.Label, ssh[0].Name)
 		} else {
-			assert.Equal(t, answer.Shown.Label, g[1].Name)
+			assert.Equal(t, answer.Shown.Label, g[0].Name)
 		}
 	}
 }
@@ -135,7 +135,7 @@ func TestReportDisplayAnswers(t *testing.T) {
 				return
 			}
 			assert.Empty(t, g.Name)
-			assert.Empty(t, g.Version)
+			assert.Equal(t, []string{}, g.Versions)
 			switch kind {
 			case "rejected":
 				require.Len(t, answers, 1)
@@ -190,4 +190,44 @@ func TestReportMissingFingerprints(t *testing.T) {
 
 	f.exec(`UPDATE certificates SET not_after=now()+interval '90 days'`)
 	assert.Zero(t, devices(groups[0].Key), "a replaced certificate must not appear in the old row")
+}
+
+func TestReportRedirects(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.45"
+	id := f.host(ip)
+	for _, port := range []int{80, 81, 82, 83, 84, 85, 443} {
+		f.grabProduct(id, ip, time.Now().Add(-time.Hour), PortBanner{Port: port, Service: strPtr("http"),
+			HTTPResponseHeaders: JSONB(`{"Server":"nginx/1.26.3",
+ "Location":"https://user:pass@site.example/path?token=hidden"}`)})
+	}
+	f.exec(`UPDATE port_banners SET
+ http_status_code=CASE WHEN port=80 THEN 301 WHEN port IN (82,443) THEN 200 ELSE 302 END,
+ http_redirect=CASE WHEN port IN (82,83,84) THEN 'https://other.example/?secret=1' WHEN port=85 THEN '/login' END`)
+	f.exec(`UPDATE port_banners SET origin.period=(origin).period+1 WHERE port=83`)
+	f.exec(`UPDATE port_banners SET origin.observed_at=now()-interval '40 days' WHERE port=84`)
+	v, err := NewIdentityRepository(f.db).BeginInventory(f.ctx)
+	require.NoError(t, err)
+	defer v.Close()
+	ctx := v.Context(f.ctx)
+	repo := NewServiceInventoryRepository(f.db)
+	groups, _, err := repo.ListReport(ctx, ReportFilters{Kind: ReportWeb, Search: "site.example/path"}, 0, 25)
+	require.NoError(t, err)
+	require.Len(t, groups, 1)
+	devices, _, err := repo.ListReportDevices(ctx, ReportWeb, groups[0].Key, 0, 25)
+	require.NoError(t, err)
+	require.Len(t, devices, 1)
+	endpoints := devices[0].Endpoints
+	// A followed redirect (82) and one within the server (85) stay normal ports.
+	require.Len(t, endpoints, 5)
+	for i, port := range []int{82, 85, 443} {
+		assert.Equal(t, port, endpoints[i].Port)
+		assert.Empty(t, endpoints[i].Redirect)
+		assert.Equal(t, "nginx/1.26.3", endpoints[i].Announcement)
+	}
+	for i, port := range []int{80, 81} {
+		assert.Equal(t, port, endpoints[3+i].Port)
+		assert.Equal(t, "https://site.example/path", endpoints[3+i].Redirect)
+		assert.Empty(t, endpoints[3+i].Announcement)
+	}
 }

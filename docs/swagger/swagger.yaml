@@ -916,7 +916,11 @@ definitions:
         type: integer
       protocol:
         type: string
+      redirect:
+        type: string
       title:
+        type: string
+      version:
         type: string
     required:
     - address
@@ -924,7 +928,9 @@ definitions:
     - host_id
     - port
     - protocol
+    - redirect
     - title
+    - version
     type: object
   db.ReportGroup:
     properties:
@@ -938,14 +944,16 @@ definitions:
         type: string
       name:
         type: string
-      version:
-        type: string
+      versions:
+        items:
+          type: string
+        type: array
     required:
     - host_count
     - issuer
     - key
     - name
-    - version
+    - versions
     type: object
   db.ResolveMACConflictResult:
     properties:
