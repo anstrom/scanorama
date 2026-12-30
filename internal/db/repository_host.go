@@ -676,6 +676,7 @@ func (r *HostRepository) GetByIP(ctx context.Context, ip IPAddr) (*Host, error) 
 
 // HostFilters represents filters for listing hosts.
 type HostFilters struct {
+	AddressesOnly bool // scan targets and exclusions are never grouped
 	// Apply batch exclusions before pagination so skipped hosts don't consume the query limit.
 	ScheduledScan bool
 	FillGaps      bool // also include hosts due for OS detection or without a certain device type
@@ -898,8 +899,9 @@ func hostPageSort(sortBy string) (column, join string) {
 
 // listHostPageSQL applies pagination to the IDs and the sort key before loading
 // the host rows. The final sort preserves the page order through the joins.
-func listHostPageSQL(where, sortBy, sortOrder, since, until, limit, offset, family string) string {
+func listHostPageSQL(where, sortBy, sortOrder, since, until, limit, offset, family string, devices deviceSQL) string {
 	column, join := hostPageSort(sortBy)
+	column = devices.sort(column)
 	if sortBy == filterFieldOSFamily {
 		column = family
 	}
@@ -911,8 +913,12 @@ func listHostPageSQL(where, sortBy, sortOrder, since, until, limit, offset, fami
 	case filterFieldScanCount:
 		scanCount = "page.sort_value"
 	}
-	return `WITH host_page AS MATERIALIZED (
-		SELECT h.id, ` + column + ` AS sort_value FROM hosts h` + join + " " + where + order +
+	page := "SELECT h.id, " + column + " AS sort_value FROM hosts h" + join + " " + where
+	if devices != "" && where == devices.representatives() {
+		page = "SELECT h.id, MAX(h.last_seen) AS sort_value FROM (SELECT " + devices.id("h.id") +
+			" AS id,h.last_seen FROM hosts h) h GROUP BY h.id"
+	}
+	return "WITH host_page AS MATERIALIZED (" + page + order +
 		" LIMIT " + limit + " OFFSET " + offset + `
 	)` + listHostsSelect(since, until, openPorts, scanCount) + `
 	FROM host_page page JOIN hosts h ON h.id = page.id
@@ -934,6 +940,11 @@ func (r *HostRepository) ListHosts(
 	}
 
 	window, params := r.db.evidenceWindow(InventoryTime(ctx)), &sqlArgs{values: args}
+	devices, whereClause, err := r.db.listDevices(ctx, params, whereClause, filters)
+	if err != nil {
+		return nil, 0, err
+	}
+	args = params.values
 	var systems osProjection
 	family := filterColOSFamily
 	filterOS := needsOS(whereClause)
@@ -950,14 +961,18 @@ func (r *HostRepository) ListHosts(
 			args = params.values
 		}
 	}
-	total, err := r.getHostCount(ctx, whereClause, args)
+	total, err := r.getHostCount(ctx, whereClause, args, devices)
 	if err != nil {
 		return nil, 0, err
 	}
 	fullQuery := listHostPageSQL(whereClause, filters.SortBy, filters.SortOrder,
-		params.add(window.since), params.add(window.until), params.add(limit), params.add(offset), family)
+		params.add(window.since), params.add(window.until), params.add(limit), params.add(offset), family, devices)
 
-	// Execute query.
+	return r.readHostPage(ctx, fullQuery, params, window, systems, total, filters.AddressesOnly)
+}
+
+func (r *HostRepository) readHostPage(ctx context.Context, fullQuery string, params *sqlArgs,
+	window evidenceWindow, systems osProjection, total int64, addressesOnly bool) ([]*Host, int64, error) {
 	rows, err := r.db.QueryContext(ctx, fullQuery, params.values...)
 	if err != nil {
 		return nil, 0, sanitizeDBError("execute hosts query", err)
@@ -972,6 +987,11 @@ func (r *HostRepository) ListHosts(
 	if err != nil {
 		return nil, 0, err
 	}
+	if v := r.db.inventory(ctx); v != nil && !addressesOnly {
+		if err := v.pageDevices(ctx, hosts); err != nil {
+			return nil, 0, err
+		}
+	}
 	if err := r.db.projectPage(ctx, hosts, window, systems); err != nil {
 		return nil, 0, err
 	}
@@ -979,6 +999,9 @@ func (r *HostRepository) ListHosts(
 		return nil, 0, err
 	}
 
+	if v := r.db.inventory(ctx); v != nil && !addressesOnly {
+		v.devices.apply(hosts)
+	}
 	return hosts, total, nil
 }
 
@@ -1873,18 +1896,32 @@ func hostEqualityConditions(filters *HostFilters) []filterCondition {
 
 // buildHostFilters creates WHERE clause and args for host filtering.
 func buildHostFilters(filters *HostFilters) (whereClause string, args []interface{}) {
-	whereClause, args = buildWhereClause(hostEqualityConditions(filters))
+	return filterScope(false).build(filters)
+}
+
+func (devices filterScope) build(filters *HostFilters) (whereClause string, args []any) {
+	for _, condition := range hostEqualityConditions(filters) {
+		part, value := devices.equality(condition, len(args)+1)
+		args = append(args, value)
+		whereClause = appendWhere(whereClause, part)
+	}
 	expr := filters.Expr
 
 	if filters.Network != "" {
 		args = append(args, filters.Network)
-		whereClause = appendWhere(whereClause, fmt.Sprintf("h.ip_address <<= $%d", len(args)))
-		network := fmt.Sprintf("SELECT id FROM hosts WHERE ip_address <<= $%d", len(args))
-		expr = expr.edited(func(c *FilterExpr) { c.among = network })
+		whereClause = appendWhere(whereClause, devices.member(fmt.Sprintf("h.ip_address <<= $%d", len(args))))
+		if !devices {
+			network := fmt.Sprintf("SELECT id FROM hosts WHERE ip_address <<= $%d", len(args))
+			expr = expr.edited(func(c *FilterExpr) { c.among = network })
+		}
 	}
 	if len(filters.ExcludeIDs) > 0 {
 		args = append(args, pq.Array(filters.ExcludeIDs))
-		whereClause = appendWhere(whereClause, fmt.Sprintf("h.id <> ALL($%d::uuid[])", len(args)))
+		exclude := fmt.Sprintf("h.id <> ALL($%d::uuid[])", len(args))
+		if devices {
+			exclude = "NOT (" + devices.member(fmt.Sprintf("h.id = ANY($%d::uuid[])", len(args))) + ")"
+		}
+		whereClause = appendWhere(whereClause, exclude)
 	}
 
 	// Search is an ILIKE across the address and every name the host can be
@@ -1893,13 +1930,13 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 	// standard conditions have been built.
 	if filters.Search != "" {
 		args = append(args, containsPattern(filters.Search))
-		whereClause = appendWhere(whereClause, hostSearchCondition(len(args)))
+		whereClause = appendWhere(whereClause, devices.member(hostSearchCondition(len(args))))
 	}
 
 	if filters.Vendor != "" {
 		paramIdx := len(args) + 1
 		pattern := containsPattern(filters.Vendor)
-		whereClause = appendWhere(whereClause, fmt.Sprintf("h.vendor ILIKE $%d", paramIdx))
+		whereClause = appendWhere(whereClause, devices.member(fmt.Sprintf("h.vendor ILIKE $%d", paramIdx)))
 		args = append(args, pattern)
 	}
 
@@ -1908,7 +1945,7 @@ func buildHostFilters(filters *HostFilters) (whereClause string, args []interfac
 	// Apply structured filter expression if present.
 	if expr != nil {
 		startIdx := len(args) + 1
-		exprSQL, exprArgs, err := TranslateFilterExpr(expr, startIdx)
+		exprSQL, exprArgs, err := devices.translate(expr, startIdx)
 		if err == nil && exprSQL != "" {
 			if whereClause == "" {
 				whereClause = "WHERE (" + exprSQL + ")"
@@ -1965,15 +2002,35 @@ func hostNameSearchCondition(n int) string {
 
 // getHostCount counts matching host rows. The filters that read other tables
 // do so in subqueries, so every matching host contributes exactly one row.
-func (r *HostRepository) getHostCount(ctx context.Context, whereClause string, args []interface{}) (int64, error) {
-	// The WHERE clause holds only allowlisted columns and placeholders.
+func (r *HostRepository) getHostCount(
+	ctx context.Context, whereClause string, args []any, devices deviceSQL,
+) (int64, error) {
+	// The default page binds only nonrepresentatives. All devices match,
+	// so we can count the additional addresses directly from membership.
+	var total, additional int64
+	columns := []any{&total}
+	extra := ""
+	all := devices != "" && whereClause == devices.representatives()
+	if devices != "" && !all {
+		columns = append(columns, &additional)
+		extra = ", COALESCE(SUM(" + devices.field("h.id", "Size", "int", "1") + "-1),0)"
+	}
+	// Both aggregates use the same allowlisted conditions and bound values.
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	countQuery := "SELECT COUNT(*) FROM hosts h " + whereClause
-
-	var total int64
-	err := r.db.QueryRowContext(ctx, countQuery, args...).Scan(&total)
+	countQuery := "SELECT COUNT(*)" + extra + " FROM hosts h " + whereClause
+	err := r.db.QueryRowContext(ctx, countQuery, args...).Scan(columns...)
 	if err != nil {
 		return 0, sanitizeDBError("get host count", err)
+	}
+	if v := r.db.inventory(ctx); v != nil {
+		if all {
+			for id, members := range v.groups {
+				if id != members[0] {
+					additional++
+				}
+			}
+		}
+		v.extraAddresses = additional
 	}
 	return total, nil
 }
@@ -2250,7 +2307,7 @@ func (r *HostRepository) GetHostNetworks(ctx context.Context, hostID uuid.UUID) 
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate network rows: %w", err)
 	}
-	return networks, nil
+	return networks, r.db.networkCounts(ctx, networks)
 }
 
 // Embedded hosts and shared addresses have four applicable facts, each

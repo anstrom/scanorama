@@ -32,19 +32,23 @@ func (db *DB) operatingSystems(ctx context.Context, window evidenceWindow, selec
 // Inventory filters and counts need applicability even for hosts with no
 // OS observations. Unfiltered pages still resolve just their own detections.
 func (db *DB) inventorySystems(ctx context.Context, window evidenceWindow, selected []uuid.UUID) (osProjection, error) {
-	if v := db.inventory(ctx); v != nil {
-		if selected == nil {
-			if err := v.all(ctx); err != nil {
-				return nil, err
-			}
-			return v.systems, nil
-		}
-		if err := v.resolve(ctx, selected); err != nil {
+	v := db.inventory(ctx)
+	if v == nil {
+		return db.loadSystems(ctx, window, selected, selected == nil)
+	}
+	if selected == nil {
+		if err := v.all(ctx); err != nil {
 			return nil, err
 		}
-		return v.projection(selected), nil
+		return v.systems, nil
 	}
-	return db.loadSystems(ctx, window, selected, selected == nil)
+	if len(v.groups) > 0 {
+		selected = v.groups.expand(selected)
+	}
+	if err := v.resolve(ctx, selected); err != nil {
+		return nil, err
+	}
+	return v.projection(selected), nil
 }
 
 // Neither an imported report nor a standalone SMB observation needs a

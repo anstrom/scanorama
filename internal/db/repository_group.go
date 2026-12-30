@@ -75,6 +75,17 @@ func (r *GroupRepository) CreateGroup(ctx context.Context, input CreateGroupInpu
 	return r.GetGroup(ctx, id)
 }
 
+func (r *GroupRepository) groupCounts(
+	ctx context.Context, query string, args ...any,
+) (statement string, values []any, err error) {
+	params := &sqlArgs{values: args}
+	d, err := r.db.memberIDs(ctx, params)
+	if d != "" {
+		query = strings.Replace(query, "COUNT(hgm.host_id)", "COUNT(DISTINCT "+d.id("hgm.host_id")+")", 1)
+	}
+	return query, params.values, err
+}
+
 // GetGroup retrieves a host group by ID, including its member count.
 func (r *GroupRepository) GetGroup(ctx context.Context, id uuid.UUID) (*HostGroup, error) {
 	const query = `
@@ -94,7 +105,11 @@ func (r *GroupRepository) GetGroup(ctx context.Context, id uuid.UUID) (*HostGrou
 	`
 	g := &HostGroup{}
 	var filterRuleJSON string
-	err := r.db.QueryRowContext(ctx, query, id).Scan(
+	sqlText, args, err := r.groupCounts(ctx, query, id)
+	if err != nil {
+		return nil, err
+	}
+	err = r.db.QueryRowContext(ctx, sqlText, args...).Scan(
 		&g.ID, &g.Name, &g.Description, &filterRuleJSON, &g.Color, &g.MemberCount, &g.CreatedAt, &g.UpdatedAt,
 	)
 	if err != nil {
@@ -126,7 +141,11 @@ func (r *GroupRepository) ListGroups(ctx context.Context) ([]*HostGroup, error) 
 		GROUP BY hg.id, hg.name, hg.description, hg.filter_rule, hg.color, hg.created_at, hg.updated_at
 		ORDER BY hg.name
 	`
-	rows, err := r.db.QueryContext(ctx, query)
+	sqlText, args, err := r.groupCounts(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.db.QueryContext(ctx, sqlText, args...)
 	if err != nil {
 		return nil, sanitizeDBError("list groups", err)
 	}
@@ -330,6 +349,20 @@ func (r *GroupRepository) requireGroup(ctx context.Context, groupID uuid.UUID) e
 func (r *GroupRepository) GetGroupMembers(
 	ctx context.Context, groupID uuid.UUID, offset, limit int, search string,
 ) ([]*Host, int64, error) {
+	if v := r.db.inventory(ctx); v != nil {
+		groups, err := v.membership(ctx)
+		if err != nil {
+			return nil, 0, err
+		}
+		if len(groups) > 0 {
+			if err := r.requireGroup(ctx, groupID); err != nil {
+				return nil, 0, err
+			}
+			filters := &HostFilters{Search: search, SortBy: "ip_address", SortOrder: "asc",
+				Expr: &FilterExpr{Field: filterFieldGroup, Cmp: filterCmpIs, Value: groupID.String()}}
+			return NewHostRepository(r.db).ListHosts(ctx, filters, offset, limit)
+		}
+	}
 	pattern := ""
 	if search != "" {
 		pattern = containsPattern(search)

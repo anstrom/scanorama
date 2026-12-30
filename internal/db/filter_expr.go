@@ -5,6 +5,7 @@ package db
 import (
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -36,9 +37,13 @@ type FilterExpr struct {
 
 // filterFieldSQL maps FilterExpr field names to their SQL column expressions.
 var filterFieldSQL = map[string]string{
+	sortColIPAddress:          "host(h.ip_address)",
 	filterFieldStatus:         filterColStatus,
 	filterFieldOSFamily:       filterColOSFamily,
 	filterFieldVendor:         filterColVendor,
+	"notes":                   "h.notes",
+	filterFieldMAC:            "h.mac_address::text",
+	colService:                colService,
 	filterFieldHostname:       filterColHostname,
 	filterFieldResponseTimeMS: filterColResponseTimeMS,
 	filterFieldFirstSeen:      filterColFirstSeen,
@@ -49,9 +54,11 @@ var filterFieldSQL = map[string]string{
 
 // filterTextFields are simple-column fields that support the "contains" (ILIKE) operator.
 var filterTextFields = map[string]bool{
+	sortColIPAddress:    true,
 	filterFieldStatus:   true,
 	filterFieldOSFamily: true,
 	filterFieldVendor:   true,
+	"notes":             true, filterFieldMAC: true, colService: true,
 	filterFieldHostname: true,
 }
 
@@ -114,6 +121,8 @@ const (
 const OSFamilyUnknown = "Unknown"
 
 const (
+	filterFieldNetwork = "network"
+	filterFieldMAC     = "mac_address"
 	filterFieldTags    = "tags"
 	filterFieldGroup   = "group"
 	filterFieldMissing = "missing"
@@ -194,10 +203,18 @@ var filterAggregateFields = map[string]bool{
 // filterOwnValidators are the fields that check their operator and value
 // themselves.
 var filterOwnValidators = map[string]func(*FilterExpr) error{
+	filterFieldNetwork:     validateNetworkExpr,
 	filterFieldMissing:     validateMissingExpr,
 	filterFieldPortScanAge: validatePortScanAgeExpr,
 	filterFieldSmartGap:    validateSmartGapExpr,
 	filterFieldHostID:      validateHostIDExpr,
+}
+
+func validateNetworkExpr(expr *FilterExpr) error {
+	if _, err := netip.ParsePrefix(expr.Value); err != nil {
+		return fmt.Errorf("invalid network: %w", err)
+	}
+	return validateIsOrIsNot(expr)
 }
 
 // validateLeafExpr validates a leaf (field/cmp/value) node.
@@ -305,23 +322,70 @@ func TranslateFilterExpr(
 	expr *FilterExpr,
 	startIdx int,
 ) (sqlFrag string, args []interface{}, err error) {
-	if expr.Op != "" {
-		return translateGroupExpr(expr, startIdx)
-	}
-	return translateLeafExpr(expr, startIdx)
+	return filterScope(false).translate(expr, startIdx)
 }
 
-// translateGroupExpr handles AND / OR group nodes.
-func translateGroupExpr(
-	expr *FilterExpr,
-	startIdx int,
-) (sqlFrag string, args []interface{}, err error) {
+// A device matches a leaf when any address has the value. Negate the
+// resulting set of devices before combining leaves, so distinct members
+// can satisfy different conditions of the same AND.
+type filterScope bool
+
+func (devices filterScope) member(condition string) string {
+	if !devices {
+		return condition
+	}
+	return "h.id IN (SELECT h.device_id FROM hosts h WHERE " + condition + ")"
+}
+
+// A negative flag excludes every device with even one matching address.
+// Keep the ordinary address query and its original argument for scan jobs.
+func (devices filterScope) equality(c filterCondition, n int) (sql string, arg any) {
+	part := fmt.Sprintf("%s = $%d", c.column, n)
+	switch c.column {
+	case filterColStatus, filterColDeviceType, filterColOSFamily, filterColOSFamilyOrUnknown:
+		return part, c.value
+	}
+	if flag, ok := c.value.(bool); bool(devices) && ok && !flag {
+		return "NOT (" + devices.member(part) + ")", true
+	}
+	return devices.member(part), c.value
+}
+
+func (devices filterScope) leaf(expr *FilterExpr, startIdx int) (sqlFrag string, values []any, err error) {
+	// Unresolved conditions match nothing, even when negated.
+	if !bool(devices) || (expr.isMissingName() && expr.nameless == nil) ||
+		(expr.Field == filterFieldSmartGap && expr.gapIDs == nil) {
+		return translateLeafExpr(expr, startIdx)
+	}
+	positive := *expr
+	negative := expr.Cmp == filterCmpIsNot
+	if negative {
+		positive.Cmp = filterCmpIs
+		if expr.Field == filterFieldTags {
+			positive.Cmp = filterCmpContains
+		}
+	}
+	part, args, err := translateLeafExpr(&positive, startIdx)
+	if err != nil {
+		return "", nil, err
+	}
+	part = devices.member(part)
+	if negative {
+		part = "NOT (" + part + ")"
+	}
+	return part, args, nil
+}
+
+func (devices filterScope) translate(expr *FilterExpr, startIdx int) (sqlFrag string, values []any, err error) {
+	if expr.Op == "" {
+		return devices.leaf(expr, startIdx)
+	}
 	var parts []string
 	var allArgs []interface{}
 	idx := startIdx
 
 	for i := range expr.Conditions {
-		part, a, e := TranslateFilterExpr(&expr.Conditions[i], idx)
+		part, a, e := devices.translate(&expr.Conditions[i], idx)
 		if e != nil {
 			return "", nil, e
 		}
@@ -340,12 +404,20 @@ func translateLeafExpr(
 	startIdx int,
 ) (sqlFrag string, args []interface{}, err error) {
 	switch expr.Field {
+	case filterFieldNetwork:
+		condition := fmt.Sprintf("h.ip_address <<= $%d::inet", startIdx)
+		if expr.Cmp == filterCmpIsNot {
+			condition = "NOT (" + condition + ")"
+		}
+		return condition, []any{expr.Value}, nil
 	case filterFieldOpenPort:
 		return translateOpenPortExpr(expr, startIdx)
 	case filterFieldScanCount:
 		return translateScanCountExpr(expr, startIdx)
 	case filterFieldTags:
 		return translateTagsExpr(expr, startIdx)
+	case colService:
+		return translateServiceExpr(expr, startIdx)
 	case filterFieldGroup:
 		return translateGroupMembershipExpr(expr, startIdx)
 	case filterFieldMissing:
@@ -399,6 +471,21 @@ func translateGroupMembershipExpr(
 			"(EXISTS (SELECT 1 FROM host_groups hg_f WHERE hg_f.id = $%d::uuid) AND NOT %s)", startIdx, subquery)
 	}
 	return subquery, []interface{}{expr.Value}, nil
+}
+
+// Match the same current, attributable service as the address list.
+func translateServiceExpr(expr *FilterExpr, n int) (condition string, args []any, err error) {
+	op, val := "=", expr.Value
+	if expr.Cmp == filterCmpContains {
+		op, val = "ILIKE", containsPattern(val)
+	}
+	condition = `EXISTS (SELECT 1 FROM ` + hostPortsSQL("service_name") + ` p
+ WHERE p.host_id=h.id AND p.state='open' AND COALESCE(kubernetes_service(h.kubernetes_role,p.protocol,p.port),
+ CASE WHEN p.identifies THEN p.service_name END) ` + op + " $" + strconv.Itoa(n) + ")"
+	if expr.Cmp == filterCmpIsNot {
+		condition = "NOT " + condition
+	}
+	return condition, []any{val}, nil
 }
 
 // translateOpenPortExpr handles the open_port aggregate field via a correlated EXISTS subquery.

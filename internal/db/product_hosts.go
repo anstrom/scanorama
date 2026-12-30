@@ -31,11 +31,18 @@ func (r *HostRepository) hostsForProduct(ctx context.Context, filter string) ([]
 	if strings.HasPrefix(filter, "~") {
 		for id, hosts := range products {
 			if identity.LocalProductFilter(id) == filter {
-				return hosts, nil
+				return r.productAddresses(ctx, hosts), nil
 			}
 		}
 	}
-	return products[filter], nil
+	return r.productAddresses(ctx, products[filter]), nil
+}
+
+func (r *HostRepository) productAddresses(ctx context.Context, ids []uuid.UUID) []uuid.UUID {
+	if v := r.db.inventory(ctx); v != nil && len(v.groups) > 0 {
+		return v.groups.expand(ids)
+	}
+	return ids
 }
 
 // The unfiltered host list includes gone hosts. Resolve all IDs together,
@@ -57,9 +64,28 @@ func (r *HostRepository) productHosts(ctx context.Context) (map[string][]uuid.UU
 		return nil, fmt.Errorf("identify hosts for products: %w", err)
 	}
 	v.products = make(map[string][]uuid.UUID)
+	if len(v.hosts) == 0 {
+		return v.products, nil
+	}
+	groups, err := v.membership(ctx)
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[uuid.UUID]map[string]bool)
 	for id, host := range v.hosts {
 		for _, product := range host.Products {
-			v.products[product] = append(v.products[product], id)
+			key := id
+			if members := groups[id]; members != nil {
+				key = members[0]
+				if seen[key] == nil {
+					seen[key] = make(map[string]bool)
+				}
+				if seen[key][product] {
+					continue
+				}
+				seen[key][product] = true
+			}
+			v.products[product] = append(v.products[product], key)
 		}
 	}
 	return v.products, nil

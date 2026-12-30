@@ -443,6 +443,10 @@ func (r *ServiceInventoryRepository) ListServices(
 	ctx context.Context, filters *ServiceListFilters, offset, limit int,
 ) ([]ServiceGroup, int64, error) {
 	cte, args := serviceGroupQuery(filters.ServiceScope, r.db.evidenceWindow(InventoryTime(ctx)))
+	cte, err := r.db.distinctDevices(ctx, cte, args)
+	if err != nil {
+		return nil, 0, err
+	}
 	where := serviceListWhere(filters, args)
 
 	// The query text is assembled from fixed fragments, $N placeholders and
@@ -627,8 +631,12 @@ func (r *ServiceInventoryRepository) GetServiceSummary(
 			COUNT(*) FILTER (WHERE is_version_spread)
 		FROM flagged ` + serviceListWhere(&filters, args)
 
+	totalsQ, err := r.db.distinctDevices(ctx, totalsQ, args)
+	if err != nil {
+		return nil, err
+	}
 	s := &ServiceSummary{}
-	err := r.db.QueryRowContext(ctx, totalsQ, args.values...).Scan(
+	err = r.db.QueryRowContext(ctx, totalsQ, args.values...).Scan(
 		&s.OpenPorts, &s.Hosts, &s.Services, &s.Products,
 		&s.Attention.Cleartext, &s.Attention.Database, &s.Attention.SingleHost,
 		&s.Attention.New, &s.Attention.VersionSpread,
@@ -658,6 +666,10 @@ func (r *ServiceInventoryRepository) versionSpread(
 		WHERE product <> '' AND version <> ''
 		GROUP BY GROUPING SETS ((service, product, version), (service, product))
 		ORDER BY service ASC, product ASC, version ASC NULLS FIRST`
+	query, err := r.db.distinctDevices(ctx, query, args)
+	if err != nil {
+		return nil, err
+	}
 
 	rows, err := r.db.QueryContext(ctx, query, args.values...)
 	if err != nil {

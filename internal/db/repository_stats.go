@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -50,12 +51,41 @@ func NewStatsRepository(db *DB) *StatsRepository {
 	return &StatsRepository{db: db}
 }
 
+// The same representative and summary fields as the list. Port counts
+// retain individual endpoints until COUNT(DISTINCT device).
+func (db *DB) statsSource(ctx context.Context, params *sqlArgs) (string, error) {
+	d, where, err := db.deviceSelection(ctx, params, "")
+	if err != nil || d == "" {
+		return "hosts", err
+	}
+	return "(SELECT h.id," + d.sort(filterColStatus) + " AS status," + d.sort(filterColDeviceType) +
+		" AS device_type," + d.sort(filterColLastSeen) + " AS last_seen," + d.sort("h.knowledge_score") +
+		" AS knowledge_score FROM hosts h " + where + ")", nil
+}
+
+func (db *DB) distinctDevices(ctx context.Context, query string, params *sqlArgs) (string, error) {
+	d, err := db.memberIDs(ctx, params)
+	return strings.ReplaceAll(query, "COUNT(DISTINCT host_id)", "COUNT(DISTINCT "+d.id("host_id")+")"), err
+}
+
 // HostsByStatus returns the number of hosts in each status.
 func (r *StatsRepository) HostsByStatus(ctx context.Context) (map[string]int, error) {
 	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
 	defer cancel()
 
-	rows, err := r.db.QueryContext(ctx, `SELECT status, COUNT(*) FROM hosts GROUP BY status`)
+	params := &sqlArgs{}
+	d, err := r.db.memberIDs(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	query := "SELECT status, COUNT(*) FROM hosts h GROUP BY status"
+	if d != "" {
+		query = `SELECT states[priority],COUNT(*) FROM (
+ SELECT ARRAY['gone','unknown','down','up'] AS states,
+ max(array_position(ARRAY['gone','unknown','down','up'],h.status::text)) AS priority
+ FROM hosts h GROUP BY ` + d.id("h.id") + `) devices GROUP BY states[priority]`
+	}
+	rows, err := r.db.QueryContext(ctx, query, params.values...)
 	if err != nil {
 		return nil, fmt.Errorf("count hosts by status: %w", err)
 	}
@@ -83,13 +113,17 @@ func (r *StatsRepository) HostsByOSFamily(ctx context.Context) ([]OSFamilyCount,
 	defer cancel()
 
 	params := &sqlArgs{}
+	from, err := r.db.statsSource(ctx, params)
+	if err != nil {
+		return nil, err
+	}
 	column, err := r.db.bindOSFamily(ctx, filterColOSFamilyOrUnknown, params)
 	if err != nil {
 		return nil, err
 	}
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT `+column+` AS family, COUNT(*) AS cnt FROM hosts h
+		`SELECT `+column+` AS family, COUNT(*) AS cnt FROM `+from+` h
 		GROUP BY 1 HAVING `+column+` IS NOT NULL ORDER BY cnt DESC, family`, params.values...)
 	if err != nil {
 		return nil, fmt.Errorf("count hosts by OS family: %w", err)
@@ -116,9 +150,14 @@ func (r *StatsRepository) HostsByDeviceType(ctx context.Context) ([]DeviceTypeCo
 	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
 	defer cancel()
 
+	params := &sqlArgs{}
+	from, err := r.db.statsSource(ctx, params)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT COALESCE(device_type, 'unknown') AS device_type, COUNT(*) AS cnt FROM hosts
-		GROUP BY 1 ORDER BY cnt DESC, device_type`)
+		`SELECT COALESCE(device_type, 'unknown') AS device_type, COUNT(*) AS cnt FROM `+from+` h
+ GROUP BY 1 ORDER BY cnt DESC, device_type`, params.values...)
 	if err != nil {
 		return nil, fmt.Errorf("count hosts by device type: %w", err)
 	}
@@ -147,9 +186,13 @@ func (r *StatsRepository) TopOpenPorts(ctx context.Context) ([]PortCount, error)
 
 	// currentPortScans is fixed text; the query takes no input.
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	rows, err := r.db.QueryContext(ctx,
-		`SELECT port, COUNT(DISTINCT host_id) AS cnt FROM `+currentPortScans+` cps
-		WHERE state = 'open' GROUP BY port ORDER BY cnt DESC, port LIMIT 5`)
+	params := &sqlArgs{}
+	query, err := r.db.distinctDevices(ctx, `SELECT port, COUNT(DISTINCT host_id) AS cnt FROM `+currentPortScans+` cps
+		WHERE state = 'open' GROUP BY port ORDER BY cnt DESC, port LIMIT 5`, params)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.db.QueryContext(ctx, query, params.values...)
 	if err != nil {
 		return nil, fmt.Errorf("count open ports: %w", err)
 	}
@@ -173,7 +216,12 @@ func (r *StatsRepository) TopOpenPorts(ctx context.Context) ([]PortCount, error)
 func (r *StatsRepository) MACConflictCounts(ctx context.Context) (reports, hosts int, err error) {
 	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
 	defer cancel()
-	row := r.db.QueryRowContext(ctx, "SELECT COUNT(*), COUNT(DISTINCT host_id) FROM host_mac_conflicts")
+	params := &sqlArgs{}
+	query, err := r.db.distinctDevices(ctx, "SELECT COUNT(*), COUNT(DISTINCT host_id) FROM host_mac_conflicts", params)
+	if err != nil {
+		return 0, 0, err
+	}
+	row := r.db.QueryRowContext(ctx, query, params.values...)
 	if err := row.Scan(&reports, &hosts); err != nil {
 		return 0, 0, fmt.Errorf("count pending MAC conflicts: %w", err)
 	}
@@ -187,9 +235,14 @@ func (r *StatsRepository) StaleHostCount(ctx context.Context) (int, error) {
 	defer cancel()
 
 	var count int
+	params := &sqlArgs{}
+	from, err := r.db.statsSource(ctx, params)
+	if err != nil {
+		return 0, err
+	}
 	row := r.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM hosts
-		WHERE last_seen < NOW() - INTERVAL '7 days' AND status != 'gone'`)
+		`SELECT COUNT(*) FROM `+from+` h
+		WHERE last_seen < NOW() - INTERVAL '7 days' AND status != 'gone'`, params.values...)
 	if err := row.Scan(&count); err != nil {
 		return 0, fmt.Errorf("count stale hosts: %w", err)
 	}
@@ -223,6 +276,11 @@ func (r *StatsRepository) KnowledgeScoreStats(ctx context.Context) (KnowledgeSco
 
 	var avg sql.NullFloat64
 	var stats KnowledgeScoreStats
+	params := &sqlArgs{}
+	from, err := r.db.statsSource(ctx, params)
+	if err != nil {
+		return stats, err
+	}
 	row := r.db.QueryRowContext(ctx, `
 		SELECT
 			AVG(knowledge_score),
@@ -230,8 +288,8 @@ func (r *StatsRepository) KnowledgeScoreStats(ctx context.Context) (KnowledgeSco
 			COUNT(*) FILTER (WHERE knowledge_score >= 25 AND knowledge_score < 50),
 			COUNT(*) FILTER (WHERE knowledge_score >= 50 AND knowledge_score < 75),
 			COUNT(*) FILTER (WHERE knowledge_score >= 75)
-		FROM hosts
-	`)
+		FROM `+from+` h
+	`, params.values...)
 	if err := row.Scan(&avg, &stats.Band0to25, &stats.Band25to50, &stats.Band50to75, &stats.Band75to100); err != nil {
 		return KnowledgeScoreStats{}, fmt.Errorf("knowledge score stats: %w", err)
 	}

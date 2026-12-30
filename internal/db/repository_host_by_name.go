@@ -61,6 +61,9 @@ func scanHostIdentities(rows *sql.Rows) ([]*Host, error) {
 // no particular order and with only what ListHostIdentities sets. It takes the
 // same number of queries for any number of hosts.
 func (r *HostRepository) ListHostNames(ctx context.Context, filters *HostFilters) ([]*Host, error) {
+	if _, err := r.db.devicesFor(ctx); err != nil {
+		return nil, err
+	}
 	where, args, none, err := r.hostListWhere(ctx, filters)
 	if err != nil {
 		return nil, err
@@ -68,12 +71,47 @@ func (r *HostRepository) ListHostNames(ctx context.Context, filters *HostFilters
 	if none {
 		return make([]*Host, 0), nil
 	}
-	return queryHostIdentities(ctx, r.db, where, args...)
+	params := &sqlArgs{values: args}
+	_, where, err = r.db.deviceSelection(ctx, params, where)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := queryHostIdentities(ctx, r.db, where, params.values...)
+	if v := r.db.inventory(ctx); v != nil {
+		if err := v.devices.loadPage(ctx, r.db, rows); err != nil {
+			return nil, err
+		}
+		v.devices.apply(rows)
+		v.extraAddresses = 0
+		for _, h := range rows {
+			if h.Device != nil {
+				v.extraAddresses += int64(len(h.Device.Members) - 1)
+			}
+		}
+	}
+	return rows, err
 }
 
 // ListHostsByID returns the hosts with the given IDs as ListHosts does, in the
 // order of ids. IDs without a host are left out.
 func (r *HostRepository) ListHostsByID(ctx context.Context, ids []uuid.UUID) ([]*Host, error) {
+	hosts, err := r.listAddressRows(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.db.projectPage(ctx, hosts, r.db.evidenceWindow(InventoryTime(ctx)), nil); err != nil {
+		return nil, err
+	}
+	if v := r.db.inventory(ctx); v != nil {
+		if err := v.devices.loadPage(ctx, r.db, hosts); err != nil {
+			return nil, err
+		}
+		v.devices.apply(hosts)
+	}
+	return hosts, nil
+}
+
+func (r *HostRepository) listAddressRows(ctx context.Context, ids []uuid.UUID) ([]*Host, error) {
 	ordered := make([]*Host, 0, len(ids))
 	if len(ids) == 0 {
 		return ordered, nil
@@ -91,9 +129,7 @@ func (r *HostRepository) ListHostsByID(ctx context.Context, ids []uuid.UUID) ([]
 	if err != nil {
 		return nil, err
 	}
-	if err := r.db.projectPage(ctx, hosts, window, nil); err != nil {
-		return nil, err
-	}
+
 	if err := attachNames(ctx, r.db, hosts); err != nil {
 		return nil, err
 	}
@@ -131,10 +167,22 @@ func (r *HostRepository) hostConditions(
 	}
 	current := *filters
 	current.Expr = filters.Expr.within(r.db.evidenceWindow(InventoryTime(ctx)))
-	if err := r.db.bindGaps(ctx, current.Expr, filters.Network); err != nil {
+	var devices filterScope
+	network := filters.Network
+	if v := r.db.inventory(ctx); v != nil && !filters.AddressesOnly {
+		groups, err := v.membership(ctx)
+		if err != nil {
+			return "", nil, false, err
+		}
+		if len(groups) > 0 {
+			devices = true
+			network = ""
+		}
+	}
+	if err := r.db.bindGaps(ctx, current.Expr, network); err != nil {
 		return "", nil, false, err
 	}
-	where, args = buildHostFilters(&current)
+	where, args = devices.build(&current)
 	if filters.Product != "" {
 		ids, err := r.hostsForProduct(ctx, filters.Product)
 		if err != nil {
@@ -154,6 +202,6 @@ func (r *HostRepository) hostConditions(
 		return "", nil, false, err
 	}
 	args = append(args, pq.Array(ips))
-	where = appendWhere(where, fmt.Sprintf("h.ip_address = ANY($%d::inet[])", len(args)))
+	where = appendWhere(where, devices.member(fmt.Sprintf("h.ip_address = ANY($%d::inet[])", len(args))))
 	return where, args, len(ips) == 0, nil
 }

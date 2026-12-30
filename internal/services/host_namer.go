@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -75,5 +76,31 @@ func (n *HostNamer) SetNames(ctx context.Context, rows []NamedHost) error {
 // from other tables, as ListHosts and ListHostIdentities load it. rankOrder
 // comes from IdentityRanking.Order.
 func HostDisplayName(host *db.Host, rankOrder []string) IdentityResolution {
-	return ResolveDisplayName(HostIdentityInputs(host), rankOrder)
+	if host.Device == nil {
+		return ResolveDisplayName(HostIdentityInputs(host), rankOrder)
+	}
+	best := IdentityResolution{Name: host.IPAddress.String(), Source: SourceIP}
+	sources := rankedSources(rankOrder)
+	var chosen *db.Host
+	for _, h := range host.Device.Members {
+		name := ResolveDisplayName(HostIdentityInputs(h), rankOrder)
+		if name.Source == SourceIP {
+			continue
+		}
+		if chosen == nil || betterDeviceName(name.Source, best.Source, h, chosen, sources) {
+			best, chosen = name, h
+		}
+	}
+	return best
+}
+
+func betterDeviceName(a, b Source, h, chosen *db.Host, sources []Source) bool {
+	userA, userB := a == SourceCustom || a == SourceManual, b == SourceCustom || b == SourceManual
+	if userA != userB {
+		return userA
+	}
+	if userA {
+		return h.NameDecidedAt.After(chosen.NameDecidedAt)
+	}
+	return slices.Index(sources, a) < slices.Index(sources, b)
 }

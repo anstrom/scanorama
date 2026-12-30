@@ -26,6 +26,10 @@ type InventoryRead struct {
 	systems   osProjection
 	products  map[string][]uuid.UUID
 	gapFilter bool
+	groups    deviceGroups
+	devices   deviceIndex
+	// Extra addresses in the most recent list, before pagination.
+	extraAddresses int64
 }
 
 type inventoryKey struct{}
@@ -88,6 +92,7 @@ func (v *InventoryRead) Close() {
 	if v.hosts != nil {
 		_ = v.tx.Rollback()
 		v.hosts, v.facts, v.products, v.systems = nil, nil, nil, nil
+		v.groups, v.devices = nil, nil
 	}
 }
 
@@ -230,9 +235,19 @@ func (v *InventoryRead) all(ctx context.Context) error {
 func (v *InventoryRead) projection(ids []uuid.UUID) osProjection {
 	out := make(osProjection, len(ids))
 	for _, id := range ids {
-		if h := v.hosts[id]; h != nil {
-			out[id] = projectedOS{EstablishedOS: h.Established.OS, group: h.Identity.OS.InventoryGroup()}
+		h := v.hosts[id]
+		if h == nil {
+			continue
 		}
+		os := h.Identity.OS
+		if d := v.devices[id]; d != nil {
+			choice := v.deviceChoice(d)
+			h = d.choices[choice.OS].Result
+			os = choice.DisplayOS(d.choices)
+		}
+		facts := h.Established.OS
+		facts.Applicability = os.Applicability
+		out[id] = projectedOS{EstablishedOS: facts, group: os.InventoryGroup()}
 	}
 	return out
 }

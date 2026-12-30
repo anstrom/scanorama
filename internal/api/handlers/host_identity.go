@@ -265,7 +265,15 @@ func (h *HostHandler) resolveHosts(ctx context.Context, hosts []*db.Host) (map[u
 	for i, host := range hosts {
 		ids[i] = host.ID
 	}
-	return h.identities.Identities(ctx, ids, db.InventoryTime(ctx))
+	found, err := h.identities.Identities(ctx, ids, db.InventoryTime(ctx))
+	if err == nil {
+		for _, host := range hosts {
+			if view, ok := found[host.ID]; ok {
+				found[host.ID] = db.InventoryFrom(ctx).DeviceIdentity(host, view)
+			}
+		}
+	}
+	return found, err
 }
 
 // Only an established family can supply context for platform hints.

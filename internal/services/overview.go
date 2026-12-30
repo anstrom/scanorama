@@ -66,6 +66,7 @@ func NewOverviewService(
 
 // AddressMap is every active network with the state of its addresses.
 type AddressMap struct {
+	DeviceCount int `json:"device_count"`
 	// NewSince is the cutoff: hosts first seen after it are new.
 	NewSince time.Time           `json:"new_since"`
 	Networks []AddressMapNetwork `json:"networks"`
@@ -156,6 +157,7 @@ func (s *OverviewService) AddressMap(ctx context.Context, newSince time.Time) (*
 		if startedAt, ok := running[n.ID]; ok {
 			g.out.DiscoveryStartedAt = &startedAt
 		}
+		g.newSince = newSince
 		grids = append(grids, g)
 	}
 	slices.SortFunc(grids, func(a, b *networkGrid) int {
@@ -163,6 +165,10 @@ func (s *OverviewService) AddressMap(ctx context.Context, newSince time.Time) (*
 	})
 
 	out := &AddressMap{NewSince: newSince, Networks: make([]AddressMapNetwork, 0, len(grids))}
+	out.DeviceCount, err = db.InventoryFrom(ctx).MapDevices(ctx, hosts)
+	if err != nil {
+		return nil, err
+	}
 	placeHosts(out, grids, hosts)
 	if err := s.nameCells(ctx, grids); err != nil {
 		return nil, err
@@ -295,9 +301,11 @@ func (t *AddressTotals) add(state string) {
 
 // networkGrid collects one network's cells.
 type networkGrid struct {
-	prefix netip.Prefix
-	out    AddressMapNetwork
-	cells  map[int]*AddressCell
+	prefix   netip.Prefix
+	out      AddressMapNetwork
+	cells    map[int]*AddressCell
+	devices  map[uuid.UUID]bool
+	newSince time.Time
 }
 
 // newNetworkGrid returns an empty grid for a network, or false when its CIDR
@@ -359,10 +367,7 @@ func (g *networkGrid) exclude(exclusions db.ExclusionList) {
 // belongs to the host that took it over: its previous holder counts, as it
 // does in the network's host list, but gets no cell of its own.
 func (g *networkGrid) place(addr netip.Addr, h *db.AddressHost, state string) {
-	g.out.HostCount++
-	if state == AddressNew {
-		g.out.NewCount++
-	}
+	g.countDevice(h, state)
 	if h.Vacated && g.out.CellPrefix == addr.BitLen() {
 		return
 	}
@@ -466,4 +471,19 @@ func (s *OverviewService) HostChanges(ctx context.Context, since time.Time, limi
 		out.Changes = append(out.Changes, change)
 	}
 	return out, nil
+}
+
+func (g *networkGrid) countDevice(h *db.AddressHost, state string) {
+	if h.DeviceID == uuid.Nil || !g.devices[h.DeviceID] {
+		g.out.HostCount++
+		if h.DeviceID == uuid.Nil && state == AddressNew || h.DeviceID != uuid.Nil && h.DeviceFirst.After(g.newSince) {
+			g.out.NewCount++
+		}
+		if h.DeviceID != uuid.Nil {
+			if g.devices == nil {
+				g.devices = make(map[uuid.UUID]bool)
+			}
+			g.devices[h.DeviceID] = true
+		}
+	}
 }

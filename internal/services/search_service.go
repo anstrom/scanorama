@@ -132,10 +132,18 @@ func (s *SearchService) searchHosts(ctx context.Context, q string, limit int) ([
 	rankOrder := s.ranking.Order(ctx)
 	results := make([]db.SearchResult, 0, len(hosts))
 	for _, h := range hosts {
+		id := h.ID
+		if h.Device != nil {
+			for _, m := range h.Device.Members {
+				if m.IPAddress.String() == q {
+					id = m.ID
+				}
+			}
+		}
 		results = append(results, db.SearchResult{
-			ID:    h.ID.String(),
+			ID:    id.String(),
 			Label: hostLabel(h, rankOrder),
-			URL:   uiLink("/hosts", "hostId", h.ID.String()),
+			URL:   uiLink("/hosts", "hostId", id.String()),
 			Type:  searchTypeHost,
 		})
 	}
@@ -145,6 +153,9 @@ func (s *SearchService) searchHosts(ctx context.Context, q string, limit int) ([
 // hostLabel returns "ip (display name)", or "ip" for a host without a name.
 func hostLabel(h *db.Host, rankOrder []string) string {
 	ip := h.IPAddress.String()
+	if h.Device != nil {
+		ip = strings.Join(h.Device.Addresses(), ", ")
+	}
 	if name := hostName(h, rankOrder); name != "" {
 		return ip + " (" + name + ")"
 	}

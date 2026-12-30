@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
@@ -130,6 +131,7 @@ func TestResolverInputHostFacts(t *testing.T) {
 		facts.DeviceType = "unknown"
 		if facts.Address == "192.0.2.7" {
 			facts.DeviceType = "virtual_machine"
+			facts.RoleConfidence = devicetype.Threshold
 		}
 		assert.Equal(t, facts, got)
 		assert.Empty(t, page.Hosts[id].Reports)

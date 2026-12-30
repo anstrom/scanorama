@@ -295,7 +295,7 @@ func (hosts resolverHosts) addEvidence(evidence map[uuid.UUID]*HostEvidence, rul
 		// Resolve the host independently of the guess under consideration.
 		// A saved inferred type may itself have come from this fingerprint.
 		host.Host.ClusterAddress = found.KubernetesRole == clusterAddress || found.KubernetesRole == serviceAddress
-		host.Host.DeviceType = found.osDeviceType(classifying)
+		host.setOSDeviceType(found, classifying)
 		if classifying {
 			host.RoleSignals = &stored.Signals
 		}
@@ -493,17 +493,22 @@ func (e *HostEvidence) prepareOSContext() {
 
 // An OS pin may be about to be cleared. It cannot determine whether
 // its replacement applies to this host.
-func (e *HostEvidence) osDeviceType(classifying bool) devicetype.Type {
+func (h *resolverHost) setOSDeviceType(e *HostEvidence, classifying bool) {
 	// Older classifications may have a confidence but no stored signals.
 	// Never let the previous result participate in its own refresh.
-	legacy := !classifying && len(e.evidence) == 0 && e.confidence.Int64 >= devicetype.Threshold
-	if devicetype.UserDecided(e.Source) || legacy {
-		return e.Type
+	if devicetype.UserDecided(e.Source) {
+		h.Host.DeviceType = e.Type
+		return
+	}
+	if !classifying && len(e.evidence) == 0 && e.confidence.Int64 >= devicetype.Threshold {
+		h.Host.DeviceType, h.Host.LegacyType = e.Type, true
+		return
 	}
 	independent := e.Signals
 	independent.OSFamily, independent.OSName, independent.OSDeviceClass = "", "", ""
 	independent.OSManual, independent.OSAccuracy = false, 0
-	return devicetype.Classify(independent).Type
+	role := devicetype.Classify(independent)
+	h.Host.DeviceType, h.Host.RoleConfidence = role.Type, role.Confidence
 }
 
 func (h *resolverHost) setFormClues(e *HostEvidence) {
