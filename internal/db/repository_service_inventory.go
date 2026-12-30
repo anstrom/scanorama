@@ -286,6 +286,7 @@ var serviceObsCTE = `
 			) AS is_new
 		FROM %s r
 		JOIN hosts ON hosts.id = r.host_id
+		LEFT JOIN address_periods held ON held.ip_address = hosts.ip_address
 		LEFT JOIN opened o ON o.host_id = r.host_id AND o.port = r.port AND o.protocol = r.protocol
 		%s
 		%s
@@ -439,6 +440,10 @@ func serviceListOrder(f *ServiceListFilters) string {
 	return fmt.Sprintf("ORDER BY %s %s NULLS LAST, service ASC, product ASC, version ASC", col, dir)
 }
 
+const serviceGroupSelectCols = `service, product, version, category, ports, host_count, port_count,
+			service_host_count, version_count, first_seen, last_seen,
+			is_cleartext, is_database, is_single_host, is_new, is_version_spread`
+
 // ListServices returns one page of service groups and the total number of
 // groups that match the filters.
 func (r *ServiceInventoryRepository) ListServices(
@@ -450,24 +455,35 @@ func (r *ServiceInventoryRepository) ListServices(
 		return nil, 0, err
 	}
 	where := serviceListWhere(filters, args)
+	order := serviceListOrder(filters)
+	limitArg, offsetArg := args.add(limit), args.add(offset)
 
 	// The query text is assembled from fixed fragments, $N placeholders and
 	// whitelisted column names only; every filter value travels in args.
-	var total int64
-	if !filters.SkipTotal {
-		countQ := cte + // nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-			" SELECT COUNT(*) FROM flagged " + where
-		if err := r.db.QueryRowContext(ctx, countQ, args.values...).Scan(&total); err != nil {
-			return nil, 0, sanitizeDBError("count services", err)
-		}
+	var listQ string
+	if filters.SkipTotal {
+		listQ = cte + `
+		SELECT ` + serviceGroupSelectCols + `
+		FROM flagged ` + where + " " + order +
+			" LIMIT " + limitArg + " OFFSET " + offsetArg
+	} else {
+		// Materialize filtered groups once so both the total count and the page
+		// read the same set in a single query. LEFT JOIN onto the 1-row count
+		// preserves the exact total even for empty results or pages past the end.
+		listQ = cte + `,
+	filtered AS MATERIALIZED (
+		SELECT ` + serviceGroupSelectCols + `
+		FROM flagged ` + where + `
+	)
+	SELECT c.total, f.service, f.product, f.version, f.category, f.ports, f.host_count, f.port_count,
+		f.service_host_count, f.version_count, f.first_seen, f.last_seen,
+		f.is_cleartext, f.is_database, f.is_single_host, f.is_new, f.is_version_spread
+	FROM (SELECT COUNT(*) AS total FROM filtered) c
+	LEFT JOIN (
+		SELECT * FROM filtered ` + order +
+			" LIMIT " + limitArg + " OFFSET " + offsetArg + `
+	) f ON true ` + order
 	}
-
-	listQ := cte + `
-		SELECT service, product, version, category, ports, host_count, port_count,
-			service_host_count, version_count, first_seen, last_seen,
-			is_cleartext, is_database, is_single_host, is_new, is_version_spread
-		FROM flagged ` + where + " " + serviceListOrder(filters) +
-		" LIMIT " + args.add(limit) + " OFFSET " + args.add(offset)
 
 	rows, err := r.db.QueryContext(ctx, listQ, args.values...)
 	if err != nil {
@@ -475,13 +491,25 @@ func (r *ServiceInventoryRepository) ListServices(
 	}
 	defer closeRows(rows)
 
+	var total int64
 	groups := make([]ServiceGroup, 0)
 	for rows.Next() {
-		g, err := scanServiceGroup(rows)
+		if filters.SkipTotal {
+			g, err := scanServiceGroup(rows)
+			if err != nil {
+				return nil, 0, err
+			}
+			groups = append(groups, g)
+			continue
+		}
+		g, rowTotal, ok, err := scanServiceGroupWithTotal(rows)
 		if err != nil {
 			return nil, 0, err
 		}
-		groups = append(groups, g)
+		total = rowTotal
+		if ok {
+			groups = append(groups, g)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, 0, fmt.Errorf("failed to iterate service rows: %w", err)
@@ -513,13 +541,60 @@ func scanServiceGroup(rows rowScanner) (ServiceGroup, error) {
 	g.Ports = sortPortLabels(ports)
 	g.FirstSeen = nullTimePtr(firstSeen)
 	g.LastSeen = nullTimePtr(lastSeen)
-	g.Signals = make([]string, 0, len(ServiceSignals))
+	g.Signals = serviceSignalsFromFlags(flags)
+	return g, nil
+}
+
+func scanServiceGroupWithTotal(rows rowScanner) (group ServiceGroup, total int64, ok bool, err error) {
+	var (
+		service, product sql.NullString
+		version, cat     sql.NullString
+		ports            pq.StringArray
+		hostCnt, portCnt sql.NullInt64
+		svcHost, verCnt  sql.NullInt64
+		firstSeen        sql.NullTime
+		lastSeen         sql.NullTime
+		rawFlags         [5]sql.NullBool
+	)
+	err = rows.Scan(
+		&total, &service, &product, &version, &cat, &ports, &hostCnt, &portCnt,
+		&svcHost, &verCnt, &firstSeen, &lastSeen,
+		&rawFlags[0], &rawFlags[1], &rawFlags[2], &rawFlags[3], &rawFlags[4],
+	)
+	if err != nil {
+		return ServiceGroup{}, 0, false, fmt.Errorf("failed to scan service row: %w", err)
+	}
+	if !service.Valid {
+		return ServiceGroup{}, total, false, nil
+	}
+	var flags [5]bool
+	for i := range rawFlags {
+		flags[i] = rawFlags[i].Bool
+	}
+	return ServiceGroup{
+		Service:          service.String,
+		Product:          product.String,
+		Version:          version.String,
+		Category:         cat.String,
+		Ports:            sortPortLabels(ports),
+		HostCount:        int(hostCnt.Int64),
+		PortCount:        int(portCnt.Int64),
+		ServiceHostCount: int(svcHost.Int64),
+		VersionCount:     int(verCnt.Int64),
+		FirstSeen:        nullTimePtr(firstSeen),
+		LastSeen:         nullTimePtr(lastSeen),
+		Signals:          serviceSignalsFromFlags(flags),
+	}, total, true, nil
+}
+
+func serviceSignalsFromFlags(flags [5]bool) []string {
+	signals := make([]string, 0, len(ServiceSignals))
 	for i, signal := range ServiceSignals {
 		if flags[i] {
-			g.Signals = append(g.Signals, signal)
+			signals = append(signals, signal)
 		}
 	}
-	return g, nil
+	return signals
 }
 
 func nullTimePtr(t sql.NullTime) *time.Time {
@@ -564,19 +639,21 @@ func (r *ServiceInventoryRepository) ListServiceHosts(
 
 	// The query text is assembled from fixed fragments, $N placeholders and
 	// whitelisted column names only; every filter value travels in args.
-	var total int64
-	countQ := cte + // nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-		" SELECT COUNT(*) FROM obs " + where
-	if err := r.db.QueryRowContext(ctx, countQ, args.values...).Scan(&total); err != nil {
-		return nil, 0, sanitizeDBError("count service hosts", err)
-	}
-
-	listQ := cte + `
-		SELECT host_id, HOST(ip_address), hostname, status, port, protocol,
+	listQ := cte + `,
+	filtered AS MATERIALIZED (
+		SELECT host_id, ip_address, hostname, status, port, protocol,
 			service, product, version, banner, first_seen, last_seen
 		FROM obs ` + where + `
+	)
+	SELECT c.total, f.host_id, HOST(f.ip_address), f.hostname, f.status, f.port, f.protocol,
+		f.service, f.product, f.version, f.banner, f.first_seen, f.last_seen
+	FROM (SELECT COUNT(*) AS total FROM filtered) c
+	LEFT JOIN (
+		SELECT * FROM filtered
 		ORDER BY ip_address ASC, port ASC, protocol ASC
-		LIMIT ` + args.add(limit) + " OFFSET " + args.add(offset)
+		LIMIT ` + args.add(limit) + " OFFSET " + args.add(offset) + `
+	) f ON true
+	ORDER BY f.ip_address ASC, f.port ASC, f.protocol ASC`
 
 	rows, err := r.db.QueryContext(ctx, listQ, args.values...)
 	if err != nil {
@@ -584,27 +661,56 @@ func (r *ServiceInventoryRepository) ListServiceHosts(
 	}
 	defer closeRows(rows)
 
+	var total int64
 	hosts := make([]ServiceHost, 0)
 	for rows.Next() {
-		var (
-			h         ServiceHost
-			firstSeen sql.NullTime
-			lastSeen  sql.NullTime
-		)
-		if err := rows.Scan(
-			&h.HostID, &h.IPAddress, &h.Hostname, &h.Status, &h.Port, &h.Protocol,
-			&h.Service, &h.Product, &h.Version, &h.Banner, &firstSeen, &lastSeen,
-		); err != nil {
-			return nil, 0, fmt.Errorf("failed to scan service host row: %w", err)
+		h, rowTotal, ok, err := scanServiceHostWithTotal(rows)
+		if err != nil {
+			return nil, 0, err
 		}
-		h.FirstSeen = nullTimePtr(firstSeen)
-		h.LastSeen = nullTimePtr(lastSeen)
-		hosts = append(hosts, h)
+		total = rowTotal
+		if ok {
+			hosts = append(hosts, h)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, 0, fmt.Errorf("failed to iterate service host rows: %w", err)
 	}
 	return hosts, total, nil
+}
+
+func scanServiceHostWithTotal(rows rowScanner) (host ServiceHost, total int64, ok bool, err error) {
+	var (
+		hostID                     uuid.NullUUID
+		ipAddr, hostname, status   sql.NullString
+		port                       sql.NullInt64
+		protocol, service, product sql.NullString
+		version, banner            sql.NullString
+		firstSeen, lastSeen        sql.NullTime
+	)
+	if err = rows.Scan(
+		&total, &hostID, &ipAddr, &hostname, &status, &port, &protocol,
+		&service, &product, &version, &banner, &firstSeen, &lastSeen,
+	); err != nil {
+		return ServiceHost{}, 0, false, fmt.Errorf("failed to scan service host row: %w", err)
+	}
+	if !hostID.Valid {
+		return ServiceHost{}, total, false, nil
+	}
+	return ServiceHost{
+		HostID:    hostID.UUID,
+		IPAddress: ipAddr.String,
+		Hostname:  hostname.String,
+		Status:    status.String,
+		Port:      int(port.Int64),
+		Protocol:  protocol.String,
+		Service:   service.String,
+		Product:   product.String,
+		Version:   version.String,
+		Banner:    banner.String,
+		FirstSeen: nullTimePtr(firstSeen),
+		LastSeen:  nullTimePtr(lastSeen),
+	}, total, true, nil
 }
 
 // GetServiceSummary returns the inventory totals, the number of service

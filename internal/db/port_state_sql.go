@@ -87,15 +87,18 @@ var hostHasOpenPortSQL = `EXISTS (
 
 // portBannersSQL joins the banners of the ports in ports, as alias. Only one whose
 // origin says that it may tell what runs there now counts (see evidenceAt.eligible).
+// Callers must join address_periods as held on held.ip_address = hosts.ip_address.
 func portBannersSQL(alias, origin, ports, since, until string) string {
+	elig := originAt(alias+"."+origin, alias+".protocol", alias+".port").
+		inPeriod("held.period").eligibleWithin(since, until)
 	return "LEFT JOIN port_banners " + alias + " ON " + alias + ".host_id = " + ports + ".host_id AND " +
-		alias + ".port = " + ports + ".port AND " + alias + ".protocol = " + ports + ".protocol AND " +
-		originAt(alias+"."+origin, alias+".protocol", alias+".port").eligibleWithin(since, until)
+		alias + ".port = " + ports + ".port AND " + alias + ".protocol = " + ports + ".protocol AND " + elig
 }
 
 // snmpAnswersSQL holds for the port of SNMP in ports while an answer of its host counts.
+// Callers must join address_periods as held on held.ip_address = hosts.ip_address.
 func snmpAnswersSQL(ports, since, until string) string {
 	return "(" + ports + ".port = 161 AND " + ports + ".protocol = 'udp' AND EXISTS (" +
 		"SELECT 1 FROM host_snmp_data snmp WHERE snmp.host_id = " + ports + ".host_id AND " +
-		originAt("snmp.origin", "'udp'", "161").eligibleWithin(since, until) + "))"
+		originAt("snmp.origin", "'udp'", "161").inPeriod("held.period").eligibleWithin(since, until) + "))"
 }

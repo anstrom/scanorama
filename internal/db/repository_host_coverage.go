@@ -132,6 +132,7 @@ func portCoverageSQL(selected, since, until string) string {
 					OR COALESCE(BTRIM(pb.service), '') <> '')) AS guessed_ports
 		FROM ` + selectedPortsSQL(selected, "service_name", "service_product") + ` cps
 		JOIN hosts ON hosts.id = cps.host_id
+		LEFT JOIN address_periods held ON held.ip_address = hosts.ip_address
 		` + portBannersSQL("pb", "origin", "cps", since, until) + `
 		WHERE cps.state = 'open'
 		GROUP BY cps.host_id`

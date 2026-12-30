@@ -180,8 +180,8 @@ func checkPagedReads(t *testing.T, ctx context.Context, database *db.DB, c *clie
 		}
 		assert.Equal(t, 1, begins, path)
 		want := 2 // count and page
-		if path == "/services/export?format=csv" {
-			want = 1 // service exports skip the count
+		if path == "/services/export?format=csv" || path == "/services?page_size=1" {
+			want = 1 // service lists count and page in one query; exports skip the count
 		}
 		assert.Equal(t, want, queries, path)
 		assert.False(t, open, path)
