@@ -346,6 +346,27 @@ scanorama schedule add-scan "frequent-scan" "0 */6 * * *" --network office --liv
 scanorama schedule remove weekly-sweep
 ```
 
+### Settings & Retention
+
+```bash
+# List runtime settings (including retention.auto_purge_days and retention.max_scan_history)
+scanorama settings get
+
+# Remove finished scan results, discovery runs, host status/timeout events, and webhook logs after 365 days
+scanorama settings update --key retention.auto_purge_days --value 365
+
+# Set both limits to 0 to keep everything.
+scanorama settings update --key retention.auto_purge_days --value 0
+scanorama settings update --key retention.max_scan_history --value 0
+```
+
+Cleanup runs at server startup and every hour. New installations default `retention.auto_purge_days`
+to `365` and `retention.max_scan_history` to `0`. Upgrades keep both saved values.
+The age limit covers scan results, discovery runs, and event logs. The per-host limit
+applies only to scan results. Zero turns off each limit independently. Hosts, names, current
+ports and services, user decisions, pending alerts, and each network's latest discovery run (with
+its diff events) are kept. See [Data retention](CONFIGURATION.md#data-retention).
+
 ### Running the Server
 
 ```bash
@@ -373,7 +394,7 @@ authentication via `X-API-Key: <key>` (or a web UI session cookie) when `api.aut
 
 | Area | Endpoints |
 |------|-----------|
-| **System** | `GET /api/v1/health`, `/liveness`, `/status`, `/version`, `/metrics`, `/admin/status`, `/admin/workers`, `/admin/logs` |
+| **System** | `GET /api/v1/health`, `/liveness`, `/status`, `/version`, `/metrics`, `/admin/status`, `/admin/workers`, `/admin/logs`, `GET/PUT /api/v1/admin/settings` |
 | **Hosts** | `GET/POST/DELETE /api/v1/hosts`, `GET/PUT/DELETE /api/v1/hosts/{id}`, `GET /api/v1/hosts/{id}/scans` |
 | **Scans** | `GET/POST /api/v1/scans`, `GET/PUT/DELETE /api/v1/scans/{id}`, `/results`, `POST /start`, `POST /stop` |
 | **Discovery** | `GET/POST /api/v1/discovery`, `POST /import`, `GET /compare?run_a=&run_b=`, `GET /{id}/diff`, `POST /{id}/start`, `POST /{id}/stop` |

@@ -226,13 +226,23 @@ export function SettingsCard() {
             No settings available. Settings are loaded from the database.
           </p>
         ) : (
-          sectionSettings.map((s) =>
-            s.key === IDENTITY_RANK_KEY ? (
-              <NameSourceOrder key={s.key} value={s.value} readOnly={!canEdit} />
-            ) : (
-              <SettingField key={s.key} setting={s} readOnly={!canEdit} />
-            ),
-          )
+          <>
+            {activeTab === "retention" && (
+              <p className="text-[11px] text-text-muted py-2.5 border-b border-border/40">
+                Cleanup runs at startup and every hour. The age limit covers scan
+                results, discovery runs, host events and webhook logs. The scan
+                limit covers only scan results. Set both to 0 to keep everything.
+                Hosts, names, current ports and your decisions are never removed.
+              </p>
+            )}
+            {sectionSettings.map((s) =>
+              s.key === IDENTITY_RANK_KEY ? (
+                <NameSourceOrder key={s.key} value={s.value} readOnly={!canEdit} />
+              ) : (
+                <SettingField key={s.key} setting={s} readOnly={!canEdit} />
+              ),
+            )}
+          </>
         )}
       </div>
     </div>
