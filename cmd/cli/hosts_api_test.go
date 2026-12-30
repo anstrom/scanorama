@@ -43,7 +43,7 @@ func (f *fakeHostsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			// A bare address is a /32, as in the real network filter.
-			if n := r.URL.Query().Get("network"); n != "" && h.IP != n {
+			if n := r.URL.Query().Get("network"); n != "" && h.IP != n && len(h.Addresses) == 0 {
 				continue
 			}
 			matched = append(matched, *h)
@@ -87,6 +87,18 @@ func newFakeHostsAPI(t *testing.T, hosts ...hostRecord) (*fakeHostsAPI, *APIClie
 	server := httptest.NewServer(api)
 	t.Cleanup(server.Close)
 	return api, &APIClient{baseURL: server.URL, apiKey: "test-key", httpClient: server.Client(), userAgent: "test"}
+}
+
+func TestDeviceAddresses(t *testing.T) {
+	h := hostSeen("192.0.2.1", "up", time.Hour)
+	h.Addresses = []hostAddress{{ID: h.ID, IP: h.IP}, {ID: "second", IP: "198.51.100.1", Status: "up"}}
+	api, client := newFakeHostsAPI(t, h)
+	var out bytes.Buffer
+	require.NoError(t, hostsList(client, &out, HostFilters{}, hostsNow))
+	require.Contains(t, out.String(), "192.0.2.1, 198.51.100.1")
+	require.Contains(t, out.String(), "198.51.100.1  up  second")
+	require.NoError(t, hostsSetIgnored(client, &out, "198.51.100.1", true))
+	require.Contains(t, api.puts, "/hosts/second")
 }
 
 func TestHostsList_PendingMAC(t *testing.T) {

@@ -52,6 +52,7 @@ func liveAPI(t *testing.T) (*db.DB, http.Handler) {
 	t.Cleanup(func() { _ = database.Close() })
 
 	cfg := config.Default()
+	cfg.Daemon.WorkDir = t.TempDir()
 	cfg.Database = dbCfg
 	cfg.API.AuthEnabled = true
 	cfg.API.APIKeys = []string{testKey}

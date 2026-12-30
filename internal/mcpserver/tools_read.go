@@ -89,7 +89,7 @@ type NetworkSummaryInput struct {
 func (t *tools) addReadTools(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "list_hosts",
-		Description: "List hosts in the inventory with the same filters as the web UI's host list, one page " +
+		Description: "List devices with all their addresses and the web UI's filters, one page " +
 			"at a time. Read untrusted.identity for hardware, OS and endpoint software. Device type, " +
 			"its source and confidence, and the open port count are separate.",
 		Annotations: readOnly("List hosts"),
@@ -237,6 +237,7 @@ func (t *tools) getHost(ctx context.Context, _ *mcp.CallToolRequest, in HostIDIn
 
 // unidentifiedHost is one host in list_unidentified_hosts.
 type unidentifiedHost struct {
+	Addresses            []addressView         `json:"addresses,omitempty"`
 	OSApplicability      string                `json:"os_applicability,omitempty"`
 	PendingMACConflicts  int                   `json:"pending_mac_conflicts,omitempty"`
 	ID                   string                `json:"id"`
@@ -407,6 +408,7 @@ func cloneValues(v url.Values) url.Values {
 
 func compact(h *handlers.HostResponse) unidentifiedHost {
 	u := unidentifiedHost{
+		Addresses:       addressViews(h),
 		OSApplicability: h.OSApplicability,
 		ID:              h.ID, IPAddress: h.IPAddress, IPVacated: h.IPVacated, MACAddress: h.MACAddress,
 		Vendor: h.Vendor, Status: h.Status,
