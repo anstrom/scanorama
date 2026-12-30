@@ -141,40 +141,39 @@ func TestScanHandler_ExportScans_ContentDispositionFilename(t *testing.T) {
 	assert.Contains(t, cd, "scans-")
 }
 
-func TestScanHandler_ExportScans_ServiceError_EmitsNoRows(t *testing.T) {
-	h, store, ctrl := newScanHandlerWithMock(t)
-	defer ctrl.Finish()
-
-	store.EXPECT().
-		ListScans(gomock.Any(), gomock.Any(), 0, exportPageSize).
-		Return(nil, int64(0), fmt.Errorf("db error"))
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/scans/export?format=csv", nil)
-	w := httptest.NewRecorder()
-	h.ExportScans(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-	r := csv.NewReader(strings.NewReader(w.Body.String()))
-	rows, _ := r.ReadAll()
-	assert.Len(t, rows, 1, "only the header row should be present on error")
+func TestScanHandler_ExportScans_ServiceError(t *testing.T) {
+	for _, format := range []string{"csv", "json"} {
+		for _, offset := range []int{0, exportPageSize} {
+			t.Run(fmt.Sprintf("%s/%d", format, offset), func(t *testing.T) {
+				h, store, ctrl := newScanHandlerWithMock(t)
+				defer ctrl.Finish()
+				if offset != 0 {
+					page := make([]*db.Scan, exportPageSize)
+					for i := range page {
+						page[i] = sampleScan()
+					}
+					store.EXPECT().ListScans(gomock.Any(), gomock.Any(), 0, exportPageSize).
+						Return(page, int64(exportPageSize+1), nil)
+				}
+				store.EXPECT().ListScans(gomock.Any(), gomock.Any(), offset, exportPageSize).
+					Return(nil, int64(0), fmt.Errorf("db error"))
+				req := httptest.NewRequest(http.MethodGet, "/api/v1/scans/export?format="+format, nil)
+				w := httptest.NewRecorder()
+				h.ExportScans(w, req)
+				assertExportFailure(t, w)
+			})
+		}
+	}
 }
 
-func TestScanHandler_ExportScans_ServiceError_JSON_EmitsEmptyArray(t *testing.T) {
-	h, store, ctrl := newScanHandlerWithMock(t)
-	defer ctrl.Finish()
-
-	store.EXPECT().
-		ListScans(gomock.Any(), gomock.Any(), 0, exportPageSize).
-		Return(nil, int64(0), fmt.Errorf("db error"))
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/scans/export?format=json", nil)
-	w := httptest.NewRecorder()
-	h.ExportScans(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-	var rows []map[string]any
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &rows))
-	assert.Empty(t, rows)
+func assertExportFailure(t *testing.T, w *httptest.ResponseRecorder) {
+	t.Helper()
+	require.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.Empty(t, w.Header().Get("Content-Disposition"))
+	assert.NotContains(t, w.Body.String(), "db error")
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+	assert.NotEmpty(t, raw["error"])
 }
 
 func TestScanHandler_ExportScans_MultiPage_CSV(t *testing.T) {
@@ -220,7 +219,11 @@ func TestExportScansCanceledRead(t *testing.T) {
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/scans/export?format=csv", http.NoBody)
 			w := httptest.NewRecorder()
 			h.ExportScans(w, req)
-			assert.Equal(t, http.StatusOK, w.Code)
+			want := http.StatusInternalServerError
+			if err == context.Canceled {
+				want = statusClientClosedRequest
+			}
+			assert.Equal(t, want, w.Code)
 			assert.Equal(t, err == context.DeadlineExceeded, strings.Contains(logs.String(), "level=ERROR"))
 		})
 	}

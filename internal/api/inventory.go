@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"net/http"
+	"time"
 
 	"github.com/anstrom/scanorama/internal/api/handlers"
 	"github.com/anstrom/scanorama/internal/db"
@@ -48,5 +50,19 @@ func (s *Server) deferredInventory(next http.HandlerFunc) http.HandlerFunc {
 		read := s.prepareInventory()
 		defer read.Close()
 		next(inventoryWriter{w, read}, r.WithContext(read.Context(r.Context())))
+	}
+}
+
+// Give snapshot acquisition, paging, encoding and the download a single
+// deadline. A server configured for a longer transfer keeps its budget.
+func (s *Server) inventoryExport(next http.HandlerFunc) http.HandlerFunc {
+	const minimum = 2 * time.Minute
+	serve := s.inventory(next)
+	return func(w http.ResponseWriter, r *http.Request) {
+		deadline := time.Now().Add(max(minimum, s.config.API.WriteTimeout))
+		ctx, cancel := context.WithDeadline(r.Context(), deadline)
+		defer cancel()
+		_ = http.NewResponseController(w).SetWriteDeadline(deadline)
+		serve(w, r.WithContext(ctx))
 	}
 }

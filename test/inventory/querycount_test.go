@@ -158,6 +158,8 @@ func checkPagedReads(t *testing.T, ctx context.Context, database *db.DB, c *clie
 	_, err = groups.AddHostsToGroup(ctx, group.ID, ids[:2])
 	require.NoError(t, err)
 	for path, table := range map[string]string{
+		"/services/export?format=csv":                         "FROM flagged",
+		"/scans/export?format=json":                           "FROM scan_jobs sj",
 		"/services?page_size=1":                               "FROM flagged",
 		"/groups/" + group.ID.String() + "/hosts?page_size=1": "JOIN host_group_members",
 	} {
@@ -182,7 +184,11 @@ func checkPagedReads(t *testing.T, ctx context.Context, database *db.DB, c *clie
 			}
 		}
 		assert.Equal(t, 1, begins, path)
-		assert.Equal(t, 2, queries, path)
+		want := 2 // count and page
+		if path == "/services/export?format=csv" {
+			want = 1 // service exports skip the count
+		}
+		assert.Equal(t, want, queries, path)
 		assert.False(t, open, path)
 	}
 }

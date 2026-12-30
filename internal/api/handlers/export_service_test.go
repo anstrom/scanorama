@@ -186,14 +186,20 @@ func TestServiceInventory_Export_BadInput(t *testing.T) {
 	}
 }
 
-func TestServiceInventory_Export_StoreErrorEndsTheFile(t *testing.T) {
-	store := &mockServiceInventoryStore{
-		listServicesFn: func(context.Context, *db.ServiceListFilters, int, int) ([]db.ServiceGroup, int64, error) {
-			return nil, 0, errors.New("db down")
-		},
+func TestServiceInventory_Export_LateError(t *testing.T) {
+	for _, format := range []string{"csv", "json"} {
+		t.Run(format, func(t *testing.T) {
+			store := &mockServiceInventoryStore{
+				listServicesFn: func(
+					_ context.Context, _ *db.ServiceListFilters, offset, _ int,
+				) ([]db.ServiceGroup, int64, error) {
+					if offset == 0 {
+						return make([]db.ServiceGroup, exportPageSize), exportPageSize + 1, nil
+					}
+					return nil, 0, errors.New("db error")
+				},
+			}
+			assertExportFailure(t, serveServiceExport(store, "/api/v1/services/export?format="+format))
+		})
 	}
-	w := serveServiceExport(store, "/api/v1/services/export?format=json")
-	// The download has started, so the body is the empty array rather than an error.
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.JSONEq(t, "[]", w.Body.String())
 }

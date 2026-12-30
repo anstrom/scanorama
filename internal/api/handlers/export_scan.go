@@ -3,11 +3,8 @@
 package handlers
 
 import (
-	"context"
-	"encoding/csv"
-	"encoding/json"
-	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -46,87 +43,17 @@ func (h *ScanHandler) ExportScans(w http.ResponseWriter, r *http.Request) {
 	}
 
 	filters := h.getScanFilters(r)
-	if format == exportFormatCSV {
-		h.exportScansCSV(w, r.Context(), filters)
-	} else {
-		h.exportScansJSON(w, r.Context(), filters)
+	table := exportTable[*db.Scan, scanExportRow]{
+		header: []string{
+			"scan_id", "targets", "profile_id", responseKeyStatus,
+			"started_at", "duration", "ports_scanned", "duration_ms",
+		},
+		rows: exportPageRows(func(offset int) ([]*db.Scan, int64, error) {
+			return h.service.ListScans(r.Context(), filters, offset, exportPageSize)
+		}),
+		csv: scanToCSVRow, json: scanToExportJSON,
 	}
-}
-
-// exportScansCSV streams scans in CSV format, paging through the DB in chunks.
-func (h *ScanHandler) exportScansCSV(w http.ResponseWriter, ctx context.Context, filters db.ScanFilters) {
-	cw := csv.NewWriter(w)
-
-	// Write header row.
-	header := []string{
-		"scan_id", "targets", "profile_id", responseKeyStatus,
-		"started_at", "duration", "ports_scanned", "duration_ms",
-	}
-	if err := cw.Write(header); err != nil {
-		return
-	}
-
-	offset := 0
-	for {
-		scans, _, err := h.service.ListScans(ctx, filters, offset, exportPageSize)
-		if err != nil {
-			logRequestFailure(ctx, h.logger, err, "export scans read error", "offset", offset)
-			break
-		}
-		if len(scans) == 0 {
-			break
-		}
-
-		for _, scan := range scans {
-			if err := cw.Write(scanToCSVRow(scan)); err != nil {
-				return
-			}
-		}
-		cw.Flush()
-
-		if len(scans) < exportPageSize {
-			break
-		}
-		offset += exportPageSize
-	}
-
-	cw.Flush()
-}
-
-// exportScansJSON streams scans as a JSON array, paging through the DB in chunks.
-func (h *ScanHandler) exportScansJSON(w http.ResponseWriter, ctx context.Context, filters db.ScanFilters) {
-	enc := json.NewEncoder(w)
-	_, _ = fmt.Fprint(w, "[")
-
-	offset := 0
-	first := true
-	for {
-		scans, _, err := h.service.ListScans(ctx, filters, offset, exportPageSize)
-		if err != nil {
-			logRequestFailure(ctx, h.logger, err, "export scans read error", "offset", offset)
-			break
-		}
-		if len(scans) == 0 {
-			break
-		}
-
-		for _, scan := range scans {
-			if !first {
-				_, _ = fmt.Fprint(w, ",")
-			}
-			first = false
-			if encErr := enc.Encode(scanToExportJSON(scan)); encErr != nil {
-				return
-			}
-		}
-
-		if len(scans) < exportPageSize {
-			break
-		}
-		offset += exportPageSize
-	}
-
-	_, _ = fmt.Fprint(w, "]")
+	table.download(w, r, h.logger, format, os.CreateTemp)
 }
 
 // scanExportRow is the JSON shape for a single exported scan.
