@@ -18,7 +18,12 @@ func TestNewMigrationsKeepData(t *testing.T) {
 	// (services, api_key_roles, roles, host_history). Pin the exact list so no
 	// other destructive statement can slip into 015 or any other migration.
 	allowedDestructive := map[string][]string{
-		"015_schema_cleanup.sql": {"DROP TABLE", "DROP TABLE", "DROP TABLE", "DROP TABLE"},
+		"015_schema_cleanup.sql": {
+			"DROP TABLE IF EXISTS SERVICES",
+			"DROP TABLE IF EXISTS API_KEY_ROLES",
+			"DROP TABLE IF EXISTS ROLES",
+			"DROP TABLE IF EXISTS HOST_HISTORY",
+		},
 	}
 
 	m := NewMigrator(nil)
@@ -37,7 +42,7 @@ func TestNewMigrationsKeepData(t *testing.T) {
 
 func TestDestructiveChanges(t *testing.T) {
 	const (
-		dropTable  = "DROP TABLE"
+		dropTable  = "DROP TABLE T"
 		dropColumn = "DROP COLUMN"
 		truncate   = "TRUNCATE"
 	)
@@ -46,9 +51,11 @@ func TestDestructiveChanges(t *testing.T) {
 		sql  string
 		want []string
 	}{
-		{"drop table", "DROP TABLE hosts;", []string{dropTable}},
-		{"mixed case, multi-line, IF EXISTS", "drop\n  Table If Exists public.hosts CASCADE;", []string{dropTable}},
-		{"comment between keywords", "DROP /* old */ TABLE -- gone\n hosts;", []string{dropTable}},
+		{"drop table", "DROP TABLE hosts;", []string{"DROP TABLE HOSTS"}},
+		{"several tables", "DROP TABLE services, hosts;", []string{"DROP TABLE SERVICES , HOSTS"}},
+		{"mixed case, multi-line, IF EXISTS", "drop\n  Table If Exists public.hosts CASCADE;",
+			[]string{"DROP TABLE IF EXISTS PUBLIC . HOSTS CASCADE"}},
+		{"comment between keywords", "DROP /* old */ TABLE -- gone\n hosts;", []string{"DROP TABLE HOSTS"}},
 		{"drop schema", "DROP SCHEMA public CASCADE;", []string{"DROP SCHEMA"}},
 		{"drop owned", "DROP OWNED BY app;", []string{"DROP OWNED"}},
 		{"cascading type drop", "DROP TYPE IF EXISTS host_status CASCADE;", []string{"DROP TYPE CASCADE"}},
@@ -248,7 +255,13 @@ func destructiveChanges(sql string) []string {
 			// ALTER [COLUMN] name DROP ... changes a column and keeps it.
 			keepsColumn := at(i-2) == "ALTER" || (at(i-2) == "COLUMN" && at(i-3) == "ALTER")
 			switch {
-			case next == "TABLE" || next == "SCHEMA" || next == "OWNED":
+			case next == "TABLE":
+				end := i + 2
+				for end < len(tokens) && tokens[end] != ";" {
+					end++
+				}
+				found = append(found, strings.Join(tokens[i:end], " "))
+			case next == "SCHEMA" || next == "OWNED":
 				found = append(found, "DROP "+next)
 			case inAlterTable && next != "CONSTRAINT" && !keepsColumn:
 				found = append(found, "DROP COLUMN")
