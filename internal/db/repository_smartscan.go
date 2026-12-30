@@ -6,11 +6,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
+	"maps"
+	"slices"
 	"time"
 
-	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
+
+	apierrors "github.com/anstrom/scanorama/internal/errors"
 )
 
 // SmartScanSuggestionCounts is how many hosts fall into each knowledge gap
@@ -40,26 +43,11 @@ func NewSmartScanRepository(db *DB) *SmartScanRepository {
 func (r *SmartScanRepository) SuggestionCounts(
 	ctx context.Context, networkCIDR string,
 ) (SmartScanSuggestionCounts, error) {
-	var c SmartScanSuggestionCounts
-	args := &sqlArgs{values: []any{networkCIDR}}
-	knowledge := scanKnowledgeSQL(args, r.db.evidenceWindow(time.Now()), nil)
-	// The conditions are compile-time constants and the network is bound.
-	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	row := r.db.QueryRowContext(ctx, `
-		SELECT
-			COUNT(*) FILTER (WHERE `+smartNoOSInfoSQL+`)   AS no_os_info,
-			COUNT(*) FILTER (WHERE `+smartNoPortsSQL+`)    AS no_ports,
-			COUNT(*) FILTER (WHERE `+smartNoServicesSQL+`) AS no_services,
-			COUNT(*) FILTER (WHERE `+smartStaleSQL+`)      AS stale,
-			COUNT(*) FILTER (WHERE knowledge_score >= 80)  AS well_known,
-			COUNT(*)                                       AS total
-		FROM (`+knowledge+`) h
-		WHERE NULLIF($1::text, '') IS NULL OR h.ip_address <<= NULLIF($1::text, '')::inet
-	`, args.values...)
-	if err := row.Scan(&c.NoOSInfo, &c.NoPorts, &c.NoServices, &c.Stale, &c.WellKnown, &c.Total); err != nil {
+	_, counts, err := r.db.smartGaps(ctx, networkCIDR, r.db.evidenceWindow(time.Now()))
+	if err != nil {
 		return SmartScanSuggestionCounts{}, fmt.Errorf("failed to query suggestion counts: %w", err)
 	}
-	return c, nil
+	return counts, nil
 }
 
 // UpHostsByOSFamily returns the number of hosts that are up per OS family,
@@ -106,8 +94,8 @@ func (r *SmartScanRepository) AutoQueuedScanCount(ctx context.Context, hostIP st
 	err := r.db.QueryRowContext(ctx, `
 		SELECT COUNT(*)
 		FROM scan_jobs sj
-		WHERE sj.source = $1
-		  AND sj.execution_details->'scan_targets' @> jsonb_build_array($2::text)
+		WHERE sj.source = $1 AND sj.smart_stage IS NOT NULL
+		  AND sj.stage_address = $2::inet AND sj.address_period = address_period($2::inet)
 		  AND sj.created_at >= $3
 	`, ScanSourceAuto, hostIP, since).Scan(&count)
 	if err != nil {
@@ -120,75 +108,82 @@ func (r *SmartScanRepository) AutoQueuedScanCount(ctx context.Context, hostIP st
 // created but which could not be queued or started.
 const UnqueuedSmartScanMessage = "smart scan could not be queued"
 
-// SmartScanStageTaken reports whether the smart scan named name (one host and
-// stage) needs no new auto-progression run because a scan of that name:
-//   - is running, or pending and queued, whatever its source; or
-//   - was created at or after since, whatever its source, and completed, or
-//     failed for a reason a rerun would likely hit again.
-//
-// A stage that ran and left the gap open would only find the same again,
-// whoever queued it: a batch, a schedule, a user or auto-progression. The
-// post-scan evaluation runs after the scan has completed, so a completed
-// scan must count here or the stage is re-queued right after it ran (#1292).
-//
-// A pending row that was never queued (its enqueue failed) does not count:
-// no worker will ever pick it up. Nor do scans that failed because the
-// server restarted under them or that could not be queued: those never got
-// to run, so they say nothing about the stage; the same goes for scans a
-// graceful shutdown killed (ScanShutdownMessage) or that the dispatcher
-// failed for never being queued (UnqueuedScanMessage). A device identification
-// timeout is also inconclusive, but likely to happen again: it counts for a day.
-func (r *SmartScanRepository) SmartScanStageTaken(ctx context.Context, name string, since time.Time) (bool, error) {
-	var taken bool
-	query, args := smartScanStageQuery(name, since)
-	err := r.db.QueryRowContext(ctx, query, args...).Scan(&taken)
-	if err != nil {
-		return false, fmt.Errorf("failed to check smart scan stage: %w", err)
-	}
-	return taken, nil
-}
-
 const activeStageSQL = "sj.status = 'running' OR (sj.status = 'pending' AND sj.queued_at IS NOT NULL)"
 
-func smartScanStageQuery(name string, since time.Time) (query string, values []any) {
-	args := &sqlArgs{values: []any{name, since}}
-	taken := stageTakenSQL(args, "$2", strings.HasSuffix(name, " [device_identification]"))
-	return `SELECT EXISTS(
-			SELECT 1 FROM scan_jobs sj
-			WHERE sj.execution_details->>'name' = $1 AND ` + taken + `
-		)`, args.values
+// Failed jobs that never ran supply no evidence. A full identification
+// timeout backs off for one day, even when the normal retry window is longer.
+const stageHistorySQL = `
+	SELECT sj.stage_address, sj.address_period, sj.smart_stage, COALESCE(sj.stage_variant,'') AS variant,
+		COALESCE(sj.stage_ports,'') AS ports, COALESCE(sj.created_at,sj.started_at,$1) AS created_at,
+		(` + activeStageSQL + `) AS active
+	FROM scan_jobs sj
+	WHERE sj.smart_stage IS NOT NULL AND (` + activeStageSQL + `
+		OR (sj.created_at >= $1 AND (sj.status='completed' OR
+			(sj.status='failed' AND COALESCE(sj.error_message,'') <> ALL($2::text[])
+			AND (sj.stage_variant IS DISTINCT FROM 'full' OR COALESCE(sj.error_message,'') NOT LIKE $3
+				OR sj.created_at >= $4)))))`
+
+func historyArgs(since, now time.Time) []any {
+	return []any{since, pq.Array([]string{staleJobMessage, ScanShutdownMessage,
+		UnqueuedSmartScanMessage, UnqueuedScanMessage}),
+		"[" + string(apierrors.CodeTimeout) + "] %", now.Add(-24 * time.Hour)}
 }
 
-// stageTakenSQL is shared by the per-stage queue guard and the batch
-// reader. Failed jobs that never ran must not delay renewal.
-func stageTakenSQL(args *sqlArgs, since string, retryTimeout bool) string {
-	ignored := []string{args.add(staleJobMessage), args.add(ScanShutdownMessage),
-		args.add(UnqueuedSmartScanMessage), args.add(UnqueuedScanMessage)}
-	timeout := args.add("[" + string(apierrors.CodeTimeout) + "] %")
-	excluded, retry := strings.Join(ignored, ", "), args.add(retryTimeout)
-	return `(` + activeStageSQL + `
-		OR (sj.created_at >= ` + since + `
-		  AND (sj.status = 'completed'
-		    OR (sj.status = 'failed' AND COALESCE(sj.error_message, '') NOT IN (` + excluded + `)
-		      AND (NOT ` + retry + ` OR COALESCE(sj.error_message, '') NOT LIKE ` + timeout + `
-		        OR sj.created_at >= NOW() - INTERVAL '1 day')))))`
-}
-
-// SmartScanInFlight reports whether the smart scan named name (one host and
-// stage) is running, or pending and queued, whatever its source: the
-// in-flight half of SmartScanStageTaken. Batch and scheduled smart scans use
-// it to skip a host and stage that a scan already covers.
-func (r *SmartScanRepository) SmartScanInFlight(ctx context.Context, name string) (bool, error) {
-	var inFlight bool
-	err := r.db.QueryRowContext(ctx, `
-		SELECT EXISTS(
-			SELECT 1 FROM scan_jobs sj
-			WHERE sj.execution_details->>'name' = $1 AND (`+activeStageSQL+`)
-		)`, name).Scan(&inFlight)
+func readStageHistory(ctx context.Context, tx *sql.Tx, hosts map[uuid.UUID]*scanHost, now time.Time) error {
+	args := historyArgs(now.Add(-IdentificationRetryInterval), now)
+	args = append(args, pq.Array(slices.Collect(maps.Keys(hosts))))
+	rows, err := tx.QueryContext(ctx, `SELECT h.id, j.smart_stage, j.variant, j.ports, j.created_at, j.active
+		FROM hosts h JOIN (`+stageHistorySQL+`) j
+		ON j.stage_address=h.ip_address AND j.address_period=address_period(h.ip_address)
+		WHERE h.id=ANY($5::uuid[]) AND NOT h.ip_vacated`, args...)
 	if err != nil {
-		return false, fmt.Errorf("failed to check in-flight smart scan: %w", err)
+		return sanitizeDBError("read stage history", err)
 	}
-	return inFlight, nil
+	defer closeRows(rows)
+	for rows.Next() {
+		var id uuid.UUID
+		var a StageAttempt
+		if err := rows.Scan(&id, &a.Stage, &a.Variant, &a.Ports, &a.At, &a.Active); err != nil {
+			return sanitizeDBError("read stage attempt", err)
+		}
+		hosts[id].History = append(hosts[id].History, a)
+	}
+	return sanitizeDBError("read stage history", rows.Err())
+}
+
+// SmartScanStageTaken rechecks the current stage under the queue lock.
+// The same port coverage rule applies to auto-progression and planning.
+func (r *SmartScanRepository) SmartScanStageTaken(ctx context.Context, key StageKey, since time.Time) (bool, error) {
+	args := append(historyArgs(since, time.Now()), key.Address, key.Period, key.Stage)
+	rows, err := r.db.QueryContext(ctx, stageHistorySQL+`
+		AND sj.stage_address=$5 AND sj.address_period=$6 AND sj.smart_stage=$7`, args...)
+	if err != nil {
+		return false, fmt.Errorf("check smart scan stage: %w", err)
+	}
+	defer closeRows(rows)
+	for rows.Next() {
+		var a StageAttempt
+		if err := rows.Scan(&key.Address, &key.Period, &a.Stage, &a.Variant, &a.Ports, &a.At, &a.Active); err != nil {
+			return false, fmt.Errorf("read smart scan stage: %w", err)
+		}
+		if a.Active || key.Stage != StageIdentify || a.covers(key.Variant) {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+const sameStageSQL = "sj.stage_address=$1 AND sj.address_period=$2 AND sj.smart_stage=$3"
+
+func (r *SmartScanRepository) SmartScanInFlight(ctx context.Context, key StageKey) (bool, error) {
+	var active bool
+	err := r.db.QueryRowContext(ctx, `SELECT EXISTS(
+		SELECT FROM scan_jobs sj WHERE `+sameStageSQL+` AND (`+activeStageSQL+`)
+	)`, key.Address, key.Period, key.Stage).Scan(&active)
+	if err != nil {
+		return false, fmt.Errorf("check in-flight smart scan: %w", err)
+	}
+	return active, nil
 }
 
 // FailUnqueuedScan marks the scan failed with UnqueuedSmartScanMessage if it

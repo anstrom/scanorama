@@ -25,7 +25,7 @@ func TestRefreshQueryFailures(t *testing.T) {
 	_, err = repo.Jobs(ctx, ids)
 	require.Error(t, err)
 	mock.ExpectQuery("SELECT EXISTS").WillReturnError(sql.ErrConnDone)
-	_, err = repo.StageCovered(ctx, "stage", time.Now())
+	_, err = repo.StageCovered(ctx, StageKey{}, time.Now())
 	require.Error(t, err)
 	mock.ExpectQuery("SELECT id,status FROM scan_jobs").WillReturnError(sql.ErrConnDone)
 	_, err = repo.ScanStates(ctx, ids)

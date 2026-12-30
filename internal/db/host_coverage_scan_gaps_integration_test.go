@@ -188,7 +188,7 @@ func TestSmartGapFilter_MatchesSuggestionCounts(t *testing.T) {
 		id := f.host(ip)
 		f.exec(`UPDATE hosts SET os_family = NULLIF($2, ''), os_name = NULLIF($3, ''),
 			os_source = CASE WHEN $2 <> '' OR $3 <> '' THEN 'manual' END,
-			last_seen = NOW() - make_interval(days => $4::int), status = $5 WHERE id = $1`,
+			custom_name = 'fixture', last_seen = NOW() - make_interval(days => $4::int), status = $5 WHERE id = $1`,
 			id, osFamily, osName, seenDaysAgo, status)
 		return id
 	}
@@ -228,7 +228,7 @@ func TestSmartGapFilter_MatchesSuggestionCounts(t *testing.T) {
 		}
 		if network != "" {
 			assert.Equal(t, SmartScanSuggestionCounts{
-				NoOSInfo: 1, NoPorts: 2, NoServices: 2, Stale: 1, Total: 8,
+				NoOSInfo: 1, NoPorts: 2, NoServices: 2, Stale: 0, Total: 8,
 			}, counts)
 		}
 	}

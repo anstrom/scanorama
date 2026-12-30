@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
@@ -18,9 +19,8 @@ import (
 // created within the window that completed or failed for a reason other than
 // a restart or a failed enqueue, whatever its source.
 func TestSmartScanStageTaken(t *testing.T) {
-	database := connectTestDB(t)
-	// Registered first so it runs last: the row cleanup below needs the connection.
-	t.Cleanup(func() { _ = database.Close() })
+	database := newMigratedDatabase(t)
+
 	ctx := context.Background()
 	repo := NewSmartScanRepository(database)
 
@@ -33,8 +33,17 @@ func TestSmartScanStageTaken(t *testing.T) {
 			`DELETE FROM scan_jobs WHERE id = ANY($1::uuid[])`, pq.Array(ids))
 	})
 
-	name := func(stage string) string { return "Smart Scan: test-" + run + " [" + stage + "]" }
-
+	key := func(stage string) StageKey {
+		k := StageKey{Address: "192.0.2.1", Stage: stage}
+		switch stage {
+		case "recent-timeout", "older-timeout":
+			k.Stage, k.Variant, k.Period = StageIdentify, VariantFull, 1
+			if stage == "older-timeout" {
+				k.Period++
+			}
+		}
+		return k
+	}
 	type row struct {
 		stage, status, source string
 		created               time.Time
@@ -53,12 +62,14 @@ func TestSmartScanStageTaken(t *testing.T) {
 		}
 		_, err := database.ExecContext(ctx, `
 			INSERT INTO scan_jobs (id, status, created_at, queued_at, started_at, completed_at,
-				error_message, execution_details, source)
+				error_message, execution_details, source, smart_stage, stage_variant, stage_address, address_period)
 			VALUES ($1, $2::text, $3::timestamptz, $4::timestamptz,
 				CASE WHEN $2::text = 'pending' THEN NULL ELSE $3::timestamptz END,
 				CASE WHEN $2::text IN ('completed', 'failed') THEN $3::timestamptz END,
-				$5, jsonb_build_object('name', $6::text), $7)
-		`, id, r.status, r.created, queuedAt, errMsg, name(r.stage), r.source)
+				$5, jsonb_build_object('name', $6::text,'ports',$12::text), $7, $8, $9, $10, $11)
+		`, id, r.status, r.created, queuedAt, errMsg, run, r.source,
+			key(r.stage).Stage, key(r.stage).Variant, key(r.stage).Address, key(r.stage).Period,
+			devicetype.IdentificationPortSpec())
 		require.NoError(t, err)
 		return id
 	}
@@ -73,9 +84,9 @@ func TestSmartScanStageTaken(t *testing.T) {
 		{stage: "done-auto-recent", status: ScanJobStatusCompleted, source: ScanSourceAuto, created: recent},
 		{stage: "failed-auto-recent", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent,
 			errMsg: "no usable scan results"},
-		{stage: "a [device_identification", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent,
+		{stage: "recent-timeout", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent,
 			errMsg: "[TIMEOUT] scan operation timed out"},
-		{stage: "b [device_identification", status: ScanJobStatusFailed, source: ScanSourceAuto, created: dayOld,
+		{stage: "older-timeout", status: ScanJobStatusFailed, source: ScanSourceAuto, created: dayOld,
 			errMsg: "[TIMEOUT] scan operation timed out"},
 		{stage: "os_detection", status: ScanJobStatusFailed, source: ScanSourceAuto, created: recent,
 			errMsg: "[TIMEOUT] scan operation timed out"},
@@ -106,8 +117,8 @@ func TestSmartScanStageTaken(t *testing.T) {
 		"running-auto":               true,
 		"done-auto-recent":           true,
 		"failed-auto-recent":         true,
-		"a [device_identification":   true,  // a timeout holds the stage for a day
-		"b [device_identification":   false, // and no longer, whatever the window
+		"recent-timeout":             true,  // a timeout holds the stage for a day
+		"older-timeout":              false, // and no longer, whatever the window
 		"os_detection":               true,
 		"failed-null-msg-recent":     true,
 		"failed-shutdown-recent":     false,
@@ -122,7 +133,7 @@ func TestSmartScanStageTaken(t *testing.T) {
 		"never-queued":               false,
 	} {
 		t.Run(stage, func(t *testing.T) {
-			got, err := repo.SmartScanStageTaken(ctx, name(stage), since)
+			got, err := repo.SmartScanStageTaken(ctx, key(stage), since)
 			require.NoError(t, err)
 			assert.Equal(t, want, got)
 		})
@@ -138,7 +149,7 @@ func TestSmartScanStageTaken(t *testing.T) {
 		"never-queued":          false,
 	} {
 		t.Run("in-flight/"+stage, func(t *testing.T) {
-			got, err := repo.SmartScanInFlight(ctx, name(stage))
+			got, err := repo.SmartScanInFlight(ctx, key(stage))
 			require.NoError(t, err)
 			assert.Equal(t, want, got)
 		})
@@ -161,7 +172,7 @@ func TestSmartScanStageTaken(t *testing.T) {
 			`SELECT status FROM scan_jobs WHERE id = $1`, queued).Scan(&status))
 		assert.Equal(t, ScanJobStatusPending, status, "a queued scan must be left for the dispatcher")
 
-		taken, err := repo.SmartScanStageTaken(ctx, name("fail-unqueued"), since)
+		taken, err := repo.SmartScanStageTaken(ctx, key("fail-unqueued"), since)
 		require.NoError(t, err)
 		assert.False(t, taken, "a scan that never got queued must not block the stage")
 	})
@@ -172,30 +183,36 @@ func TestSmartScanStageTaken(t *testing.T) {
 func TestSmartScanBatchStageHistory(t *testing.T) {
 	f := newMigratedRetentionFixture(t)
 	repo := NewSmartScanRepository(f.db)
-	const name = "Smart Scan: 192.0.2.1 [os_detection]"
+	job := func(status string, hours int) uuid.UUID {
+		id := f.job(status, hours, "renamed")
+		f.exec("UPDATE scan_jobs SET smart_stage='os_detection',stage_address='192.0.2.1',address_period=0 WHERE id=$1",
+			id)
+		return id
+	}
 	id := f.host("192.0.2.1")
 	check := func(taken, active bool) {
 		t.Helper()
 		facts, err := repo.Knowledge(f.ctx, []uuid.UUID{id})
 		require.NoError(t, err)
 		require.Contains(t, facts, id)
-		assert.Equal(t, taken, facts[id].OSTaken)
-		assert.Equal(t, active, facts[id].OSInFlight)
+		at, running := facts[id].History.Last(StageOS, "")
+		assert.Equal(t, taken, running || !at.IsZero())
+		assert.Equal(t, active, running)
 		counts, err := repo.SuggestionCounts(f.ctx, "")
 		require.NoError(t, err)
 		assert.Equal(t, 1, counts.Total)
 		assert.Equal(t, !taken, counts.NoOSInfo == 1)
 	}
 
-	f.job("completed", 240, name)
+	job("completed", 240)
 	f.job("completed", 1, "Smart Scan: 192.0.2.1 [service_scan]")
-	f.job("running", 1, "Smart Scan: 192.0.2.2 [os_detection]")
-	failed := f.job("failed", 1, name)
+	f.job("running", 1, "Smart Scan: 192.0.2.1 [os_detection]") // display text alone cannot block
+	failed := job("failed", 1)
 	f.exec(`UPDATE scan_jobs SET error_message = $2 WHERE id = $1`, failed, ScanShutdownMessage)
 	check(false, false)
-	f.job("completed", 1, name)
-	f.job("completed", 2, name)
+	job("completed", 1)
+	job("completed", 2)
 	check(true, false)
-	f.job("running", 240, name)
+	job("running", 240)
 	check(true, true)
 }

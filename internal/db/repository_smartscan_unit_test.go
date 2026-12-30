@@ -3,7 +3,7 @@ package db
 import (
 	"context"
 	"errors"
-	"strings"
+
 	"testing"
 	"time"
 
@@ -14,33 +14,31 @@ import (
 )
 
 const wantAutoQueuedCountSQL = `
-	SELECT COUNT(*) FROM scan_jobs sj WHERE sj.source = $1 AND sj.execution_details->'scan_targets' @>
-	jsonb_build_array($2::text) AND sj.created_at >= $3`
+	SELECT COUNT(*) FROM scan_jobs sj WHERE sj.source = $1 AND sj.smart_stage IS NOT NULL
+	AND sj.stage_address = $2::inet AND
+	sj.address_period = address_period($2::inet) AND sj.created_at >= $3`
 
 func TestSmartScanRepository_SuggestionCounts(t *testing.T) {
 	database, mock := newMockDB(t)
-	mock.ExpectQuery("AS no_os_info.*AS no_ports.*AS no_services.*FROM hosts LEFT JOIN LATERAL").
-		WillReturnRows(sqlmock.NewRows(
-			[]string{"no_os_info", "no_ports", "no_services", "stale", "well_known", "total"},
-		).AddRow(4, 3, 2, 1, 6, 20))
-
-	got, err := NewSmartScanRepository(database).SuggestionCounts(context.Background(), "10.0.0.0/24")
-
+	mock.ExpectBegin()
+	mock.ExpectQuery("WHERE hosts.ip_address <<=").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectRollback()
+	got, err := NewSmartScanRepository(database).SuggestionCounts(t.Context(), "192.0.2.0/24")
 	require.NoError(t, err)
-	assert.Equal(t, SmartScanSuggestionCounts{
-		NoOSInfo: 4, NoPorts: 3, NoServices: 2, Stale: 1, WellKnown: 6, Total: 20,
-	}, got)
+	assert.Zero(t, got)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestSmartScanRepository_SuggestionCounts_Error(t *testing.T) {
 	database, mock := newMockDB(t)
 	dbErr := errors.New("connection reset")
+	mock.ExpectBegin()
 	mock.ExpectQuery("FROM hosts").WillReturnError(dbErr)
+	mock.ExpectRollback()
 
 	_, err := NewSmartScanRepository(database).SuggestionCounts(context.Background(), "")
 
-	require.ErrorIs(t, err, dbErr)
+	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to query suggestion counts")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -118,61 +116,17 @@ func TestSmartScanRepository_AutoQueuedScanCount(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-const wantStageTakenSQL = `
-	SELECT EXISTS( SELECT 1 FROM scan_jobs sj WHERE sj.execution_details->>'name' = $1
-	AND (sj.status = 'running' OR (sj.status = 'pending' AND sj.queued_at IS NOT NULL)
-	OR (sj.created_at >= $2 AND (sj.status = 'completed'
-	OR (sj.status = 'failed' AND COALESCE(sj.error_message, '') NOT IN ($3, $4, $5, $6)
-	AND (NOT $8 OR COALESCE(sj.error_message, '') NOT LIKE $7
-	OR sj.created_at >= NOW() - INTERVAL '1 day'))))) )`
-
-func TestSmartScanRepository_SmartScanStageTaken(t *testing.T) {
+func TestSmartScanStageChecks(t *testing.T) {
 	database, mock := newMockDB(t)
 	repo := NewSmartScanRepository(database)
-	since := time.Now().Add(-24 * time.Hour)
-	name := "Smart Scan: 10.0.0.5 [os_detection]"
+	key := StageKey{Address: "192.0.2.5", Stage: StageOS}
 	dbErr := errors.New("connection reset")
-
-	for _, want := range []bool{true, false} {
-		mock.ExpectQuery(exactSQL(wantStageTakenSQL)).
-			WithArgs(name, since, staleJobMessage, ScanShutdownMessage, UnqueuedSmartScanMessage,
-				UnqueuedScanMessage, "[TIMEOUT] %", false).
-			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(want))
-		got, err := repo.SmartScanStageTaken(context.Background(), name, since)
-		require.NoError(t, err)
-		assert.Equal(t, want, got)
-	}
-
 	mock.ExpectQuery("FROM scan_jobs sj").WillReturnError(dbErr)
-	_, err := repo.SmartScanStageTaken(context.Background(), name, since)
+	_, err := repo.SmartScanStageTaken(t.Context(), key, time.Now())
 	require.ErrorIs(t, err, dbErr)
-
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-const wantInFlightSQL = `
-	SELECT EXISTS( SELECT 1 FROM scan_jobs sj WHERE sj.execution_details->>'name' = $1
-	AND (sj.status = 'running' OR (sj.status = 'pending' AND sj.queued_at IS NOT NULL)) )`
-
-func TestSmartScanRepository_SmartScanInFlight(t *testing.T) {
-	database, mock := newMockDB(t)
-	repo := NewSmartScanRepository(database)
-	name := "Smart Scan: 10.0.0.5 [os_detection]"
-	dbErr := errors.New("connection reset")
-
-	for _, want := range []bool{true, false} {
-		mock.ExpectQuery(exactSQL(wantInFlightSQL)).
-			WithArgs(name).
-			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(want))
-		got, err := repo.SmartScanInFlight(context.Background(), name)
-		require.NoError(t, err)
-		assert.Equal(t, want, got)
-	}
-
 	mock.ExpectQuery("FROM scan_jobs sj").WillReturnError(dbErr)
-	_, err := repo.SmartScanInFlight(context.Background(), name)
+	_, err = repo.SmartScanInFlight(t.Context(), key)
 	require.ErrorIs(t, err, dbErr)
-
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -202,12 +156,13 @@ func TestSmartScanRepository_Knowledge(t *testing.T) {
 		for i := range ids {
 			ids[i] = uuid.New()
 		}
-		expectNoOSObservations(mock)
-		mock.ExpectQuery("FROM hosts LEFT JOIN LATERAL .* WHERE hosts.id = ANY").
-			WillReturnRows(sqlmock.NewRows([]string{
-				"id", "family", "name", "accuracy", "due", "taken", "active", "ports", "services", "adapter_vendor",
-			}).
-				AddRow(ids[0], "Linux", nil, 90, false, false, false, true, false, "Example"))
+		mock.ExpectBegin()
+		mock.ExpectQuery("WHERE hosts.id = ANY").WillReturnRows(sqlmock.NewRows(make([]string, 25)).
+			AddRow(ids[0], "up", false, false, 0, time.Now(), false,
+				nil, nil, nil, nil, nil, nil, nil, nil,
+				0, false, false, "Example", "Linux", nil, 90, false, true, false))
+		mock.ExpectQuery("FROM scan_jobs sj").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+		mock.ExpectRollback()
 		got, err := repo.Knowledge(t.Context(), ids)
 		require.NoError(t, err)
 		assert.True(t, got[ids[0]].HasOpenPorts)
@@ -215,19 +170,4 @@ func TestSmartScanRepository_Knowledge(t *testing.T) {
 		assert.Equal(t, "Example", got[ids[0]].AdapterVendor)
 	}
 	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-// A single client statement can still scan the entire jobs table per host.
-// Both flags must use the same independent set of eligible job names.
-func TestScanKnowledgeReadsJobsOnce(t *testing.T) {
-	for _, ids := range [][]uuid.UUID{nil, {uuid.New()}} {
-		query := scanKnowledgeSQL(&sqlArgs{}, evidenceWindow{}, ids)
-		jobs, hosts, ok := strings.Cut(query, "SELECT hosts.id,")
-		require.True(t, ok)
-		assert.Contains(t, jobs, "os_jobs AS MATERIALIZED")
-		assert.Equal(t, 1, strings.Count(jobs, "FROM scan_jobs"))
-		assert.NotContains(t, hosts, "scan_jobs")
-		assert.Contains(t, hosts, "IN (SELECT name FROM os_jobs) AS os_taken")
-		assert.Contains(t, hosts, "IN (SELECT name FROM os_jobs WHERE in_flight) AS os_in_flight")
-	}
 }

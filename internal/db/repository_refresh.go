@@ -57,9 +57,11 @@ func (r *RefreshRepository) Jobs(ctx context.Context, ids []uuid.UUID) ([]uuid.U
 		SELECT sj.id FROM scan_jobs sj LEFT JOIN networks n ON n.id=sj.network_id
 		WHERE (`+activeStageSQL+`)
 		AND NOT (sj.source IS NOT DISTINCT FROM $2
-			AND COALESCE(sj.execution_details->>'name', '') ~ '^Smart Scan: .* \[(full_tcp|timing_sample)\]$')
+			AND COALESCE(sj.smart_stage,'') IN ('full_tcp','timing_sample'))
 		AND EXISTS (
-			SELECT 1 FROM hosts h WHERE h.id=ANY($1::uuid[]) AND `+scanTargetsHostSQL+`
+			SELECT 1 FROM hosts h WHERE h.id=ANY($1::uuid[]) AND (
+				(sj.smart_stage IS NULL AND `+scanTargetsHostSQL+`) OR
+				(sj.stage_address=h.ip_address AND sj.address_period=address_period(h.ip_address) AND NOT h.ip_vacated))
 		)`, pq.Array(ids), ScanSourceAuto)
 	if err != nil {
 		return nil, sanitizeDBError("list refresh jobs", err)
@@ -69,13 +71,13 @@ func (r *RefreshRepository) Jobs(ctx context.Context, ids []uuid.UUID) ([]uuid.U
 
 // StageCovered runs under the batch queue lock. Include jobs that finished
 // during discovery or between planning and queueing, even failed attempts.
-func (r *RefreshRepository) StageCovered(ctx context.Context, name string, since time.Time) (bool, error) {
+func (r *RefreshRepository) StageCovered(ctx context.Context, key StageKey, since time.Time) (bool, error) {
 	var covered bool
 	err := r.db.GetContext(ctx, &covered, `
 		SELECT EXISTS (
-			SELECT 1 FROM scan_jobs sj WHERE sj.execution_details->>'name'=$1
-				AND (`+activeStageSQL+` OR sj.completed_at >= $2)
-		)`, name, since)
+			SELECT 1 FROM scan_jobs sj WHERE `+sameStageSQL+`
+				AND (`+activeStageSQL+` OR sj.completed_at >= $4)
+		)`, key.Address, key.Period, key.Stage, since)
 	if err != nil {
 		return false, sanitizeDBError("check refresh stage", err)
 	}

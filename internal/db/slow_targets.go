@@ -90,46 +90,35 @@ type BatchSkip struct {
 func (r *HostRepository) BatchSkips(
 	ctx context.Context, f HostFilters, score int, staleBefore *time.Time,
 ) ([]BatchSkip, error) {
-	window := r.db.evidenceWindow(time.Now())
-	args := &sqlArgs{values: []any{f.Network, osfamily.Canonical(f.OSFamily),
-		score, staleBefore, f.ScheduledScan, f.ExcludeSlow, f.FillGaps}}
-	family := "h.family"
-	if f.OSFamily != "" {
-		systems, err := r.db.operatingSystems(ctx, window, nil)
-		if err != nil {
-			return nil, err
-		}
-		family, err = systems.familySQL(args, "h.id", family)
-		if err != nil {
-			return nil, err
-		}
-	}
-	query := `
-		SELECT h.id, h.ip_vacated FROM (` + scanKnowledgeSQL(args, window, nil) + `) h
-		WHERE h.status = 'up'
-		  AND ($1 = '' OR h.ip_address <<= NULLIF($1, '')::cidr)
-		  AND ($2 = '' OR ` + family + ` = $2)
-		  AND (($3 = 0 AND $4::timestamptz IS NULL) OR h.knowledge_score < $3 OR h.last_seen < $4
-		    OR ($7 AND (h.os_due AND NOT h.os_taken OR h.needs_identification)))
-		  AND (h.ip_vacated OR ($5 AND h.exclude_scheduled_scans) OR ($6 AND EXISTS (
-		    SELECT FROM latest_host_scan_timing t WHERE t.host_id = h.id AND t.slow)))
-		ORDER BY h.id`
-	rows, err := r.db.QueryContext(ctx, query, args.values...)
+	ids := make([]uuid.UUID, 0)
+	err := r.db.SelectContext(ctx, &ids, `SELECT h.id FROM hosts h
+		WHERE h.status='up' AND ($1='' OR h.ip_address <<= NULLIF($1,'')::cidr)
+		  AND (h.ip_vacated OR ($2 AND h.exclude_scheduled_scans) OR ($3 AND EXISTS (
+		    SELECT FROM latest_host_scan_timing t WHERE t.host_id=h.id AND t.slow)))
+		ORDER BY h.id`, f.Network, f.ScheduledScan, f.ExcludeSlow)
 	if err != nil {
 		return nil, sanitizeDBError("list batch skips", err)
 	}
-	defer func() { _ = rows.Close() }()
-
-	skips := make([]BatchSkip, 0)
-	for rows.Next() {
-		var skip BatchSkip
-		if err := rows.Scan(&skip.HostID, &skip.Vacated); err != nil {
-			return nil, sanitizeDBError("list batch skips", err)
-		}
-		skips = append(skips, skip)
+	skips := make([]BatchSkip, 0, len(ids))
+	if len(ids) == 0 {
+		return skips, nil
 	}
-	if err := rows.Err(); err != nil {
-		return nil, sanitizeDBError("list batch skips", err)
+	hosts, err := r.db.scanHosts(ctx, r.db.evidenceWindow(time.Now()), ids, "")
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		h := hosts[id]
+		if h == nil {
+			continue
+		}
+		if (score > 0 || staleBefore != nil) && !h.MatchesScope(&h.host, score, staleBefore, f.FillGaps) {
+			continue
+		}
+		if f.OSFamily != "" && (h.Family == nil || !osfamily.Equal(*h.Family, f.OSFamily)) {
+			continue
+		}
+		skips = append(skips, BatchSkip{HostID: id, Vacated: h.host.IPVacated})
 	}
 	return skips, nil
 }

@@ -27,6 +27,7 @@ type FilterExpr struct {
 
 	// nameless is the hosts a missing-name leaf stands for; nil until WithNameless.
 	nameless []uuid.UUID
+	gapIDs   []uuid.UUID
 	// window is what evidence counts; nil for the default one, ending now.
 	window *evidenceWindow
 	// among is a query for the IDs of the hosts that the filter can select at most, so

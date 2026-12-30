@@ -124,7 +124,7 @@ func TestPortStateUsesLatestObservation(t *testing.T) {
 
 		counts, err := smart.SuggestionCounts(ctx, ip)
 		require.NoError(t, err)
-		assert.Equal(t, 1, counts.NoPorts)
+		assert.Zero(t, counts.NoPorts, "the unnamed host needs identity enrichment first")
 		assert.Equal(t, 0, counts.NoServices)
 
 		// OS family known (20) and seen this week (20); no open port.
@@ -132,6 +132,12 @@ func TestPortStateUsesLatestObservation(t *testing.T) {
 		host, err := hosts.GetHost(ctx, id)
 		require.NoError(t, err)
 		assert.Equal(t, 40, host.KnowledgeScore)
+
+		_, err = database.ExecContext(ctx, "UPDATE hosts SET custom_name='Fixture' WHERE id=$1", id)
+		require.NoError(t, err)
+		counts, err = smart.SuggestionCounts(ctx, ip)
+		require.NoError(t, err)
+		assert.Equal(t, 1, counts.NoPorts)
 	})
 }
 

@@ -349,19 +349,22 @@ func TestRetentionKeepsRecentScanRecords(t *testing.T) {
 	t.Parallel() // each test has databases of its own
 	f := newMigratedRetentionFixture(t)
 	host := f.host("192.0.2.1")
-	const osStage, fullTCP = "Smart Scan: 192.0.2.1 [os_detection]", "Smart Scan: 192.0.2.1 [full_tcp]"
-	const timingSample = "Smart Scan: 192.0.2.1 [timing_sample]"
+	smartJob := func(hours int, stage string) uuid.UUID {
+		id := f.job("completed", hours, "renamed")
+		f.exec("UPDATE scan_jobs SET smart_stage=$2,stage_address='192.0.2.1',address_period=0 WHERE id=$1", id, stage)
+		return id
+	}
 	kept := []uuid.UUID{
 		f.job("completed", 3, "manual"),
-		f.job("completed", 5*day, osStage),
-		f.job("completed", 20*day, fullTCP),
-		f.job("completed", 20*day, timingSample),
+		smartJob(5*day, StageOS),
+		smartJob(20*day, StageFullTCP),
+		smartJob(20*day, StageSample),
 	}
 	gone := []uuid.UUID{
 		f.job("completed", 2*day, "manual"),
-		f.job("completed", 8*day, osStage),
-		f.job("completed", 31*day, fullTCP),
-		f.job("completed", 31*day, timingSample),
+		smartJob(8*day, StageOS),
+		smartJob(31*day, StageFullTCP),
+		smartJob(31*day, StageSample),
 	}
 	for i, job := range append(append([]uuid.UUID{}, kept...), gone...) {
 		f.port(job, host, 1000+i, "open", "1")
@@ -380,7 +383,8 @@ func TestRetentionKeepsRecentScanRecords(t *testing.T) {
 	for _, id := range gone {
 		assert.False(t, f.jobExists(id))
 	}
-	taken, err := NewSmartScanRepository(f.db).SmartScanStageTaken(f.ctx, fullTCP, time.Now().Add(-30*day*time.Hour))
+	taken, err := NewSmartScanRepository(f.db).SmartScanStageTaken(f.ctx,
+		StageKey{Address: "192.0.2.1", Stage: StageFullTCP}, time.Now().Add(-30*day*time.Hour))
 	require.NoError(t, err)
 	assert.True(t, taken, "the full TCP cooldown still holds")
 	assert.Equal(t, before, f.inventory())
