@@ -1110,9 +1110,10 @@ func (r *HostRepository) insertHost(
 func (r *HostRepository) fetchHostPorts(ctx context.Context, hostID uuid.UUID, host *Host) error {
 	portsQuery := `
 		SELECT port, protocol, state, COALESCE(
-			CASE WHEN state = 'open' THEN kubernetes_service(hosts.kubernetes_role, protocol, port) END,
+			CASE WHEN state = 'open' THEN ` +
+		kubernetesService("hosts", "protocol", "port", recognizedService("hosts", "cps")) + ` END,
 			CASE WHEN identifies THEN service_name END, ''), cps.last_seen
-		FROM ` + hostPortsSQL("service_name") + ` cps JOIN hosts ON hosts.id = cps.host_id
+		FROM ` + hostPortsSQL("service_name", "service_product") + ` cps JOIN hosts ON hosts.id = cps.host_id
 		WHERE host_id = $1
 		ORDER BY port, protocol`
 
@@ -1572,7 +1573,8 @@ func buildHostUpdateSet(input UpdateHostInput) (setParts []string, args []interf
 		addArg("is_vip", *input.IsVIP)
 		addArg("vip_origin", input.vipOrigin())
 		if !*input.IsVIP {
-			setParts = append(setParts, "kubernetes_role = ''", "kubernetes_group = ''", "kubernetes_seen_at = NULL")
+			setParts = append(setParts, "kubernetes_role = ''", "kubernetes_group = ''", "kubernetes_seen_at = NULL",
+				"kubernetes_platform = ''")
 			if input.VIPReason == nil {
 				setParts = append(setParts, "vip_reason = NULL")
 			}

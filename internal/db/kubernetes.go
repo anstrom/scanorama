@@ -1,6 +1,7 @@
 package db
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +18,24 @@ const (
 	vipDetected    = "detected"
 )
 
+// kubernetesService names the listener of a cluster node, or is NULL. detected
+// is the service recognized by talking to the port.
+func kubernetesService(host, protocol, port, detected string) string {
+	return fmt.Sprintf("kubernetes_service(%[1]s.kubernetes_role, %[1]s.kubernetes_platform, %[2]s, %[3]s, %[4]s)",
+		host, protocol, port, detected)
+}
+
+// recognizedService takes a row of hostPortsSQL with service_name and
+// service_product, for a row of hosts. Without a product, nmap took the name
+// from its port table, and only a banner that isn't a guess counts.
+func recognizedService(host, row string) string {
+	return fmt.Sprintf(`CASE WHEN %[2]s.identifies AND BTRIM(%[2]s.service_product) <> '' THEN %[2]s.service_name
+		ELSE (SELECT known.service FROM port_banners known WHERE known.host_id = %[2]s.host_id
+			AND known.port = %[2]s.port AND known.protocol = %[2]s.protocol AND NOT known.service_guessed
+			AND (known.origin).address = %[1]s.ip_address AND %[3]s) END`,
+		host, row, originAt("known.origin", "known.protocol", "known.port").current())
+}
+
 type kubeHost struct {
 	id                        uuid.UUID
 	ip, mac                   string
@@ -26,6 +45,7 @@ type kubeHost struct {
 	nodePorts, kubelet, proxy bool
 	openAt                    time.Time
 	api, agent                kubeCert
+	platform                  string
 	previous                  membership
 }
 
@@ -37,7 +57,12 @@ type kubeCert struct {
 
 type membership struct {
 	role, group string
+	platform    string
 	seen        time.Time
+}
+
+func (m membership) equal(other membership) bool {
+	return m.role == other.role && m.group == other.group && m.platform == other.platform && m.seen.Equal(other.seen)
 }
 
 func (h *Host) IsClusterAddress() bool {
@@ -117,7 +142,7 @@ func (hosts kubeInventory) controlNodes() map[string]membership {
 		if h.api.key != "" {
 			group = "ca:" + h.api.key
 		}
-		nodes[ip] = membership{controlPlane, group, h.api.at}
+		nodes[ip] = membership{role: controlPlane, group: group, seen: h.api.at}
 	}
 	return nodes
 }
@@ -261,7 +286,7 @@ func (hosts kubeInventory) addWorkers(found map[string]membership) {
 		if h.agent.key != "" {
 			group = "ca:" + h.agent.key
 		}
-		found[ip] = membership{worker, group, h.openAt}
+		found[ip] = membership{role: worker, group: group, seen: h.openAt}
 	}
 }
 
@@ -301,7 +326,7 @@ func (hosts kubeInventory) detect() map[string]membership {
 		if node.seen.Before(seen) {
 			seen = node.seen
 		}
-		found[ip] = membership{serviceAddress, node.group, seen}
+		found[ip] = membership{role: serviceAddress, group: node.group, seen: seen}
 	}
 	return found
 }

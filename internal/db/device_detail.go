@@ -186,9 +186,10 @@ func (v *InventoryRead) AddressServices(ctx context.Context, hosts []*Host, sing
 		return nil
 	}
 	rows, err := v.tx.QueryContext(ctx, `
- SELECT host_id,port,protocol,COALESCE(kubernetes_service(hosts.kubernetes_role,protocol,port),
+ SELECT host_id,port,protocol,COALESCE(`+
+		kubernetesService("hosts", "protocol", "port", recognizedService("hosts", "cps"))+`,
  CASE WHEN identifies THEN service_name END,''),cps.last_seen
- FROM `+selectedPortsSQL("SELECT unnest($1::uuid[])", "service_name")+` cps
+ FROM `+selectedPortsSQL("SELECT unnest($1::uuid[])", "service_name", "service_product")+` cps
  JOIN hosts ON hosts.id=cps.host_id WHERE state='open'
  ORDER BY host_id,port,protocol`, pq.Array(ids))
 	if err != nil {

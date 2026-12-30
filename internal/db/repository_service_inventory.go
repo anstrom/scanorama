@@ -205,6 +205,8 @@ const bannerProductSQL = `
 			END AS version
 		) named ON true`
 
+var inventoryListener = kubernetesService("hosts", "r.protocol", "r.port", recognizedService("hosts", "r"))
+
 // serviceObsCTE yields one row per currently open port, by the latest state that
 // hostPortsSQL has, like the host inventory. A port that closed later is not counted.
 //
@@ -233,7 +235,7 @@ const bannerProductSQL = `
 // Placeholders: $1 new-signal window in days, $2 and $3 the evidenceWindow, then
 // the scope arguments. The %s take whether SNMP answers on the port, the ports, the joins
 // of the banner grabber's and of nmap's record, and extra AND conditions.
-const serviceObsCTE = `
+var serviceObsCTE = `
 	WITH scans AS (
 		SELECT ps.host_id, ps.port, COALESCE(ps.protocol, 'tcp') AS protocol,
 			ps.first_open_at, ps.first_open_job_id,
@@ -257,7 +259,7 @@ const serviceObsCTE = `
 			hosts.ip_address, hosts.status,
 			COALESCE(hosts.hostname, '') AS hostname,
 			COALESCE(
-				kubernetes_service(hosts.kubernetes_role, r.protocol, r.port),
+				` + inventoryListener + `,
 				NULLIF(LOWER(BTRIM(said.service_name)), ''),
 				CASE WHEN NOT COALESCE(b.service_guessed, false) THEN NULLIF(LOWER(BTRIM(b.service)), '') END,
 				CASE WHEN %s THEN 'snmp' END,
@@ -276,7 +278,7 @@ const serviceObsCTE = `
 				ELSE named.version
 			END AS version,
 			COALESCE(NULLIF(b.raw_banner, ''), NULLIF(sb.script_banner, ''), NULLIF(said.banner, ''), '') AS banner,
-			CASE WHEN kubernetes_service(hosts.kubernetes_role, r.protocol, r.port) IS NOT NULL
+			CASE WHEN ` + inventoryListener + ` IS NOT NULL
 				THEN 'container' ELSE COALESCE(pd.category, '') END AS category,
 			COALESCE(
 				NOT o.in_first_job AND o.first_seen >= NOW() - MAKE_INTERVAL(days => $1::int),

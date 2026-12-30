@@ -5,11 +5,14 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"github.com/lib/pq/pqerror"
+
+	"github.com/anstrom/scanorama/internal/devicetype"
 )
 
 // Pending conflicts exclude node evidence. Keep the current period of a
@@ -19,13 +22,13 @@ var kubeInventorySQL = fmt.Sprintf(`
 		SELECT c.host_id, c.port, c.authority_key_id, c.fingerprint, c.subject_cn, c.sans, c.ip_sans,
 			(c.origin).observed_at AS seen
 		FROM certificates c JOIN hosts ON hosts.id = c.host_id
-		WHERE c.port IN (6443, 10250) AND NOT hosts.ip_vacated
+		WHERE c.port IN (6443, 10250, %[3]s) AND NOT hosts.ip_vacated
 		  AND (c.origin).address = hosts.ip_address
 		  AND (c.origin).observed_at > $1 AND (c.origin).observed_at <= $2
 		  AND (hosts.is_vip OR (hosts.mac_address <> (c.origin).mac) IS NOT TRUE)
-		  AND %s
+		  AND %[1]s
 	), candidates AS (
-		SELECT host_id AS id FROM certs
+		SELECT host_id AS id FROM certs WHERE port IN (6443, 10250)
 		UNION SELECT host_id FROM current_ports
 			WHERE port = 10250 AND transport = 'tcp' AND state = 'open' AND observed_at > $1
 	), selected AS (
@@ -36,9 +39,10 @@ var kubeInventorySQL = fmt.Sprintf(`
 	)
 	SELECT h.id, host(h.ip_address), COALESCE(h.mac_address::text,''), h.status = 'up', h.is_vip, h.vip_origin,
 		EXISTS(SELECT 1 FROM host_mac_conflicts WHERE host_id = h.id),
-		h.kubernetes_role, h.kubernetes_group, h.kubernetes_seen_at,
+		h.kubernetes_role, h.kubernetes_group, h.kubernetes_seen_at, h.kubernetes_platform,
+		CASE WHEN h.os_source IN ('manual','confirmed') THEN COALESCE(h.os_name,'') ELSE '' END,
 		array_append(ARRAY(SELECT r.fqdn FROM dns_zone_records r JOIN dns_zones z ON z.id = r.zone_id
-			WHERE %s AND r.record_type IN ('A','AAAA')), COALESCE(h.hostname,'')),
+			WHERE %[2]s AND r.record_type IN ('A','AAAA')), COALESCE(h.hostname,'')),
 		p.seen, COALESCE(p.node,false), COALESCE(p.kubelet,false), COALESCE(p.proxy,false),
 		COALESCE(c.port,0), COALESCE(c.authority_key_id,''), COALESCE(c.fingerprint,''), COALESCE(c.subject_cn,''),
 		c.sans, ARRAY(SELECT host(ip) FROM unnest(c.ip_sans) ip), c.seen
@@ -51,7 +55,7 @@ var kubeInventorySQL = fmt.Sprintf(`
 			bool_or(port = 10256 AND observed_at > $1) AS proxy
 		FROM address_ports WHERE ip_address = h.ip_address AND period = address_period(h.ip_address)
 			AND transport = 'tcp' AND state = 'open' AND observed_at <= $2
-	) p ON true`, originAt("c.origin", "'tcp'", "c.port").current(), dnsZoneRecordOwner)
+	) p ON true`, originAt("c.origin", "'tcp'", "c.port").current(), dnsZoneRecordOwner, osCertificatePorts())
 
 func readKubernetes(ctx context.Context, tx *sql.Tx, w evidenceWindow) (kubeInventory, error) {
 	rows, err := tx.QueryContext(ctx, kubeInventorySQL, w.since, w.until)
@@ -64,9 +68,10 @@ func readKubernetes(ctx context.Context, tx *sql.Tx, w evidenceWindow) (kubeInve
 		h := &kubeHost{}
 		var cert kubeCert
 		var port int
+		var pinnedOS string
 		var previous, open, seen sql.NullTime
 		err := rows.Scan(&h.id, &h.ip, &h.mac, &h.up, &h.vip, &h.origin, &h.conflict,
-			&h.previous.role, &h.previous.group, &previous, pq.Array(&h.names),
+			&h.previous.role, &h.previous.group, &previous, &h.previous.platform, &pinnedOS, pq.Array(&h.names),
 			&open, &h.nodePorts, &h.kubelet, &h.proxy, &port, &cert.key, &cert.fingerprint, &cert.subject,
 			pq.Array(&cert.names), pq.Array(&cert.ips), &seen)
 		if err != nil {
@@ -77,12 +82,7 @@ func readKubernetes(ctx context.Context, tx *sql.Tx, w evidenceWindow) (kubeInve
 			h = existing
 		}
 		hosts[h.ip] = h
-		switch port {
-		case apiServerPort:
-			h.api = cert
-		case kubeletPort:
-			h.agent = cert
-		}
+		h.addCertificate(port, cert, pinnedOS)
 	}
 	return hosts, sanitizeDBError("iterate Kubernetes evidence", rows.Err())
 }
@@ -90,7 +90,23 @@ func readKubernetes(ctx context.Context, tx *sql.Tx, w evidenceWindow) (kubeInve
 const (
 	apiServerPort = 6443
 	kubeletPort   = 10250
+	talosLinux    = "talos-linux"
 )
+
+func (h *kubeHost) addCertificate(port int, cert kubeCert, pinnedOS string) {
+	switch port {
+	case apiServerPort:
+		h.api = cert
+	case kubeletPort:
+		h.agent = cert
+	}
+	if h.platform == "" {
+		h.platform = devicetype.CertificateOS(devicetype.Port{Number: port, Protocol: ProtocolTCP}, cert.names)
+	}
+	if strings.EqualFold(strings.TrimSpace(pinnedOS), "Talos Linux") {
+		h.platform = talosLinux
+	}
+}
 
 // RefreshKubernetes reconciles one inventory snapshot. Lock only changes,
 // in host order, and classify those hosts in the same transaction.
@@ -126,9 +142,13 @@ func (r *HostRepository) refreshKubernetes(ctx context.Context, at time.Time) er
 	for ip, h := range hosts {
 		next := found[ip]
 		if next.role == "" && h.previous.address() && w.contains(h.previous.seen) && h.allowed() {
-			continue
+			next = h.previous
 		}
-		if h.previous.role != next.role || h.previous.group != next.group || !h.previous.seen.Equal(next.seen) {
+		if next.role != "" {
+			next.platform = h.platform
+		}
+		found[ip] = next
+		if !h.previous.equal(next) {
 			changed = append(changed, ip)
 		}
 	}
@@ -153,7 +173,8 @@ func (r *HostRepository) refreshKubernetes(ctx context.Context, at time.Time) er
 
 func (h *kubeHost) store(ctx context.Context, tx *sql.Tx, m membership) error {
 	_, err := tx.ExecContext(ctx, `UPDATE hosts SET kubernetes_role=$2, kubernetes_group=$3,
-		kubernetes_seen_at=CASE WHEN $2<>'' THEN $4::timestamptz END WHERE id=$1`, h.id, m.role, m.group, m.seen)
+		kubernetes_seen_at=CASE WHEN $2<>'' THEN $4::timestamptz END, kubernetes_platform=$5 WHERE id=$1`,
+		h.id, m.role, m.group, m.seen, m.platform)
 	if err != nil {
 		return sanitizeDBError("save Kubernetes role", err)
 	}

@@ -479,8 +479,9 @@ func translateServiceExpr(expr *FilterExpr, n int) (condition string, args []any
 	if expr.Cmp == filterCmpContains {
 		op, val = "ILIKE", containsPattern(val)
 	}
-	condition = `EXISTS (SELECT 1 FROM ` + hostPortsSQL("service_name") + ` p
- WHERE p.host_id=h.id AND p.state='open' AND COALESCE(kubernetes_service(h.kubernetes_role,p.protocol,p.port),
+	condition = `EXISTS (SELECT 1 FROM ` + hostPortsSQL("service_name", "service_product") + ` p
+ WHERE p.host_id=h.id AND p.state='open' AND COALESCE(` +
+		kubernetesService("h", "p.protocol", "p.port", recognizedService("h", "p")) + `,
  CASE WHEN p.identifies THEN p.service_name END) ` + op + " $" + strconv.Itoa(n) + ")"
 	if expr.Cmp == filterCmpIsNot {
 		condition = "NOT " + condition

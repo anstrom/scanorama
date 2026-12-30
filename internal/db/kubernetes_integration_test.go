@@ -172,3 +172,139 @@ func TestKubernetesSharedAddress(t *testing.T) {
 	assert.Equal(t, 3, f.count("SELECT count(*) FROM hosts WHERE kubernetes_group='ca:first'"))
 	assert.Equal(t, 1, f.count("SELECT count(*) FROM hosts WHERE kubernetes_group='ca:second'"))
 }
+
+// Talos names need proof that the node runs Talos. A service recognized on the
+// port itself stays.
+func TestClusterPortNames(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	r := NewHostRepository(f.db)
+	const mac = "02:00:00:00:00:21"
+	const nodeIP, vipIP, otherIP, plainIP = "192.0.2.21", "192.0.2.22", "192.0.2.23", "192.0.2.24"
+	listeners := []int{4240, 4244, 6443, 10250, 50000, 50001}
+	node := f.kubeHost(nodeIP, "alpha.example", mac, listeners...)
+	vip := f.kubeHost(vipIP, "cluster.example", mac, listeners...)
+	other := f.kubeHost(otherIP, "beta.example", "02:00:00:00:00:23", listeners...)
+	plain := f.kubeHost(plainIP, "plain.example", "02:00:00:00:00:24", 4244, 50000, 50001)
+	f.exec(`UPDATE port_scans SET service_name=CASE port WHEN 50000 THEN 'ibm-db2' WHEN 50001 THEN ''
+		ELSE 'vrml-multi-use' END`)
+	talos := func(id uuid.UUID, ip string) {
+		cert := &Certificate{HostID: id, Port: 50000, Read: f.read(time.Now()), Fingerprint: "talos",
+			SANs: []string{"alpha", "talos", "talos.default"}}
+		requireHeld(t)(NewBannerRepository(f.db).UpsertCertificate(f.ctx, ip, cert))
+	}
+	f.kubeLeaf(node, nodeIP, nodeIP, vipIP, "first", "alpha", 6443)
+	f.kubeLeaf(vip, vipIP, nodeIP, vipIP, "first", "alpha", 6443)
+	f.kubeLeaf(other, otherIP, otherIP, vipIP, "first", "beta", 6443)
+	talos(node, nodeIP)
+	talos(vip, vipIP)
+	talos(plain, plainIP)
+	refresh := func() { require.NoError(t, r.RefreshKubernetes(f.ctx, time.Now())) }
+	refresh()
+	names := func(id uuid.UUID) map[int]string {
+		t.Helper()
+		host, err := r.GetHost(f.ctx, id)
+		require.NoError(t, err)
+		out := make(map[int]string)
+		for _, p := range host.Ports {
+			out[p.Port] = p.Service
+		}
+		return out
+	}
+	want := map[int]string{4240: "cilium-health", 4244: "hubble-peer", 6443: "kube-apiserver", 10250: "kubelet",
+		50000: "talos-apid", 50001: "talos-trustd"}
+	assert.Equal(t, want, names(node))
+	assert.Equal(t, want, names(vip), "a cluster address answers for its node")
+	unproven := map[int]string{4240: "cilium-health", 4244: "hubble-peer", 6443: "kube-apiserver", 10250: "kubelet",
+		50000: "ibm-db2", 50001: ""}
+	assert.Equal(t, unproven, names(other))
+	assert.Equal(t, map[int]string{4244: "vrml-multi-use", 50000: "ibm-db2", 50001: ""}, names(plain),
+		"not part of a cluster")
+
+	v, err := NewIdentityRepository(f.db).BeginInventory(f.ctx)
+	require.NoError(t, err)
+	defer v.Close()
+	row := &Host{ID: node}
+	require.NoError(t, v.AddressServices(v.Context(f.ctx), []*Host{row}, true))
+	listed := make(map[int]string)
+	for _, p := range row.Ports {
+		listed[p.Port] = p.Service
+	}
+	assert.Equal(t, want, listed, "the host list and exports")
+	v.Close()
+	identified := func(id uuid.UUID) int {
+		t.Helper()
+		details, err := r.HostCoverageDetails(f.ctx, []uuid.UUID{id})
+		require.NoError(t, err)
+		require.Len(t, details, 1)
+		return details[0].IdentifiedPorts
+	}
+	assert.Equal(t, 6, identified(node))
+	assert.Equal(t, 4, identified(other), "the Talos ports are open questions")
+	assert.Zero(t, identified(plain))
+
+	// Lists and filters use the same names.
+	services := NewServiceInventoryRepository(f.db)
+	for name, count := range map[string]int64{"talos-apid": 2, "talos-trustd": 2, "hubble-peer": 3} {
+		rows, _, err := services.ListServices(f.ctx, &ServiceListFilters{Service: name}, 0, 10)
+		require.NoError(t, err)
+		require.Len(t, rows, 1, name)
+		_, total, err := r.ListHosts(f.ctx, &HostFilters{Expr: &FilterExpr{
+			Field: "service", Cmp: "is", Value: name}}, 0, 10)
+		require.NoError(t, err)
+		assert.Equal(t, count, total, name)
+	}
+
+	f.exec("UPDATE hosts SET os_source='manual', os_name='Talos Linux', os_family='Linux' WHERE id=$1", other)
+	refresh()
+	assert.Equal(t, want, names(other), "the operator named the OS")
+	f.exec("UPDATE hosts SET os_source=NULL, os_name=NULL, os_family=NULL WHERE id=$1", other)
+	refresh()
+	assert.Equal(t, unproven, names(other))
+
+	f.exec("UPDATE port_scans SET service_name='http', service_product='Golang net/http server' WHERE port=4240")
+	f.exec("UPDATE port_scans SET service_name='postgresql', service_product='PostgreSQL DB' WHERE port=4244")
+	got := names(node)
+	assert.Equal(t, "cilium-health", got[4240], "a transport is not a service")
+	assert.Equal(t, "postgresql", got[4244])
+
+	f.exec("UPDATE port_scans SET service_name='http', service_product='Jetty' WHERE port=50000")
+	f.exec("UPDATE port_scans SET service_name='db2', service_product='IBM DB2' WHERE port=50001")
+	got = names(node)
+	assert.Equal(t, "talos-apid", got[50000])
+	assert.Equal(t, "db2", got[50001])
+
+	// A banner counts like nmap's own recognition, unless it is only a guess.
+	f.exec("UPDATE port_scans SET service_name='vrml-multi-use', service_product='' WHERE port IN (4240, 4244)")
+	f.exec(`INSERT INTO port_banners(host_id,port,protocol,service,service_guessed,origin)
+		SELECT id,p,'tcp',s,guessed,ROW(ip_address,mac_address,now(),address_period(ip_address))::evidence_origin
+		FROM hosts, (VALUES (4240,'ssh',true),(4244,'ssh',false)) b(p,s,guessed) WHERE id=$1`, node)
+	got = names(node)
+	assert.Equal(t, "cilium-health", got[4240], "a guess")
+	assert.NotEqual(t, "hubble-peer", got[4244])
+	rows, _, err := services.ListServices(f.ctx, &ServiceListFilters{Service: "hubble-peer"}, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, 2, rows[0].HostCount)
+
+	platforms := func() int { return f.count("SELECT count(*) FROM hosts WHERE kubernetes_platform<>''") }
+	require.Equal(t, 2, platforms())
+	f.listener(node, 50000, "closed", time.Now())
+	f.listener(vip, 50000, "closed", time.Now())
+	refresh()
+	assert.Zero(t, platforms(), "the certificate's port has closed")
+	assert.Equal(t, 1, f.count("SELECT count(*) FROM hosts WHERE id=$1 AND kubernetes_role='control_plane'", node))
+}
+
+// A shared address keeps its role for a while after its node is gone, but not
+// a platform nothing shows any more. Leaving the cluster clears both.
+func TestClusterPlatformEnds(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	r := NewHostRepository(f.db)
+	id := f.kubeHost("192.0.2.31", "cluster.example", "02:00:00:00:00:31", 6443, 50000)
+	f.exec(`UPDATE hosts SET kubernetes_role='cluster_address', kubernetes_group='ca:first', kubernetes_seen_at=now(),
+		kubernetes_platform='talos-linux', is_vip=true, vip_origin='detected' WHERE id=$1`, id)
+	f.exec("UPDATE hosts SET os_source='manual', os_name='Debian', os_family='Linux' WHERE id=$1", id)
+	f.kubeLeaf(id, "192.0.2.31", "192.0.2.31", "192.0.2.31", "", "old", 10250)
+	require.NoError(t, r.RefreshKubernetes(f.ctx, time.Now()))
+	assert.Equal(t, 1, f.count(`SELECT count(*) FROM hosts WHERE id=$1 AND kubernetes_platform=''`, id))
+}

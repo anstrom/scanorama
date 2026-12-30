@@ -301,6 +301,14 @@ missed scan until the supporting observation ages out of the inventory
 window. During failover the address keeps its identity and the new MAC
 does not trigger a conflict.
 
+On nodes and cluster addresses, known cluster ports get their own names
+instead of the general ones for those numbers, such as `kubelet`,
+`cilium-health` (4240) and `hubble-peer` (4244). Ports 50000 and 50001 are
+named `talos-apid` and `talos-trustd` only if the certificate on port 50000
+or an OS you set shows Talos Linux. After you set an OS, the names follow
+with the next scan or within an hour. A service recognized on one of these four
+ports keeps its own name.
+
 After upgrading, refresh the inventory so the certificate reader can
 collect IP names and authority key IDs. Reclassifying old records alone
 cannot recover them. No Kubernetes credentials are needed.

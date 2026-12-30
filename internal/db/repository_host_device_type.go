@@ -80,6 +80,10 @@ var deviceTypeHostQuery = `
 	` + currentOS + `
 	WHERE hosts.id = ANY($1::uuid[])`
 
+// The classifier needs the cluster's names only. A pod that listens on a Cilium
+// port instead doesn't change what the node is.
+var classifiedListener = kubernetesService("hosts", "cp.transport", "cp.port", "''")
+
 // deviceTypePortsQuery returns the ports that are open or closed now
 // (current_ports in migration 102) and were found so in the evidence window. The
 // state itself has no age, but a port says as little about a host after the window
@@ -117,10 +121,10 @@ var deviceTypePortsQuery = `
 		) p ON true
 	)
 	SELECT cp.host_id, cp.port, cp.transport, cp.state,
-	       CASE WHEN kubernetes_service(hosts.kubernetes_role, cp.transport, cp.port) IS NOT NULL
+	       CASE WHEN ` + classifiedListener + ` IS NOT NULL
 	            THEN 'container' ELSE COALESCE(pd.category, '') END,
 	       COALESCE(
-	           kubernetes_service(hosts.kubernetes_role, cp.transport, cp.port),
+	           ` + classifiedListener + `,
 	           NULLIF(NULLIF(LOWER(BTRIM(cp.service)), 'unknown'), ''),
 	           CASE WHEN NOT COALESCE(pb.service_guessed, false) THEN NULLIF(BTRIM(pb.service), '') END,
 	           ''),

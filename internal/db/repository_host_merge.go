@@ -284,7 +284,7 @@ var mergeColumns = []struct {
 }{
 	{func(p *mergePlan) mergeSide { return p.address.from },
 		[]string{"ip_address", "status", "is_vip", "vip_reason", "vip_origin", "kubernetes_role",
-			"kubernetes_group", "kubernetes_seen_at", "timeout_count", "last_timeout_at"}},
+			"kubernetes_group", "kubernetes_seen_at", "kubernetes_platform", "timeout_count", "last_timeout_at"}},
 	{func(p *mergePlan) mergeSide { return p.address.mac }, []string{"mac_address", "mac_source"}},
 	{func(p *mergePlan) mergeSide { return p.fields.vendor }, []string{"vendor"}},
 	{func(p *mergePlan) mergeSide { return p.fields.hostname }, []string{"hostname", "hostname_source"}},
