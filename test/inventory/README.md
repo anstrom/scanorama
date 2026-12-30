@@ -209,3 +209,18 @@ The first pass brings the fixture up to date. The next two measure an unchanged
 inventory and one with the saved confidence cleared on 10% of hosts, spread
 across batches. Elapsed time includes the pauses between batches. Database
 time is the sum of statement times at the proxy, including fetching rows.
+
+## Single-request inventory reads
+
+With the same isolated PostgreSQL and `INVENTORY_BENCH_DATABASE_URL` as above,
+set `INVENTORY_BENCH_SIZE` to 5000 or 20000 and run
+`go test -tags inventorybench -run '^TestInventoryRequests$' -count=1 -v ./test/inventory`.
+This portable subset measures the median of five sequential requests after
+one warmup. A separate warmed client goes through the SQL proxy. The counts
+include authentication, transaction boundaries and the transaction clock.
+
+The HTTP request uses the full resolver for membership, OS grouping and
+planning. In this fixture that includes the support schedule, the ports of
+decisions, and seven historical evidence queries for operator selections.
+The planner reads reply ages only for hosts with earlier plugin replies.
+The standalone planner checks above still use their narrower read.
