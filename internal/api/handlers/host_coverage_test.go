@@ -29,6 +29,7 @@ func TestHostHandler_GetHostCoverage(t *testing.T) {
 			require.NotNil(t, f.Expr)
 			assert.True(t, f.Expr.NeedsNames())
 			return &db.HostCoverage{
+				OSGeneral: 60, OSUndetermined: 12,
 				Total: 120, MissingName: 24, MissingOS: 9, MissingDeviceType: 30, MissingMAC: 0,
 				MissingPorts: 4, MissingServices: 11, NotPortScannedRecently: 17, WithOpenPorts: 90,
 				Score: db.KnowledgeScoreStats{
@@ -46,7 +47,7 @@ func TestHostHandler_GetHostCoverage(t *testing.T) {
 	var raw map[string]any
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
 	assert.Equal(t, map[string]any{
-		"total": 120.0,
+		"total": 120.0, "os_general": 60.0, "os_undetermined": 12.0,
 		"missing": map[string]any{
 			"name": 24.0, "os": 9.0, "device_type": 30.0, "mac": 0.0, "ports": 4.0, "services": 11.0,
 		},

@@ -11,6 +11,9 @@ import (
 // HostCoverageResponse counts the hosts matching a filter and what is missing
 // for them.
 type HostCoverageResponse struct {
+	// OSGeneral is the denominator for OS coverage.
+	OSGeneral      int `json:"os_general"`
+	OSUndetermined int `json:"os_undetermined"`
 	// Total is the number of matching hosts.
 	Total int `json:"total"`
 	// Missing counts the matching hosts that lack each kind of data. The filter
@@ -58,7 +61,7 @@ type HostMissingCounts struct {
 //	@Param	ignore_scanning query bool false "Select paused (true) or active (false) hosts"
 //	@Param	device_type_source query string false "Filter by where the device type came from; unclassified selects hosts never classified" Enums(inferred,confirmed,manual,unclassified)
 //	@Param	max_confidence query int false "Only inferred hosts whose device type confidence is at most this value" minimum(0) maximum(100)
-//	@Param	os query string false "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family"
+//	@Param	os query string false "Filter by OS family or platform. Unknown selects general hosts missing an OS"
 //	@Param	product query string false "Filter by shown catalog product ID"
 //	@Param	network query string false "Filter by IP address or CIDR range"
 //	@Param	exclude_vacated query bool false "Leave out hosts whose last known address another host holds" default(false)
@@ -85,7 +88,7 @@ func (h *HostHandler) GetHostCoverage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, r, http.StatusOK, HostCoverageResponse{
-		Total: c.Total,
+		Total: c.Total, OSGeneral: c.OSGeneral, OSUndetermined: c.OSUndetermined,
 		Missing: HostMissingCounts{
 			Name: c.MissingName, OS: c.MissingOS, DeviceType: c.MissingDeviceType, MAC: c.MissingMAC,
 			Ports: c.MissingPorts, Services: c.MissingServices,

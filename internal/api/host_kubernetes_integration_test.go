@@ -59,6 +59,8 @@ func TestKubernetesAddressAcrossViews(t *testing.T) {
 		assert.Len(t, detail["name_candidates"], len(tc.names))
 		assert.Equal(t, "unidentified", hardwareAnswer(detail)["state"])
 		assert.Empty(t, detail["os_family"])
+		assert.NotContains(t, detail, "os_applicability")
+		assert.NotContains(t, detail, "os_detected")
 		cluster := detail["kubernetes"].(map[string]any)
 		assert.Equal(t, "cluster.example", cluster["name"])
 		assert.Equal(t, node.String(), cluster["answering_node"].(map[string]any)["id"])
@@ -75,5 +77,8 @@ func TestKubernetesAddressAcrossViews(t *testing.T) {
 	}
 	count := a.requestProductJSON(t, http.MethodGet, "/hosts/coverage"+filter, nil)
 	assert.Equal(t, float64(1), count["total"])
+	assert.Zero(t, count["os_general"])
+	assert.Zero(t, count["os_undetermined"])
+	assert.Zero(t, count["missing"].(map[string]any)["os"])
 	assert.Equal(t, float64(0), count["missing"].(map[string]any)["device_type"])
 }

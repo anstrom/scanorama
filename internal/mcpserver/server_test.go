@@ -177,6 +177,8 @@ func hostJSON() map[string]any {
 		"vendor":      "Devialet",
 		"status":      "up",
 		"os_family":   "Linux",
+
+		"os_applicability": "embedded",
 		"identity": map[string]any{"os": map[string]any{
 			"label": "OpenWrt 21.02\n" + injection, "family": "Linux", "version": "21.02", "state": "accepted",
 		}},
@@ -338,7 +340,8 @@ func TestGetHost_WrapsDeviceSuppliedText(t *testing.T) {
 
 	evidence, ok := host["device_type_evidence"].([]any)
 	require.True(t, ok)
-	require.Len(t, evidence, 5)
+	require.Len(t, evidence, 4)
+	assert.Equal(t, "embedded", host["os_applicability"])
 	vendorEv := evidence[0].(map[string]any)
 	assert.Equal(t, "Devialet", vendorEv["detail"])
 	for _, e := range evidence[1:] {
@@ -836,7 +839,9 @@ func TestGetNetworkSummary(t *testing.T) {
 				}
 			} else if q.Get("sort_by") == "id" && q.Get("sort_order") == "asc" {
 				// With last_seen ordering a timestamp update would move a router onto page 2.
-				hosts[0] = map[string]any{"device_type": "unknown", "status": "down"}
+				hosts[0] = map[string]any{
+					"device_type": "unknown", "status": "down", "os_applicability": "undetermined",
+				}
 			}
 			require.NoError(t, json.NewEncoder(w).Encode(map[string]any{
 				"data":       hosts,
@@ -853,7 +858,6 @@ func TestGetNetworkSummary(t *testing.T) {
 		}, out["by_device_type"])
 		assert.ElementsMatch(t, []any{
 			map[string]any{"value": "Linux", "count": float64(100)},
-			map[string]any{"value": "Unknown", "count": float64(1)},
 		}, out["by_os_family"])
 	})
 

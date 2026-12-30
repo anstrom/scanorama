@@ -41,7 +41,7 @@ const (
 //	@Description	Streams all hosts matching the active filters as a file download.
 //	@Description	Columns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,
 //	@Description	open_port_count, device_type, notes, display_name, display_name_source,
-//	@Description	device, device_state, device_source, device_suggestion_state, nmap_guess, device_description.
+//	@Description	device, device_state, device_source, device_suggestion_state, device_description.
 //	@Description	hostname is the stored hostname; display_name is the host's name as in the host list,
 //	@Description	or its IP address, with the source ip, when it has none.
 //	@Description	Uses chunked DB reads so large exports do not buffer in memory.
@@ -49,7 +49,7 @@ const (
 //	@Produce	text/csv,application/json
 //	@Param	format      query  string  false  "Output format: csv (default) or json"  Enums(csv,json)
 //	@Param	status      query  string  false  "Filter by host status" Enums(up,down,unknown,gone)
-//	@Param	os          query  string  false  "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family"
+//	@Param	os          query  string  false  "Filter by OS family or platform. Unknown selects general hosts missing an OS"
 //	@Param	product query string false "Filter by shown catalog product ID"
 //	@Param	network     query  string  false  "Filter by IP address or CIDR range"
 //	@Param	exclude_vacated query bool false "Leave out hosts whose last known address another host holds" default(false)
@@ -205,7 +205,7 @@ func exportHostsCSV(w http.ResponseWriter, rows iter.Seq[*hostExportRow]) {
 		responseKeyStatus, "first_seen", "last_seen", "open_port_count", deviceTypeKey, "notes",
 		// Scripts read columns by position: only ever add at the end.
 		"display_name", "display_name_source", "device", "device_state", "device_source", "device_suggestion_state",
-		"nmap_guess", "device_description",
+		"device_description",
 	}
 	if err := cw.Write(header); err != nil {
 		return
@@ -261,13 +261,7 @@ func (h *HostHandler) exportRows(ctx context.Context, filters *db.HostFilters) i
 				row.setDevice(&id.Hardware)
 				if id.OS.State == identity.AnswerAccepted || id.OS.State == identity.AnswerSuggested ||
 					id.OS.NmapGuess != nil || host.OSMethod != nil {
-					row.OS = stringValue(id.OS.DisplayFamily())
-				}
-				if guess := id.OS.NmapGuess; guess != nil {
-					row.NmapGuess = guess.Name
-					if row.NmapGuess == "" {
-						row.NmapGuess = guess.Family
-					}
+					row.OS = stringValue(id.OS.InventoryGroup())
 				}
 				if !yield(&row, nil) {
 					return
@@ -319,7 +313,6 @@ type hostExportRow struct {
 	DeviceState           string `json:"device_state"`
 	DeviceSource          string `json:"device_source"`
 	DeviceSuggestionState string `json:"device_suggestion_state"`
-	NmapGuess             string `json:"nmap_guess"`
 	DeviceDescription     string `json:"device_description"`
 }
 
@@ -377,7 +370,7 @@ func (row *hostExportRow) csv() []string {
 		row.Status, row.FirstSeen, row.LastSeen, strconv.Itoa(row.OpenPortCount), row.DeviceType, csvSafe(row.Notes),
 		csvSafe(row.DisplayName), row.DisplayNameSource,
 		csvSafe(row.Device), row.DeviceState, csvSafe(row.DeviceSource), row.DeviceSuggestionState,
-		csvSafe(row.NmapGuess), csvSafe(row.DeviceDescription),
+		csvSafe(row.DeviceDescription),
 	}
 }
 

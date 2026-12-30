@@ -136,13 +136,18 @@ func TestInventoryProductKinds(t *testing.T) {
 	require.Len(t, before.Software, 1)
 	require.Equal(t, identity.AnswerAccepted, before.Software[0].State)
 	require.Equal(t, "plex", *before.Software[0].ProductID)
-	coverage := func(missing int) {
+	coverage := func(undetermined int) {
 		t.Helper()
 		counts := decoded[handlers.HostCoverageResponse](t, a.get("/hosts/coverage"))
 		require.Equal(t, 1, counts.Total)
-		require.Equal(t, missing, counts.Missing.OS)
+		require.Zero(t, counts.Missing.OS)
+		require.Equal(t, undetermined, counts.OSUndetermined)
 	}
 	coverage(1)
+	for _, group := range []string{"DSM", "synology+dsm"} {
+		matches := decoded[struct{ Data []handlers.HostResponse }](t, a.get("/hosts?os="+group))
+		require.Len(t, matches.Data, 1)
+	}
 
 	// All twelve IDs once appeared in both catalogs. Only ten describe hardware.
 	change := map[string]any{"action": "select", "kind": "hardware", "scope": identity.HostScope(),

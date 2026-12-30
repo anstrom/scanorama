@@ -166,7 +166,7 @@ func TestNetworkSummary_OSCountsAgree(t *testing.T) {
 	database, handler := liveAPI(t)
 	// Eleven families, the i-th with i hosts, and three hosts without one.
 	families := []any{nil, nil, ""}
-	want := map[string]float64{db.OSFamilyUnknown: 3}
+	want := map[string]float64{}
 	for i := 1; i <= 11; i++ {
 		family := fmt.Sprintf("family-%02d", i)
 		want[family] = float64(i)
