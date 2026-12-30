@@ -161,10 +161,13 @@ type EvidenceEndpoint struct {
 // CurrentCertificate holds the names of a certificate that may identify a host.
 type CurrentCertificate struct {
 	EvidenceEndpoint
-	SubjectCN string
-	SANs      []string
-	DNSNames  []string // the names above that resolved to the host's address in the window
-	Issuer    string
+	Fingerprint string
+	NotAfter    *time.Time
+	IPSANs      []string
+	SubjectCN   string
+	SANs        []string
+	DNSNames    []string // the names above that resolved to the host's address in the window
+	Issuer      string
 }
 
 var currentCertificatesSQL = `
@@ -172,7 +175,7 @@ var currentCertificatesSQL = `
 	       COALESCE(cert.subject_cn, ''), COALESCE(cert.issuer, ''),
 	       cert.sans,
 	       CASE WHEN cert.dns_checked_at > $2 AND cert.dns_checked_at <= $3 THEN cert.dns_names ELSE '{}' END,
-	       hosts.is_vip
+	       hosts.is_vip, COALESCE(cert.fingerprint,''), cert.not_after, cert.ip_sans
 	FROM certificates cert
 	JOIN hosts ON hosts.id = cert.host_id
 	JOIN address_periods held ON held.ip_address = hosts.ip_address
@@ -197,7 +200,8 @@ func readCurrentCertificates(ctx context.Context, q rowsQueryer, ids []uuid.UUID
 			Source: SourceCertificate, Transport: ProtocolTCP,
 		}}
 		if err := rows.Scan(&id, &cert.Address, &cert.Port, &cert.ObservedAt, &cert.SubjectCN, &cert.Issuer,
-			pq.Array(&cert.SANs), pq.Array(&cert.DNSNames), &vip); err != nil {
+			pq.Array(&cert.SANs), pq.Array(&cert.DNSNames), &vip,
+			&cert.Fingerprint, &cert.NotAfter, pq.Array(&cert.IPSANs)); err != nil {
 			return fmt.Errorf("scan current certificate: %w", err)
 		}
 		emit(id, vip, cert)

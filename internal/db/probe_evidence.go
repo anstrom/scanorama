@@ -30,7 +30,8 @@ func (r *HostRepository) ProbeEvidence(ctx context.Context, ids []uuid.UUID) (ma
 		return nil, sanitizeDBError("begin probe evidence read", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	page, err := repo.readResolverPage(ctx, tx, ids, time.Now(), catalog.Rules, facts)
+	page, err := repo.readResolverPage(ctx, tx, ids, time.Now(), catalog.Rules,
+		func(id uuid.UUID, e *HostEvidence) { facts[id] = probeEvidence(e) })
 	if err != nil {
 		return nil, err
 	}

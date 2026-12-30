@@ -60,6 +60,7 @@ func TestDeviceTypeSignals_QueriesDoNotGrowWithHosts(t *testing.T) {
 
 var currentCertCols = []string{
 	"host_id", "address", "port", "observed_at", "cn", "issuer", "sans", "dns_names", "is_vip",
+	"fingerprint", "not_after", "ip_sans",
 }
 
 // expectSignalsOf expects the classifier queries up to reverse DNS.
@@ -82,11 +83,13 @@ func TestHostEvidence_OneReadForAllHosts(t *testing.T) {
 		certs := sqlmock.NewRows(currentCertCols)
 		for i := range ids {
 			ids[i] = uuid.New()
-			certs.AddRow(ids[i], "192.0.2.1", 443, time.Now(), ids[i].String(), "CA", "{a.example}", "{}", false)
+			certs.AddRow(ids[i], "192.0.2.1", 443, time.Now(), ids[i].String(), "CA", "{a.example}", "{}", false,
+				"sample", nil, "{192.0.2.1}")
 		}
 		// A host that was deleted has no signals, and so no evidence.
 		gone := uuid.New()
-		certs.AddRow(gone, "192.0.2.2", 443, time.Now(), "gone.example", "CA", "{}", "{}", false)
+		certs.AddRow(gone, "192.0.2.2", 443, time.Now(), "gone.example", "CA", "{}", "{}", false,
+			"", nil, nil)
 		at := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 		since := at.Add(-30 * 24 * time.Hour)
 		mock.ExpectBegin()
@@ -102,6 +105,8 @@ func TestHostEvidence_OneReadForAllHosts(t *testing.T) {
 		for _, id := range ids {
 			require.Len(t, got[id].Certificates, 1)
 			assert.Equal(t, id.String(), got[id].Certificates[0].SubjectCN)
+			assert.Equal(t, "sample", got[id].Certificates[0].Fingerprint)
+			assert.Equal(t, []string{"192.0.2.1"}, got[id].Certificates[0].IPSANs)
 			assert.Equal(t, []string{"CA"}, got[id].CertIssuers)
 			assert.Equal(t, devicetype.Printer, got[id].Type)
 			assert.Equal(t, "manual", got[id].Source)

@@ -193,7 +193,8 @@ func (v *InventoryRead) resolve(ctx context.Context, ids []uuid.UUID) error {
 	if err := v.loadCatalog(ctx); err != nil {
 		return err
 	}
-	page, err := v.repo.readResolverPage(ctx, v.tx.Tx, missing, v.at, v.catalog.Rules, v.facts)
+	page, err := v.repo.readResolverPage(ctx, v.tx.Tx, missing, v.at, v.catalog.Rules,
+		func(id uuid.UUID, e *HostEvidence) { v.facts[id] = probeEvidence(e) })
 	if err != nil {
 		return err
 	}
