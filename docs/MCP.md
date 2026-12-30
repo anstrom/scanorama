@@ -29,8 +29,10 @@ scanned; without one, the server's reason, that the address has been taken over 
 
 `list_hosts`, `list_unidentified_hosts`, `get_host` and host write results now show
 `untrusted.identity`. It has the [server's answers](PRODUCT_INVENTORY.md#agreed-rules-for-operator-decisions)
-for hardware, OS and each software product by endpoint. Device and operator text can both occur
-in a label. Unidentified hardware can include a `description` with the maker and type.
+for hardware, OS and each software product by endpoint. Use each answer's `shown` field for summaries. It gives the label, state and
+source of the server's best guess, or null for no candidate. Only an accepted
+answer establishes a product. Each OS suggestion can have its own family.
+Device and operator text can both occur in a label. Unidentified hardware can include a `description` with the maker and type.
 Lists and write results keep the first eight software answers in server order and
 report any extra count as `untrusted.software_omitted`. Use `get_host` for all answers.
 
