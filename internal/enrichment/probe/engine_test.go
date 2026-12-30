@@ -54,7 +54,7 @@ func echoPort(t *testing.T) uint16 {
 
 func synthetic(id string, port uint16) Plugin {
 	return Plugin{
-		ID: id, UDPPort: port, Capabilities: []string{"http.title"},
+		ID: id, UDPPort: port, Trigger: func(Evidence) bool { return true }, Capabilities: []string{"http.title"},
 		Request: func(context.Context, Target) ([]byte, error) { return []byte(id), nil },
 		Decode: func(_ context.Context, _ Target, reply []byte) ([]Value, error) {
 			return []Value{{Capability: "http.title", Text: string(reply)}}, nil
@@ -107,7 +107,7 @@ func TestEngineObservations(t *testing.T) {
 	first, second := synthetic("first", port), synthetic("second", port)
 	first.AllowOpenFiltered, second.AllowOpenFiltered = true, true
 	target := Target{Endpoint: netip.AddrPortFrom(host.Address, port), State: OpenOrFiltered, MAC: host.MAC}
-	first.Eligible = func(got Target) bool { return assert.Equal(t, target, got) }
+	first.Trigger = func(got Evidence) bool { return assert.Equal(t, OpenOrFiltered, got.State) }
 	var decoded time.Time
 	decode := first.Decode
 	first.Decode = func(ctx context.Context, tgt Target, b []byte) ([]Value, error) {
@@ -143,7 +143,7 @@ func TestEngineEligibilityAndBudget(t *testing.T) {
 	p := synthetic("eligible", 1)
 	p.Request = func(context.Context, Target) ([]byte, error) { requests.Add(1); return nil, assert.AnError }
 	skip, next := p, p
-	skip.ID, skip.Eligible = "skip", func(Target) bool { return false }
+	skip.ID, skip.Trigger = "skip", func(Evidence) bool { return false }
 	next.ID = "over-budget"
 	limits := testLimits()
 	limits.AttemptsPerHost = 1
@@ -292,7 +292,7 @@ func TestEngineSharesSlotsAndCancelsWhileQueued(t *testing.T) {
 		limits.Concurrency = 1
 		var requests atomic.Int32
 		p := synthetic("blocked", 1)
-		p.Eligible = func(t Target) bool { return t.MAC == "" }
+		p.Trigger = func(e Evidence) bool { return !e.ModelAnswered }
 		p.Request = func(ctx context.Context, _ Target) ([]byte, error) {
 			requests.Add(1)
 			<-ctx.Done()
@@ -310,7 +310,7 @@ func TestEngineSharesSlotsAndCancelsWhileQueued(t *testing.T) {
 		started := time.Now()
 		assert.Empty(t, e.Run(t.Context(), []Host{ineligible}, nil))
 		rejected := testHost()
-		rejected.MAC = "02:00:00:00:00:01"
+		rejected.Evidence.ModelAnswered = true
 		assert.Empty(t, e.Run(t.Context(), []Host{rejected}, nil))
 		assert.Equal(t, started, time.Now(), "ineligible host waited for the busy slot")
 		queued, cancel := context.WithCancel(t.Context())

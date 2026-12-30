@@ -183,4 +183,6 @@ func TestUbiquitiConsoleDiscovery(t *testing.T) {
 	require.Equal(t, identity.AnswerAccepted, got.State)
 	require.Equal(t, "Dream Router 7", *got.Label)
 	require.Equal(t, "ubiquiti.discovery", got.Evidence.Source)
+	assert.Empty(t, runPluginEnrichment(ctx, database, cfg, []*db.Host{h}, []Host{local}))
+	assert.EqualValues(t, 1, requests.Load(), "a current exact model ends collection")
 }
