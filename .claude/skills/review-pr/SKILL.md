@@ -117,6 +117,22 @@ Prompt must include:
 - The project conventions block below — paste it verbatim
 - Instruction to focus on the diff only, write the report as the final message, do not commit anything
 
+**Architecture rules — include this verbatim in the prompt:**
+
+```
+ARCHITECTURE RULES (binding)
+
+Read docs/ARCHITECTURE_RULES.md in full, from the base branch if the PR edits it.
+- List the rules the diff touches, and check each one against the code, not the PR text.
+- A violation in new or changed code is a blocker. Cite the rule number, file:line and the
+  concrete result of the violation.
+- "Known exceptions" covers existing code only. New code that adds to an exception is a blocker.
+- If the PR closes an issue listed there, check that the rule now holds everywhere and that the
+  entry is removed.
+- A PR that edits a rule together with code that needs the edit is a blocker.
+- Report the rules checked by number, or "none touched".
+```
+
 **Full-stack path tracing — include this verbatim in the prompt:**
 
 ```
@@ -288,6 +304,7 @@ Include:
 - ...
 
 ### ✅ Verified
+- Architecture rules: <rule numbers checked and clean / violated / none touched>
 - Unit tests: <pass/fail>
 - Lint/format: <pass/fail>
 - Live API smoke test: <pass/fail>
