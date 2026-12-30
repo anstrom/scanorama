@@ -216,3 +216,35 @@ func TestSmartScanBatchStageHistory(t *testing.T) {
 	job("running", 240)
 	check(true, true)
 }
+
+func TestPluginAttemptKey(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.41"
+	f.host(ip)
+	f.exec(`INSERT INTO scan_jobs(status,started_at,smart_stage,stage_variant,stage_address,address_period)
+ VALUES('running',now(),'device_identification','hp.printer',$1,0)`, ip)
+	repo := NewSmartScanRepository(f.db)
+	refresh := NewRefreshRepository(f.db)
+	since := time.Now().Add(-IdentificationRetryInterval)
+	key := StageKey{Address: ip, Stage: StageIdentify, Variant: "hp.printer"}
+	check := func(want bool) {
+		t.Helper()
+		active, err := repo.SmartScanInFlight(f.ctx, key)
+		require.NoError(t, err)
+		assert.Equal(t, want, active)
+		taken, err := repo.SmartScanStageTaken(f.ctx, key, since)
+		require.NoError(t, err)
+		assert.Equal(t, want, taken)
+		covered, err := refresh.StageCovered(f.ctx, key, since)
+		require.NoError(t, err)
+		assert.Equal(t, want, covered)
+	}
+	check(true)
+	key.Period++
+	check(false)
+	key.Period = 0
+	key.Variant = "ubiquiti.discovery"
+	check(true)
+	f.exec("UPDATE scan_jobs SET status='completed',completed_at=now() WHERE stage_address=$1", ip)
+	check(false)
+}
