@@ -3754,6 +3754,12 @@ const docTemplate = `{
                         "description": "Structured filter expression, JSON-encoded",
                         "name": "filter",
                         "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Return up to 500 matching devices for a bulk selection",
+                        "name": "selection",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -4823,7 +4829,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Streams all hosts matching the active filters as a file download.\nColumns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,\nopen_port_count, device_type, notes, display_name, display_name_source,\ndevice, device_state, device_source, device_suggestion_state, device_description.\nhostname is the stored hostname; display_name is the host's name as in the host list,\nor its IP address, with the source ip, when it has none.\nUses chunked DB reads so large exports do not buffer in memory.",
+                "description": "Streams all hosts matching the active filters as a file download.\nColumns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,\nopen_port_count, device_type, notes, display_name, display_name_source,\ndevice, device_state, device_source, device_suggestion_state, device_description, addresses,\nhost_id, tags, services, device_id,\ndevice_name, device_role, device_model, device_os. One row for every address of a matching device.\nhostname is the stored hostname; display_name is the host's name as in the host list,\nor its IP address, with the source ip, when it has none.\nUses chunked DB reads so large exports do not buffer in memory.",
                 "produces": [
                     "text/csv",
                     "application/json"
@@ -5028,6 +5034,75 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/hosts/join": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Hosts"
+                ],
+                "summary": "Join hosts into one device",
+                "operationId": "joinHosts",
+                "parameters": [
+                    {
+                        "description": "Host IDs",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.JoinHostsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DeviceEditResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -6771,6 +6846,82 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/hosts/{id}/separate": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Hosts"
+                ],
+                "summary": "Separate addresses from a device",
+                "operationId": "separateHost",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Host UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Separate this address or all addresses",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.SeparateHostRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DeviceEditResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -15115,6 +15266,42 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.DeviceAddress": {
+            "type": "object",
+            "required": [
+                "id",
+                "ip_address",
+                "status"
+            ],
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "ip_address": {
+                    "type": "string"
+                },
+                "ports": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/db.PortInfo"
+                    }
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.DeviceEditResult": {
+            "type": "object",
+            "required": [
+                "host_id"
+            ],
+            "properties": {
+                "host_id": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.DeviceTypeCount": {
             "type": "object",
             "properties": {
@@ -15887,6 +16074,20 @@ const docTemplate = `{
         "handlers.HostResponse": {
             "type": "object",
             "properties": {
+                "address_identity": {
+                    "description": "AddressIdentity is the selected address's own answer for edits and history.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/identity.HostIdentity"
+                        }
+                    ]
+                },
+                "addresses": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.DeviceAddress"
+                    }
+                },
                 "automatic_tags": {
                     "type": "array",
                     "items": {
@@ -16397,6 +16598,20 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.JoinHostsRequest": {
+            "type": "object",
+            "required": [
+                "host_ids"
+            ],
+            "properties": {
+                "host_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "handlers.KnowledgeScoreDistribution": {
             "type": "object",
             "properties": {
@@ -16633,6 +16848,11 @@ const docTemplate = `{
                 "page_size": {
                     "type": "integer",
                     "example": 50
+                },
+                "total_addresses": {
+                    "description": "On the host list, the number of addresses across all matching devices.",
+                    "type": "integer",
+                    "example": 161
                 },
                 "total_items": {
                     "type": "integer",
@@ -17690,6 +17910,14 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.SeparateHostRequest": {
+            "type": "object",
+            "properties": {
+                "all": {
+                    "type": "boolean"
+                }
+            }
+        },
         "handlers.ServiceHostListResponse": {
             "type": "object",
             "properties": {
@@ -18203,6 +18431,12 @@ const docTemplate = `{
         "handlers.groupMemberResponse": {
             "type": "object",
             "properties": {
+                "addresses": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.DeviceAddress"
+                    }
+                },
                 "display_name": {
                     "description": "DisplayName is the winning name chosen by the identity resolver, as in\nthe host list. A host without a usable name has its IP address here.",
                     "type": "string"
@@ -19686,6 +19920,9 @@ const docTemplate = `{
         "services.AddressMap": {
             "type": "object",
             "properties": {
+                "device_count": {
+                    "type": "integer"
+                },
                 "hosts_outside": {
                     "description": "HostsOutside counts hosts whose address is in no active network.",
                     "type": "integer"

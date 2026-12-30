@@ -351,6 +351,12 @@ func (v *InventoryRead) deviceChoice(d *Device) identity.DeviceView {
 	return choice
 }
 
+// AddressIdentity is the original resolution. In particular its decision
+// IDs are the only ones an edit to this address can supersede.
+func (v *InventoryRead) AddressIdentity(id uuid.UUID) identity.HostIdentity {
+	return v.hosts[id].Identity
+}
+
 // DeviceIdentity substitutes only display answers. Address-scoped software,
 // edits, and the planner continue to use the selected host.
 func (v *InventoryRead) DeviceIdentity(h *Host, local identity.HostIdentity) identity.HostIdentity {

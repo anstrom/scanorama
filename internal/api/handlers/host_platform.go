@@ -68,9 +68,12 @@ func (h *HostHandler) linkedHosts(ctx context.Context, id uuid.UUID) ([]HostLink
 	if err := h.names.SetNames(ctx, rows); err != nil {
 		return nil, err
 	}
-	links := make([]HostLink, len(peers))
+	links := make([]HostLink, 0, len(peers))
 	for i, peer := range peers {
-		links[i] = HostLink{ID: peer.ID.String(), IPAddress: peer.IPAddress, DisplayName: names[i].DisplayName}
+		if !db.InventoryFrom(ctx).SameDevice(id, peer.ID) {
+			links = append(links,
+				HostLink{ID: peer.ID.String(), IPAddress: peer.IPAddress, DisplayName: names[i].DisplayName})
+		}
 	}
 	return links, nil
 }
@@ -113,7 +116,7 @@ func (page *hostPlatformPage) apply(resp *HostResponse, host *db.Host) {
 	item := page.items[host.ID]
 	resp.MDNSServices = advertisedServices(item)
 	resp.UnrecognizedMDNSTypes = item.UnrecognizedMDNSTypes
-	if len(item.CertIssuers) != 0 {
+	if host.Device == nil && len(item.CertIssuers) != 0 {
 		if rules, err := identity.DefaultDeviceRecognition(); err == nil {
 			company := rules.CorporationFor(stringValue(host.DeviceType), item.CertIssuers)
 			resp.IssuerOrganization, resp.RelatedBrands = company.Name, company.Brands

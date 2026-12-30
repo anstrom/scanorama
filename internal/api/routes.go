@@ -212,6 +212,7 @@ func (s *Server) newHostHandler(localRules ruleAccessor) *apihandlers.HostHandle
 	s.prepareInventory = func() *db.InventoryRead { return s.identityRepository().PrepareInventory(nil) }
 	h := apihandlers.NewHostHandler(s.deps.hostSvc, s.logger, s.metrics).
 		WithHostIdentities(s.identities).
+		WithDeviceEditor(s.deps.hostRepo).
 		WithBannerRepository(s.deps.bannerRepo).
 		WithIdentityRanking(s.deps.ranking).
 		WithHostNames(s.deps.hostNames).
@@ -334,6 +335,8 @@ func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler, lo
 	s.setupCatalogRoutes(api, localRules)
 	s.setupOverviewRoutes(api)
 	// Fixed-path routes must be registered before /hosts/{id} to avoid mux ambiguity.
+	api.HandleFunc("/hosts/join", h.JoinHosts).Methods("POST")
+	api.HandleFunc("/hosts/"+uuidID+"/separate", h.SeparateHost).Methods("POST")
 	api.HandleFunc("/hosts/export", s.inventoryExport(h.ExportHosts)).Methods("GET")
 	api.HandleFunc("/smart-scan/trigger-filtered", s.deferredInventory(h.TriggerFilteredSmartScan)).Methods("POST")
 	api.HandleFunc("/hosts/coverage", s.inventory(h.GetHostCoverage)).Methods("GET")
@@ -407,10 +410,10 @@ func (s *Server) setupScheduleRoutes(api *mux.Router, h *apihandlers.ScheduleHan
 // endpoints, and the DNS zones that feed the networks' host inventory.
 func (s *Server) setupNetworkRoutes(api *mux.Router, h *apihandlers.NetworkHandler) {
 	s.setupDNSZoneRoutes(api)
-	api.HandleFunc("/networks", h.ListNetworks).Methods("GET")
+	api.HandleFunc("/networks", s.inventory(h.ListNetworks)).Methods("GET")
 	api.HandleFunc("/networks", h.CreateNetwork).Methods("POST")
-	api.HandleFunc("/networks/stats", h.GetNetworkStats).Methods("GET")
-	api.HandleFunc("/networks/"+uuidID, h.GetNetwork).Methods("GET")
+	api.HandleFunc("/networks/stats", s.inventory(h.GetNetworkStats)).Methods("GET")
+	api.HandleFunc("/networks/"+uuidID, s.inventory(h.GetNetwork)).Methods("GET")
 	api.HandleFunc("/networks/"+uuidID, h.UpdateNetwork).Methods("PUT")
 	api.HandleFunc("/networks/"+uuidID, h.DeleteNetwork).Methods("DELETE")
 	api.HandleFunc("/networks/"+uuidID+"/enable", h.EnableNetwork).Methods("POST")
@@ -466,9 +469,9 @@ func (s *Server) setupTagRoutes(api *mux.Router, h *apihandlers.HostHandler) {
 
 // setupGroupRoutes registers host group CRUD and membership endpoints.
 func (s *Server) setupGroupRoutes(api *mux.Router, h *apihandlers.GroupHandler) {
-	api.HandleFunc("/groups", h.ListGroups).Methods("GET")
+	api.HandleFunc("/groups", s.inventory(h.ListGroups)).Methods("GET")
 	api.HandleFunc("/groups", h.CreateGroup).Methods("POST")
-	api.HandleFunc("/groups/{id}", h.GetGroup).Methods("GET")
+	api.HandleFunc("/groups/{id}", s.inventory(h.GetGroup)).Methods("GET")
 	api.HandleFunc("/groups/{id}", h.UpdateGroup).Methods("PUT")
 	api.HandleFunc("/groups/{id}", h.DeleteGroup).Methods("DELETE")
 	api.HandleFunc("/groups/{id}/hosts", s.inventory(h.ListGroupMembers)).Methods("GET")
