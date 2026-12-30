@@ -343,8 +343,10 @@ password, and `database.ssl_mode` to `require` in `/etc/scanorama/config.yaml`.
 
 Use a dedicated empty database owned by the Scanorama role on **PostgreSQL 15
 or later** (startup refuses older servers before changing anything). Make the
-`uuid-ossp` and `btree_gist` extensions available on the server. A database
-that contains only extension-owned objects counts as empty.
+`uuid-ossp` and `btree_gist` extensions available on the server so the baseline
+migration can run (migration `015` removes all runtime dependencies on both
+extensions and drops them when permissions allow). A database that contains
+only extension-owned objects counts as empty.
 
 After [database setup](#database-setup), start the service or run `scanorama api`.
 The first start installs the schema and built-in defaults and records
