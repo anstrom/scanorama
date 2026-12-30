@@ -416,7 +416,7 @@ confirmed types.
 The device name appears above its status and source. **Reported by device**
 means the device gave a model that no reviewed rule identified. Without a
 model or suggestion, **Device** shows the adapter maker and type when known.
-If the device reports different models, the best guess comes first.
+If the device reports different models, the summary shows one best guess.
 You can choose a model in the host details.
 The product stays unidentified even when a description is available.
 Without a description or conflicting reports, the UI shows **Unidentified**.
@@ -430,8 +430,8 @@ Editing the displayed vendor cannot confirm a name or rule out a model.
 Local and imported discoveries use the sweep start time. An older report
 cannot replace newer evidence or clear a newer MAC conflict.
 
-**OS** shows the operating system and **Software** lists products by address,
-port, transport and virtual host. For example, DSM belongs under **OS** and
+**OS** shows the operating system and **Software** lists accepted products first,
+then other visible candidates, grouped by endpoint within each set. For example, DSM belongs under **OS** and
 Plex Media Server on TCP port 32400 belongs under **Software**. Select the
 count in **Software** to see the other entries.
 
@@ -443,16 +443,14 @@ The coverage matrix shows the product and version when available.
 In CSV and JSON host exports, `os` contains the same group name.
 Exports omit the raw nmap fingerprint. The device fields are `device`,
 `device_state`, `device_source`, `device_suggestion_state` and `device_description`.
-For unidentified hardware, `device` stays empty and `device_description`
-contains the maker and type when known. A suggestion
-carries its own label and source. Conflicting evidence sets
+The device label and source come from the shown candidate. A suggestion or
+maker can appear even when `device_state` is `unidentified`. Conflicting evidence sets
 `device_suggestion_state` to `conflicting` even with an operator's choice.
 If reading hosts or resolving identities fails before download, the server returns
 an error. If it fails later, the server cuts the download short. Discard
 an interrupted file.
 
-An accepted answer comes first. When reports disagree, the first suggestion
-is the best guess. **Conflict** means live decisions disagree.
+The host page, lists, Home, CLI and MCP use the same best guess. **Conflict** means live decisions disagree.
 Rejected products are marked separately. Support appears only when supplied
 by the server. **Stale evidence** means a saved answer remains in place even
 though the evidence needs review.
@@ -591,9 +589,13 @@ left out. Equally strong reports that disagree leave nothing to confirm.
 The version is empty if they report the same OS at the same time with
 different versions.
 
-The device type and hardware form use the OS that the operator set, or else a
-detected one from a report that still counts. Scoped local rules and their
-previews use the eligible detection even while an OS is pinned.
+The resolver first checks ownership, user decisions and clues independent of
+the OS. It then resolves direct OS reports and pins. Only those answers can
+help determine hardware form. With the form fixed, the resolver identifies
+hardware and decides whether an OS matters. Finally it evaluates eligible
+fingerprints, the device role and support. A fingerprint cannot establish a
+virtual machine and thereby make itself applicable. Scoped local rules and
+their previews use the eligible detection even while an OS is pinned.
 
 Only general hosts count toward OS coverage (`os_general`). The coverage
 panel lists `os_undetermined` separately. **Missing OS** selects general
@@ -610,7 +612,7 @@ undetermined count.
 For embedded hosts and shared Kubernetes addresses, the knowledge score
 gives 25 points each for open ports, named services, recent activity and
 banner or SNMP data. Other hosts get 20 points for each of those facts
-and 20 for a known OS.
+and 20 for a known OS. Editing type or hardware refreshes the score immediately.
 
 A display name confidence, a device type confidence and an operator's answer
 measure different things. Never compare them.
@@ -646,11 +648,27 @@ with their status and response body. Go tests can load them with
 Every host response gets an `identity` object with one answer for `hardware`, one
 for `os` and a list for `software`. A software entry stands for one product on
 one endpoint. The same product on another port or virtual host is another entry.
-Kinds never mix: a label or ID that also names software hides no software.
+Kinds stay separate even when their labels match.
+
+Read `shown` for the one candidate to display, or null when there is none.
+It includes `label`, `state`, `source` and a nullable `target` with the
+product ID and unversioned label for a decision. The source names the
+operator or the evidence behind the candidate. An OS can include `family`
+and a report can include `observed_at`. Display states are `accepted`,
+`reported`, `disputed`, `suggested` and `description`. The newest named
+choice represents a dispute. A maker description has no decision target.
+A hidden answer stays blank. Read `identity.os.shown` for the displayed
+OS and `identity.os` for the answer and release details. Host responses
+no longer duplicate OS names, families, versions or confidence at the top level.
+
+Product counts and filters use the distinct visible catalog IDs of these
+candidates. A host can belong to a suggested product without an accepted
+answer. Scans, OS applicability and support use established facts only.
+Support requires an accepted catalog product.
 
 | Field | Meaning |
 | --- | --- |
-| `state` | `accepted`, `suggested`, `disputed`, `unknown` or `unidentified`. Hardware can also be `reported`. |
+| `state` | `accepted`, `disputed`, `unknown` or `unidentified`. Hardware can also be `reported`. |
 | `source` | `operator` or `observed`. Null if no answer is accepted, unless the operator answered `unknown`. |
 | `product_id`, `label` | Only accepted catalog products have an ID. The label names a product or reported model. Suggestions have their own fields. |
 | `description` | Maker and device type, included for unidentified hardware when either is known. |
@@ -663,10 +681,10 @@ Kinds never mix: a label or ID that also names software hides no software.
 | `decision_ids` | Live decisions behind the answer, including OS pins |
 | `choices` | The different live choices of a disputed answer |
 | `suggestion_state` | `available`, `empty`, `hidden` by `unknown`, or `conflicting` |
-| `suggestions` | Products or labels with fresh evidence that nobody accepted. `refines` marks a model of the accepted family. |
+| `suggestions` | Products or labels with fresh evidence that nobody accepted. Each OS suggestion can have its own `family`. `refines` marks a model of the accepted family. |
 | `rejected` | Rejected targets with the decision to undo |
 
-Reasons and private evidence stay out of this object. Software is sorted by
+Reasons and private evidence stay out of this object. Within each display group, software is sorted by
 address, transport, port, virtual host and then label, without case.
 `decision_ids`, `choices` and `rejected` have the oldest decision first.
 
@@ -728,7 +746,7 @@ decisions, rejections and support checks apply to both sources.
 A detection of just an OS family agrees with a named OS of that family.
 On its own, it is accepted without a name and never assessed. In a conflict
 the family can be suggested. Inventory filters, sorting, counts and exports
-use the leading suggestion's family when known. A suggestion cannot confirm
+use the shown candidate's family when known. A suggestion cannot confirm
 the OS, classify a device or establish scan knowledge.
 
 Rejecting a family leaves its models. Each software product has its own entry

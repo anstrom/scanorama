@@ -139,5 +139,4 @@ its issue is closed.
 | Rules | Issue |
 | --- | --- |
 | S2 | [#2303](https://github.com/anstrom/scanorama/issues/2303) |
-| R2, R3, R6, V2, V3 | [#2297](https://github.com/anstrom/scanorama/issues/2297) |
 | V1 | [#2259](https://github.com/anstrom/scanorama/issues/2259) |
