@@ -9,6 +9,7 @@ import (
 	"github.com/anstrom/scanorama/internal/api/handlers"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/osfamily"
 )
 
 // Shapes the tools return. Fields scanorama computes (IDs, addresses, the
@@ -160,9 +161,7 @@ func evidenceViews(entries []handlers.DeviceTypeEvidenceResponse) []evidence {
 	}
 	out := make([]evidence, 0, len(entries))
 	for _, e := range entries {
-		if e.Source != string(devicetype.EvidenceOSGuess) {
-			out = append(out, evidenceView(e))
-		}
+		out = append(out, evidenceView(e))
 	}
 	return out
 }
@@ -170,7 +169,11 @@ func evidenceViews(entries []handlers.DeviceTypeEvidenceResponse) []evidence {
 // evidenceView places an evidence entry's detail by its source.
 func evidenceView(e handlers.DeviceTypeEvidenceResponse) evidence {
 	ev := evidence{Source: e.Source, Points: e.Points}
-	if generatedEvidence[devicetype.EvidenceSource(e.Source)] {
+	if e.Source == string(devicetype.EvidenceOSGuess) {
+		if family, ok := osfamily.Known(e.Detail); ok {
+			ev.Detail = family
+		}
+	} else if generatedEvidence[devicetype.EvidenceSource(e.Source)] {
 		ev.Detail = clean(e.Detail)
 	} else {
 		ev.Untrusted = &untrustedEvidence{Detail: clean(e.Detail)}

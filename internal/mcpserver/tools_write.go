@@ -44,7 +44,7 @@ type SetDeviceTypeInput struct {
 // SetOSInput is set_os's input.
 type SetOSInput struct {
 	HostID    string `json:"host_id" jsonschema:"the host's UUID"`
-	Family    string `json:"family,omitempty" jsonschema:"the OS family; required unless automatic"`
+	Family    string `json:"family,omitempty" jsonschema:"omit for firmware or automatic"`
 	Name      string `json:"name,omitempty" jsonschema:"the full OS name, e.g. Apple tvOS"`
 	Version   string `json:"version,omitempty" jsonschema:"the OS version, e.g. 17.4"`
 	Automatic bool   `json:"automatic,omitempty" jsonschema:"clear a manual or confirmed OS; the detected one returns"`
@@ -106,7 +106,7 @@ func (t *tools) addWriteTools(s *mcp.Server) {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "set_os",
-		Description: "Set a host's OS by hand (family, name, version) with the reason, or pass automatic " +
+		Description: "Set a host's OS family or firmware and optional version with the reason, or pass automatic " +
 			"to restore the detected OS. Scans keep a manual or confirmed OS, and the device type is reclassified. " +
 			"Ask the user before calling.",
 		Annotations: overwrite("Set OS"),
@@ -276,8 +276,8 @@ func (t *tools) setOS(ctx context.Context, _ *mcp.CallToolRequest, in SetOSInput
 		}
 		return t.put(ctx, http.MethodPut, in.HostID, "/os", handlers.HostOSRequest{Automatic: true})
 	}
-	if in.Family == "" {
-		return nil, nil, errors.New("family is required (or set automatic)")
+	if in.Family == "" && strings.TrimSpace(in.Name) == "" {
+		return nil, nil, errors.New("provide a family or firmware name, or set automatic")
 	}
 	reason, err := assistantReason(in.Reason)
 	if err != nil {

@@ -69,7 +69,7 @@ func TestEvidenceView_EverySource(t *testing.T) {
 		devicetype.EvidenceOpenWrt:      true,
 		devicetype.EvidenceCertIssuer:   true, // catalog name only
 
-		devicetype.EvidenceOSGuess:        false,
+		devicetype.EvidenceOSGuess:        true, // only normalized families
 		devicetype.EvidenceOSReport:       false,
 		devicetype.EvidenceOSManual:       false,
 		devicetype.EvidenceHardwareManual: false,
@@ -88,14 +88,18 @@ func TestEvidenceView_EverySource(t *testing.T) {
 		t.Run(string(src), func(t *testing.T) {
 			wantPlain, ok := plain[src]
 			require.True(t, ok, "decide whether %s is plain or untrusted", src)
+			detail, cleaned := "a\nb\u200b", "a b"
+			if src == devicetype.EvidenceOSGuess {
+				detail, cleaned = "linux", "Linux"
+			}
 			got := evidenceView(handlers.DeviceTypeEvidenceResponse{
-				Source: string(src), Detail: "a\nb\u200b", Points: 5,
+				Source: string(src), Detail: detail, Points: 5,
 			})
 			want := evidence{Source: string(src), Points: 5}
 			if wantPlain {
-				want.Detail = "a b"
+				want.Detail = cleaned
 			} else {
-				want.Untrusted = &untrustedEvidence{Detail: "a b"}
+				want.Untrusted = &untrustedEvidence{Detail: cleaned}
 			}
 			assert.Equal(t, want, got)
 		})

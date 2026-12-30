@@ -36,7 +36,9 @@ report any extra count as `untrusted.software_omitted`. Use `get_host` for all a
 
 These results drop the separate `os_family`, `os_source`, `os_accuracy`, `untrusted.os_name`,
 `untrusted.os_version`, `untrusted.os_detected` and `user_supplied.os_reason` fields.
-Filters and network statistics still use inventory OS families. The top-level `hardware`
+The top-level `os_applicability` is `general`, `embedded` or `undetermined`.
+Shared Kubernetes addresses omit it. Filters and network statistics group
+named platforms without a family by name. The top-level `hardware`
 describes physical or virtual form. Read `untrusted.identity.hardware` for the product.
 `device_type` describes role. An unknown role can have accepted hardware and a known role
 can have no product. Keep suggestions, choices and rejections separate. Report support
@@ -52,7 +54,8 @@ Always pass `supersedes`, even when empty. For example, to undo a rejection send
 Reasons are optional and marked as assistant-written. After a conflict read the host
 again and get new approval.
 
-To select an OS, send a known `family` with host scope and `supersedes`. For example,
+To select an OS, send host scope and `supersedes`. Include a known `family`
+unless you select catalog firmware. For example,
 `{"action":"select","kind":"os","scope":{"type":"host"},"family":"Linux","product_id":"ubuntu","version":"22.04","supersedes":[]}`.
 The product ID or label and the version are optional. The existing `set_os` tool can
 still pin or reset the OS.
@@ -68,8 +71,8 @@ rest. Identifying a host moves later ones to earlier pages, so read every page b
 included, with `is_active: false`, and `total_networks` counts them all. It lists at most 1,000 and
 sets `networks_truncated` when there are more.
 
-With or without a network it counts hosts by OS family the same way: every family is listed, and hosts
-without one count as `Unknown`. A summary of one network counts at most 1,000 hosts; beyond that
+With or without a network, only general hosts without an OS count as
+`Unknown`. A summary of one network counts at most 1,000 hosts. Beyond that
 `truncated` is set, and `counted_hosts` says how many of `total_hosts` the lists cover.
 
 Without `--server`, `scanorama mcp` uses `SCANORAMA_SERVER_URL`, or else the API address from the config file.
