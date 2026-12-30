@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -134,14 +135,14 @@ func TestRefreshNeverRepeatsStage(t *testing.T) {
 	}
 }
 
-func TestRefreshContinuesAfterQueueError(t *testing.T) {
+func TestRefreshIgnoresHostDeletedAfterPlanning(t *testing.T) {
 	s, f := testRefresh(t)
 	f.hosts = append(f.hosts, uuid.New(), uuid.New())
 	var attempts []uuid.UUID
 	s.queue = func(ctx context.Context, step refreshStep, since time.Time) (uuid.UUID, error) {
 		attempts = append(attempts, step.host.ID)
 		if step.host.ID == f.hosts[0] {
-			return uuid.Nil, apierrors.ErrNotFound("host")
+			return uuid.Nil, fmt.Errorf("create scan: %w", apierrors.ErrNotFound("host"))
 		}
 		return f.queue(ctx, step, since)
 	}
@@ -153,6 +154,27 @@ func TestRefreshContinuesAfterQueueError(t *testing.T) {
 	assert.Equal(t, 2, status.ScansQueued)
 	assert.Equal(t, 2, status.ScansDone)
 	assert.Zero(t, status.ScansFailed)
+}
+
+func TestRefreshCountsRejectedScanAndContinues(t *testing.T) {
+	s, f := testRefresh(t)
+	f.hosts = append(f.hosts, uuid.New())
+	s.queue = func(ctx context.Context, step refreshStep, since time.Time) (uuid.UUID, error) {
+		if step.host.ID == f.hosts[0] {
+			return uuid.Nil, errors.New("could not create scan")
+		}
+		status := s.Status()
+		assert.Equal(t, 1, status.ScansQueued)
+		assert.Equal(t, 1, status.ScansFailed)
+		return f.queue(ctx, step, since)
+	}
+	_, err := s.Start(t.Context(), nil)
+	require.NoError(t, err)
+	status := finishRefresh(t, s)
+	assert.Equal(t, refreshDone, status.State)
+	assert.Equal(t, 2, status.ScansQueued)
+	assert.Equal(t, 1, status.ScansDone)
+	assert.Equal(t, 1, status.ScansFailed)
 }
 
 func TestRefreshDiscoveryAndBatches(t *testing.T) {

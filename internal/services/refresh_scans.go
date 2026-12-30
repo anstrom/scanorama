@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
+	apierrors "github.com/anstrom/scanorama/internal/errors"
 )
 
 type refreshStep struct {
@@ -94,9 +95,7 @@ func (s *RefreshService) scanBatch(ctx context.Context, ids []uuid.UUID, since t
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
-				// A host can disappear after planning. No accepted job means
-				// no scan to count or wait for, and this host is finished.
-				s.logger.Warn("Could not queue refresh scan", "host_id", key.host, "stage", key.stage, "error", err)
+				s.recordQueueFailure(key, err)
 				continue
 			}
 			if id != uuid.Nil {
@@ -111,6 +110,19 @@ func (s *RefreshService) scanBatch(ctx context.Context, ids []uuid.UUID, since t
 		ids = next
 	}
 	return nil
+}
+
+func (s *RefreshService) recordQueueFailure(key refreshAttempt, err error) {
+	// A deleted host is out of scope, just as if it vanished before planning.
+	if apierrors.IsNotFound(err) {
+		return
+	}
+	s.logger.Warn("Could not queue refresh scan", "host_id", key.host, "stage", key.stage, "error", err)
+	// Publish both counters together. No worker will finish this attempt.
+	s.update(func(status *RefreshStatus) {
+		status.ScansQueued++
+		status.ScansFailed++
+	})
 }
 
 // The post-scan hook runs before the terminal write and misses failures,
