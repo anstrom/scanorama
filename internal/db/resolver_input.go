@@ -88,6 +88,9 @@ func (r *IdentityRepository) ResolverInputs(
 	if len(ids) == 0 {
 		return &ResolverPage{At: newEvidenceWindow(at, r.Policy).until}, nil
 	}
+	if v := r.database.inventory(ctx); v != nil {
+		return r.readResolverInputs(ctx, v.tx.Tx, ids, v.at, rules)
+	}
 	tx, err := r.database.beginSnapshot(ctx)
 	if err != nil {
 		return nil, sanitizeDBError("begin identity read", err)
