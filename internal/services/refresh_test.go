@@ -66,7 +66,7 @@ func (f *refreshFixture) ScanStates(context.Context, []uuid.UUID) (map[uuid.UUID
 
 func (f *refreshFixture) queue(_ context.Context, step refreshStep, _ time.Time) (uuid.UUID, error) {
 	id := uuid.New()
-	f.history = append(f.history, refreshAttempt{step.host.ID, step.stage.Stage})
+	f.history = append(f.history, refreshAttempt{step.host.ID, step.stage.key("")})
 	f.states[id] = db.ScanJobStatusCompleted
 	if f.fail {
 		f.states[id] = db.ScanJobStatusFailed
@@ -133,6 +133,21 @@ func TestRefreshNeverRepeatsStage(t *testing.T) {
 			assert.Len(t, f.history, 1)
 		})
 	}
+}
+
+func TestRefreshBoundsIdentificationAcrossVariants(t *testing.T) {
+	s, f := testRefresh(t)
+	s.plan = func(_ context.Context, ids []uuid.UUID) ([]refreshStep, error) {
+		steps := refreshSteps(ids, stageDeviceIdentification)
+		steps[0].stage.variant = db.VariantUniFi
+		if len(f.history) > 0 {
+			steps[0].stage.variant = db.VariantFull
+		}
+		return steps, nil
+	}
+	_, err := s.Start(t.Context(), nil)
+	require.NoError(t, err)
+	assert.Equal(t, 1, finishRefresh(t, s).ScansQueued)
 }
 
 func TestRefreshIgnoresHostDeletedAfterPlanning(t *testing.T) {
@@ -214,7 +229,7 @@ func TestRefreshDisappearingAndExcluded(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 4, finishRefresh(t, s).ScansDone)
 	require.Len(t, f.history, 4)
-	assert.Equal(t, refreshAttempt{f.hosts[2], stagePortExpansion}, f.history[3])
+	assert.Equal(t, refreshAttempt{f.hosts[2], db.StageKey{Stage: stagePortExpansion}}, f.history[3])
 }
 
 func TestRefreshJoinsExistingWork(t *testing.T) {

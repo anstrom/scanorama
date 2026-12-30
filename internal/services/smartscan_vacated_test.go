@@ -159,10 +159,11 @@ func TestEvaluateFullTCP_SkipsVacatedHost(t *testing.T) {
 		return fastTiming(), nil
 	}
 	host := knownHost("192.0.2.10")
-	require.Equal(t, stageFullTCP, svc.evaluateFullTCP(context.Background(), host, nil).Stage)
+	plan := testPlan(t, svc, []*db.Host{host})
+	require.Equal(t, stageFullTCP, plan.evaluateFullTCP(t.Context(), host, nil, db.ScanRequest{}).Stage)
 
 	host.IPVacated = true
-	stage := svc.evaluateFullTCP(context.Background(), host, nil)
+	stage := plan.evaluateFullTCP(t.Context(), host, nil, db.ScanRequest{})
 	assert.Equal(t, stageSkip, stage.Stage)
 	assert.Equal(t, reasonHostVacated, stage.Reason)
 }

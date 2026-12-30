@@ -39,6 +39,6 @@ func TestSmartScanLoadsManualHostnameSource(t *testing.T) {
 	for name, host := range map[string]*db.Host{"get": loaded, "list": listed[0]} {
 		require.NotNil(t, host.HostnameSource, name)
 		assert.Equal(t, db.HostnameSourceManual, *host.HostnameSource, name)
-		assert.NotContains(t, gapStages(host, true, false, false), stageIdentityEnrichment, name)
+		assert.True(t, db.HasUsableHostName(host), name)
 	}
 }

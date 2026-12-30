@@ -3,7 +3,6 @@
 package services
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -16,10 +15,10 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
-	"github.com/anstrom/scanorama/internal/enrichment"
+
 	"github.com/anstrom/scanorama/internal/enrichment/plugins/ubiquiti"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
-	"github.com/anstrom/scanorama/internal/identity"
+
 	"github.com/anstrom/scanorama/internal/osfamily"
 	"github.com/anstrom/scanorama/internal/profiles"
 	"github.com/anstrom/scanorama/internal/scanning"
@@ -27,9 +26,6 @@ import (
 
 // smartScanQueryTimeout caps suggestion-aggregation queries.
 const smartScanQueryTimeout = 5 * time.Second
-
-// staleThreshold is how old last_seen must be before a host is considered stale.
-const staleThreshold = db.SmartStaleDays * 24 * time.Hour
 
 // failUnqueuedTimeout caps the update that marks an unqueued smart scan failed.
 const failUnqueuedTimeout = 5 * time.Second
@@ -58,8 +54,8 @@ type ScanStage struct {
 	// runOptions is the nmap tuning the stage takes from its profile
 	// (timing, -sV, scripts); nil for none.
 	runOptions *db.ScanRunOptions
-	// historyKey distinguishes a partial check within a public stage.
-	historyKey string
+	variant    string
+	period     int64
 }
 
 // SuggestionGroup aggregates hosts that share the same knowledge gap.
@@ -152,45 +148,26 @@ type smartHostRepository interface {
 	RefreshDeviceType(ctx context.Context, hostID uuid.UUID) error
 }
 
-// stageSkip is the Stage value returned when no scan action is recommended.
-const stageSkip = "skip"
-
-// hostStatusGone is the hosts.status value for hosts the scanner has
-// stopped trying. Duplicated as a literal would trip goconst; reused here
-// and in QueueIdentityEnrichment to guard against probing gone hosts.
-const hostStatusGone = "gone"
-
-// stageIdentityEnrichment is returned when a host is up but has no usable
-// name from any cheap-to-check source — SmartScan queues a light probe of
-// common identity surfaces (SSH/HTTP/SNMP/TLS) so post-scan enrichment can
-// harvest mDNS/SNMP sysName/PTR/cert signals on the next pass.
-const stageIdentityEnrichment = "identity_enrichment"
-
 const (
-	stageOSDetection   = "os_detection"
-	stagePortExpansion = "port_expansion"
-	stageServiceScan   = "service_scan"
-	stageRefresh       = "refresh"
-	// stageDeviceIdentification checks uncertain roles and router models.
-	stageDeviceIdentification = "device_identification"
-	uniFiModelCheck           = "unifi_model"
-	// stageFullTCP scans all 65535 TCP ports on genuinely fast, non-filtered
-	// hosts when opt-in full TCP follow-ups are enabled or explicitly batched.
-	stageFullTCP = "full_tcp"
-	// stageTimingSample measures how fast a host answers, for full TCP eligibility.
-	stageTimingSample = "timing_sample"
-)
-
-// Device identification stage tuning.
-const (
-	// deviceTypeLowConfidence is the classifier confidence below which a
-	// host's type is uncertain enough to probe for more evidence. One rule
-	// alone (a host name, a vendor) scores 40-49.
-	deviceTypeLowConfidence = db.UncertainTypeConfidence
-	// identificationRetryInterval is how long after a device identification
-	// scan the stage is not recommended again for the host: what the scan
-	// could not identify, a rerun soon after will not either.
-	identificationRetryInterval = db.IdentificationRetryInterval
+	stageSkip                 = db.StageSkip
+	hostStatusGone            = db.HostStatusGone
+	stageIdentityEnrichment   = db.StageIdentity
+	stageOSDetection          = db.StageOS
+	stagePortExpansion        = db.StagePorts
+	stageServiceScan          = db.StageServices
+	stageRefresh              = db.StageRefresh
+	stageDeviceIdentification = db.StageIdentify
+	uniFiModelCheck           = db.VariantUniFi
+	stageFullTCP              = db.StageFullTCP
+	stageTimingSample         = db.StageSample
+	deviceTypeLowConfidence   = db.UncertainTypeConfidence
+	reasonHostIgnored         = db.ReasonIgnored
+	reasonHostExcluded        = db.ReasonExcluded
+	reasonHostVacated         = db.ReasonVacated
+	reasonHostNotUp           = db.ReasonDown
+	reasonStageInFlight       = db.ReasonInFlight
+	reasonScheduledSkip       = db.ReasonScheduled
+	reasonSlowSkip            = db.ReasonSlow
 )
 
 // Stage-specific fallback port strings. Referenced by both SmartScanService
@@ -245,15 +222,9 @@ type SmartScanService struct {
 	// Nil means no exclusions are checked; tests only.
 	exclusionsFn func(ctx context.Context, targets []string) (db.ExclusionList, error)
 
-	// stageTakenFn reports whether the smart scan with the given name (one
-	// host and stage) is pending or running, or ran since the given time,
-	// whatever its source. Nil means the check is skipped; tests only.
-	stageTakenFn func(ctx context.Context, name string, since time.Time) (bool, error)
-
-	// inFlightFn reports whether the smart scan with the given name (one
-	// host and stage) is pending and queued, or running. Batch and scheduled
-	// smart scans skip such a host. Nil means the check is skipped; tests only.
-	inFlightFn func(ctx context.Context, name string) (bool, error)
+	// Queue guards recheck history after taking the per-address lock.
+	stageTakenFn func(context.Context, db.StageKey, time.Time) (bool, error)
+	inFlightFn   func(context.Context, db.StageKey) (bool, error)
 
 	// autoQueueLocks holds one *sync.Mutex per host address. Auto-progression
 	// and batches hold it from the stage check to the scan insert so that
@@ -373,7 +344,7 @@ func (s *SmartScanService) GetSuggestions(ctx context.Context, networkCIDR strin
 		},
 		NoPorts: SuggestionGroup{
 			Count:       noPorts,
-			Description: "Hosts with no open ports where OS detection is not due",
+			Description: "Up hosts with no open ports whose next step is port expansion",
 			Action:      stagePortExpansion,
 		},
 		NoServices: SuggestionGroup{
@@ -383,7 +354,7 @@ func (s *SmartScanService) GetSuggestions(ctx context.Context, networkCIDR strin
 		},
 		Stale: SuggestionGroup{
 			Count:       stale,
-			Description: "Hosts not scanned in the last 30 days",
+			Description: "Up hosts last seen over 30 days ago whose next step is a refresh",
 			Action:      stageRefresh,
 		},
 		WellKnown: SuggestionGroup{
@@ -465,15 +436,14 @@ func (s *scanPlan) portExpansionHosts(
 			break
 		}
 		osFamily := s.knowledge[host.ID].Family
-		if osFamily == nil || skipReason(host, excluded) != "" {
+		if osFamily == nil {
 			continue
 		}
 		family := strings.ToLower(osfamily.Canonical(*osFamily))
 		if family == "" || len(byFamily[family]) >= DefaultBatchLimit {
 			continue
 		}
-		if s.nextGapStage(ctx, host, s.needsDeviceIdentification(host)) == stagePortExpansion &&
-			!s.stageInFlight(ctx, host, stagePortExpansion) {
+		if s.decide(host, excluded, db.ScanRequest{Intent: db.IntentExplicit}).Stage == stagePortExpansion {
 			byFamily[family] = append(byFamily[family], host.ID.String())
 		}
 	}
@@ -500,192 +470,56 @@ func (s *SmartScanService) EvaluateHost(ctx context.Context, host *db.Host) (*Sc
 	if err != nil {
 		return nil, err
 	}
-	return plan.evaluateHost(ctx, host, excluded)
+	return plan.evaluate(ctx, host, excluded, db.ScanRequest{Intent: db.IntentExplicit}), nil
 }
 
-// evaluateHost is EvaluateHost with the exclusions that apply to host
-// already loaded, so batches load them once.
-func (s *scanPlan) evaluateHost(
-	ctx context.Context, host *db.Host, excluded db.ExclusionList,
-) (*ScanStage, error) {
-	// Hosts that are gone, ignored, excluded or without an address of their
-	// own are always skipped.
-	if reason := skipReason(host, excluded); reason != "" {
-		return &ScanStage{Stage: stageSkip, Reason: reason}, nil
-	}
+func (s *scanPlan) decide(host *db.Host, excluded db.ExclusionList, req db.ScanRequest) db.ScanDecision {
+	k := s.knowledge[host.ID]
+	req.Now = time.Now()
+	return db.DecideScan(req, host, k, k.History, excluded.Contains(host.IPAddress.IP))
+}
 
+// Resolve profiles and settings only after the decision. Counts and previews
+// can use the same decision without looking up profiles for every host.
+func (s *scanPlan) evaluate(
+	ctx context.Context, host *db.Host, excluded db.ExclusionList, req db.ScanRequest,
+) *ScanStage {
+	d := s.decide(host, excluded, req)
 	host = s.profileHint(host)
-	identify := host.Status == "up" && s.needsDeviceIdentification(host)
-	switch gap := s.nextGapStage(ctx, host, identify); gap {
+	var stage *ScanStage
+	switch d.Stage {
 	case stageOSDetection:
-		stage := s.stageOSDetection(ctx, host)
+		stage = s.stageOSDetection(ctx, host)
 		if s.knowledge[host.ID].HasOS() {
 			stage.Reason = "OS detection is due for renewal"
 		}
-		return stage, nil
 	case stageIdentityEnrichment:
-		return s.stageIdentityEnrichment(ctx, host), nil
+		stage = s.stageIdentityEnrichment(ctx, host)
 	case stagePortExpansion, stageServiceScan:
-		return s.stageWithProfile(ctx, host, gap), nil
-	}
-
-	switch {
-	case identify && !s.identificationTriedRecently(ctx, host):
-		return s.identificationFor(ctx, host), nil
-	case time.Since(host.LastSeen) > staleThreshold:
-		refresh := s.stageRefresh(ctx, host)
-		refresh.Reason = fmt.Sprintf("last seen %s ago — refreshing scan", time.Since(host.LastSeen).Round(time.Hour))
-		return refresh, nil
+		stage = s.stageWithProfile(ctx, host, d.Stage)
+	case stageDeviceIdentification:
+		stage = s.identificationFor(ctx, d.Variant)
+	case stageRefresh:
+		stage = s.stageRefresh(ctx, host)
+		stage.Reason = fmt.Sprintf("last seen %s ago — refreshing scan", time.Since(host.LastSeen).Round(time.Hour))
+	case stageFullTCP:
+		stage = s.stageFullTCP(ctx)
+	case stageTimingSample:
+		stage = timingSampleStage()
 	default:
-		return &ScanStage{Stage: stageSkip, Reason: "host knowledge is sufficient"}, nil
+		return &ScanStage{Stage: stageSkip, Reason: d.Reason}
 	}
+	if req.Stage != "" && req.Stage != stageDeviceIdentification && req.Intent == db.IntentExplicit {
+		stage.Reason = reasonSelected
+	}
+	stage.period = s.knowledge[host.ID].Period
+	return stage
 }
 
-// nextGapStage selects the first applicable knowledge gap without resolving
-// scan options. Hosts with uncertain device types can advance past a gap
-// stage that finished recently so they can reach device identification.
-func (s *scanPlan) nextGapStage(ctx context.Context, host *db.Host, identify bool) string {
-	k := s.knowledge[host.ID]
-	if k.OSDue && host.Status == "up" && (!k.OSTaken || k.OSInFlight) {
-		return stageOSDetection
-	}
-	for _, gap := range gapStages(host, !k.OSDue || k.HasOS(), k.HasOpenPorts, k.HasServices) {
-		if !identify || !s.stageCompletedRecently(ctx, host, gap) {
-			return gap
-		}
-	}
-	return ""
-}
-
-// A router can have a known role without a model. Keep this in sync
-// with needsIdentificationSQL for the count of excluded hosts.
-func (s *scanPlan) needsDeviceIdentification(host *db.Host) bool {
-	if host.DeviceTypeSource != nil && devicetype.UserDecided(*host.DeviceTypeSource) {
-		return false
-	}
-	if host.DeviceType == nil || *host.DeviceType == "" || *host.DeviceType == string(devicetype.Unknown) ||
-		host.DeviceTypeConfidence == nil || *host.DeviceTypeConfidence < deviceTypeLowConfidence {
-		return true
-	}
-	if *host.DeviceType != string(devicetype.Router) {
-		return false
-	}
-	vendor := s.knowledge[host.ID].AdapterVendor
-	if vendor == "" && host.Vendor != nil {
-		vendor = *host.Vendor
-	}
-	return !identity.KnownVendor(vendor) || identity.VendorMatchesBrand(vendor, "Ubiquiti")
-}
-
-// gapStages returns the knowledge-gap stages that apply to the host, in the
-// order smart scan runs them: identity enrichment, port expansion, service
-// scan.
-func gapStages(host *db.Host, readyForPorts, hasOpenPorts, hasServices bool) []string {
-	gaps := make([]string, 0, 3) //nolint:mnd // one per gap stage
-	if host.Status == "up" && !hasUsableHostName(host) {
-		gaps = append(gaps, stageIdentityEnrichment)
-	}
-	if readyForPorts && !hasOpenPorts {
-		gaps = append(gaps, stagePortExpansion)
-	}
-	if hasOpenPorts && !hasServices {
-		gaps = append(gaps, stageServiceScan)
-	}
-	return gaps
-}
-
-// stageCompletedRecently reports whether stage ran and finished within
-// identificationRetryInterval (not merely pending or running). If a scan of
-// stage is still in flight, it returns false so evaluateHost keeps
-// recommending stage — allowing in-flight deduplication to skip re-queuing
-// rather than advancing to a later stage prematurely.
-func (s *SmartScanService) stageCompletedRecently(ctx context.Context, host *db.Host, stage string) bool {
-	if s.stageInFlight(ctx, host, stage) {
-		return false
-	}
-	return s.stageTriedRecently(ctx, host, stage)
-}
-
-// stageInFlight reports whether a smart scan of stage for host is currently
-// pending or running. On a query error it reports true so evaluateHost does
-// not advance to another stage while the current one may still be running.
-func (s *SmartScanService) stageInFlight(ctx context.Context, host *db.Host, stage string) bool {
-	if s.inFlightFn == nil {
-		return false
-	}
-	inFlight, err := stageCovered(ctx, host.IPAddress.String(), stage, s.inFlightFn)
-	if err != nil {
-		s.logger.Warn("Smart scan in-flight check failed", "host_id", host.ID, "stage", stage, "error", err)
-		return true
-	}
-	return inFlight
-}
-
-// Both identification jobs cover the discovery port. Keep the same
-// in-flight guard even if the host's confidence changes while queued.
-func stageCovered(
-	ctx context.Context, ip, stage string, check func(context.Context, string) (bool, error),
-) (bool, error) {
-	active, err := check(ctx, smartScanName(ip, stage))
-	if err != nil || active || stage != stageDeviceIdentification {
-		return active, err
-	}
-	return check(ctx, smartScanName(ip, uniFiModelCheck))
-}
-
-// stageTriedRecently reports whether a smart scan of stage for the host is
-// pending or running, or ran within identificationRetryInterval. On a query
-// error it reports true, so the host moves on rather than being probed again.
-func (s *SmartScanService) stageTriedRecently(ctx context.Context, host *db.Host, stage string) bool {
-	if s.stageTakenFn == nil {
-		return false
-	}
-	name := smartScanName(host.IPAddress.String(), stage)
-	taken, err := s.stageTakenFn(ctx, name, time.Now().Add(-identificationRetryInterval))
-	if err != nil {
-		s.logger.Warn("Smart scan stage check failed", "host_id", host.ID, "stage", stage, "error", err)
-		return true
-	}
-	return taken
-}
-
-// evaluateDeviceIdentification is evaluateHost for a batch limited to the
-// device_identification stage. Other gaps do not affect eligibility here.
-func (s *scanPlan) evaluateDeviceIdentification(
-	ctx context.Context, host *db.Host, excluded db.ExclusionList,
-) *ScanStage {
-	if reason := skipReason(host, excluded); reason != "" {
-		return &ScanStage{Stage: stageSkip, Reason: reason}
-	}
-	if host.Status != "up" || !s.needsDeviceIdentification(host) || s.identificationTriedRecently(ctx, host) {
-		return &ScanStage{Stage: stageSkip, Reason: "device type is known or was probed recently"}
-	}
-	return s.identificationFor(ctx, host)
-}
-
-func confidentRouter(host *db.Host) bool {
-	return host.DeviceType != nil && *host.DeviceType == string(devicetype.Router) &&
-		host.DeviceTypeConfidence != nil && *host.DeviceTypeConfidence >= deviceTypeLowConfidence
-}
-
-// Full identification covers the model check. A completed model check
-// cannot answer a later question about the device type.
-func (s *SmartScanService) identificationTriedRecently(ctx context.Context, host *db.Host) bool {
-	if s.stageTriedRecently(ctx, host, stageDeviceIdentification) {
-		return true
-	}
-	if confidentRouter(host) {
-		return s.stageTriedRecently(ctx, host, uniFiModelCheck)
-	}
-	return s.stageInFlight(ctx, host, uniFiModelCheck)
-}
-
-// For a confident router, only the discovery port is needed. Do not
-// repeat the full service and title checks used for uncertain types.
-func (s *SmartScanService) identificationFor(ctx context.Context, host *db.Host) *ScanStage {
-	if confidentRouter(host) {
+func (s *SmartScanService) identificationFor(ctx context.Context, variant string) *ScanStage {
+	if variant == uniFiModelCheck {
 		return &ScanStage{
-			Stage: stageDeviceIdentification, historyKey: uniFiModelCheck, ScanType: scanTypeUDP,
+			Stage: stageDeviceIdentification, variant: variant, ScanType: scanTypeUDP,
 			Ports: fmt.Sprint(ubiquiti.Plugin().UDPPort), Reason: "check for a UniFi gateway model",
 			runOptions: &db.ScanRunOptions{Timing: "polite"},
 		}
@@ -700,7 +534,7 @@ func (s *SmartScanService) identificationFor(ctx context.Context, host *db.Host)
 // type and tuning and is recorded on the scan.
 func (s *SmartScanService) stageDeviceIdentification(ctx context.Context) *ScanStage {
 	stage := &ScanStage{
-		Stage:    stageDeviceIdentification,
+		Stage: stageDeviceIdentification, variant: db.VariantFull,
 		ScanType: scanTypeSYN,
 		Ports:    devicetype.IdentificationPortSpec(),
 		Reason:   "device type unknown or uncertain — probing identifying ports",
@@ -747,43 +581,6 @@ func (s *SmartScanService) stageIdentityEnrichment(ctx context.Context, host *db
 		Reason:     "host has no usable name — probing identity surfaces (mDNS, SNMP, DNS, TLS)",
 		runOptions: &db.ScanRunOptions{ProbeIdentitySNMP: true},
 	}
-}
-
-// hasUsableHostName reports whether the host already has a name worth keeping
-// as its display name, using only fields on the Host struct (no DB I/O).
-// Truthy sources:
-//   - custom_name non-empty (user override)
-//   - mdns_name ending in .local
-//   - hostname non-empty AND either typed by a user (hostname_source manual)
-//     or passing enrichment.DNSNameIsUsable
-//
-// Cert subjects and PTR records are intentionally NOT consulted: certs need
-// forward-resolution to validate, and PTR records live in host_dns_records
-// with no guarantee that the latest value was promoted to hosts.hostname.
-// SmartScan may therefore over-trigger identity_enrichment in the rare case
-// where a usable cert exists but nothing else does — an acceptable cost.
-func hasUsableHostName(host *db.Host) bool {
-	if hasNonBlank(host.CustomName) {
-		return true
-	}
-	if host.MDNSName != nil {
-		name := strings.TrimSpace(*host.MDNSName)
-		if strings.HasSuffix(strings.ToLower(name), ".local") {
-			return true
-		}
-	}
-	if host.Hostname != nil {
-		name := strings.TrimSpace(*host.Hostname)
-		manual := host.HostnameSource != nil && *host.HostnameSource == db.HostnameSourceManual
-		if name != "" && (manual || enrichment.DNSNameIsUsable(name)) {
-			return true
-		}
-	}
-	return false
-}
-
-func hasNonBlank(p *string) bool {
-	return p != nil && strings.TrimSpace(*p) != ""
 }
 
 // stageOSDetection returns a ScanStage configured for OS fingerprinting.
@@ -873,7 +670,7 @@ func detectServices(stage string, opts *db.ScanRunOptions) *db.ScanRunOptions {
 // QueueSmartScan evaluates a single host and queues the recommended scan.
 // Returns the created scan UUID and an error. If the stage is "skip" a nil
 // UUID is returned with no error, unless the host may not be scanned at all
-// (see skipReason): that is a conflict error carrying the reason.
+// which returns a conflict error carrying the reason.
 func (s *SmartScanService) QueueSmartScan(ctx context.Context, hostID uuid.UUID) (uuid.UUID, error) {
 	host, err := s.hostRepo.GetHost(ctx, hostID)
 	if err != nil {
@@ -895,7 +692,7 @@ func (s *SmartScanService) QueueSmartScan(ctx context.Context, hostID uuid.UUID)
 		return uuid.Nil, nil
 	}
 
-	return s.createAndQueueScan(ctx, host, stage, db.ScanSourceAPI)
+	return s.queueBatchStage(ctx, host, stage, db.ScanSourceAPI, s.inFlightFn)
 }
 
 // QueueIdentityEnrichment queues an identity_enrichment scan for a host
@@ -903,7 +700,7 @@ func (s *SmartScanService) QueueSmartScan(ctx context.Context, hostID uuid.UUID)
 // "Refresh identity now" button in the Identity tab; the user has asked
 // explicitly, so the fact that the host may already have a usable name is
 // irrelevant. Returns the created scan UUID, or a conflict error when the
-// host may not be scanned (see skipReason).
+// host may not be scanned.
 func (s *SmartScanService) QueueIdentityEnrichment(ctx context.Context, hostID uuid.UUID) (uuid.UUID, error) {
 	host, err := s.hostRepo.GetHost(ctx, hostID)
 	if err != nil {
@@ -916,16 +713,17 @@ func (s *SmartScanService) QueueIdentityEnrichment(ctx context.Context, hostID u
 	if err != nil {
 		return uuid.Nil, err
 	}
-	if reason := skipReason(host, excluded); reason != "" {
-		return uuid.Nil, apierrors.NewScanError(apierrors.CodeConflict, reason)
-	}
 	plan, err := s.plan(ctx, []*db.Host{host})
 	if err != nil {
 		return uuid.Nil, err
 	}
-	stage := s.stageIdentityEnrichment(ctx, plan.profileHint(host))
+	stage := plan.evaluate(ctx, host, excluded,
+		db.ScanRequest{Intent: db.IntentExplicit, Stage: stageIdentityEnrichment})
+	if stage.Stage == stageSkip {
+		return uuid.Nil, apierrors.NewScanError(apierrors.CodeConflict, stage.Reason)
+	}
 	stage.runOptions.ExplicitIdentityRefresh = true
-	return s.createAndQueueScan(ctx, host, stage, db.ScanSourceAPI)
+	return s.queueBatchStage(ctx, host, stage, db.ScanSourceAPI, s.inFlightFn)
 }
 
 // ValidateScanHosts checks the full selection before the first job is queued.
@@ -995,14 +793,7 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 			break
 		}
 
-		stage, err := plan.evaluateBatchHost(ctx, host, excluded, filter)
-		if err != nil {
-			s.logger.Warn("Failed to evaluate host for batch smart scan",
-				"host_id", host.ID, "error", err)
-			result.Skipped++
-			result.Failed++
-			continue
-		}
+		stage := plan.evaluateBatchHost(ctx, host, excluded, filter)
 		if stage.Stage == stageSkip {
 			result.addSkip(host, stage)
 			continue
@@ -1029,16 +820,13 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 	return result, nil
 }
 
-const (
-	reasonScheduledSkip = "host is excluded from scheduled scans"
-	reasonSlowSkip      = "this batch excludes slow targets"
-)
-
 // addSkip counts host as skipped for stage.Reason. The details name the hosts
 // an exclusion covers and those whose address another host holds.
 func (r *BatchResult) addSkip(host *db.Host, stage *ScanStage) {
 	r.Skipped++
 	switch {
+	case stage.Reason == reasonStageInFlight:
+		r.InFlight++
 	case isBatchExclusion(stage.Reason):
 		r.Excluded++
 	case stage.Reason == reasonHostVacated:
@@ -1080,53 +868,23 @@ func isBatchExclusion(reason string) bool {
 // exclusion covers it too, as in BatchSkips.
 func (s *scanPlan) evaluateBatchHost(
 	ctx context.Context, host *db.Host, excluded db.ExclusionList, filter BatchFilter,
-) (*ScanStage, error) {
-	if host.IPVacated {
-		return &ScanStage{Stage: stageSkip, Reason: reasonHostVacated}, nil
+) *ScanStage {
+	req := db.ScanRequest{Intent: db.IntentExplicit, RequireUp: filter.Selected,
+		ExcludeSlow: filter.ExcludeSlow, FillGaps: filter.FillGaps}
+	if filter.Source == db.ScanSourceScheduled {
+		req.Intent = db.IntentScheduled
 	}
-	if filter.Source == db.ScanSourceScheduled && host.ExcludeScheduledScans {
-		return &ScanStage{Stage: stageSkip, Reason: reasonScheduledSkip}, nil
-	}
-	if filter.ExcludeSlow && host.SlowScan {
-		return &ScanStage{Stage: stageSkip, Reason: reasonSlowSkip}, nil
-	}
-	// The user picked these hosts, so no query has left out the ones that are
-	// not up. Every stage skips them, "the next step" included.
-	if filter.Selected && host.Status != db.HostStatusUp {
-		reason := skipReason(host, excluded)
-		if reason == "" {
-			reason = reasonHostNotUp
-		}
-		return &ScanStage{Stage: stageSkip, Reason: reason}, nil
-	}
-	if filter.Selected && filter.Stage != "" {
-		return s.evaluateSelectedStage(ctx, s.profileHint(host), excluded, filter.Stage), nil
-	}
-	if filter.Stage == stageDeviceIdentification {
-		return s.evaluateDeviceIdentification(ctx, host, excluded), nil
+	if filter.Selected && filter.Stage != "" && !IsSelectableStage(filter.Stage) {
+		return &ScanStage{Stage: stageSkip, Reason: reasonStageNotKnown}
 	}
 	if filter.Stage == stageFullTCP {
-		return s.evaluateFullTCP(ctx, host, excluded), nil
+		return s.evaluateFullTCP(ctx, host, excluded, req)
 	}
-	stage, err := s.evaluateHost(ctx, host, excluded)
-	if err != nil || !filter.FillGaps {
-		return stage, err
+	if filter.Selected || filter.Stage == stageDeviceIdentification {
+		req.Stage = filter.Stage
 	}
-	return s.limitRefresh(ctx, host, stage), nil
+	return s.evaluate(ctx, host, excluded, req)
 }
-
-// limitRefresh skips a refresh tried recently. The default schedule takes an
-// unidentified host on every run, whatever its score.
-func (s *SmartScanService) limitRefresh(ctx context.Context, host *db.Host, stage *ScanStage) *ScanStage {
-	if stage.Stage == stageRefresh && s.stageTriedRecently(ctx, host, stageRefresh) {
-		return &ScanStage{Stage: stageSkip, Reason: "host was refreshed recently"}
-	}
-	return stage
-}
-
-// reasonStageInFlight explains why a batch skipped a host: a scan of the
-// same stage is already pending or running for it.
-const reasonStageInFlight = "a scan of this stage is already pending or running for this host"
 
 // queueBatchHost queues stage for host as part of a batch, unless a scan of
 // that host and stage is already in flight from any source: batches and
@@ -1156,7 +914,7 @@ func (s *SmartScanService) queueBatchHost(
 // as auto-progression. A nil ID means another scan already covers the stage.
 func (s *SmartScanService) queueBatchStage(
 	ctx context.Context, host *db.Host, stage *ScanStage, source string,
-	check func(context.Context, string) (bool, error),
+	check func(context.Context, db.StageKey) (bool, error),
 ) (uuid.UUID, error) {
 	ip := host.IPAddress.String()
 	mu, _ := s.autoQueueLocks.LoadOrStore(ip, &sync.Mutex{})
@@ -1164,7 +922,7 @@ func (s *SmartScanService) queueBatchStage(
 	lock.Lock()
 	defer lock.Unlock()
 	if check != nil {
-		covered, err := stageCovered(ctx, ip, stage.Stage, check)
+		covered, err := check(ctx, stage.key(ip))
 		if err != nil || covered {
 			return uuid.Nil, err
 		}
@@ -1205,21 +963,19 @@ func (s *SmartScanService) ReEvaluateHosts(_ *db.DB, hostIDs []uuid.UUID) {
 	}
 	for _, host := range hosts {
 		id := host.ID
-		stage, err := plan.evaluateHost(ctx, host, excluded)
-		if err != nil {
-			continue
-		}
+		stage := plan.evaluate(ctx, host, excluded,
+			db.ScanRequest{Intent: db.IntentAuto, Window: s.effectiveAutoWindow()})
 		s.logger.Debug("Post-scan stage evaluation", "host_id", id, "stage", stage.Stage, "reason", stage.Reason)
 
-		if !s.autoProgressEnabled {
+		if !s.autoProgressEnabled || stage.Reason == reasonStageInFlight {
 			continue
 		}
 		if stage.Stage != stageSkip && host.KnowledgeScore < s.autoProgressThreshold {
-			if s.autoQueueStage(ctx, host, stage) || s.stageInFlight(ctx, host, stage.Stage) {
+			if s.autoQueueStage(ctx, host, stage) || s.inFlight(ctx, stage.key(host.IPAddress.String())) {
 				continue
 			}
 		}
-		s.maybeAutoQueueFullTCP(ctx, host, excluded)
+		plan.maybeAutoQueueFullTCP(ctx, host, excluded)
 	}
 }
 
@@ -1254,8 +1010,8 @@ func (s *SmartScanService) autoQueueStageWithWindow(
 			"host_id", id, "max_per_window", s.autoProgressMaxPerWin)
 		return false
 	}
-	key := cmp.Or(stage.historyKey, stage.Stage)
-	if s.stageInFlight(ctx, host, stage.Stage) || s.stageTakenWithin(ctx, ip, key, window) {
+	key := stage.key(ip)
+	if s.inFlight(ctx, key) || s.stageTakenWithin(ctx, key, window) {
 		s.logger.Debug("Auto-progression skipped: stage already queued or tried",
 			"host_id", id, "stage", stage.Stage)
 		return false
@@ -1276,18 +1032,21 @@ func (s *SmartScanService) effectiveAutoWindow() time.Duration {
 	return time.Duration(AutoProgressDefaultWindowHours) * time.Hour
 }
 
-// stageTakenWithin reports whether a smart scan of stage for hostIP is pending
-// or running, or ran within window. On a query error it reports true: skipping
-// one follow-up scan is cheaper than queuing duplicates.
-func (s *SmartScanService) stageTakenWithin(
-	ctx context.Context, hostIP, stage string, window time.Duration,
-) bool {
+func (s *SmartScanService) inFlight(ctx context.Context, key db.StageKey) bool {
+	if s.inFlightFn == nil {
+		return false
+	}
+	active, err := s.inFlightFn(ctx, key)
+	return err != nil || active
+}
+
+func (s *SmartScanService) stageTakenWithin(ctx context.Context, key db.StageKey, window time.Duration) bool {
 	if s.stageTakenFn == nil {
 		return false
 	}
-	taken, err := s.stageTakenFn(ctx, smartScanName(hostIP, stage), time.Now().Add(-window))
+	taken, err := s.stageTakenFn(ctx, key, time.Now().Add(-window))
 	if err != nil {
-		s.logger.Warn("Auto-progression skipped: stage check failed", "host", hostIP, "stage", stage, "error", err)
+		s.logger.Warn("Smart scan stage check failed", "host", key.Address, "stage", key.Stage, "error", err)
 		return true
 	}
 	return taken
@@ -1311,32 +1070,6 @@ func (s *SmartScanService) exceedsAutoQueueLimit(ctx context.Context, hostIP str
 }
 
 // ── internal helpers ──────────────────────────────────────────────────────────
-
-// reasonHostExcluded explains why an excluded host gets no smart scan.
-const reasonHostExcluded = "host address is covered by a network exclusion"
-
-// reasonHostIgnored explains why a gone or ignored host gets no smart scan.
-const reasonHostIgnored = "host is gone or excluded from scanning"
-
-// reasonHostVacated explains why a host whose last known address another host
-// holds gets no smart scan.
-const reasonHostVacated = "host address has been taken over by another host"
-
-// skipReason returns why host must never be scanned, or "" when it may be:
-// another host holds its address, it is gone, marked to be ignored, or its
-// address is in excluded.
-func skipReason(host *db.Host, excluded db.ExclusionList) string {
-	switch {
-	case host.IPVacated:
-		return reasonHostVacated
-	case host.Status == hostStatusGone || host.IgnoreScanning:
-		return reasonHostIgnored
-	case excluded.Contains(host.IPAddress.IP):
-		return reasonHostExcluded
-	default:
-		return ""
-	}
-}
 
 // loadExclusions returns the network exclusions that apply to hosts, with
 // the same time bound as the other per-host queries.
@@ -1471,10 +1204,7 @@ func (s *scanPlan) applyKnowledgeFilter(hosts []*db.Host, filter BatchFilter) []
 	cutoff := batchCutoff(filter)
 	out := make([]*db.Host, 0, len(hosts))
 	for _, h := range hosts {
-		scoreMatch := filter.ScoreThreshold > 0 && h.KnowledgeScore < filter.ScoreThreshold
-		staleMatch := cutoff != nil && h.LastSeen.Before(*cutoff)
-		k := s.knowledge[h.ID]
-		if scoreMatch || staleMatch || (filter.FillGaps && (k.OSDue && !k.OSTaken || s.needsDeviceIdentification(h))) {
+		if s.knowledge[h.ID].MatchesScope(h, filter.ScoreThreshold, cutoff, filter.FillGaps) {
 			out = append(out, h)
 		}
 	}
@@ -1494,8 +1224,10 @@ func (s *SmartScanService) failUnqueued(id uuid.UUID) {
 	}
 }
 
-// smartScanName is the name of a smart scan of stage for the host at ip. It
-// is also how auto-progression finds earlier scans of the same host and stage.
+func (stage *ScanStage) key(ip string) db.StageKey {
+	return db.StageKey{Address: ip, Period: stage.period, Stage: stage.Stage, Variant: stage.variant}
+}
+
 func smartScanName(ip, stage string) string {
 	return fmt.Sprintf("Smart Scan: %s [%s]", ip, stage)
 }
@@ -1510,11 +1242,15 @@ func (s *SmartScanService) createAndQueueScan(
 	if err := scanning.ValidateTargetFamilies(ip); err != nil {
 		return uuid.Nil, err
 	}
-	scanName := smartScanName(ip, cmp.Or(stage.historyKey, stage.Stage))
+	label := stage.Stage
+	if stage.variant == uniFiModelCheck {
+		label = stage.variant
+	}
 	src := source
 
 	input := db.CreateScanInput{
-		Name:          scanName,
+		Name:          smartScanName(ip, label),
+		Smart:         stage.key(ip),
 		Targets:       []string{ip},
 		TargetHostIDs: map[string]uuid.UUID{ip: host.ID},
 		ScanType:      stage.ScanType,

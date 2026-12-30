@@ -16,8 +16,6 @@ type refreshStep struct {
 }
 
 // refreshPlan reloads the surviving hosts and their exclusions on every pass.
-// Selected applies the manual batch's up/ignored/vacated checks even though
-// these IDs came from an earlier snapshot.
 func (s *SmartScanService) refreshPlan(ctx context.Context, ids []uuid.UUID) ([]refreshStep, error) {
 	hosts, err := db.NewHostRepository(s.database).ListHostsByID(ctx, ids)
 	if err != nil {
@@ -33,10 +31,7 @@ func (s *SmartScanService) refreshPlan(ctx context.Context, ids []uuid.UUID) ([]
 	}
 	steps := make([]refreshStep, 0, len(hosts))
 	for _, host := range hosts {
-		stage, err := plan.evaluateBatchHost(ctx, host, excluded, BatchFilter{Selected: true})
-		if err != nil {
-			return nil, err
-		}
+		stage := plan.evaluate(ctx, host, excluded, db.ScanRequest{Intent: db.IntentRefresh})
 		if stage.Stage != stageSkip {
 			steps = append(steps, refreshStep{host, stage})
 		}
@@ -45,8 +40,8 @@ func (s *SmartScanService) refreshPlan(ctx context.Context, ids []uuid.UUID) ([]
 }
 
 type refreshAttempt struct {
-	host  uuid.UUID
-	stage string
+	host uuid.UUID
+	db.StageKey
 }
 
 // joinScans waits for jobs from other producers and their automatic
@@ -85,7 +80,9 @@ func (s *RefreshService) scanBatch(ctx context.Context, ids []uuid.UUID, since t
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			key := refreshAttempt{step.host.ID, step.stage.Stage}
+			key := refreshAttempt{step.host.ID, step.stage.key(step.host.IPAddress.String())}
+			// Both identification variants consume the same stage in this run.
+			key.Variant = ""
 			if tried[key] {
 				continue
 			}
@@ -117,7 +114,7 @@ func (s *RefreshService) recordQueueFailure(key refreshAttempt, err error) {
 	if apierrors.IsNotFound(err) {
 		return
 	}
-	s.logger.Warn("Could not queue refresh scan", "host_id", key.host, "stage", key.stage, "error", err)
+	s.logger.Warn("Could not queue refresh scan", "host_id", key.host, "stage", key.Stage, "error", err)
 	// Publish both counters together. No worker will finish this attempt.
 	s.update(func(status *RefreshStatus) {
 		status.ScansQueued++

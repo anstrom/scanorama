@@ -1,0 +1,153 @@
+//go:build integration
+
+package services
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/db"
+)
+
+func TestSmartPlansMatchGaps(t *testing.T) {
+	s := newStoredInventory(t)
+	ctx := t.Context()
+	svc := NewSmartScanService(s.db, nil, stubEnqueuer{}, discardLogger())
+	ids := make([]uuid.UUID, 0)
+	for i := 1; i <= 14; i++ {
+		id := s.host(fmt.Sprintf("192.0.2.%d", i))
+		ids = append(ids, id)
+		if i != 1 {
+			s.exec("UPDATE hosts SET os_source='manual',os_family='Linux' WHERE id=$1", id)
+		}
+		if i != 2 {
+			s.exec("UPDATE hosts SET custom_name='fixture' WHERE id=$1", id)
+		}
+		if i >= 4 && i <= 6 || i == 12 || i == 13 {
+			s.port(id, "open", time.Now())
+		}
+	}
+	s.exec(`INSERT INTO port_banners(host_id,port,service,origin)
+		SELECT id,$1,'http',ROW(ip_address,mac_address,now(),address_period(ip_address))::evidence_origin
+		FROM hosts WHERE id IN ($2,$3,$4)`, storedPort, ids[4], ids[5], ids[12])
+	s.exec(`UPDATE hosts SET device_type='server', device_type_source='manual',
+		last_seen=now()-interval '40 days' WHERE id IN ($1,$2)`, ids[5], ids[12])
+	s.exec("UPDATE hosts SET ignore_scanning=true WHERE id=$1", ids[6])
+	s.exec("UPDATE hosts SET ip_vacated=true WHERE id=$1", ids[7])
+	s.exec("INSERT INTO network_exclusions(excluded_cidr,enabled) VALUES ('192.0.2.9/32',true)")
+	s.exec(`INSERT INTO scan_jobs(status,started_at,smart_stage,stage_address,address_period)
+		VALUES('running',now(),'port_expansion','192.0.2.10',0)`)
+	s.exec("UPDATE hosts SET status='down' WHERE id IN ($1,$2,$3)", ids[10], ids[11], ids[12])
+	s.exec("UPDATE hosts SET status='gone' WHERE id=$1", ids[13])
+	plans := map[string][]uuid.UUID{}
+	for i, want := range []string{stageOSDetection, stageIdentityEnrichment, stagePortExpansion,
+		stageServiceScan, stageDeviceIdentification, stageRefresh, stageSkip, stageSkip, stageSkip, stageSkip,
+		stageSkip, stageSkip, stageSkip, stageSkip} {
+		got, err := svc.EvaluateHostByID(ctx, ids[i])
+		require.NoError(t, err)
+		assert.Equal(t, want, got.Stage, "host %d", i+1)
+		if i >= 10 && i <= 12 {
+			assert.Equal(t, db.ReasonDown, got.Reason)
+		}
+		plans[got.Stage] = append(plans[got.Stage], ids[i])
+	}
+	summary, err := svc.GetSuggestions(ctx, "")
+	require.NoError(t, err)
+	for gap, group := range map[string]SuggestionGroup{
+		db.SmartGapNoOSInfo: summary.NoOSInfo, db.SmartGapNoPorts: summary.NoPorts,
+		db.SmartGapNoServices: summary.NoServices, db.SmartGapStale: summary.Stale,
+	} {
+		matches, err := s.hosts.ListHostIDs(ctx, &db.HostFilters{Expr: &db.FilterExpr{
+			Field: "smart_gap", Cmp: "is", Value: gap}}, 0)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, plans[group.Action], matches, gap)
+		assert.Equal(t, len(plans[group.Action]), group.Count, gap)
+		var queued []uuid.UUID
+		create := func(_ context.Context, in db.CreateScanInput) (*db.Scan, error) {
+			queued = append(queued, in.TargetHostIDs[in.Targets[0]])
+			return &db.Scan{ID: uuid.New()}, nil
+		}
+		svc.scanRepo = &mockSmartScanRepo{createScanFn: create}
+		_, err = svc.QueueBatch(ctx, BatchFilter{Stage: group.Action})
+		require.NoError(t, err)
+		assert.ElementsMatch(t, matches, queued, gap)
+	}
+}
+
+func TestSmartScanAttemptsFollowOwnership(t *testing.T) {
+	s := newStoredInventory(t)
+	ctx := t.Context()
+	const ip = "192.0.2.20"
+	id := s.host(ip)
+	dispatch := refreshDispatcher{db.NewScanRepository(s.db), make(chan uuid.UUID, 8)}
+	svc := NewSmartScanService(s.db, nil, dispatch, discardLogger())
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			_, err := svc.QueueSmartScan(ctx, id)
+			assert.NoError(t, err)
+		})
+	}
+	wg.Wait()
+	require.Len(t, dispatch.queued, 1)
+	job := <-dispatch.queued
+	s.exec(`UPDATE scan_jobs SET execution_details=jsonb_set(execution_details,'{name}','"renamed"') WHERE id=$1`, job)
+	check := func(stage string) {
+		t.Helper()
+		got, err := svc.EvaluateHostByID(ctx, id)
+		require.NoError(t, err)
+		assert.Equal(t, stage, got.Stage)
+	}
+	check(stageSkip)
+	s.exec("DELETE FROM hosts WHERE id=$1", id)
+	id = s.host(ip)
+	check(stageOSDetection)
+	jobs, err := db.NewRefreshRepository(s.db).Jobs(ctx, []uuid.UUID{id})
+	require.NoError(t, err)
+	assert.Empty(t, jobs)
+}
+
+func TestRefreshIdentificationCoverage(t *testing.T) {
+	s := newStoredInventory(t)
+	ctx := t.Context()
+	id := s.host("192.0.2.30")
+	s.exec("UPDATE hosts SET os_source='manual',os_family='Linux',custom_name='fixture' WHERE id=$1", id)
+	s.exec(`INSERT INTO scan_jobs(status,created_at,started_at,completed_at,smart_stage,stage_variant,
+		stage_address,address_period,execution_details)
+		VALUES('completed',now(),now(),now(),'port_expansion',NULL,'192.0.2.30',0,'{}'),
+		('completed',now(),now(),now(),'device_identification','full','192.0.2.30',0,'{"ports":"T:80,U:161"}')`)
+	svc := NewSmartScanService(s.db, nil, stubEnqueuer{}, discardLogger())
+	plan := func(want int) {
+		t.Helper()
+		steps, err := svc.refreshPlan(ctx, []uuid.UUID{id})
+		require.NoError(t, err)
+		require.Len(t, steps, want)
+		if want > 0 {
+			assert.Equal(t, stageDeviceIdentification, steps[0].stage.Stage)
+		}
+	}
+	plan(1)
+	s.exec("UPDATE scan_jobs SET execution_details=jsonb_build_object('ports',$1::text) WHERE stage_variant='full'",
+		svc.stageDeviceIdentification(ctx).Ports)
+	plan(0)
+	s.exec("DELETE FROM scan_jobs WHERE stage_variant='full'")
+	s.port(id, "open", time.Now())
+	s.exec(`INSERT INTO port_banners(host_id,port,service,origin)
+		SELECT id,$1,'http',ROW(ip_address,mac_address,now(),address_period(ip_address))::evidence_origin
+		FROM hosts WHERE id=$2`, storedPort, id)
+	s.exec("UPDATE hosts SET device_type='router',device_type_confidence=95 WHERE id=$1", id)
+	plan(1)
+	s.exec(`INSERT INTO identity_decisions VALUES
+		(gen_random_uuid(),$1,'unknown','hardware',NULL,'',0,'','','','','','','',false,'',now())`, id)
+	s.exec("INSERT INTO identity_live_decisions SELECT host_id,id FROM identity_decisions WHERE host_id=$1", id)
+	plan(0)
+	s.exec("DELETE FROM identity_live_decisions WHERE host_id=$1", id)
+	plan(1)
+}

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
+
 	"testing"
 	"time"
 
@@ -85,7 +85,8 @@ func TestKnownRouterIdentification(t *testing.T) {
 		next, err := svc.EvaluateHost(t.Context(), h)
 		require.NoError(t, err)
 		plan := testPlan(t, svc, []*db.Host{h})
-		selected := plan.evaluateSelectedStage(t.Context(), h, nil, stageDeviceIdentification)
+		selected := plan.evaluateBatchHost(t.Context(), h, nil,
+			BatchFilter{Selected: true, Stage: stageDeviceIdentification})
 		for _, stage := range []*ScanStage{next, selected} {
 			require.Equal(t, want, stage.Stage, stage.Reason)
 			if want == stageDeviceIdentification {
@@ -103,7 +104,7 @@ func TestKnownRouterIdentification(t *testing.T) {
 	h.DeviceTypeSource = strPtr("confirmed")
 	check(stageSkip)
 	h.DeviceTypeSource = strPtr("inferred")
-	svc.stageTakenFn = func(context.Context, string, time.Time) (bool, error) { return true, nil }
+	setHistory(svc, stageDeviceIdentification)
 	check(stageSkip)
 }
 
@@ -122,13 +123,15 @@ func TestRouterModelDoesNotDelayFullIdentification(t *testing.T) {
 			return &db.Scan{ID: uuid.New()}, nil
 		},
 	}
-	svc.stageTakenFn = func(_ context.Context, name string, _ time.Time) (bool, error) {
+	svc.knowledgeFn = func(ctx context.Context, hosts []*db.Host) (map[uuid.UUID]db.ScanKnowledge, error) {
+		facts, err := testKnowledge(true, true)(ctx, hosts)
+		k := facts[h.ID]
 		for _, job := range jobs {
-			if job.Name == name {
-				return true, nil
-			}
+			k.History = append(k.History, db.StageAttempt{
+				Stage: job.Smart.Stage, Variant: job.Smart.Variant, Ports: job.Ports, At: time.Now()})
 		}
-		return false, nil
+		facts[h.ID] = k
+		return facts, err
 	}
 	queue := func(want int) {
 		t.Helper()
@@ -140,7 +143,9 @@ func TestRouterModelDoesNotDelayFullIdentification(t *testing.T) {
 	require.Equal(t, scanTypeUDP, jobs[0].ScanType)
 	queue(1)
 	h.DeviceTypeConfidence = intPtr(49)
-	svc.inFlightFn = func(_ context.Context, name string) (bool, error) { return jobs[0].Name == name, nil }
+	svc.inFlightFn = func(_ context.Context, key db.StageKey) (bool, error) {
+		return jobs[0].Smart.Stage == key.Stage, nil
+	}
 	queue(1)
 	svc.inFlightFn = nil
 	queue(2)
@@ -157,31 +162,21 @@ func TestEvaluateHost_DeviceIdentificationNotRepeatedWithinInterval(t *testing.T
 	host.DeviceType = nil
 	host.LastSeen = time.Now().Add(-40 * 24 * time.Hour) // stale, so refresh is next
 
-	var gotName string
-	var gotSince time.Time
-	for _, tc := range []struct {
-		name  string
-		taken bool
-		err   error
-		want  string
-	}{
-		{"not tried", false, nil, stageDeviceIdentification},
-		{"tried recently", true, nil, stageRefresh},
-		{"check failed", false, errors.New("db down"), stageRefresh},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			svc := newTestService(true, true)
-			svc.stageTakenFn = func(_ context.Context, name string, since time.Time) (bool, error) {
-				gotName, gotSince = name, since
-				return tc.taken, tc.err
-			}
-			stage, err := svc.EvaluateHost(context.Background(), host)
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, stage.Stage)
-			assert.Equal(t, "Smart Scan: 10.0.9.3 [device_identification]", gotName)
-			assert.WithinDuration(t, time.Now().Add(-identificationRetryInterval), gotSince, time.Minute)
-		})
+	svc := newTestService(true, true)
+	setHistory(svc, stageDeviceIdentification)
+	stage, err := svc.EvaluateHost(t.Context(), host)
+	require.NoError(t, err)
+	assert.Equal(t, stageRefresh, stage.Stage)
+}
+
+// A failed batch read must not trigger a duplicate.
+func TestFailedHistoryRead(t *testing.T) {
+	svc := newTestService(true, true)
+	svc.knowledgeFn = func(context.Context, []*db.Host) (map[uuid.UUID]db.ScanKnowledge, error) {
+		return nil, errors.New("history unavailable")
 	}
+	_, err := svc.EvaluateHost(t.Context(), knownHost("192.0.2.1"))
+	require.ErrorContains(t, err, "history unavailable")
 }
 
 // A refresh that left the host stale must not run again on every run of the
@@ -198,15 +193,12 @@ func TestEvaluateBatchHost_ScheduledRefreshNotRepeated(t *testing.T) {
 		{false, true, stageRefresh},
 	} {
 		svc := newTestService(true, true)
-		svc.stageTakenFn = func(_ context.Context, name string, since time.Time) (bool, error) {
-			assert.Equal(t, "Smart Scan: 10.0.9.4 [refresh]", name)
-			assert.WithinDuration(t, time.Now().Add(-identificationRetryInterval), since, time.Minute)
-			return tc.tried, nil
+		if tc.tried {
+			setHistory(svc, stageRefresh)
 		}
 		plan, err := svc.plan(t.Context(), []*db.Host{host})
 		require.NoError(t, err)
-		stage, err := plan.evaluateBatchHost(t.Context(), host, nil, BatchFilter{FillGaps: tc.fillGaps})
-		require.NoError(t, err)
+		stage := plan.evaluateBatchHost(t.Context(), host, nil, BatchFilter{FillGaps: tc.fillGaps})
 		assert.Equal(t, tc.want, stage.Stage, stage.Reason)
 	}
 }
@@ -356,15 +348,18 @@ func TestDeviceIdentificationKeepsEvidenceAndTiming(t *testing.T) {
 	assert.Equal(t, "filtered", host.Ports[2].State)
 }
 
-// takenStages returns a stageTakenFn that reports the named stages as taken.
-func takenStages(stages ...string) func(context.Context, string, time.Time) (bool, error) {
-	return func(_ context.Context, name string, _ time.Time) (bool, error) {
-		for _, st := range stages {
-			if strings.HasSuffix(name, "["+st+"]") {
-				return true, nil
+func setHistory(svc *SmartScanService, stages ...string) {
+	read := svc.knowledgeFn
+	svc.knowledgeFn = func(ctx context.Context, hosts []*db.Host) (map[uuid.UUID]db.ScanKnowledge, error) {
+		facts, err := read(ctx, hosts)
+		for id, k := range facts {
+			for _, st := range stages {
+				k.History = append(k.History, db.StageAttempt{Stage: st, Variant: db.VariantFull,
+					Ports: devicetype.IdentificationPortSpec(), At: time.Now()})
 			}
+			facts[id] = k
 		}
-		return false, nil
+		return facts, err
 	}
 }
 
@@ -420,7 +415,7 @@ func TestEvaluateHost_DeviceIdentificationAfterTriedGapStages(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := newTestService(tt.hasOpenPorts, tt.hasServices)
-			svc.stageTakenFn = takenStages(tt.taken...)
+			setHistory(svc, tt.taken...)
 			stage, err := svc.EvaluateHost(context.Background(), tt.host())
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, stage.Stage, stage.Reason)
@@ -436,36 +431,17 @@ func TestEvaluateHost_DoesNotAdvancePastInFlightOSDetection(t *testing.T) {
 		return h
 	}
 
-	t.Run("pending or running os_detection stays on os_detection", func(t *testing.T) {
-		svc := newTestService(false, false)
-		svc.stageTakenFn = takenStages(stageOSDetection)
-		svc.inFlightFn = func(_ context.Context, name string) (bool, error) {
-			return strings.HasSuffix(name, "["+stageOSDetection+"]"), nil
-		}
-		stage, err := svc.EvaluateHost(context.Background(), unknownHost())
-		require.NoError(t, err)
-		assert.Equal(t, stageOSDetection, stage.Stage)
-	})
-
-	t.Run("in-flight check error does not advance prematurely", func(t *testing.T) {
-		svc := newTestService(false, false)
-		svc.stageTakenFn = takenStages(stageOSDetection)
-		svc.inFlightFn = func(context.Context, string) (bool, error) {
-			return false, errors.New("db timeout")
-		}
-		stage, err := svc.EvaluateHost(context.Background(), unknownHost())
-		require.NoError(t, err)
-		assert.Equal(t, stageOSDetection, stage.Stage)
-	})
-
-	t.Run("completed os_detection advances to next stage", func(t *testing.T) {
-		svc := newTestService(false, false)
-		svc.stageTakenFn = takenStages(stageOSDetection)
-		svc.inFlightFn = func(context.Context, string) (bool, error) { return false, nil }
-		stage, err := svc.EvaluateHost(context.Background(), unknownHost())
-		require.NoError(t, err)
-		assert.Equal(t, stageIdentityEnrichment, stage.Stage)
-	})
+	host := unknownHost()
+	plan := testPlan(t, newTestService(false, false), []*db.Host{host})
+	k := plan.knowledge[host.ID]
+	k.History = db.StageHistory{{Stage: stageOSDetection, Active: true, At: time.Now()}}
+	plan.knowledge[host.ID] = k
+	stage := plan.evaluate(t.Context(), host, nil, db.ScanRequest{})
+	assert.Equal(t, stageSkip, stage.Stage)
+	assert.Equal(t, reasonStageInFlight, stage.Reason)
+	k.History[0].Active = false
+	stage = plan.evaluate(t.Context(), host, nil, db.ScanRequest{})
+	assert.Equal(t, stageIdentityEnrichment, stage.Stage)
 }
 
 func TestQueueBatch_DeviceIdentificationStageReachesHostsWithGaps(t *testing.T) {
@@ -490,10 +466,14 @@ func TestQueueBatch_DeviceIdentificationStageReachesHostsWithGaps(t *testing.T) 
 		},
 	}
 	svc.dispatcher = stubEnqueuer{}
-	svc.stageTakenFn = func(_ context.Context, name string, _ time.Time) (bool, error) {
-		return name == "Smart Scan: 10.0.9.9 [device_identification]", nil
+	svc.knowledgeFn = func(ctx context.Context, hosts []*db.Host) (map[uuid.UUID]db.ScanKnowledge, error) {
+		facts, err := testKnowledge(true, false)(ctx, hosts)
+		k := facts[probed.ID]
+		k.History = db.StageHistory{{Stage: stageDeviceIdentification, Variant: db.VariantFull,
+			Ports: devicetype.IdentificationPortSpec(), At: time.Now()}}
+		facts[probed.ID] = k
+		return facts, err
 	}
-
 	result, err := svc.QueueBatch(context.Background(), BatchFilter{Stage: stageDeviceIdentification})
 	require.NoError(t, err)
 	assert.Equal(t, 1, result.Queued)

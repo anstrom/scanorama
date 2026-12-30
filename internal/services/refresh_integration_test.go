@@ -106,8 +106,9 @@ func TestRefreshConcurrentJob(t *testing.T) {
 	host := inv.host(ip)
 	job := uuid.New()
 	name := smartScanName(ip, stagePortExpansion)
-	inv.exec(`INSERT INTO scan_jobs(id,status,created_at,started_at,execution_details)
- VALUES($1,'running',now()-interval '1 hour',now(),
+	inv.exec(`INSERT INTO scan_jobs(id,status,created_at,started_at,smart_stage,stage_address,
+ address_period,execution_details)
+ VALUES($1,'running',now()-interval '1 hour',now(),'port_expansion',$3::text::inet,0,
  jsonb_build_object('name',$2::text,'scan_targets',jsonb_build_array($3::text)))`, job, name, ip)
 	store := db.NewRefreshRepository(inv.db)
 	since := time.Now().Add(-time.Minute)
@@ -132,15 +133,16 @@ func TestRefreshWaitsOnlyForRequiredScans(t *testing.T) {
 	store := db.NewRefreshRepository(inv.db)
 	add := func(source, stage string) uuid.UUID {
 		job := uuid.New()
-		inv.exec(`INSERT INTO scan_jobs(id,source,status,queued_at,execution_details)
-			VALUES($1,$2,'pending',now(),
+		inv.exec(`INSERT INTO scan_jobs(id,source,status,queued_at,smart_stage,stage_address,
+ address_period,execution_details)
+			VALUES($1,$2,'pending',now(),$5,$4::text::inet,0,
 			jsonb_build_object('name',$3::text,'scan_targets',jsonb_build_array($4::text)))`,
-			job, source, smartScanName(ip, stage), ip)
+			job, source, smartScanName(ip, stage), ip, stage)
 		return job
 	}
 	for _, stage := range []string{stageFullTCP, stageTimingSample} {
 		add(db.ScanSourceAuto, stage)
-		covered, err := store.StageCovered(ctx, smartScanName(ip, stage), time.Now())
+		covered, err := store.StageCovered(ctx, db.StageKey{Address: ip, Stage: stage}, time.Now())
 		require.NoError(t, err)
 		assert.True(t, covered)
 	}

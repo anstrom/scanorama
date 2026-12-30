@@ -128,9 +128,13 @@ func TestQueueBatch_CountsHostsThatCouldNotBeLoaded(t *testing.T) {
 func TestEvaluateSelectedStage(t *testing.T) {
 	host := hostUp("192.0.2.1")
 	svc := testPlan(t, newTestService(false, false), []*db.Host{host})
+	selected := func(h *db.Host, stage string) *ScanStage {
+		out := svc.evaluateBatchHost(t.Context(), h, nil, BatchFilter{Selected: true, Stage: stage})
+		return out
+	}
 	for _, stage := range selectableStages {
 		require.True(t, IsSelectableStage(stage))
-		got := svc.evaluateSelectedStage(context.Background(), host, nil, stage)
+		got := selected(host, stage)
 		if stage == stageDeviceIdentification {
 			continue // keeps its own rule
 		}
@@ -139,9 +143,9 @@ func TestEvaluateSelectedStage(t *testing.T) {
 	}
 	assert.False(t, IsSelectableStage(stageFullTCP))
 	assert.False(t, IsSelectableStage(""))
-	assert.Equal(t, stageSkip, svc.evaluateSelectedStage(context.Background(), host, nil, stageFullTCP).Stage)
+	assert.Equal(t, stageSkip, selected(host, stageFullTCP).Stage)
 
 	ignored := hostUp("192.0.2.2")
 	ignored.IgnoreScanning = true
-	assert.Equal(t, stageSkip, svc.evaluateSelectedStage(context.Background(), ignored, nil, stageRefresh).Stage)
+	assert.Equal(t, stageSkip, selected(ignored, stageRefresh).Stage)
 }

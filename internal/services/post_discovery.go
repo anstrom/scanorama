@@ -38,7 +38,7 @@ type smartScanSettingsReader interface {
 // persists newly seen hosts. It:
 //  1. Short-circuits when both discovery.auto_enrich_new_hosts and
 //     discovery.auto_scan_new_hosts are disabled.
-//  2. Filters out hosts that must not be scanned (see skipReason; fail-closed).
+//  2. Filters out hosts that must not be scanned.
 //  3. Runs lightweight Tier 0 enrichment (DNS PTR/forward + unicast mDNS) on
 //     its own timeout budget when discovery.auto_enrich_new_hosts is enabled
 //     (default true), then updates knowledge scores and device types.
@@ -92,7 +92,8 @@ func (s *SmartScanService) OnHostsDiscovered(database *db.DB, newIPs []net.IP) {
 func filterEligibleDiscovered(hosts []*db.Host, excluded db.ExclusionList) []*db.Host {
 	eligible := make([]*db.Host, 0, len(hosts))
 	for _, h := range hosts {
-		if h == nil || h.Status != db.HostStatusUp || skipReason(h, excluded) != "" {
+		if h == nil || h.Status != db.HostStatusUp || h.IPVacated || h.IgnoreScanning ||
+			excluded.Contains(h.IPAddress.IP) {
 			continue
 		}
 		eligible = append(eligible, h)
@@ -181,11 +182,8 @@ func (s *SmartScanService) queueDiscoveredHosts(
 				"queued", queued, "total_eligible", len(reloaded))
 			break
 		}
-		stage, err := plan.evaluateHost(ctx, current, excluded)
-		if err != nil {
-			s.logger.Warn("Post-discovery stage evaluation failed", "host_id", current.ID, "error", err)
-			continue
-		}
+		stage := plan.evaluate(ctx, current, excluded,
+			db.ScanRequest{Intent: db.IntentAuto, Window: s.effectiveAutoWindow()})
 		if stage.Stage == stageSkip {
 			continue
 		}
