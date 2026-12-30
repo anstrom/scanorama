@@ -1,4 +1,5 @@
 kind: hardware
+os_applicability: embedded
 id: devialet-phantom-silver
 name: Phantom Silver
 vendor: Devialet

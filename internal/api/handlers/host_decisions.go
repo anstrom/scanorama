@@ -18,7 +18,7 @@ type HostDecisionRequest struct {
 	Scope     identity.Scope          `json:"scope,omitempty"`
 	ProductID string                  `json:"product_id,omitempty"`
 	Label     string                  `json:"label,omitempty" maxLength:"120"`
-	// Family is required for a manual OS selection.
+	// Family may be omitted for catalog firmware.
 	Family     string   `json:"family,omitempty" enums:"Linux,Windows,macOS,iOS,Android,BSD,Embedded,Other"`
 	Version    string   `json:"version,omitempty"`
 	Edition    string   `json:"edition,omitempty"`
@@ -80,6 +80,13 @@ func (h *HostHandler) DecideHostIdentity(w http.ResponseWriter, r *http.Request)
 	}
 	if body.Kind == productcatalog.OS && body.Action == identity.ActionSelect {
 		os := HostOSRequest{Family: body.Family, Name: body.Label, Version: body.Version, Reason: body.Reason}
+		if os.Family == "" {
+			os.Name = identity.FirmwareName(identity.Target{ProductID: body.ProductID, Label: body.Label})
+			if os.Name == "" {
+				writeError(w, r, http.StatusBadRequest, errors.New("family is required unless selecting firmware"))
+				return
+			}
+		}
 		manual, err := os.toManualOS()
 		if err != nil {
 			writeError(w, r, http.StatusBadRequest, err)

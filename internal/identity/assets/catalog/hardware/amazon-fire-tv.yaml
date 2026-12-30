@@ -1,4 +1,5 @@
 kind: hardware
+os_applicability: embedded
 id: amazon-fire-tv
 name: Amazon Fire TV
 vendor: Amazon

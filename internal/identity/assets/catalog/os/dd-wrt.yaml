@@ -1,4 +1,5 @@
 kind: os
+os_platform: firmware
 id: dd-wrt
 name: DD-WRT
 vendor: DD-WRT

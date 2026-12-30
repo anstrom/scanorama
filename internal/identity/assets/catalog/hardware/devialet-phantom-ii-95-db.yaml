@@ -1,4 +1,5 @@
 kind: hardware
+os_applicability: embedded
 id: devialet-phantom-ii-95-db
 name: Phantom II 95 dB
 vendor: Devialet

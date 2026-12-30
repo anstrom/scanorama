@@ -1,4 +1,5 @@
 kind: hardware
+os_applicability: general
 id: microsoft-surface
 name: Microsoft Surface
 vendor: Microsoft

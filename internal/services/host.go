@@ -14,6 +14,7 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/osfamily"
 )
 
@@ -133,16 +134,21 @@ func (s *HostService) manualOSFromUpdate(
 	os := &db.ManualOS{}
 	if input.OSFamily != nil {
 		os.Family = *input.OSFamily
-	} else {
+	} else if input.OSName == nil || identity.FirmwareName(identity.Target{Label: *input.OSName}) == "" {
 		host, err := s.repo.GetHost(ctx, id)
 		if err != nil {
 			return nil, err
 		}
-		if host.OSFamily == nil || *host.OSFamily == "" {
+		switch {
+		case host.OSFamily != nil && *host.OSFamily != "":
+			os.Family = *host.OSFamily
+		case input.OSName == nil && host.OSName != nil &&
+			identity.FirmwareName(identity.Target{Label: *host.OSName}) != "":
+			os.Name = *host.OSName
+		default:
 			return nil, errors.NewScanError(errors.CodeValidation,
-				"the host has no OS family: send os along with os_version")
+				"the host has no OS family or firmware name")
 		}
-		os.Family = *host.OSFamily
 	}
 	if input.OSName != nil {
 		os.Name = *input.OSName
@@ -220,7 +226,7 @@ func (s *HostService) ListHostIDs(ctx context.Context, filters *db.HostFilters, 
 
 // SetOS sets a manual OS on a host, which scans keep, or hands the OS back
 // to detection when os is nil. The family is normalized ("FreeBSD" → "BSD")
-// and must be one of the known families.
+// and may be omitted for catalog firmware.
 func (s *HostService) SetOS(ctx context.Context, id uuid.UUID, os *db.ManualOS) (*db.Host, error) {
 	if err := normalizeManualOS(os); err != nil {
 		return nil, err
@@ -253,7 +259,7 @@ func normalizeManualOS(os *db.ManualOS) error {
 		return nil
 	}
 	fam, ok := osfamily.Known(os.Family)
-	if !ok {
+	if !ok && (fam != "" || identity.FirmwareName(identity.Target{Label: os.Name}) == "") {
 		return errors.NewScanError(errors.CodeValidation, fmt.Sprintf(
 			"unknown OS family %q: must be one of %s", os.Family, strings.Join(osfamily.Families(), ", ")))
 	}

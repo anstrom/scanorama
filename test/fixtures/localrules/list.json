@@ -85,6 +85,7 @@
     },
     {
       "product": {
+        "os_platform": "firmware",
         "kind": "os",
         "id": "synology-dsm",
         "name": "DSM",

@@ -1,4 +1,5 @@
 kind: hardware
+os_applicability: embedded
 id: plejd-gateway
 name: Plejd Gateway
 vendor: Plejd

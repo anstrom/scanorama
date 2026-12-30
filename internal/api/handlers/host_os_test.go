@@ -177,7 +177,7 @@ func TestHostHandler_SetHostOS_BadRequest(t *testing.T) {
 	long := strings.Repeat("x", maxOSVersionLength+1)
 	longReason := strings.Repeat("x", maxOverrideReasonLength+1)
 	cases := map[string]string{
-		"missing family":          `{"name":"Apple tvOS"}`,
+		"missing family and name": `{"name":" "}`,
 		"automatic with a family": `{"automatic":true,"family":"Linux"}`,
 		"name too long":           `{"family":"Linux","name":"` + strings.Repeat("x", maxOSNameLength+1) + `"}`,
 		"version too long":        `{"family":"Linux","version":"` + long + `"}`,
@@ -368,4 +368,19 @@ func TestSMBIsNotANmapGuess(t *testing.T) {
 		populateOSFields(&response, &db.Host{OSSource: new("manual"), OSMethod: new("smb"), OSDetails: []byte(details)})
 		assert.Nil(t, response.OSDetected)
 	}
+}
+
+func TestHostHandler_SetFirmware(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	id := uuid.New()
+	store.EXPECT().SetOS(gomock.Any(), id, &db.ManualOS{Name: "DSM", Version: "7.2"}).Return(
+		&db.Host{ID: id, OSName: new("DSM"), OSVersion: new("7.2"), OSSource: new("manual")}, nil)
+	w := httptest.NewRecorder()
+	h.SetHostOS(w, hostOSRequest(id.String(), `{"name":"DSM","version":"7.2"}`))
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Equal(t, "DSM", raw["os_name"])
+	assert.NotContains(t, raw, "os_family")
 }

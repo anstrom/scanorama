@@ -1,4 +1,5 @@
 kind: hardware
+os_applicability: general
 id: dell-xps
 name: Dell XPS
 vendor: Dell

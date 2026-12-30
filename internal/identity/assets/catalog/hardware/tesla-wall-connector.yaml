@@ -1,4 +1,5 @@
 kind: hardware
+os_applicability: embedded
 id: tesla-wall-connector
 name: Tesla Wall Connector
 vendor: Tesla

@@ -1,4 +1,5 @@
 kind: os
+os_platform: Android
 id: android
 name: Android
 vendor: Android Open Source Project

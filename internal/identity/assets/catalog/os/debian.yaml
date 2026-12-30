@@ -1,4 +1,5 @@
 kind: os
+os_platform: Linux
 id: debian
 name: Debian
 vendor: Debian Project

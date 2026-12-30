@@ -1,4 +1,5 @@
 kind: hardware
+os_applicability: embedded
 id: sony-playstation
 name: Sony PlayStation
 vendor: Sony

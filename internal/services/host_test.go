@@ -1033,6 +1033,21 @@ func TestHostService_UpdateHost_OSIsAManualOverride(t *testing.T) {
 		assert.Equal(t, db.ManualOS{Family: "Linux", Name: "Debian 12"}, *setOS)
 	})
 
+	t.Run("version only keeps a named firmware platform", func(t *testing.T) {
+		repo := &mockHostRepo{
+			getHostFn: func(_ context.Context, _ uuid.UUID) (*db.Host, error) {
+				return &db.Host{ID: id, OSName: new("DSM")}, nil
+			},
+			updateHostFn: func(_ context.Context, _ uuid.UUID, in db.UpdateHostInput) (*db.Host, error) {
+				assert.Equal(t, &db.ManualOS{Name: "DSM", Version: "7.2"}, in.OS)
+				return &db.Host{ID: id}, nil
+			},
+		}
+		input := db.UpdateHostInput{OSVersion: new("7.2")}
+		_, err := NewHostService(repo, slog.Default()).UpdateHost(t.Context(), id, input)
+		require.NoError(t, err)
+	})
+
 	t.Run("os_version without any family is a validation error", func(t *testing.T) {
 		repo := &mockHostRepo{getHostFn: func(_ context.Context, _ uuid.UUID) (*db.Host, error) {
 			return &db.Host{ID: id}, nil
@@ -1162,4 +1177,10 @@ func TestHostService_UpdateHost_NotesConflictKeepsTheOS(t *testing.T) {
 	_, err := NewHostService(repo, slog.Default()).UpdateHost(context.Background(), uuid.New(),
 		db.UpdateHostInput{OSFamily: &family, Notes: &notes, ExpectedNotes: &expected})
 	assert.True(t, errors.IsConflict(err))
+}
+
+func TestNormalizeFirmware(t *testing.T) {
+	os := db.ManualOS{Name: " DSM ", Version: " 7.2 "}
+	require.NoError(t, normalizeManualOS(&os))
+	assert.Equal(t, db.ManualOS{Name: "DSM", Version: "7.2"}, os)
 }

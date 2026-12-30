@@ -1,4 +1,5 @@
 kind: hardware
+os_applicability: embedded
 id: devialet-phantom-108-db
 name: Phantom 108 dB
 vendor: Devialet

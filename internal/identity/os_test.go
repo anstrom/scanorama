@@ -106,3 +106,23 @@ func TestShowsOS(t *testing.T) {
 		assert.False(t, catalog.ShowsOS(&answer, seen), name)
 	}
 }
+
+func TestFirmwareDecisionWithoutFamily(t *testing.T) {
+	c := testCatalog(t)
+	products := []string{"synology-dsm", "routeros", "avm-fritz-os", //nolint:misspell // catalog ID
+		"opnsense", "lg-webos", "unifi-os"}
+	for _, product := range products {
+		d := selection("choice", product, 0)
+		d.Kind, d.Release.Version = "os", "7.2"
+		checked, err := c.CheckManualOSDecision(d)
+		require.NoError(t, err, product)
+		in := testInput()
+		in.Decisions = []OperatorDecision{checked.Decision()}
+		r, assessed := testResolver(t)
+		got := r.Resolve(in, resolvedAt).Identity.OS
+		assert.Equal(t, new(product), got.ProductID)
+		assert.Nil(t, got.Family)
+		assert.Equal(t, new("7.2"), got.Version)
+		assert.Len(t, *assessed, 1)
+	}
+}

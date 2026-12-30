@@ -1,4 +1,5 @@
 kind: os
+os_platform: firmware
 id: unraid
 name: Unraid
 vendor: Unraid

@@ -1,4 +1,5 @@
 kind: hardware
+os_applicability: embedded
 id: fortinet-fortigate
 name: Fortinet FortiGate
 vendor: Fortinet

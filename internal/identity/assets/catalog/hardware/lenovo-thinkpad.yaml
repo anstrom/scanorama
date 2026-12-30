@@ -1,4 +1,5 @@
 kind: hardware
+os_applicability: general
 id: lenovo-thinkpad
 name: Lenovo ThinkPad
 vendor: Lenovo
