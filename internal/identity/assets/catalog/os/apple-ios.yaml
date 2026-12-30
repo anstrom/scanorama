@@ -1,4 +1,5 @@
 kind: os
+os_platform: iOS
 id: apple-ios
 name: iOS
 vendor: Apple

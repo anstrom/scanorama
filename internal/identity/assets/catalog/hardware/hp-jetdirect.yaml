@@ -1,4 +1,5 @@
 kind: hardware
+os_applicability: embedded
 id: hp-jetdirect
 name: HP Jetdirect
 vendor: HP

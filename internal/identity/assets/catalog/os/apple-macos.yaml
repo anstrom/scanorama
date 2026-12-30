@@ -1,4 +1,5 @@
 kind: os
+os_platform: macOS
 id: apple-macos
 name: macOS
 vendor: Apple

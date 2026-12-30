@@ -1,4 +1,5 @@
 kind: hardware
+os_applicability: embedded
 id: canon-imagerunner
 name: Canon imageRUNNER
 vendor: Canon

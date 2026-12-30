@@ -25,20 +25,24 @@ const (
 	Software Kind = "software"
 )
 
+const Firmware = "firmware"
+
 // Product describes a reusable identity. ID is assigned once and survives
 // display name changes, vendor changes and new source revisions.
 type Product struct {
-	Kind        Kind      `yaml:"kind" json:"kind"`
-	ID          string    `yaml:"id" json:"id"`
-	Name        string    `yaml:"name" json:"name"`
-	Vendor      string    `yaml:"vendor" json:"vendor"`
-	Family      string    `yaml:"family,omitempty" json:"family,omitempty"`
-	Model       string    `yaml:"model,omitempty" json:"model,omitempty"`
-	Subtype     string    `yaml:"subtype,omitempty" json:"subtype,omitempty"`
-	Aliases     []string  `yaml:"aliases,omitempty" json:"aliases,omitempty"`
-	Description string    `yaml:"description,omitempty" json:"description,omitempty"`
-	Relations   Relations `yaml:"relations,omitempty" json:"relations,omitzero"`
-	Source      Source    `yaml:"source" json:"source"`
+	OSApplicability string    `yaml:"os_applicability,omitempty" json:"os_applicability,omitempty"`
+	OSPlatform      string    `yaml:"os_platform,omitempty" json:"os_platform,omitempty"`
+	Kind            Kind      `yaml:"kind" json:"kind"`
+	ID              string    `yaml:"id" json:"id"`
+	Name            string    `yaml:"name" json:"name"`
+	Vendor          string    `yaml:"vendor" json:"vendor"`
+	Family          string    `yaml:"family,omitempty" json:"family,omitempty"`
+	Model           string    `yaml:"model,omitempty" json:"model,omitempty"`
+	Subtype         string    `yaml:"subtype,omitempty" json:"subtype,omitempty"`
+	Aliases         []string  `yaml:"aliases,omitempty" json:"aliases,omitempty"`
+	Description     string    `yaml:"description,omitempty" json:"description,omitempty"`
+	Relations       Relations `yaml:"relations,omitempty" json:"relations,omitzero"`
+	Source          Source    `yaml:"source" json:"source"`
 }
 
 type Source struct {

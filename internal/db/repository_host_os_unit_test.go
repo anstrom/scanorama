@@ -54,7 +54,8 @@ func TestBulkSetOS_SetsManualAndReclassifies(t *testing.T) {
 	expectLockedHosts(mock, id)
 	mock.ExpectExec(`SET os_details = \(COALESCE\(CASE.*jsonb_build_object.*- 'manual_reason'.*`+
 		`jsonb_build_object\('manual_reason', NULLIF\(\$5::text, ''\)\).*`+
-		`os_family = \$2, os_name = NULLIF\(\$3, ''\), os_version = NULLIF\(\$4, ''\), os_source = 'manual'`).
+		`os_family = NULLIF\(\$2, ''\), os_name = NULLIF\(\$3, ''\), `+
+		`os_version = NULLIF\(\$4, ''\), os_source = 'manual'`).
 		WithArgs(pq.Array([]uuid.UUID{id}), "iOS", "tvOS", "", "AirPlay receiver").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectOSPin(mock, id, identity.Target{ProductID: "apple-tvos"}, "iOS", "AirPlay receiver")

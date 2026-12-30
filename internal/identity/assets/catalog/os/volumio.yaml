@@ -1,4 +1,5 @@
 kind: os
+os_platform: firmware
 id: volumio
 name: Volumio
 vendor: Volumio

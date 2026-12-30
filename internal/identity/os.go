@@ -65,6 +65,21 @@ func (c *Catalog) OSTarget(name string) Target {
 	return Target{Label: name}
 }
 
+// FirmwareName recognizes the same names and aliases as a manual OS pin.
+func FirmwareName(target Target) string {
+	c, err := DefaultCatalog()
+	if err != nil {
+		return ""
+	}
+	if target.ProductID == "" {
+		target = c.OSTarget(target.Label)
+	}
+	if p, ok := c.ProductInfo(target.ProductID); ok && p.OSPlatform == productcatalog.Firmware {
+		return p.Name
+	}
+	return ""
+}
+
 // DetectedOS is Resolver.DetectedOS for the bundled products. It does not assess
 // the support of the OS.
 func (c *Catalog) DetectedOS(in *ResolverInput, at time.Time, window time.Duration) OSAnswer {

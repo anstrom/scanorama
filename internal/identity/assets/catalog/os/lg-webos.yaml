@@ -1,4 +1,5 @@
 kind: os
+os_platform: firmware
 id: lg-webos
 name: webOS
 vendor: LG

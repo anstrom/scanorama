@@ -1,4 +1,5 @@
 kind: os
+os_platform: firmware
 id: avm-fritz-os
 name: FRITZ!OS
 vendor: AVM

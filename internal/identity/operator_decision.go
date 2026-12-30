@@ -235,7 +235,7 @@ func (d OperatorDecision) normalized(products ProductLookup) (OperatorDecision, 
 	if err := d.validateScope(); err != nil {
 		return d, err
 	}
-	if err := d.validateRelease(); err != nil {
+	if err := d.validateRelease(products); err != nil {
 		return d, err
 	}
 	err := d.validateProduct(products)
@@ -294,9 +294,10 @@ func validLabel(label string) bool {
 		!strings.ContainsFunc(label, unicode.IsControl)
 }
 
-func (d *OperatorDecision) validateRelease() error {
+func (d *OperatorDecision) validateRelease(products ProductLookup) error {
 	if d.IsOSPin() {
-		if _, known := osfamily.Known(d.Release.Family); !known {
+		firmware := d.Release.Family == "" && products.product(d.Kind, d.Target).OSPlatform == productcatalog.Firmware
+		if _, known := osfamily.Known(d.Release.Family); !known && !firmware {
 			return invalidDecision("unknown OS family %q", d.Release.Family)
 		}
 		if d.Release.Edition != "" || d.Release.Build != "" {

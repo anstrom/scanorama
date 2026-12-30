@@ -1,4 +1,5 @@
 kind: hardware
+os_applicability: embedded
 id: google-nest-audio
 name: Google Nest Audio
 vendor: Google

@@ -1,4 +1,5 @@
 kind: hardware
+os_applicability: embedded
 id: konica-minolta-bizhub
 name: Konica Minolta bizhub
 vendor: Konica Minolta

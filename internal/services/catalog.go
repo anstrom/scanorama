@@ -10,6 +10,7 @@ import (
 // CatalogProduct is the picker row. Descriptions, YAML, evidence, diagnostics
 // and recognition rules are deliberately absent from the list.
 type CatalogProduct struct {
+	Firmware   bool                 `json:"firmware,omitempty"`
 	HostFilter string               `json:"host_filter,omitempty"`
 	ID         string               `json:"id" validate:"required"`
 	Kind       productcatalog.Kind  `json:"kind" validate:"required" enums:"hardware,os,software"`
@@ -124,6 +125,7 @@ func (v *CatalogView) summary(entry *evidencerules.ProductEntry) CatalogProduct 
 		p.Aliases = []string{}
 	}
 	return CatalogProduct{ID: p.ID, Kind: p.Kind, Name: p.Name, Vendor: p.Vendor, Aliases: p.Aliases,
-		Models: models, Parent: p.Relations.Parent, Source: entry.Source, Lifecycle: mapping,
+		Firmware: p.OSPlatform == productcatalog.Firmware,
+		Models:   models, Parent: p.Relations.Parent, Source: entry.Source, Lifecycle: mapping,
 		HostFilter: hostFilter}
 }

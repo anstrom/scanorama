@@ -9,7 +9,7 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 )
 
-// HostOSRequest is the body of PUT /hosts/{id}/os. Send a family (with an
+// HostOSRequest is the body of PUT /hosts/{id}/os. Send a firmware name or a family (with an
 // optional name and version) to set a manual OS, which scans keep,
 // "confirm": true with the detected OS to confirm it, which scans then keep too,
 // or {"automatic": true} to hand the OS back to detection.
@@ -51,8 +51,8 @@ func (req *HostOSRequest) toManualOS() (*db.ManualOS, error) {
 		}
 		return nil, nil
 	}
-	if family == "" {
-		return nil, fmt.Errorf(`family is required (or send {"automatic": true})`)
+	if family == "" && strings.TrimSpace(req.Name) == "" {
+		return nil, fmt.Errorf(`a family or firmware name is required (or send {"automatic": true})`)
 	}
 	req.Name = strings.TrimSpace(req.Name)
 	if err := validateOSName(req.Name); err != nil {
@@ -77,7 +77,7 @@ func (req *HostOSRequest) toManualOS() (*db.ManualOS, error) {
 // SetHostOS handles PUT /api/v1/hosts/{id}/os.
 //
 //	@Summary	Set, confirm or clear a host's OS
-//	@Description	Set the OS family, name and version by hand. Scans keep a manual OS (they still record
+//	@Description	Set an OS family or firmware and optional version. Scans keep a manual OS (they still record
 //	@Description	nmap's match in os_details), and the device type classifier trusts it. Send
 //	@Description	"confirm": true with the detected family, name and version to confirm them instead: scans
 //	@Description	keep the OS, and os_source is "confirmed". Send {"automatic": true} to restore the

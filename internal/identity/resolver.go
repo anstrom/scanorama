@@ -47,9 +47,11 @@ func (find ProductLookup) Label(kind productcatalog.Kind, t Target) string {
 
 // ProductInfo is what the resolver needs to know about a product.
 type ProductInfo struct {
-	Kind   productcatalog.Kind
-	Name   string
-	Parent string // the family it belongs to
+	OSApplicability string
+	OSPlatform      string
+	Kind            productcatalog.Kind
+	Name            string
+	Parent          string // the family it belongs to
 	// Private products exist in this installation only.
 	Private bool
 	// Overridden means that a local product takes the place of the hints for this
@@ -63,7 +65,8 @@ func (c *Catalog) ProductInfo(id string) (ProductInfo, bool) {
 	if !ok {
 		return ProductInfo{}, false
 	}
-	return ProductInfo{Kind: p.Kind, Name: p.Name, Parent: p.Relations.Parent}, true
+	return ProductInfo{Kind: p.Kind, Name: p.Name, Parent: p.Relations.Parent,
+		OSApplicability: p.OSApplicability, OSPlatform: p.OSPlatform}, true
 }
 
 // ResolverInput is everything known about one host.

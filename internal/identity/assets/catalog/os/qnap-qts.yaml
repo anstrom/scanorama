@@ -1,4 +1,5 @@
 kind: os
+os_platform: firmware
 id: qnap-qts
 name: QTS
 vendor: QNAP

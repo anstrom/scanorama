@@ -1,4 +1,5 @@
 kind: hardware
+os_applicability: embedded
 id: espressif-esp8266
 name: Espressif ESP8266
 vendor: Espressif

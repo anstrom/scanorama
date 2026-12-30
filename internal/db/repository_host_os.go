@@ -59,14 +59,14 @@ const (
 		UPDATE hosts
 		SET os_details = ` + keepDetectedOSSQL + `
 		        || jsonb_strip_nulls(jsonb_build_object('manual_reason', NULLIF($5::text, ''))),
-		    os_family = $2, os_name = NULLIF($3, ''), os_version = NULLIF($4, ''), os_source = 'manual',
+		    os_family = NULLIF($2, ''), os_name = NULLIF($3, ''), os_version = NULLIF($4, ''), os_source = 'manual',
 		    os_confidence = NULL
 		WHERE id = ANY($1::uuid[])`
 	// confirmOSSQL makes a detected OS the operator's choice.
 	confirmOSSQL = `
 		UPDATE hosts
 		SET os_details = ` + keepDetectedOSSQL + `,
-		    os_family = $2, os_name = NULLIF($3, ''), os_version = NULLIF($4, ''),
+		    os_family = NULLIF($2, ''), os_name = NULLIF($3, ''), os_version = NULLIF($4, ''),
 		    os_source = 'confirmed', os_confidence = NULL
 		WHERE id = $1`
 )
@@ -88,7 +88,7 @@ func (r *HostRepository) SetManualOS(ctx context.Context, hostID uuid.UUID, os *
 
 // ConfirmOS makes a host's detected OS the user's choice. Later scans keep it, and
 // SetManualOS with a nil OS hands it back to detection. Returns the updated host, or
-// a conflict when the host has no single detected OS with a family (see
+// a conflict when the host has no single detected OS (see
 // identity.Resolver.DetectedOS), another one than the user saw, or an OS that was
 // set by hand.
 func (r *HostRepository) ConfirmOS(ctx context.Context, hostID uuid.UUID, seen SeenOS) (*Host, error) {
@@ -110,8 +110,8 @@ func (r *HostRepository) ConfirmOS(ctx context.Context, hostID uuid.UUID, seen S
 	if err != nil {
 		return nil, err
 	}
-	const guidance = "Confirming requires one current detection with an OS family. Scan again or set the OS by hand."
-	if manual || detected.State != identity.AnswerAccepted || detected.Family == nil {
+	const guidance = "Confirming requires one current detection. Scan again or set the OS by hand."
+	if manual || detected.State != identity.AnswerAccepted {
 		return nil, errors.ErrConflictWithReason("host", "There is no detected OS to confirm. "+guidance)
 	}
 	if !catalog.ShowsOS(&detected, identity.OS(seen)) {

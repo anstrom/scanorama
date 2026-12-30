@@ -1,4 +1,5 @@
 kind: hardware
+os_applicability: embedded
 id: espressif-esp32
 name: Espressif ESP32
 vendor: Espressif

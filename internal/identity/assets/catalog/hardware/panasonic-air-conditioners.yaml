@@ -1,4 +1,5 @@
 kind: hardware
+os_applicability: embedded
 id: panasonic-air-conditioners
 name: Panasonic Air conditioners
 vendor: Panasonic
