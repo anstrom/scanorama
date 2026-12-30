@@ -127,13 +127,18 @@ const stageHistorySQL = `
 
 // openedSinceSQL holds when a port was first seen open after the scan ended,
 // or first seen open again since it was last found closed. Only recorded
-// sightings count, never a missing history.
+// sightings count, never a missing history. Retained rows keep reopened_at
+// separately from first_open_at (with COALESCE falling back to first_open_at
+// for pre-017 retained rows where reopened_at is NULL).
 const openedSinceSQL = `EXISTS (
 	SELECT FROM current_ports p
 	WHERE p.ip_address = sj.stage_address AND p.period = sj.address_period AND p.state = 'open'
-	  AND (SELECT MIN(o.first_open_at) FROM port_observations o
+	  AND (SELECT MIN(CASE
+			WHEN p.closed_at IS NULL THEN o.first_open_at
+			ELSE COALESCE(o.reopened_at, o.first_open_at)
+		END) FROM port_observations o
 		WHERE o.host_id = p.host_id AND o.port = p.port AND o.protocol = p.transport
-		  AND (p.closed_at IS NULL OR o.first_open_at > p.closed_at)
+		  AND (p.closed_at IS NULL OR COALESCE(o.reopened_at, o.first_open_at) > p.closed_at)
 	  ) > COALESCE(sj.completed_at, sj.created_at))`
 
 func historyArgs(since, now time.Time) []any {
