@@ -129,19 +129,34 @@ These codes also support the router role. If both fields are present they
 must agree. An unfamiliar explicit code can appear as a reported model.
 An unfamiliar platform alone cannot establish a model.
 
-For a confidently inferred router, Smart Scan checks only UDP 10001
-and only when the adapter vendor is Ubiquiti or unknown. A current
-adapter sighting takes precedence over the vendor in the host list.
-The model check stops when a current model is known or a user has
-decided, including **Unknown**. Routers with low confidence still get
-full identification. A manual or confirmed type skips identification.
+## Device checks in Smart Scan
 
-Smart Scan waits seven days after an inconclusive identification only
-if the attempt covered all the ports needed now, including the protocol.
-A full check that included UDP 10001 covers the model check. A model
-check alone never delays full identification. If the address changes
-hands, the new host starts with its own history. A refresh tries each
-stage at most once per host while it holds the address.
+For a confidently inferred router, Smart Scan checks UDP 10001 when
+the adapter maker is Ubiquiti or unknown. A current adapter sighting
+takes precedence over the maker in the host list. A previous discovery
+reply within 90 days during this address assignment can also qualify the host.
+
+For an HP printer with TCP 631 open, Smart Scan can ask for the model and
+firmware version. A shared print queue alone doesn't qualify a computer.
+A printer with another maker's adapter needs an HP printer banner and
+either the printer role or open TCP 9100. An unfamiliar model can appear
+as the text the printer reported.
+
+A current exact or reported model or a user decision, including **Unknown**,
+ends model checks. UniFi can still refresh interface links if the device
+last answered discovery between 7 and 90 days ago during this address
+assignment. Setting or confirming the device type skips full identification.
+Smart Scan can still check the model using the type you chose.
+
+Smart Scan waits for queued or running identification to finish before
+choosing another check for this host. Each check has its own
+seven-day retry interval for the current address assignment. A full scan
+can cover several plugin ports but run only one plugin, so it has separate
+history. Full identification waits only if the previous full scan covered
+all the ports and protocols needed now. A refresh tries each variant at
+most once per host while it holds the address.
+
+### UniFi console links
 
 When a console reports its model code and up to 32 interfaces, Scanorama
 keeps private IPv4 and MAC pairs in configured networks with that reply.

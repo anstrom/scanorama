@@ -110,9 +110,20 @@ of the binary. A catalog edit cannot start a probe.
 The [inventory read](../internal/db/probe_evidence.go) supplies current open
 ports, adapter maker, role, advertised services, banners, HTTP titles and
 SNMP system description. The resolver answers the model question in the
-same snapshot. A current exact model, a reported
-model or an operator answer, including “unknown,” closes that question. A family alone or a
+same snapshot. A current exact model, a reported model or an operator
+answer, including “unknown,” closes that question. A family alone or a
 suggestion leaves the question open.
+
+[Smart Scan](../internal/db/scan_decision.go) asks the same triggers in
+registry order. The planner reads the classifier inputs once for the batch
+of OS and plugin candidates. It chooses one eligible identification variant
+and uses the plugin's preview text and single endpoint. The job records
+the plugin ID as its variant. Queued or running identification blocks other
+checks on the same host during this address period. A confirmed role skips
+full identification but can guide a model check. An inconclusive attempt leaves other variants
+eligible and holds this one for seven days. A full identification scan has
+its own history because it can cover multiple endpoints but run one plugin.
+The engine checks the new scan result before collection.
 
 - [HP printers](../internal/enrichment/plugins/hp/plugin.go) require open
   TCP 631. A known role other than printer rules out the host. An HP
@@ -120,13 +131,16 @@ suggestion leaves the question open.
   an HP printer banner or a default HP printer name. A shared queue can
   advertise IPP or IPPS, so neither advertisement suffices. With an unknown
   maker, require the banner or name. With another maker, require the banner
-  and either the printer role or open TCP 9100. Unusable firmware values leave the reported model intact.
+  and either the printer role or open TCP 9100. Unusable firmware values
+  leave the reported model intact.
   The decoder discards serial numbers, counters and job data.
 - [UniFi discovery](../internal/enrichment/plugins/ubiquiti/plugin.go) accepts
-  open or `open|filtered` UDP 10001. It checks the reported interface against
+  open or `open|filtered` UDP 10001. It can request a scan for a router
+  with a Ubiquiti or unknown adapter maker or for a previous responder
+  during the last 90 days of this address assignment. It checks the interface against
   the target. Even with a model answer, the plugin refreshes console
   interface links only if the device answered discovery during its current
-  address period and its last eligible reply is at least seven days old.
+  address period and its last eligible reply is between 7 and 90 days old.
   An older timestamp can permit a refresh without reviving expired facts.
   A matching printer takes priority over an unanswered UDP port
   when a scan covers both.
@@ -144,8 +158,8 @@ remains a fact about the components reported by the printer.
    Use the plugin ID as the source and append a dot and field name to form
    each capability ID. Grant hardware eligibility only when the protocol
    identifies the device itself.
-2. Define a `probe.Plugin` with a stable lowercase ID, capability IDs, a
-   pure `Trigger(probe.Evidence)` and a pure decoder. Declare exactly one
+2. Define a `probe.Plugin` with a stable lowercase ID, capability IDs,
+   a plain preview reason, a pure `Trigger(probe.Evidence)` and a pure decoder. Declare exactly one
    request. Set `UDPPort` with a datagram builder, or set `IPPPort` for
    the fixed printer attribute request. A trigger can narrow eligibility
    but cannot authorize a destination. Callbacks perform no I/O, run
