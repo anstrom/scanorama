@@ -13,6 +13,9 @@ import {
   Database,
   Package,
   Boxes,
+  Globe,
+  Terminal,
+  FileBadge,
   PanelLeftClose,
   PanelLeftOpen,
   LogOut,
@@ -26,6 +29,12 @@ interface NavItem {
   href: string;
   icon: React.ElementType;
 }
+
+const reports: NavItem[] = [
+  { label: "Web servers", href: "#/services/web", icon: Globe },
+  { label: "SSH", href: "#/services/ssh", icon: Terminal },
+  { label: "Certificates", href: "#/services/certificates", icon: FileBadge },
+];
 
 const mainNav: NavItem[] = [
   { label: "Home", href: "#/", icon: LayoutDashboard },
@@ -85,7 +94,7 @@ export function Sidebar() {
     if (result && !result.ok) toast.error(result.message);
   }
 
-  function renderNavItems(items: NavItem[]) {
+  function renderNavItems(items: NavItem[]): React.ReactNode {
     return items.map((item) => {
       const routePath = item.href.replace(/^#/, "");
       const active =
@@ -95,6 +104,17 @@ export function Sidebar() {
             currentPath.startsWith(`${routePath}/`) ||
             (routePath === "/networks" &&
               (currentPath === "/discovery" || currentPath === "/schedules"));
+      if (active && routePath === "/services") {
+        return (
+          <div key={item.href}>
+            <NavLink item={item} collapsed={collapsed} active={currentPath === routePath} />
+            <div role="group" aria-label="Service reports"
+              className={cn("space-y-0.5", !collapsed && "ml-4 border-l border-border pl-2")}>
+              {renderNavItems(reports)}
+            </div>
+          </div>
+        );
+      }
       return (
         <NavLink
           key={item.href}
@@ -147,6 +167,7 @@ export function Sidebar() {
 
         {/* Collapse toggle */}
         <button
+          aria-label={collapsed ? "Expand" : "Collapse"}
           onClick={() => setCollapsed(!collapsed)}
           className="flex items-center gap-2.5 px-2 py-1.5 rounded text-sm text-text-muted hover:text-text-secondary transition-colors w-full"
         >

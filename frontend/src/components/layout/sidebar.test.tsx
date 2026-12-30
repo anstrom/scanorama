@@ -49,7 +49,8 @@ async function renderSidebar(url = "/") {
       </>);
     },
   });
-  const paths = ["/", "/hosts", "/scans", "/scans/diff", "/networks", "/discovery", "/schedules", "/services"];
+  const paths = ["/", "/hosts", "/scans", "/scans/diff", "/networks", "/discovery", "/schedules", "/services",
+    "/services/web", "/services/ssh", "/services/certificates"];
   const router = createRouter({
     routeTree: rootRoute.addChildren(
       paths.map((path) =>
@@ -197,4 +198,17 @@ describe("Sidebar navigation", () => {
     expect(screen.queryByText("Schedules")).not.toBeInTheDocument();
     expect(document.querySelector('a[href="#/schedules"]')).toBeNull();
   });
+});
+
+it("keeps the report links accessible when collapsed and marks only the current page", async () => {
+  const { router } = await renderSidebar("/services");
+  expect(screen.getByRole("link", { name: "Services" })).toHaveAttribute("aria-current", "page");
+  fireEvent.click(screen.getByRole("button", { name: "Collapse" }));
+  for (const [label, path] of [["Web servers", "web"], ["SSH", "ssh"], ["Certificates", "certificates"]]) {
+    expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", "#/services/" + path);
+  }
+  await act(async () => { await router.navigate({ to: "/services/ssh" }); });
+  expect(screen.getByRole("link", { current: "page" })).toHaveAccessibleName("SSH");
+  await act(async () => { await router.navigate({ to: "/hosts" }); });
+  expect(screen.queryByRole("group", { name: "Service reports" })).toBeNull();
 });

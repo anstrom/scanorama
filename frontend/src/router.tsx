@@ -21,6 +21,8 @@ import { AdminPage } from "./routes/admin";
 import { GroupsPage } from "./routes/groups";
 import { PortsPage } from "./routes/ports";
 import { ProductsPage } from "./routes/products";
+import { ServiceReportPage } from "./routes/services/report";
+import { reportSearchSchema } from "./routes/services/report-search";
 import { ServicesPage } from "./routes/services";
 import { servicesSearchSchema } from "./routes/services/search";
 import { ScanDiffPage } from "./routes/scan-diff";
@@ -161,6 +163,15 @@ const servicesRoute = createRoute({
   validateSearch: servicesSearchSchema,
 });
 
+function reportRoute<K extends "web" | "ssh" | "certificates">(kind: K) {
+  return createRoute({
+    getParentRoute: () => rootRoute,
+    path: `/services/${kind}` as const,
+    component: () => <ServiceReportPage kind={kind} />,
+    validateSearch: reportSearchSchema,
+  });
+}
+
 const routeTree = rootRoute.addChildren([
   homeRoute,
   scansRoute,
@@ -173,6 +184,9 @@ const routeTree = rootRoute.addChildren([
   schedulesRoute,
   groupsRoute,
   servicesRoute,
+  reportRoute("web"),
+  reportRoute("ssh"),
+  reportRoute("certificates"),
   portsRoute,
   productsRoute,
   adminRoute,

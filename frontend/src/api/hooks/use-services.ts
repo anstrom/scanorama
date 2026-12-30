@@ -83,3 +83,36 @@ export function useServiceSummary(
     staleTime: STALE_TIME_MS,
   });
 }
+
+type ReportParams = operations["listServiceReport"]["parameters"];
+export type ReportKind = ReportParams["path"]["kind"];
+export type ReportQuery = NonNullable<ReportParams["query"]>;
+export type ReportGroup = components["schemas"]["db.ReportGroup"];
+
+export function useServiceReport(kind: ReportKind, query: ReportQuery) {
+  return useQuery({
+    queryKey: ["services", "reports", kind, query],
+    staleTime: STALE_TIME_MS,
+    queryFn: async () => {
+      const { data, error, response } = await api.GET("/services/reports/{kind}", {
+        params: { path: { kind }, query },
+      });
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+  });
+}
+
+export function useReportDevices(kind: ReportKind, key: string, page: number, pageSize: number) {
+  return useQuery({
+    queryKey: ["services", "reports", kind, key, page, pageSize],
+    staleTime: STALE_TIME_MS,
+    queryFn: async () => {
+      const { data, error, response } = await api.GET("/services/reports/{kind}/{key}/devices", {
+        params: { path: { kind, key }, query: { page, page_size: pageSize } },
+      });
+      if (error) throw new ApiError(response.status, error);
+      return data;
+    },
+  });
+}
