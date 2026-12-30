@@ -43,6 +43,17 @@ func cleanFields(fields ...**string) {
 
 func cleanAnswer(a *identity.Answer) {
 	cleanFields(&a.Label, &a.Description)
+	if a.Shown != nil {
+		shown := *a.Shown
+		shown.Label, shown.Source = clean(shown.Label), clean(shown.Source)
+		cleanFields(&shown.Family)
+		if shown.Target != nil {
+			target := *shown.Target
+			cleanFields(&target.Label, &target.ProductID)
+			shown.Target = &target
+		}
+		a.Shown = &shown
+	}
 	a.Scope.VirtualHost = clean(a.Scope.VirtualHost)
 	if a.Evidence != nil {
 		e := *a.Evidence
@@ -62,6 +73,7 @@ func cleanAnswer(a *identity.Answer) {
 	a.Suggestions = slices.Clone(a.Suggestions)
 	for i := range a.Suggestions {
 		s := &a.Suggestions[i]
+		cleanFields(&s.Family)
 		s.Label = clean(s.Label)
 		s.Evidence.Source = clean(s.Evidence.Source)
 	}

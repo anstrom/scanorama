@@ -390,7 +390,8 @@ func (f *retentionFixture) resolve(id uuid.UUID) identity.Resolution {
 
 func suggested(a *identity.Answer) []string {
 	out := make([]string, 0, len(a.Suggestions))
-	for _, s := range a.Suggestions {
+	for i := range a.Suggestions {
+		s := &a.Suggestions[i]
 		out = append(out, *s.ProductID)
 	}
 	return out
@@ -468,7 +469,7 @@ func TestResolvedModelsOfOneBrowse(t *testing.T) {
 		assert.Equal(t, identity.AnswerAccepted, chosen.State)
 		assert.Equal(t, "apple-iphone-15", valueOrEmpty(chosen.ProductID))
 		assert.Equal(t, identity.SuggestionsConflicting, chosen.SuggestionState)
-		assert.Equal(t, identity.AnswerSuggested, a.State)
+		assert.Equal(t, identity.AnswerUnidentified, a.State)
 		if i == 0 {
 			assert.Equal(t, []string{"apple-iphone", "apple-iphone-13", "apple-iphone-15"}, suggested(&a))
 		} else {
@@ -659,7 +660,7 @@ func TestOverkizNameNeedsCurrentEvidence(t *testing.T) {
 	assert.Empty(t, answer().Suggestions)
 	f.certificate(id, ip, "example.test", "Overkiz Device Server CA")
 	got := answer()
-	require.Equal(t, identity.AnswerSuggested, got.State)
+	require.Equal(t, identity.AnswerUnidentified, got.State)
 	require.Equal(t, []string{"overkiz-gateway"}, suggested(&got))
 	assert.Equal(t, "Overkiz gateway", got.Suggestions[0].Label)
 	assert.Equal(t, reverseNameSource, got.Suggestions[0].Evidence.Source)
@@ -683,14 +684,14 @@ func TestStoredHardwareNames(t *testing.T) {
         VALUES ('reverse',$1,'roborock-vacuum-z9876.example',$2)`, ip, at)
 	answer := func() identity.Answer { return f.resolve(id).Identity.Hardware }
 	weak := answer()
-	assert.Equal(t, identity.AnswerSuggested, weak.State)
+	assert.Equal(t, identity.AnswerUnidentified, weak.State)
 	assert.Equal(t, []string{"roborock"}, suggested(&weak))
 	assert.Equal(t, identity.SupportNotAssessed, weak.Support)
 
 	f.exec(`UPDATE hosts SET vendor='Beijing Roborock Technology', mac_source='arp' WHERE id=$1`, id)
 	f.exec(`INSERT INTO host_known_macs(host_id,mac_address,first_seen,last_seen)
         SELECT id,mac_address,now()-interval '90 days',now()-interval '90 days' FROM hosts WHERE id=$1`, id)
-	assert.Equal(t, identity.AnswerSuggested, answer().State, "a routed scan did not see the adapter")
+	assert.Equal(t, identity.SuggestionsAvailable, answer().SuggestionState, "a routed scan did not see the adapter")
 	seen := at.Add(-time.Second)
 	f.exec("SELECT record_adapter_sighting($1,'02:00:5e:00:00:48','Beijing Roborock Technology',$2,NULL)", ip, seen)
 	strong := answer()
@@ -704,7 +705,7 @@ func TestStoredHardwareNames(t *testing.T) {
 	f.exec(`UPDATE hosts SET vendor='Example Networks' WHERE id=$1`, id)
 	assert.Equal(t, identity.AnswerAccepted, answer().State, "a display edit cannot change a sighting")
 	f.exec("SELECT record_adapter_sighting($1,'02:00:5e:00:00:48','Example Networks',now(),NULL)", ip)
-	assert.Equal(t, identity.AnswerSuggested, answer().State, "a fresh adapter disagrees")
+	assert.Equal(t, identity.SuggestionsAvailable, answer().SuggestionState, "a fresh adapter disagrees")
 	f.exec(`UPDATE hosts SET vendor='Beijing Roborock Technology' WHERE id=$1`, id)
 	f.reclaim(id)
 	changed := answer()
@@ -786,7 +787,7 @@ func TestStoredHardwareAdapterDate(t *testing.T) {
 		MDNSInfo{Name: "roborock-vacuum-z9876.local", Snapshot: read.Snapshot, ObservedAt: read.ObservedAt})
 	require.NoError(t, err)
 	require.True(t, saved)
-	assert.Equal(t, identity.AnswerSuggested, f.resolve(id).Identity.Hardware.State)
+	assert.Equal(t, identity.SuggestionsAvailable, f.resolve(id).Identity.Hardware.SuggestionState)
 	_, err = NewDiscoveryRepository(f.db).RecordDiscoveredHost(f.ctx, &DiscoveredHost{
 		IPAddress: ip, MACAddress: mac, Vendor: vendor, Method: "arp", Status: "up",
 	}, "192.0.2.0/24", nil, false)
@@ -847,7 +848,7 @@ func TestStoredHardwareOwnership(t *testing.T) {
 	check := func(id uuid.UUID) {
 		t.Helper()
 		a := f.resolve(id).Identity.Hardware
-		assert.Equal(t, identity.AnswerSuggested, a.State)
+		assert.Equal(t, identity.AnswerUnidentified, a.State)
 		assert.Nil(t, a.ProductID)
 		assert.Equal(t, identity.SupportNotAssessed, a.Support)
 	}
@@ -916,7 +917,7 @@ func TestDeviceAndServiceModelVariants(t *testing.T) {
 		f.mdns(id, ip, tc.device, time.Now())
 		f.advertise(ip, time.Now(), MDNSService{Type: "_airplay._tcp", Port: 7000, Model: tc.service})
 		a := f.resolve(id).Identity.Hardware
-		assert.Equal(t, identity.AnswerSuggested, a.State)
+		assert.Equal(t, identity.AnswerUnidentified, a.State)
 		assert.Equal(t, identity.SuggestionsConflicting, a.SuggestionState)
 		assert.Nil(t, a.ProductID)
 		assert.Equal(t, identity.SupportNotAssessed, a.Support)
@@ -937,7 +938,7 @@ func TestPairedNameNeedsCurrentAdapter(t *testing.T) {
 	require.Empty(t, answer().Suggestions)
 	f.exec("SELECT record_adapter_sighting($1,$2,'Airthings',now(),NULL)", ip, mac)
 	got := answer()
-	require.Equal(t, identity.AnswerSuggested, got.State)
+	require.Equal(t, identity.AnswerUnidentified, got.State)
 	require.Equal(t, []string{"airthings-hub"}, suggested(&got))
 	f.exec("UPDATE hosts SET is_vip=true WHERE id=$1", id)
 	require.Empty(t, answer().Suggestions)

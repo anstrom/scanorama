@@ -54,7 +54,7 @@ func TestUniFiTitleOnlySuggestsOS(t *testing.T) {
 	in := identity.ResolverInput{Host: identity.HostFacts{Address: endpoint.Address}, Reports: reports}
 	resolver := identity.Resolver{Products: catalog.Products}
 	got := resolver.Resolve(&in, sampleNow).Identity
-	require.Equal(t, identity.AnswerSuggested, got.OS.State)
+	require.Equal(t, identity.AnswerUnidentified, got.OS.State)
 	assert.Nil(t, got.OS.ProductID)
 	assert.Nil(t, got.OS.Version)
 	require.Len(t, got.OS.Suggestions, 1)

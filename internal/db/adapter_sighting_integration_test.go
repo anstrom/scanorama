@@ -31,21 +31,26 @@ func TestAdapterSightingMigration(t *testing.T) {
 	require.Zero(t, f.count("SELECT count(*) FROM adapter_sightings"))
 	f.exec(`INSERT INTO dns_cache(direction,lookup_key,resolved_value,resolved_at)
 		VALUES ('reverse',$1,'AVC-X4800H.example',clock_timestamp())`, ip)
-	answer := func() identity.AnswerState { return f.resolve(id).Identity.Hardware.State }
-	assert.Equal(t, identity.AnswerSuggested, answer())
+	answer := func() identity.AnswerState {
+		t.Helper()
+		a := f.resolve(id).Identity.Hardware
+		assert.Equal(t, []string{"denon-avc-x4800h"}, suggested(&a))
+		return a.State
+	}
+	assert.Equal(t, identity.AnswerUnidentified, answer())
 	_, err = NewDiscoveryRepository(database).RecordDiscoveredHost(ctx, &DiscoveredHost{
 		IPAddress: ip, MACAddress: mac, Status: "up", Method: "arp",
 	}, "192.0.2.0/24", nil, true)
 	require.NoError(t, err)
-	assert.Equal(t, identity.AnswerSuggested, answer())
+	assert.Equal(t, identity.AnswerUnidentified, answer())
 	f.scanAdapter(ip, mac, time.Now())
-	assert.Equal(t, identity.AnswerSuggested, answer())
+	assert.Equal(t, identity.AnswerUnidentified, answer())
 	f.exec(`UPDATE hosts SET vendor=NULL WHERE id=$1`, id)
 	repo := NewHostRepository(database)
 	require.NoError(t, repo.CreateOrUpdate(ctx, &Host{
 		ID: id, IPAddress: IPAddr{IP: net.ParseIP(ip)}, Status: "up", Vendor: new("Denon"),
 	}))
-	assert.Equal(t, identity.AnswerSuggested, answer())
+	assert.Equal(t, identity.AnswerUnidentified, answer())
 }
 
 func TestAdapterSightingBoundaries(t *testing.T) {
@@ -129,7 +134,9 @@ func TestAdapterVendorOnReturn(t *testing.T) {
 			assert.Empty(t, f.evidence(id).Vendor)
 			f.exec(`INSERT INTO dns_cache(direction,lookup_key,resolved_value,resolved_at)
 				VALUES ('reverse',$1,'AVC-X4800H.example',clock_timestamp())`, address)
-			assert.Equal(t, identity.AnswerSuggested, f.resolve(id).Identity.Hardware.State)
+			a := f.resolve(id).Identity.Hardware
+			assert.Equal(t, identity.AnswerUnidentified, a.State)
+			assert.Equal(t, []string{"denon-avc-x4800h"}, suggested(&a))
 			discover(address, first, "Example Devices")
 			assert.Equal(t, "Example Devices", f.evidence(id).Vendor)
 		})
@@ -208,14 +215,14 @@ func TestAdapterCorroboration(t *testing.T) {
 		want                          identity.AnswerState
 	}{
 		{"same observation", ip, mac, vendor, 0, now, identity.AnswerAccepted},
-		{"missing maker", ip, mac, "", 0, now, identity.AnswerSuggested},
-		{"other maker", ip, mac, "Example", 0, now, identity.AnswerSuggested},
-		{"other MAC", ip, "00:00:5e:00:53:82", vendor, 0, now, identity.AnswerSuggested},
-		{"other address", "192.0.2.82", mac, vendor, 0, now, identity.AnswerSuggested},
-		{"other period", ip, mac, vendor, -1, now, identity.AnswerSuggested},
-		{"expired", ip, mac, vendor, 0, now.Add(-31 * 24 * time.Hour), identity.AnswerSuggested},
-		{"future", ip, mac, vendor, 0, now.Add(time.Hour), identity.AnswerSuggested},
-		{"no observation", ip, mac, vendor, 0, time.Time{}, identity.AnswerSuggested},
+		{"missing maker", ip, mac, "", 0, now, identity.AnswerUnidentified},
+		{"other maker", ip, mac, "Example", 0, now, identity.AnswerUnidentified},
+		{"other MAC", ip, "00:00:5e:00:53:82", vendor, 0, now, identity.AnswerUnidentified},
+		{"other address", "192.0.2.82", mac, vendor, 0, now, identity.AnswerUnidentified},
+		{"other period", ip, mac, vendor, -1, now, identity.AnswerUnidentified},
+		{"expired", ip, mac, vendor, 0, now.Add(-31 * 24 * time.Hour), identity.AnswerUnidentified},
+		{"future", ip, mac, vendor, 0, now.Add(time.Hour), identity.AnswerUnidentified},
+		{"no observation", ip, mac, vendor, 0, time.Time{}, identity.AnswerUnidentified},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f.exec("DELETE FROM adapter_sightings")
@@ -223,7 +230,10 @@ func TestAdapterCorroboration(t *testing.T) {
 				f.exec(`INSERT INTO adapter_sightings(host_id,address,mac,vendor,period,observed_at)
  VALUES ($1,$2,$3,$4,address_period($5)+$6,$7)`, id, tc.address, tc.adapter, tc.maker, ip, tc.period, tc.seen)
 			}
-			assert.Equal(t, tc.want, f.resolve(id).Identity.Hardware.State)
+			a := f.resolve(id).Identity.Hardware
+			assert.Equal(t, tc.want, a.State)
+			require.NotNil(t, a.Shown)
+			assert.Equal(t, new("denon-avc-x4800h"), a.Shown.Target.ProductID)
 		})
 	}
 }

@@ -4663,6 +4663,10 @@ definitions:
         type: array
       scope:
         $ref: '#/definitions/identity.Scope'
+      shown:
+        allOf:
+        - $ref: '#/definitions/identity.Shown'
+        x-nullable: true
       source:
         enum:
         - operator
@@ -4672,7 +4676,6 @@ definitions:
       state:
         enum:
         - accepted
-        - suggested
         - reported
         - disputed
         - unknown
@@ -4705,6 +4708,7 @@ definitions:
     - product_id
     - rejected
     - scope
+    - shown
     - source
     - state
     - suggestion_state
@@ -4884,6 +4888,10 @@ definitions:
         type: array
       scope:
         $ref: '#/definitions/identity.Scope'
+      shown:
+        allOf:
+        - $ref: '#/definitions/identity.Shown'
+        x-nullable: true
       source:
         enum:
         - operator
@@ -4893,7 +4901,6 @@ definitions:
       state:
         enum:
         - accepted
-        - suggested
         - reported
         - disputed
         - unknown
@@ -4934,6 +4941,7 @@ definitions:
     - product_id
     - rejected
     - scope
+    - shown
     - source
     - state
     - stated
@@ -5049,6 +5057,46 @@ definitions:
     required:
     - type
     type: object
+  identity.Shown:
+    properties:
+      family:
+        type: string
+      label:
+        type: string
+      observed_at:
+        type: string
+      source:
+        type: string
+      state:
+        enum:
+        - accepted
+        - reported
+        - disputed
+        - suggested
+        - description
+        type: string
+      target:
+        allOf:
+        - $ref: '#/definitions/identity.ShownTarget'
+        x-nullable: true
+    required:
+    - label
+    - source
+    - state
+    - target
+    type: object
+  identity.ShownTarget:
+    properties:
+      label:
+        type: string
+        x-nullable: true
+      product_id:
+        type: string
+        x-nullable: true
+    required:
+    - label
+    - product_id
+    type: object
   identity.SoftwareAnswer:
     properties:
       build:
@@ -5083,6 +5131,10 @@ definitions:
         type: array
       scope:
         $ref: '#/definitions/identity.Scope'
+      shown:
+        allOf:
+        - $ref: '#/definitions/identity.Shown'
+        x-nullable: true
       source:
         enum:
         - operator
@@ -5092,7 +5144,6 @@ definitions:
       state:
         enum:
         - accepted
-        - suggested
         - reported
         - disputed
         - unknown
@@ -5134,6 +5185,7 @@ definitions:
     - product_id
     - rejected
     - scope
+    - shown
     - source
     - state
     - stated
@@ -5161,6 +5213,8 @@ definitions:
     properties:
       evidence:
         $ref: '#/definitions/identity.AnswerEvidence'
+      family:
+        type: string
       label:
         type: string
       product_id:

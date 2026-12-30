@@ -75,8 +75,8 @@ func TestInventoryOfflineRestart(t *testing.T) {
 		id := decoded[identity.HostIdentity](t, saved.Identity)
 		body := map[string]any{"action": "revoke", "supersedes": id.Software[0].DecisionIDs}
 		updated := a.post("/hosts/"+saved.ID+decisionsPath, body)
-		wiki := decoded[handlers.HostResponse](t, updated).Identity.Software[0]
-		require.Equal(t, identity.AnswerSuggested, wiki.State)
+		wiki := decoded[handlers.HostResponse](t, updated).Identity.Software[2]
+		require.Equal(t, identity.AnswerUnidentified, wiki.State)
 		require.Equal(t, privateWiki, *wiki.Suggestions[0].ProductID)
 		require.Equal(t, "private", string(wiki.Suggestions[0].Source))
 		require.Equal(t, "phone", decoded[handlers.HostResponse](t, updated).DeviceType)
@@ -165,8 +165,8 @@ func seedInventory(t *testing.T, a inventoryAPI, database *db.DB) inventoryHost 
 	saveWikiRule(t, a)
 	current := decoded[handlers.HostResponse](t, a.get(path)).Identity
 	require.Len(t, current.Software, 3)
-	wiki := current.Software[0]
-	require.Equal(t, identity.AnswerSuggested, wiki.State)
+	wiki := current.Software[2]
+	require.Equal(t, identity.AnswerUnidentified, wiki.State)
 	require.Equal(t, privateWiki, *wiki.Suggestions[0].ProductID)
 	require.Equal(t, privateLabel, wiki.Suggestions[0].Label)
 	require.Equal(t, identity.SupportNotAssessed, wiki.Support)

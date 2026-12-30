@@ -37,7 +37,7 @@ func TestConflictCountsIndependentSources(t *testing.T) {
 				assert.Nil(t, got.OS.Family)
 				assert.Equal(t, new("Linux"), got.OS.DisplayFamily())
 			}
-			assert.Equal(t, AnswerSuggested, a.State)
+			assert.Equal(t, AnswerUnidentified, a.State)
 			assert.Equal(t, SuggestionsConflicting, a.SuggestionState)
 			assert.Equal(t, SupportNotAssessed, a.Support)
 			assert.Nil(t, a.ProductID)
@@ -64,7 +64,7 @@ func TestConflictOrderAndDecisions(t *testing.T) {
 	check := func(want ...string) {
 		t.Helper()
 		a := r.Resolve(in, resolvedAt).Identity.Hardware
-		assert.Equal(t, AnswerSuggested, a.State)
+		assert.Equal(t, AnswerUnidentified, a.State)
 		assert.Equal(t, SuggestionsConflicting, a.SuggestionState)
 		require.Len(t, a.Suggestions, len(want))
 		for i := range want {
@@ -107,7 +107,7 @@ func TestUnsafeClaimStillBlocksAcceptance(t *testing.T) {
 	other := unsafe
 	other.Source = "another"
 	a := r.Resolve(testInput(model, unsafe, other), resolvedAt).Identity.Hardware
-	assert.Equal(t, AnswerSuggested, a.State)
+	assert.Equal(t, AnswerUnidentified, a.State)
 	assert.Equal(t, SuggestionsConflicting, a.SuggestionState)
 	require.Len(t, a.Suggestions, 1)
 	assert.Equal(t, new("wiim-pro"), a.Suggestions[0].ProductID)
@@ -129,7 +129,7 @@ func TestMoreSpecificHardwareIsOnlySuggested(t *testing.T) {
 		got := r.Resolve(in, resolvedAt).Identity.Hardware
 		slices.Reverse(in.Reports)
 		assert.Equal(t, got, r.Resolve(in, resolvedAt).Identity.Hardware)
-		assert.Equal(t, AnswerSuggested, got.State)
+		assert.Equal(t, AnswerUnidentified, got.State)
 		assert.Equal(t, SuggestionsConflicting, got.SuggestionState)
 		assert.Equal(t, SupportNotAssessed, got.Support)
 		require.Len(t, got.Suggestions, 2)
@@ -161,7 +161,7 @@ func TestMobileFingerprintOnNonMobileClassWithHardwareHint(t *testing.T) {
 		"device_class":"printer","open_and_closed_tcp":true}`)
 	hint := hardwareReport(testIPhone6, "example", StrengthHint)
 	got := r.Resolve(testInput(scan, hint), resolvedAt).Identity
-	require.Equal(t, AnswerSuggested, got.Hardware.State)
+	require.Equal(t, AnswerUnidentified, got.Hardware.State)
 	require.Len(t, got.Hardware.Suggestions, 1)
 	assert.Equal(t, AnswerUnidentified, got.OS.State)
 	assert.Nil(t, got.OS.Family)

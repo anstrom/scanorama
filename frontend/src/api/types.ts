@@ -5850,10 +5850,11 @@ export interface components {
             product_id: string | null;
             rejected: components["schemas"]["identity.Rejection"][];
             scope: components["schemas"]["identity.Scope"];
+            shown: components["schemas"]["identity.Shown"] | null;
             /** @enum {string|null} */
             source: "operator" | "observed" | null;
             /** @enum {string} */
-            state: "accepted" | "suggested" | "reported" | "disputed" | "unknown" | "unidentified";
+            state: "accepted" | "reported" | "disputed" | "unknown" | "unidentified";
             /** @enum {string} */
             suggestion_state: "available" | "empty" | "hidden" | "conflicting";
             suggestions: components["schemas"]["identity.Suggestion"][];
@@ -5928,10 +5929,11 @@ export interface components {
             product_id: string | null;
             rejected: components["schemas"]["identity.Rejection"][];
             scope: components["schemas"]["identity.Scope"];
+            shown: components["schemas"]["identity.Shown"] | null;
             /** @enum {string|null} */
             source: "operator" | "observed" | null;
             /** @enum {string} */
-            state: "accepted" | "suggested" | "reported" | "disputed" | "unknown" | "unidentified";
+            state: "accepted" | "reported" | "disputed" | "unknown" | "unidentified";
             stated: string[];
             /** @enum {string} */
             suggestion_state: "available" | "empty" | "hidden" | "conflicting";
@@ -5983,6 +5985,19 @@ export interface components {
             type: "host" | "endpoint";
             virtual_host?: string;
         };
+        "identity.Shown": {
+            family?: string;
+            label: string;
+            observed_at?: string;
+            source: string;
+            /** @enum {string} */
+            state: "accepted" | "reported" | "disputed" | "suggested" | "description";
+            target: components["schemas"]["identity.ShownTarget"] | null;
+        };
+        "identity.ShownTarget": {
+            label: string | null;
+            product_id: string | null;
+        };
         "identity.SoftwareAnswer": {
             build: string | null;
             choices: components["schemas"]["identity.Choice"][];
@@ -5994,10 +6009,11 @@ export interface components {
             product_id: string | null;
             rejected: components["schemas"]["identity.Rejection"][];
             scope: components["schemas"]["identity.Scope"];
+            shown: components["schemas"]["identity.Shown"] | null;
             /** @enum {string|null} */
             source: "operator" | "observed" | null;
             /** @enum {string} */
-            state: "accepted" | "suggested" | "reported" | "disputed" | "unknown" | "unidentified";
+            state: "accepted" | "reported" | "disputed" | "unknown" | "unidentified";
             stated: string[];
             /** @enum {string} */
             suggestion_state: "available" | "empty" | "hidden" | "conflicting";
@@ -6016,6 +6032,7 @@ export interface components {
         };
         "identity.Suggestion": {
             evidence: components["schemas"]["identity.AnswerEvidence"];
+            family?: string;
             label: string;
             product_id: string | null;
             refines: boolean;

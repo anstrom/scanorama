@@ -296,7 +296,7 @@ func TestLocalRulePreviewIsReadOnly(t *testing.T) {
 	lookup, err := setup.Lookup(t.Context(), sampleHost(6))
 	require.NoError(t, err)
 	assert.Equal(t, revision, lookup.Revision)
-	assert.Equal(t, identity.AnswerSuggested, lookup.Identity.Hardware.State)
+	assert.Equal(t, identity.AnswerUnidentified, lookup.Identity.Hardware.State)
 	assert.Equal(t, proposal.Target.After.Identity, lookup.Identity)
 
 	rollback, err := setup.Preview(t.Context(), "user-1",

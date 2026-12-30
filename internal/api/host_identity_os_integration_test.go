@@ -76,6 +76,7 @@ func TestHostIdentityOSManualRoutes(t *testing.T) {
 				assert.Equal(t, "", row["reason"])
 				delete(answer, "decision_ids")
 				delete(answer["evidence"].(map[string]any), "observed_at")
+				delete(answer["shown"].(map[string]any), "observed_at")
 			}
 			assert.Equal(t, first, second)
 			assert.Equal(t, "superseded", history[1].(map[string]any)["state"])
@@ -185,7 +186,7 @@ func TestHostIdentityNmapGuess(t *testing.T) {
 			assert.Equal(t, "os", rows[0][4])
 			assert.Empty(t, rows[1][4])
 			assert.NotContains(t, rows[1], raw)
-			assert.Empty(t, rows[1][13])
+			assert.Equal(t, "Example", rows[1][13])
 			assert.Equal(t, "device_description", rows[0][17])
 			assert.Equal(t, "Example · Printer", rows[1][17])
 			continue
@@ -195,7 +196,7 @@ func TestHostIdentityNmapGuess(t *testing.T) {
 		require.Len(t, rows, 1)
 		assert.Empty(t, rows[0]["os"])
 		assert.NotContains(t, rows[0], "nmap_guess")
-		assert.Equal(t, "", rows[0]["device"])
+		assert.Equal(t, "Example", rows[0]["device"])
 		assert.Equal(t, "Example · Printer", rows[0]["device_description"])
 	}
 }

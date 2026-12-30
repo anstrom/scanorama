@@ -200,7 +200,7 @@ func TestOverriddenProductHasNoHints(t *testing.T) {
 	}
 	for strength, want := range map[Strength]AnswerState{
 		StrengthHint: AnswerUnidentified, StrengthVendor: AnswerUnidentified,
-		StrengthPrivate: AnswerSuggested, StrengthObserved: AnswerAccepted,
+		StrengthPrivate: AnswerUnidentified, StrengthObserved: AnswerAccepted,
 	} {
 		in := testInput(hardwareReport(testIPhone6, "source", strength))
 		assert.Equal(t, want, r.Resolve(in, resolvedAt).Identity.Hardware.State, strength)
@@ -225,7 +225,7 @@ func TestOnlyTheNewestReportOfASourceCounts(t *testing.T) {
 		got := r.Resolve(testInput(earlier, newest), resolvedAt).Identity.Hardware
 		assert.Equal(t, AnswerUnidentified, got.State, name)
 		got = r.Resolve(testInput(earlier), resolvedAt).Identity.Hardware
-		assert.Equal(t, AnswerSuggested, got.State, name)
+		assert.Equal(t, AnswerUnidentified, got.State, name)
 	}
 }
 
@@ -267,8 +267,8 @@ func TestOSReportWithoutAName(t *testing.T) {
 	}{
 		"alone":            {nil, []Report{linux}, AnswerAccepted, "", "Linux", SuggestionsEmpty},
 		"with a name":      {nil, []Report{linux, ubuntu}, AnswerAccepted, testUbuntu, "Linux", SuggestionsEmpty},
-		"against a name":   {nil, []Report{windows, ubuntu}, AnswerSuggested, "", "", SuggestionsConflicting},
-		"against a family": {nil, []Report{windows, linux}, AnswerSuggested, "", "", SuggestionsConflicting},
+		"against a name":   {nil, []Report{windows, ubuntu}, AnswerUnidentified, "", "", SuggestionsConflicting},
+		"against a family": {nil, []Report{windows, linux}, AnswerUnidentified, "", "", SuggestionsConflicting},
 		"beside a pin": {[]OperatorDecision{pin}, []Report{linux}, AnswerAccepted, testUbuntu, "Linux",
 			SuggestionsEmpty},
 		"against a pin": {[]OperatorDecision{pin}, []Report{windows}, AnswerAccepted, testUbuntu, "Linux",
@@ -284,7 +284,7 @@ func TestOSReportWithoutAName(t *testing.T) {
 			assert.Equal(t, nullable(test.product), got.ProductID)
 			assert.Equal(t, nullable(test.family), got.Family)
 			assert.Equal(t, test.suggestions, got.SuggestionState)
-			if test.state == AnswerSuggested {
+			if test.suggestions == SuggestionsConflicting {
 				require.Len(t, got.Suggestions, 2)
 				assert.Equal(t, got.DisplayFamily(), &got.Suggestions[0].Label)
 				assert.Nil(t, got.Suggestions[0].ProductID)
@@ -507,7 +507,8 @@ func TestProductInfoIsBundled(t *testing.T) {
 	require.NoError(t, err)
 	got, ok := catalog.ProductInfo(testIPhone6)
 	assert.True(t, ok)
-	assert.Equal(t, ProductInfo{Kind: productcatalog.Hardware, Name: "iPhone 6", Parent: "apple-iphone"}, got)
+	assert.Equal(t, ProductInfo{Model: true, Kind: productcatalog.Hardware, Name: "iPhone 6",
+		Parent: "apple-iphone"}, got)
 	_, ok = catalog.ProductInfo("no-such-product")
 	assert.False(t, ok)
 }

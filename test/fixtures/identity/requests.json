@@ -28,6 +28,7 @@
           "id": "device",
           "identity": {
             "hardware": {
+              "shown": {"state": "accepted", "source": "operator", "label": "iPhone 6", "target": {"product_id": "apple-iphone-6", "label": "iPhone 6"}, "observed_at": "2026-01-13T12:00:00Z"},
               "state": "accepted",
               "source": "operator",
               "product_id": "apple-iphone-6",
@@ -49,7 +50,7 @@
               ],
               "rejected": []
             },
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": []
           }
         }
@@ -75,6 +76,7 @@
           "id": "device",
           "identity": {
             "hardware": {
+              "shown": {"state": "accepted", "source": "operator", "label": "iPhone 15", "target": {"product_id": "apple-iphone-15", "label": "iPhone 15"}, "observed_at": "2026-01-13T12:00:00Z"},
               "state": "accepted",
               "source": "operator",
               "product_id": "apple-iphone-15",
@@ -88,7 +90,7 @@
               "suggestions": [],
               "rejected": []
             },
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": []
           }
         }
@@ -114,6 +116,7 @@
           "id": "device",
           "identity": {
             "hardware": {
+              "shown": null,
               "state": "unidentified",
               "source": null,
               "product_id": null,
@@ -127,7 +130,7 @@
               "suggestions": [],
               "rejected": [{"product_id": "apple-iphone-15", "label": "iPhone 15", "decision_id": "new"}]
             },
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": []
           }
         }
@@ -153,6 +156,7 @@
           "id": "device",
           "identity": {
             "hardware": {
+              "shown": null,
               "state": "unidentified",
               "source": null,
               "product_id": null,
@@ -166,7 +170,7 @@
               "suggestions": [],
               "rejected": [{"product_id": null, "label": "ExampleBook18,3", "decision_id": "new"}]
             },
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": []
           }
         }
@@ -217,7 +221,8 @@
           "id": "device",
           "identity": {
             "hardware": {
-              "state": "suggested",
+              "shown": {"state": "suggested", "source": "mdns.name", "label": "iPhone 15", "target": {"product_id": "apple-iphone-15", "label": "iPhone 15"}, "observed_at": "2026-01-11T12:00:00Z"},
+              "state": "unidentified",
               "source": null,
               "product_id": null,
               "label": null,
@@ -238,7 +243,7 @@
               ],
               "rejected": []
             },
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": []
           }
         }
@@ -268,8 +273,9 @@
         "body": {
           "id": "device",
           "identity": {
-            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "hardware": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "os": {
+              "shown": {"state": "accepted", "source": "operator", "label": "Debian 12", "target": {"product_id": "debian", "label": "Debian"}, "family": "Linux", "observed_at": "2026-01-12T12:00:00Z"},
               "state": "accepted",
               "source": "operator",
               "product_id": "debian",
@@ -336,8 +342,8 @@
         "body": {
           "id": "device",
           "identity": {
-            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "hardware": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": []
           }
         }
@@ -388,6 +394,7 @@
           "id": "device",
           "identity": {
             "hardware": {
+              "shown": {"state": "accepted", "source": "operator", "label": "iPhone 6", "target": {"product_id": "apple-iphone-6", "label": "iPhone 6"}, "observed_at": "2026-01-13T12:00:00Z"},
               "state": "accepted",
               "source": "operator",
               "product_id": "apple-iphone-6",
@@ -401,7 +408,7 @@
               "suggestions": [],
               "rejected": []
             },
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": []
           }
         }
@@ -562,6 +569,7 @@
           "id": "device",
           "identity": {
             "hardware": {
+              "shown": {"state": "accepted", "source": "operator", "label": "iPhone 6", "target": {"product_id": "apple-iphone-6", "label": "iPhone 6"}, "observed_at": "2026-01-13T12:00:00Z"},
               "state": "accepted",
               "source": "operator",
               "product_id": "apple-iphone-6",
@@ -575,7 +583,7 @@
               "suggestions": [],
               "rejected": []
             },
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": []
           }
         }
@@ -626,6 +634,7 @@
           "id": "device",
           "identity": {
             "hardware": {
+              "shown": null,
               "state": "unknown",
               "source": "operator",
               "product_id": null,
@@ -639,7 +648,7 @@
               "suggestions": [],
               "rejected": []
             },
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": []
           }
         }
@@ -663,6 +672,7 @@
           "id": "device",
           "identity": {
             "hardware": {
+              "shown": {"state": "accepted", "source": "operator", "label": "Lab Speaker Mk2", "target": {"product_id": null, "label": "Lab Speaker Mk2"}, "observed_at": "2026-01-13T12:00:00Z"},
               "state": "accepted",
               "source": "operator",
               "product_id": null,
@@ -676,7 +686,7 @@
               "suggestions": [],
               "rejected": []
             },
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": []
           }
         }
@@ -700,8 +710,9 @@
         "body": {
           "id": "device",
           "identity": {
-            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "hardware": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "os": {
+              "shown": {"state": "accepted", "source": "nmap", "label": "Debian 12", "target": {"product_id": "debian", "label": "Debian"}, "family": "Linux", "observed_at": "2026-01-11T12:00:00Z"},
               "state": "accepted",
               "source": "observed",
               "product_id": "debian",
@@ -742,8 +753,9 @@
         "body": {
           "id": "device",
           "identity": {
-            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "hardware": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "os": {
+              "shown": {"state": "accepted", "source": "operator", "label": "Debian 12", "target": {"product_id": "debian", "label": "Debian"}, "family": "Linux", "observed_at": "2026-01-13T12:00:00Z"},
               "state": "accepted",
               "source": "operator",
               "product_id": "debian",
@@ -902,8 +914,9 @@
         "body": {
           "id": "device",
           "identity": {
-            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "hardware": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "os": {
+              "shown": {"state": "accepted", "source": "operator", "label": "Ubuntu", "target": {"product_id": "ubuntu", "label": "Ubuntu"}, "family": "Linux", "observed_at": "2026-01-13T12:00:00Z"},
               "state": "accepted",
               "source": "operator",
               "product_id": "ubuntu",
@@ -992,8 +1005,9 @@
         "body": {
           "id": "device",
           "identity": {
-            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "hardware": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "os": {
+              "shown": {"state": "accepted", "source": "operator", "label": "Debian", "target": {"product_id": "debian", "label": "Debian"}, "family": "Linux", "observed_at": "2026-01-13T12:00:00Z"},
               "state": "accepted",
               "source": "operator",
               "product_id": "debian",
@@ -1032,8 +1046,9 @@
         "body": {
           "id": "device",
           "identity": {
-            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "hardware": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "os": {
+              "shown": {"state": "accepted", "source": "operator", "label": "Ubuntu 24.04", "target": {"product_id": "ubuntu", "label": "Ubuntu"}, "family": "Linux", "observed_at": "2026-01-13T12:00:00Z"},
               "state": "accepted",
               "source": "operator",
               "product_id": "ubuntu",
@@ -1100,8 +1115,9 @@
         "body": {
           "id": "device",
           "identity": {
-            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "hardware": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "os": {
+              "shown": {"state": "accepted", "source": "operator", "label": "Debian 13", "target": {"product_id": "debian", "label": "Debian"}, "family": "Linux", "observed_at": "2026-01-13T12:00:00Z"},
               "state": "accepted",
               "source": "operator",
               "product_id": "debian",
@@ -1147,8 +1163,8 @@
         "body": {
           "id": "device",
           "identity": {
-            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "hardware": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": []
           }
         }
@@ -1178,10 +1194,11 @@
         "body": {
           "id": "device",
           "identity": {
-            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "hardware": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": [
               {
+                "shown": {"state": "accepted", "source": "operator", "label": "Plex Media Server", "target": {"product_id": "plex", "label": "Plex Media Server"}, "observed_at": "2026-01-13T12:00:00Z"},
                 "state": "accepted",
                 "source": "operator",
                 "product_id": "plex",
@@ -1230,10 +1247,11 @@
         "body": {
           "id": "device",
           "identity": {
-            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "hardware": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": [
               {
+                "shown": {"state": "accepted", "source": "operator", "label": "Plex Media Server", "target": {"product_id": "plex", "label": "Plex Media Server"}, "observed_at": "2026-01-13T12:00:00Z"},
                 "state": "accepted",
                 "source": "operator",
                 "product_id": "plex",
@@ -1282,10 +1300,11 @@
         "body": {
           "id": "device",
           "identity": {
-            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "hardware": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": [
               {
+                "shown": {"state": "accepted", "source": "operator", "label": "Plex Media Server", "target": {"product_id": "plex", "label": "Plex Media Server"}, "observed_at": "2026-01-13T12:00:00Z"},
                 "state": "accepted",
                 "source": "operator",
                 "product_id": "plex",
@@ -1333,10 +1352,11 @@
         "body": {
           "id": "device",
           "identity": {
-            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "hardware": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": [
               {
+                "shown": {"state": "accepted", "source": "operator", "label": "NGINX", "target": {"product_id": "nginx", "label": "NGINX"}, "observed_at": "2026-01-13T12:00:00Z"},
                 "state": "accepted",
                 "source": "operator",
                 "product_id": "nginx",
@@ -1355,6 +1375,7 @@
                 "rejected": []
               },
               {
+                "shown": {"state": "accepted", "source": "operator", "label": "Plex Media Server", "target": {"product_id": "plex", "label": "Plex Media Server"}, "observed_at": "2026-01-12T12:00:00Z"},
                 "state": "accepted",
                 "source": "operator",
                 "product_id": "plex",
@@ -1432,10 +1453,11 @@
         "body": {
           "id": "device",
           "identity": {
-            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "hardware": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": [
               {
+                "shown": {"state": "accepted", "source": "operator", "label": "Plex Media Server", "target": {"product_id": "plex", "label": "Plex Media Server"}, "observed_at": "2026-01-12T12:00:00Z"},
                 "state": "accepted",
                 "source": "operator",
                 "product_id": "plex",
@@ -1454,6 +1476,7 @@
                 "rejected": []
               },
               {
+                "shown": null,
                 "state": "unidentified",
                 "source": null,
                 "product_id": null,
@@ -1501,8 +1524,8 @@
         "body": {
           "id": "device",
           "identity": {
-            "hardware": {"state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "hardware": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": []
           }
         }
@@ -2507,6 +2530,7 @@
           "id": "device",
           "identity": {
             "hardware": {
+              "shown": {"state": "accepted", "source": "operator", "label": "iPhone 6", "target": {"product_id": "apple-iphone-6", "label": "iPhone 6"}, "observed_at": "2026-01-13T12:00:00Z"},
               "state": "accepted",
               "source": "operator",
               "product_id": "apple-iphone-6",
@@ -2520,7 +2544,7 @@
               "suggestions": [],
               "rejected": []
             },
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": []
           }
         }
@@ -2544,6 +2568,7 @@
           "id": "device",
           "identity": {
             "hardware": {
+              "shown": {"state": "accepted", "source": "operator", "label": "iPhone 6", "target": {"product_id": "apple-iphone-6", "label": "iPhone 6"}, "observed_at": "2026-01-13T12:00:00Z"},
               "state": "accepted",
               "source": "operator",
               "product_id": "apple-iphone-6",
@@ -2557,7 +2582,7 @@
               "suggestions": [],
               "rejected": []
             },
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": []
           }
         }
@@ -2581,7 +2606,8 @@
           "id": "device",
           "identity": {
             "hardware": {
-              "state": "suggested",
+              "shown": {"state": "suggested", "source": "mdns.name", "label": "iPhone 15", "target": {"product_id": "apple-iphone-15", "label": "iPhone 15"}, "observed_at": "2026-01-11T12:00:00Z"},
+              "state": "unidentified",
               "source": null,
               "product_id": null,
               "label": null,
@@ -2602,7 +2628,7 @@
               ],
               "rejected": []
             },
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": []
           }
         }
@@ -2689,6 +2715,7 @@
           "id": "device",
           "identity": {
             "hardware": {
+              "shown": {"state": "accepted", "source": "operator", "label": "iPhone 6", "target": {"product_id": "apple-iphone-6", "label": "iPhone 6"}, "observed_at": "2026-01-13T12:00:00Z"},
               "state": "accepted",
               "source": "operator",
               "product_id": "apple-iphone-6",
@@ -2702,7 +2729,7 @@
               "suggestions": [],
               "rejected": []
             },
-            "os": {"state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
+            "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
             "software": []
           }
         }

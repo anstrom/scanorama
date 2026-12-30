@@ -21,13 +21,9 @@ type answered struct {
 }
 
 func (a *answered) os() OSAnswer {
-	out := OSAnswer{
+	return OSAnswer{
 		Answer: a.Answer, Family: nullable(a.release.Family), Version: nullable(a.release.Version), Stated: a.stated,
 	}
-	if a.State == AnswerSuggested {
-		out.suggestedFamily, out.Family = out.Family, nil
-	}
-	return out
 }
 
 func (a *answered) software() SoftwareAnswer {
@@ -305,10 +301,6 @@ func (v *view) addObserved(a *answered, k *knowledge, rejected []Target) {
 }
 
 func (v *view) suggest(a *answered, r *Report, strength Strength, chosen []Target) {
-	if a.State == AnswerUnidentified {
-		a.State = AnswerSuggested
-		a.release.Family = r.Release.Family
-	}
 	if strength == StrengthCompany {
 		strength = StrengthHint
 	}
@@ -316,7 +308,7 @@ func (v *view) suggest(a *answered, r *Report, strength Strength, chosen []Targe
 	evidence.State = EvidenceFresh
 	a.Suggestions = append(a.Suggestions, Suggestion{
 		ProductID: nullable(r.Target.ProductID), Label: cmp.Or(v.Products.Label(r.Kind, r.Target), r.Release.Family),
-		Source: strength, Evidence: evidence,
+		Source: strength, Evidence: evidence, Family: nullable(r.Release.Family),
 		Refines: a.State == AnswerAccepted && v.inFamily(r.Kind, r.Target, chosen[0]),
 	})
 }

@@ -16,12 +16,16 @@ func TestShownHardwarePrecedence(t *testing.T) {
 	check := func(products ...string) Answer {
 		t.Helper()
 		result := r.Resolve(in, resolvedAt)
-		assert.ElementsMatch(t, products, result.Identity.DisplayProducts(r.Products))
+		assert.ElementsMatch(t, products, result.Products)
 		return result.Identity.Hardware
 	}
 	a := check(testIPhone6)
 	require.Len(t, a.Suggestions, 1)
 	assert.Equal(t, "iPhone 6", a.Suggestions[0].Label)
+	require.NotNil(t, a.Shown)
+	assert.Equal(t, "suggested", a.Shown.State)
+	assert.Equal(t, "name", a.Shown.Source)
+	assert.Equal(t, a.Suggestions[0].ProductID, a.Shown.Target.ProductID)
 	assert.Empty(t, *assessed)
 
 	model := hardwareReport("", "model", StrengthReported)
@@ -43,7 +47,9 @@ func TestShownHardwarePrecedence(t *testing.T) {
 	in.Decisions[1] = free
 	assert.Equal(t, AnswerDisputed, check("wiim-pro").State)
 	in.Decisions = []OperatorDecision{free}
-	assert.Equal(t, AnswerUnknown, check().State)
+	a = check()
+	assert.Equal(t, AnswerUnknown, a.State)
+	assert.Nil(t, a.Shown)
 }
 
 func TestModelAnswered(t *testing.T) {
@@ -55,7 +61,7 @@ func TestModelAnswered(t *testing.T) {
 	}{
 		{Answer{}, false},
 		{Answer{State: AnswerDisputed, DecisionIDs: []string{"choice"}}, true},
-		{Answer{State: AnswerSuggested}, false},
+		{Answer{State: AnswerUnidentified}, false},
 		{Answer{State: AnswerAccepted, ProductID: new("hp-printers")}, false},
 		{Answer{State: AnswerAccepted, ProductID: new("ubiquiti-udr7")}, true},
 		{Answer{State: AnswerReported}, true},
@@ -64,4 +70,46 @@ func TestModelAnswered(t *testing.T) {
 	} {
 		assert.Equal(t, tc.want, ProductLookup(catalog.ProductInfo).modelAnswered(&tc.answer), "%+v", tc.answer)
 	}
+}
+
+func TestShownOSIsNotAnEstablishedRelease(t *testing.T) {
+	r, assessed := testResolver(t)
+	linux := osReport(testUbuntu, "Linux", "a", time.Minute)
+	linux.Release.Version = "24.04"
+	in := testInput(linux)
+	got := r.Resolve(in, resolvedAt)
+	shown := got.Identity.OS.Shown
+	require.NotNil(t, shown)
+	assert.Equal(t, "Ubuntu 24.04", shown.Label)
+	assert.Equal(t, new("Ubuntu"), shown.Target.Label)
+	assert.True(t, got.Established.OS.Known)
+	*assessed = nil
+	in.Reports = append(in.Reports, osReport("", "Windows", "b", time.Hour))
+	got = r.Resolve(in, resolvedAt)
+	os := got.Identity.OS
+	assert.Equal(t, AnswerUnidentified, os.State)
+	assert.Equal(t, SuggestionsConflicting, os.SuggestionState)
+	require.Len(t, os.Suggestions, 2)
+	assert.Equal(t, new("Linux"), os.Suggestions[0].Family)
+	assert.Equal(t, new("Windows"), os.Suggestions[1].Family)
+	assert.Equal(t, os.Shown.Family, os.InventoryGroup())
+	assert.Equal(t, []string{testUbuntu}, got.Products)
+	assert.Nil(t, os.Family)
+	assert.False(t, got.Established.OS.Known)
+	assert.Nil(t, got.Established.OS.Family)
+	assert.Empty(t, *assessed)
+}
+
+func TestMakerIsOnlyShownWithoutABetterAnswer(t *testing.T) {
+	r, _ := testResolver(t)
+	in := testInput()
+	in.HardwareDescription = "Printer"
+	assert.Nil(t, r.Resolve(in, resolvedAt).Identity.Hardware.Shown)
+	in.HardwareMaker = "Example"
+	got := r.Resolve(in, resolvedAt)
+	require.NotNil(t, got.Identity.Hardware.Shown)
+	assert.Equal(t, "Example", got.Identity.Hardware.Shown.Label)
+	assert.Nil(t, got.Identity.Hardware.Shown.Target)
+	assert.Empty(t, got.Products)
+	assert.False(t, got.Established.ModelAnswered)
 }

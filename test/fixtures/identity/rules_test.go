@@ -610,6 +610,20 @@ func (l *log) identity(h *hostState, at time.Time) Identity {
 			a.Answer, optional(a.Version), optional(a.Edition), optional(a.Build), a.stated,
 		})
 	}
+	want.Hardware.show(nil, nil)
+	want.OS.show(want.OS.Family, want.OS.Version)
+	for i := range want.Software {
+		want.Software[i].show(nil, nil)
+	}
+	slices.SortStableFunc(want.Software, func(a, b SoftwareAnswer) int {
+		if a.State == b.State {
+			return 0
+		}
+		if a.State == accepted {
+			return -1
+		}
+		return 1
+	})
 	return want
 }
 
@@ -857,11 +871,9 @@ func (l *log) observed(a *result, at time.Time, reports []*report, chosen, rejec
 			chosen = append(chosen, newest.target)
 			continue
 		}
-		if a.State == unidentified {
-			a.State = suggested
-		}
 		a.SuggestionState = available
-		a.Suggestions = append(a.Suggestions, Suggestion{optional(newest.id), newest.label, strength, evidence,
+		a.Suggestions = append(a.Suggestions, Suggestion{optional(newest.Family), optional(newest.id),
+			newest.label, strength, evidence,
 			a.State == accepted && l.above(chosen[0], newest.target)})
 		return
 	}
@@ -876,15 +888,14 @@ func (l *log) conflictingReports(a *result, at time.Time, pair []*report, streng
 	})
 	first := pair[0]
 	if parent := l.set.Products[first.id].Parent; parent != nil && l.above(target{id: *parent}, pair[1].target) {
-		a.Suggestions = append(a.Suggestions, Suggestion{parent, l.set.Products[*parent].Name,
+		a.Suggestions = append(a.Suggestions, Suggestion{optional(first.Family), parent, l.set.Products[*parent].Name,
 			strength, first.evidence(at), false})
 	}
 	for _, r := range pair {
 		if r.level == "reported" && strings.ContainsAny(r.label, "<>") {
 			continue
 		}
-		a.State = suggested
-		a.Suggestions = append(a.Suggestions, Suggestion{optional(r.id), cmp.Or(r.label, r.family),
+		a.Suggestions = append(a.Suggestions, Suggestion{optional(r.Family), optional(r.id), cmp.Or(r.label, r.family),
 			strength, r.evidence(at), false})
 	}
 }
@@ -917,4 +928,41 @@ func sameTarget(a, b *Decision) bool {
 		return strings.EqualFold(strings.TrimSpace(*a.Label), strings.TrimSpace(*b.Label))
 	}
 	return false
+}
+
+// Keep the wire examples independently checkable without importing the resolver.
+func (a *Answer) show(family, version *string) {
+	state, id, label, source, e := a.State, a.ProductID, a.Label, a.Source, a.Evidence
+	switch state {
+	case disputed:
+		for _, c := range a.Choices {
+			if c.Label != nil || c.Family != nil {
+				id, label, family, source = c.ProductID, c.Label, c.Family, optional(operator)
+			}
+		}
+	case unidentified:
+		if len(a.Suggestions) > 0 {
+			s := a.Suggestions[0]
+			state, id, label, family, e = suggested, s.ProductID, &s.Label, s.Family, &s.Evidence
+		}
+	}
+	if label == nil && family == nil {
+		return
+	}
+	shown := &Shown{State: state, Target: &ShownTarget{id, label}, Family: family, Source: operator}
+	if label != nil {
+		shown.Label = *label
+	} else {
+		shown.Label = *family
+	}
+	if version != nil {
+		shown.Label += " " + *version
+	}
+	if e != nil {
+		shown.ObservedAt = &e.ObservedAt
+		if source == nil || *source != operator {
+			shown.Source = e.Source
+		}
+	}
+	a.Shown = shown
 }

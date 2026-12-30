@@ -124,7 +124,8 @@ func (p localRulePage) outcome(
 		return LocalRuleOutcome{}, err
 	}
 	out := LocalRuleOutcome{Identity: answer, Matches: result.Matches, RuleOptions: ruleOptions(rules.catalog, result)}
-	for _, suggestion := range answer.Hardware.Suggestions {
+	for i := range answer.Hardware.Suggestions {
+		suggestion := &answer.Hardware.Suggestions[i]
 		if suggestion.ProductID == nil {
 			continue
 		}
@@ -146,6 +147,11 @@ func (o LocalRuleOutcome) forImpact() LocalRuleOutcome {
 		o.Matches[i].Evidence = nil
 	}
 	ignoreTimes := func(a *identity.Answer) {
+		if a.Shown != nil {
+			shown := *a.Shown
+			shown.ObservedAt = nil
+			a.Shown = &shown
+		}
 		if a.Evidence != nil {
 			e := *a.Evidence
 			e.ObservedAt, e.AdapterObservedAt = time.Time{}, nil

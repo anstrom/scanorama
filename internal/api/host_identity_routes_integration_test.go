@@ -89,7 +89,7 @@ func TestHostIdentityLocalRules(t *testing.T) {
 
 	private := a.withServer(t, true, workDir)
 	hardware := hardwareOf(t, private.serve(http.MethodGet, path(suggested, ""), identityTestKey, nil))
-	assert.Equal(t, "suggested", hardware["state"])
+	assert.Equal(t, "unidentified", hardware["state"])
 	suggestion := hardware["suggestions"].([]any)[0].(map[string]any)
 	assert.Equal(t, "local-lab-sensor", suggestion["product_id"])
 	assert.Equal(t, "Lab sensor", suggestion["label"])
@@ -190,7 +190,7 @@ func TestHostIdentityBundledText(t *testing.T) {
 				key = identityTestKey
 			}
 			hardware := hardwareOf(t, server.serve(http.MethodGet, "/hosts/"+host.String(), key, nil))
-			require.Equal(t, "suggested", hardware["state"])
+			require.Equal(t, "unidentified", hardware["state"])
 			suggestions := hardware["suggestions"].([]any)
 			require.Len(t, suggestions, 1)
 			suggestion := suggestions[0].(map[string]any)
@@ -256,7 +256,7 @@ func TestHostIdentityUsesConfirmedRule(t *testing.T) {
 	assert.Equal(t, "unidentified", hardwareOf(t, a.serve(http.MethodGet, path, identityTestKey, nil))["state"])
 	send(http.MethodPost, "/local-rules/confirm", map[string]any{"handle": preview["handle"]})
 	hardware := hardwareOf(t, a.serve(http.MethodGet, path, identityTestKey, nil))
-	assert.Equal(t, "suggested", hardware["state"])
+	assert.Equal(t, "unidentified", hardware["state"])
 	assert.Equal(t, "local-lab-sensor", hardware["suggestions"].([]any)[0].(map[string]any)["product_id"])
 }
 
@@ -276,7 +276,7 @@ func TestHostIdentityWithoutLocalRules(t *testing.T) {
 			for _, url := range []string{"/hosts", path} {
 				w := broken.serve(http.MethodGet, url, identityTestKey, nil)
 				assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
-				assert.Contains(t, w.Body.String(), `"identity":{"hardware":{"state":"unidentified"`)
+				assert.Contains(t, w.Body.String(), `"identity":{"hardware":{"shown":null,"state":"unidentified"`)
 			}
 			w := broken.serve(http.MethodPut, path, identityTestKey, map[string]string{"hostname": "sensor"})
 			assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -329,7 +329,7 @@ func TestHostIdentityOfChangedHosts(t *testing.T) {
 	}
 	w := a.serve(http.MethodPost, "/hosts", identityTestKey, map[string]string{"ip_address": "192.0.2.20"})
 	assert.Equal(t, http.StatusCreated, w.Code, w.Body.String())
-	assert.Contains(t, w.Body.String(), `"identity":{"hardware":{"state":"unidentified"`)
+	assert.Contains(t, w.Body.String(), `"identity":{"hardware":{"shown":null,"state":"unidentified"`)
 }
 
 func TestHostIdentityPermissions(t *testing.T) {

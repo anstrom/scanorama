@@ -33,7 +33,7 @@ func TestBundledServiceAndTitleAgree(t *testing.T) {
 	s.saved(db.NewBannerRepository(s.db).UpsertPortBanner(ctx, ip, s.banner(id, at, "", "Home Assistant")))
 	software := read().Software
 	require.Len(t, software, 1)
-	require.Equal(t, identity.AnswerSuggested, software[0].State)
+	require.Equal(t, identity.AnswerUnidentified, software[0].State)
 	require.Equal(t, "home-assistant", *software[0].Suggestions[0].ProductID)
 
 	later := at.Add(time.Second)
@@ -101,7 +101,7 @@ rules: [{signal: http_title, operator: exact, pattern: Lab player}]`}
 			got := after.Identity.Hardware
 			switch scenario {
 			case "wins":
-				assert.Equal(t, identity.AnswerSuggested, got.State)
+				assert.Equal(t, identity.AnswerUnidentified, got.State)
 				assert.Equal(t, "apple-iphone-15", *got.Suggestions[0].ProductID)
 			case "conflict":
 				assert.Len(t, after.Matches, 2)
@@ -226,7 +226,7 @@ rules: [{signal: http_title, operator: exact, pattern: Lab player}]`})
 	}
 
 	got := hardware()
-	assert.Equal(t, identity.AnswerSuggested, got.State)
+	assert.Equal(t, identity.AnswerUnidentified, got.State)
 	assert.Equal(t, identity.SupportNotAssessed, got.Support)
 	require.Len(t, got.Suggestions, 1)
 	assert.Equal(t, "apple-iphone-15", *got.Suggestions[0].ProductID)
