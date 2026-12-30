@@ -16,6 +16,40 @@ import (
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
+func TestCatalogOSInventory(t *testing.T) {
+	p := newPrecedence(t)
+	const ip = "192.0.2.77"
+	id, other := p.host(ip), p.host("192.0.2.78")
+	p.exec("UPDATE hosts SET device_type='phone', device_type_source='manual'")
+	snapshot, err := p.hosts.MDNSSnapshot(p.ctx)
+	require.NoError(t, err)
+	requireHeld(t)(p.hosts.SaveMDNSServices(p.ctx, ip, snapshot, time.Now(),
+		[]MDNSService{{Type: "_airplay._tcp", Port: 7000, Model: "AppleTV6,2"}}))
+	check := func(expected int) {
+		t.Helper()
+		coverage, err := p.hosts.HostCoverage(p.ctx, nil)
+		require.NoError(t, err)
+		assert.Equal(t, expected, coverage.MissingOS)
+		filter := &HostFilters{Expr: &FilterExpr{Field: "missing", Cmp: "is", Value: MissingOS}}
+		ids, err := p.hosts.ListHostIDs(p.ctx, filter, 0)
+		require.NoError(t, err)
+		assert.Len(t, ids, expected)
+		assert.Contains(t, ids, other)
+	}
+	check(1)
+	page, total, err := p.hosts.ListHosts(p.ctx, &HostFilters{OSFamily: "tvOS", SortBy: "os_family"}, 0, 10)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, total)
+	require.Len(t, page, 1)
+	assert.Equal(t, id, page[0].ID)
+	assert.Equal(t, new("tvOS"), page[0].OSName)
+	assert.Equal(t, []string{"apple-tvos accepted"}, p.current(id))
+
+	p.exec("UPDATE address_periods SET period = period + 1000 WHERE ip_address=$1::inet", ip)
+	check(2)
+	assert.Empty(t, p.current(id))
+}
+
 func TestStoredOSGuesses(t *testing.T) {
 	p := newPrecedence(t)
 	ap := p.host("192.0.2.21")

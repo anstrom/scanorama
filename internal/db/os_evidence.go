@@ -219,7 +219,7 @@ func (r *HostRepository) showDetectedOS(ctx context.Context, tx *sqlx.Tx, ids []
 	for id := range systems {
 		system := systems[id]
 		row := restoredOS{ID: id}
-		if a := system.answer; a.State == identity.AnswerAccepted {
+		if a := system.answer; a.State == identity.AnswerAccepted && *a.Source != identity.SourceCatalog {
 			row.Scan, row.Family, row.Name, row.Version = system.scan, a.Family, a.Label, a.Version
 			row.At = &a.Evidence.ObservedAt
 		}

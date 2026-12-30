@@ -4712,6 +4712,7 @@ definitions:
         enum:
         - operator
         - observed
+        - catalog
         type: string
         x-nullable: true
       state:
@@ -4937,6 +4938,7 @@ definitions:
         enum:
         - operator
         - observed
+        - catalog
         type: string
         x-nullable: true
       state:
@@ -5180,6 +5182,7 @@ definitions:
         enum:
         - operator
         - observed
+        - catalog
         type: string
         x-nullable: true
       state:

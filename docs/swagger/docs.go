@@ -18901,7 +18901,8 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "operator",
-                        "observed"
+                        "observed",
+                        "catalog"
                     ],
                     "x-nullable": true
                 },
@@ -19223,7 +19224,8 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "operator",
-                        "observed"
+                        "observed",
+                        "catalog"
                     ],
                     "x-nullable": true
                 },
@@ -19572,7 +19574,8 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "operator",
-                        "observed"
+                        "observed",
+                        "catalog"
                     ],
                     "x-nullable": true
                 },

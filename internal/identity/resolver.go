@@ -365,6 +365,7 @@ func (v *view) finalize(direct *answered, role *devicetype.Signals) {
 	default:
 		v.os = direct
 	}
+	v.catalogOS()
 	if role != nil {
 		signals := *role
 		signals.Form = &v.form

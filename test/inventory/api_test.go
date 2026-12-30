@@ -348,6 +348,15 @@ func value[T ~string](p *T) T {
 func checkOS(t *testing.T, h *Host, a *identity.OSAnswer) {
 	t.Helper()
 	require.Equal(t, identity.Scope{Type: identity.ScopeHost}, a.Scope)
+	if h.Review.Answer == "confirmed" && h.Review.Model == "Dione" {
+		require.Equal(t, identity.AnswerAccepted, a.State)
+		require.Equal(t, identity.SourceCatalog, value(a.Source))
+		require.Equal(t, "devialet-os", value(a.ProductID))
+		require.Equal(t, "Devialet OS", value(a.Label))
+		require.Nil(t, a.Family)
+		require.Nil(t, a.Version)
+		return
+	}
 	name, family := h.OSName, h.OSFamily
 	if osApplicability(h) == "embedded" {
 		name, family = "", ""

@@ -18894,7 +18894,8 @@
                     "type": "string",
                     "enum": [
                         "operator",
-                        "observed"
+                        "observed",
+                        "catalog"
                     ],
                     "x-nullable": true
                 },
@@ -19216,7 +19217,8 @@
                     "type": "string",
                     "enum": [
                         "operator",
-                        "observed"
+                        "observed",
+                        "catalog"
                     ],
                     "x-nullable": true
                 },
@@ -19565,7 +19567,8 @@
                     "type": "string",
                     "enum": [
                         "operator",
-                        "observed"
+                        "observed",
+                        "catalog"
                     ],
                     "x-nullable": true
                 },

@@ -36,6 +36,7 @@ type AnswerSource string
 const (
 	SourceOperator AnswerSource = "operator"
 	SourceObserved AnswerSource = "observed"
+	SourceCatalog  AnswerSource = "catalog"
 )
 
 // SupportState is the outcome of the lifecycle assessment.
@@ -64,8 +65,8 @@ const (
 // maker and type of unidentified hardware when known. A suggestion always stays in Suggestions.
 type Answer struct {
 	Shown           *Shown          `json:"shown" validate:"required" extensions:"x-nullable"`
-	State           AnswerState     `json:"state" validate:"required" enums:"accepted,reported,disputed,unknown,unidentified"` //nolint:lll // Swagger enum
-	Source          *AnswerSource   `json:"source" validate:"required" extensions:"x-nullable" enums:"operator,observed"`      //nolint:lll // Swagger enum
+	State           AnswerState     `json:"state" validate:"required" enums:"accepted,reported,disputed,unknown,unidentified"`    //nolint:lll // Swagger enum
+	Source          *AnswerSource   `json:"source" validate:"required" extensions:"x-nullable" enums:"operator,observed,catalog"` //nolint:lll // Swagger enum
 	ProductID       *string         `json:"product_id" validate:"required" extensions:"x-nullable"`
 	Label           *string         `json:"label" validate:"required" extensions:"x-nullable"`
 	Description     *string         `json:"description,omitempty"`

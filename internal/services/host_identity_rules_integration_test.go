@@ -271,7 +271,9 @@ func TestPublicOSIgnoresPrivateHardwareChoice(t *testing.T) {
 		require.NoError(t, err)
 		want := page[id].OS.Family
 		if service == public {
-			assert.Nil(t, want)
+			assert.Equal(t, new("iOS"), want)
+			assert.Equal(t, new(identity.SourceCatalog), page[id].OS.Source)
+			assert.Equal(t, new("apple-ios"), page[id].OS.ProductID)
 		} else {
 			assert.Equal(t, new("Android"), want)
 		}

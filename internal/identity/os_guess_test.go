@@ -483,7 +483,13 @@ func TestApplicabilityGuardsOnlyGuesses(t *testing.T) {
 		in.Host.DeviceType = devicetype.Server
 		got := r.Resolve(in, resolvedAt).Identity
 		require.Equal(t, AnswerAccepted, got.Hardware.State, product)
-		assert.Equal(t, AnswerUnidentified, got.OS.State, product)
+		if product == "synology-diskstation" {
+			assert.Equal(t, new("synology-dsm"), got.OS.ProductID)
+			assert.Equal(t, new(SourceCatalog), got.OS.Source)
+		} else {
+			assert.Equal(t, AnswerUnidentified, got.OS.State, product)
+		}
+		assert.False(t, got.OS.FingerprintAccepted)
 		assert.Empty(t, got.OS.Suggestions)
 		require.NotNil(t, got.OS.NmapGuess)
 		in.Host.Virtual = true
