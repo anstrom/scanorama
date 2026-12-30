@@ -39,6 +39,10 @@ func (s *Server) startMaintenance(ctx context.Context) {
 	s.maintenanceCancel = cancel
 	s.mu.Unlock()
 
+	if s.scanQueue != nil && s.netfilter != nil {
+		s.maintenanceWG.Go(func() { s.watchConntrack(mctx) })
+	}
+
 	if s.reclassifier != nil || s.config != nil {
 		s.maintenanceWG.Add(1)
 		go func() {

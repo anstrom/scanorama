@@ -3514,7 +3514,7 @@ const docTemplate = `{
         },
         "/health": {
             "get": {
-                "description": "Returns service health status including database connectivity",
+                "description": "Checks database connectivity. A connection tracking warning in checks.conntrack is advisory.",
                 "produces": [
                     "application/json"
                 ],

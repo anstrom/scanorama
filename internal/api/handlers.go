@@ -64,7 +64,7 @@ func (s *Server) livenessHandler(w http.ResponseWriter, r *http.Request) {
 // healthHandler godoc
 //
 //	@Summary	Health check
-//	@Description	Returns service health status including database connectivity
+//	@Description	Checks database connectivity. A connection tracking warning in checks.conntrack is advisory.
 //	@Tags	System
 //	@Produce	json
 //	@Success	200 {object} HealthResponse
@@ -89,6 +89,9 @@ func (s *Server) healthHandler(w http.ResponseWriter, r *http.Request) {
 		Status:    status,
 		Timestamp: time.Now().UTC(),
 		Checks:    map[string]string{"database": database},
+	}
+	if warning := s.conntrackWarning(); warning != "" {
+		response.Checks["conntrack"] = warning
 	}
 
 	statusCode := http.StatusOK
@@ -263,9 +266,7 @@ type LivenessResponse struct {
 	Uptime    string    `json:"uptime" example:"2h30m45s"`
 }
 
-// HealthResponse is the body of GET /health, with one entry in Checks per
-// dependency: "ok", "not configured" or "failed". The server log has the reason
-// for a failure.
+// HealthResponse reports database readiness and any connection tracking warning.
 type HealthResponse struct {
 	Status    string            `json:"status" example:"healthy" enums:"healthy,unhealthy"`
 	Timestamp time.Time         `json:"timestamp"`

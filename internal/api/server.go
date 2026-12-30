@@ -6,9 +6,11 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -80,6 +82,8 @@ type Server struct {
 
 	// scanQueue manages the bounded worker pool for scan execution.
 	scanQueue *scanning.ScanQueue
+	// netfilter exposes optional Linux connection tracking counters.
+	netfilter fs.FS
 	// scanRunner shares one plugin budget across interactive, smart and scheduled jobs.
 	scanRunner scanning.ScanJobExecutor
 	// scanDispatcher feeds scans waiting in the database into scanQueue as
@@ -232,6 +236,7 @@ func New(cfg *config.Config, database *db.DB, opts ...Option) (*Server, error) {
 		startTime:       time.Now(),
 		ringBuffer:      rb,
 		scanQueue:       scanQueue,
+		netfilter:       os.DirFS("/proc/sys/net/netfilter"),
 		authenticator:   auth.NewAuthenticator(apiConfig.AuthEnabled, apiConfig.APIKeys, database),
 		deps:            newWiring(database, logger),
 		detectNmap:      nmapexec.Detect,
