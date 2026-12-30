@@ -964,7 +964,7 @@ mdns_model:
   - pattern: '^Mac[0-9]+,[0-9]+$'
     hardware: physical
     add: {laptop: 20, workstation: 25}
-  - pattern: '^(?:AppleTV|AudioAccessory)[0-9]+,[0-9]+$'
+  - pattern: '^(?:(?:AppleTV|AudioAccessory)[0-9]+,[0-9]+|AudioAccessorySingle5,1)$'
     hardware: physical
     add: {tv_media: 90}
   - pattern: '^iPhone[0-9]+,[0-9]+$'

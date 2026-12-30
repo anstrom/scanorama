@@ -144,6 +144,8 @@ type Report struct {
 	IssuerBrand string
 	// ReportedFamily is the catalog family matched by this same structured reply.
 	ReportedFamily string
+	// Apple is version evidence from the same advertisement as this model.
+	Apple *AppleAdvertisement
 	// PackageSource is where the software was packaged, "" for its own vendor.
 	PackageSource string
 	Source        string
@@ -158,7 +160,7 @@ type Report struct {
 
 // PortState is when a port was last found open and closed. The zero time means
 // never. Reports from a port count as finding it open without being listed here,
-// except those about a virtual host, which is no listener.
+// except advertisements and reports about a virtual host.
 type PortState struct {
 	Endpoint
 	Period             int64 // of the address
@@ -353,6 +355,7 @@ func (v *view) resolveHardware(in *ResolverInput) {
 // answers are never assessed, including a direct reply replaced by a scan.
 func (v *view) finalize(direct *answered, role *devicetype.Signals) {
 	k := v.known(osSubject)
+	apple := v.addAppleSystems(k)
 	switch {
 	case v.applicability == OSEmbedded:
 		k.reports = slices.DeleteFunc(k.reports, func(r *Report) bool {
@@ -361,6 +364,8 @@ func (v *view) finalize(direct *answered, role *devicetype.Signals) {
 		v.os = v.answer(osSubject)
 	case v.fingerprint != nil:
 		v.filterOSGuesses()
+		v.os = v.answer(osSubject)
+	case apple:
 		v.os = v.answer(osSubject)
 	default:
 		v.os = direct
@@ -413,6 +418,12 @@ func (v *view) closedSince(e Endpoint, at time.Time) bool {
 	return e.Port != 0 && !closed.IsZero() && !closed.Before(at)
 }
 
+// An advertisement names the listener whose closure invalidates it, but
+// cannot reopen that listener or reactivate a software decision.
+func (r *Report) opensPort() bool {
+	return r.Port != 0 && r.VirtualHost == "" && r.Source != mdnsServiceSource && r.Source != mdnsDeviceSource
+}
+
 // addReports keeps the newest report of each source on each endpoint and advertised
 // service, for software of each product there, unless its port closed since.
 func (v *view) addReports(reports []Report) {
@@ -428,7 +439,7 @@ func (v *view) addReports(reports []Report) {
 		if !report.Strength.known() || !v.current(report.Endpoint, report.Period) || report.ObservedAt.After(v.at) {
 			continue
 		}
-		if report.Port != 0 && report.VirtualHost == "" {
+		if report.opensPort() {
 			v.addPort(PortState{Endpoint: report.Endpoint, OpenedAt: report.ObservedAt})
 		}
 		current = append(current, &report)

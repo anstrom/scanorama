@@ -613,7 +613,7 @@ func (h *resolverHost) addSNMP(e *HostEvidence, rules ResolverRules) {
 	at := &EvidenceEndpoint{Source: "snmp", Address: h.Host.Address, Transport: ProtocolUDP,
 		Port: snmpPort, ObservedAt: e.SNMPObservedAt}
 	target, release := rules.Catalog.SystemDescription(e.SNMPSysDescr)
-	h.addSystem(at, target, release)
+	h.addSystem(at, target, release, "")
 	for _, product := range rules.Catalog.HardwareModels(e.SNMPSysDescr) {
 		if !rules.Devices.AcceptsProductVendor(product, e.Adapter.Vendor) {
 			continue
@@ -622,12 +622,14 @@ func (h *resolverHost) addSNMP(e *HostEvidence, rules ResolverRules) {
 	}
 }
 
-func (h *resolverHost) addSystem(at *EvidenceEndpoint, target identity.Target, release identity.Release) {
+func (h *resolverHost) addSystem(at *EvidenceEndpoint, target identity.Target, release identity.Release,
+	service string) {
 	if target.ProductID == "" || h.Host.Floating {
 		return
 	}
 	h.add(&identity.Report{
 		Kind: productcatalog.OS, Target: target, Release: release, Strength: identity.StrengthObserved,
+		Service:  service,
 		Endpoint: identity.Endpoint{Address: at.Address, Transport: at.Transport, Port: at.Port},
 		Source:   at.Source, ObservedAt: at.ObservedAt,
 	})
@@ -639,10 +641,9 @@ func (h *resolverHost) addReply(o *probe.Observation, vendor string, rules Resol
 		return
 	}
 	target := rules.Devices.ReplyTarget(reply, vendor)
-	system, release := rules.Catalog.ReplyOS(reply)
-	h.addSystem(replyEndpoint(o), system, release)
+	at := replyEndpoint(o, service, reply.Fields["port"])
 	// An unrecognized reply still replaces the previous one from this service.
-	report := hardwareAt(replyEndpoint(o), target, identity.StrengthHint)
+	report := hardwareAt(at, target, identity.StrengthHint)
 	report.Service = service
 	switch {
 	case target.ProductID != "":
@@ -673,9 +674,15 @@ func (h *resolverHost) addReply(o *probe.Observation, vendor string, rules Resol
 	if report.Strength == identity.StrengthReported {
 		report.ReportedFamily = rules.Devices.ReportedFamily(reply, vendor)
 	}
+	if reply.Source == mdnsDeviceSource {
+		report.Apple = rules.Devices.AppleAdvertisement(reply, vendor)
+	} else {
+		system, release := rules.Catalog.ReplyOS(reply)
+		h.addSystem(at, system, release, service)
+	}
 	h.add(report)
 	if id := report.ReportedFamily; id != "" {
-		hint := hardwareAt(replyEndpoint(o), identity.Target{ProductID: id}, identity.StrengthHint)
+		hint := hardwareAt(at, identity.Target{ProductID: id}, identity.StrengthHint)
 		hint.Service = service
 		h.add(hint)
 	}
@@ -758,12 +765,20 @@ func (h *resolverHost) issuer(cert *CurrentCertificate) string {
 }
 
 // replyEndpoint is where a reply came from. Replies of the host itself have no port.
-func replyEndpoint(o *probe.Observation) *EvidenceEndpoint {
+func replyEndpoint(o *probe.Observation, service, devicePort string) *EvidenceEndpoint {
 	at := o.Target.Endpoint
 	e := &EvidenceEndpoint{
 		Source: o.Source, Address: at.Addr().String(), Port: int(at.Port()), ObservedAt: o.ObservedAt,
 	}
 	e.Transport = o.Target.Protocol
+	if service != "" {
+		name, port, _ := strings.Cut(service, ":")
+		_, e.Transport, _ = strings.Cut(name, "._")
+		e.Port, _ = strconv.Atoi(port)
+	} else if o.Source == mdnsDeviceSource && devicePort != "" {
+		e.Port, _ = strconv.Atoi(devicePort)
+		e.Transport = ProtocolTCP
+	}
 	return e
 }
 
@@ -779,7 +794,11 @@ func hardwareReply(o *probe.Observation) (reply structured.Reply, service string
 		service = reply.Fields["type"] + ":" + reply.Fields["port"]
 	}
 	if model := hardwareModel(&reply); model != "" {
-		reply = structured.Reply{Source: mdnsDeviceSource, Fields: map[string]string{"model": model}}
+		fields := map[string]string{"model": model}
+		if reply.Fields["type"] == "_airplay._tcp" && reply.Fields["osvers"] != "" {
+			fields["osvers"] = reply.Fields["osvers"]
+		}
+		reply = structured.Reply{Source: mdnsDeviceSource, Fields: fields}
 	}
 	return reply, service, true
 }

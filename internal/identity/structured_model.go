@@ -10,6 +10,7 @@ import (
 )
 
 const mdnsServiceSource = "mdns.service"
+const mdnsDeviceSource = "mdns.device"
 
 type structuredHint struct {
 	ID      yaml.Node        `yaml:"id"`
