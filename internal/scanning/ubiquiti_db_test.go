@@ -114,8 +114,8 @@ func TestUbiquitiLocalDiscovery(t *testing.T) {
 	assert.Equal(t, role, *h.DeviceType)
 	assert.Contains(t, string(h.DeviceTypeEvidence), source)
 	// An open|filtered port and a plugin reply do not establish an
-	// open service or an OS. Only the recent sighting scores here.
-	assert.Equal(t, 20, h.KnowledgeScore)
+	// open service. Only the recent sighting scores on this embedded host.
+	assert.Equal(t, 25, h.KnowledgeScore)
 	assert.Nil(t, h.MACAddress)
 
 	items, err := repo.HostPlatform(ctx, ids)

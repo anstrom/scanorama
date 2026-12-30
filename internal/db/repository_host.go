@@ -936,18 +936,17 @@ func (r *HostRepository) ListHosts(
 	window, params := r.db.evidenceWindow(time.Now()), &sqlArgs{values: args}
 	var systems osProjection
 	family := filterColOSFamily
-	filterOS := strings.Contains(whereClause, filterColOSFamily)
+	filterOS := needsOS(whereClause)
 	if filterOS || filters.SortBy == filterFieldOSFamily {
-		systems, err = r.db.operatingSystems(ctx, window, nil)
+		systems, err = r.db.inventorySystems(ctx, window, nil)
 		if err != nil {
 			return nil, 0, err
 		}
-		family, err = systems.bindFamilies(params, "h.id", filterColOSFamily, identity.OSAnswer.DisplayFamily)
+		whereClause, family, err = systems.bindInventory(whereClause, params)
 		if err != nil {
 			return nil, 0, err
 		}
 		if filterOS {
-			whereClause = strings.ReplaceAll(whereClause, filterColOSFamily, family)
 			args = params.values
 		}
 	}
@@ -1823,14 +1822,19 @@ func assignBoolFromPtr(target, source *bool) {
 	}
 }
 
-// osFamilyCondition matches hosts without an OS family when value is
-// OSFamilyUnknown, and otherwise os_family against the normalized value, so
-// a filter written before normalization ("FreeBSD") matches "BSD" hosts.
+// osGroupName accepts firmware aliases as well as older family spellings.
+func osGroupName(value string) string {
+	if name := identity.FirmwareName(identity.Target{Label: value}); name != "" {
+		return name
+	}
+	return osfamily.Canonical(value)
+}
+
 func osFamilyCondition(value string) filterCondition {
 	if strings.EqualFold(strings.TrimSpace(value), OSFamilyUnknown) {
 		return filterCondition{filterColOSFamilyOrUnknown, OSFamilyUnknown}
 	}
-	return filterCondition{filterColOSFamily, osfamily.Canonical(value)}
+	return filterCondition{filterColOSFamily, osGroupName(value)}
 }
 
 func hostEqualityConditions(filters *HostFilters) []filterCondition {
@@ -2249,44 +2253,46 @@ func (r *HostRepository) GetHostNetworks(ctx context.Context, hostID uuid.UUID) 
 	return networks, nil
 }
 
-// RecalculateKnowledgeScore recomputes the knowledge_score for a single host
-// using a SQL expression that joins enrichment tables directly. The score is
-// a 0–100 integer awarded in five 20-point increments:
-//   - OS family is known
-//   - At least one port is open in its latest observation
-//   - At least one port banner with a service name exists
-//   - Host was seen within the last 7 days (freshness)
-//   - Banner or SNMP data is present
+// Embedded hosts and shared addresses have four applicable facts, each
+// worth a quarter of the score. A suggested family never earns OS points.
+func knowledgeWeights(a identity.OSAnswer) (osPoints, factWeight int) {
+	const withOS, withoutOS = 100 / 5, 100 / 4
+	if a.Applicability == identity.OSEmbedded || a.Applicability == "" {
+		return 0, withoutOS
+	}
+	if a.HasOS() {
+		return withOS, withOS
+	}
+	return 0, withOS
+}
+
+// RecalculateKnowledgeScore scores open ports, named services, freshness,
+// enrichment and, where applicable, the OS.
 func (r *HostRepository) RecalculateKnowledgeScore(ctx context.Context, hostID uuid.UUID) error {
-	systems, err := r.db.operatingSystems(ctx, r.db.evidenceWindow(time.Now()), []uuid.UUID{hostID})
+	systems, err := r.db.loadSystems(ctx, r.db.evidenceWindow(time.Now()), []uuid.UUID{hostID}, true)
 	if err != nil {
 		return err
 	}
-	args := &sqlArgs{values: []any{hostID}}
-	family, err := systems.familySQL(args, "h.id", filterColOSFamily)
-	if err != nil {
-		return err
-	}
+	osPoints, factWeight := knowledgeWeights(systems[hostID])
 	// hostHasOpenPortSQL is fixed text; the host ID is bound as $1.
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	query := `
 		UPDATE hosts h
-		SET knowledge_score = (
-			CASE WHEN NULLIF(` + family + `, '') IS NOT NULL THEN 20 ELSE 0 END +
-			CASE WHEN ` + hostHasOpenPortSQL + ` THEN 20 ELSE 0 END +
+		SET knowledge_score = $2::int + $3::int * (
+			CASE WHEN ` + hostHasOpenPortSQL + ` THEN 1 ELSE 0 END +
 			CASE WHEN EXISTS(
 				SELECT 1 FROM port_banners pb
 				WHERE pb.host_id = h.id AND pb.service IS NOT NULL AND NOT pb.service_guessed
-			) THEN 20 ELSE 0 END +
-			CASE WHEN h.last_seen > NOW() - INTERVAL '7 days' THEN 20 ELSE 0 END +
+			) THEN 1 ELSE 0 END +
+			CASE WHEN h.last_seen > NOW() - INTERVAL '7 days' THEN 1 ELSE 0 END +
 			CASE WHEN (
 				EXISTS(SELECT 1 FROM port_banners pb2 WHERE pb2.host_id = h.id) OR
 				EXISTS(SELECT 1 FROM host_snmp_data sd WHERE sd.host_id = h.id)
-			) THEN 20 ELSE 0 END
+			) THEN 1 ELSE 0 END
 		)
 		WHERE h.id = $1
 	`
-	_, err = r.db.ExecContext(ctx, query, args.values...)
+	_, err = r.db.ExecContext(ctx, query, hostID, osPoints, factWeight)
 	if err != nil {
 		return sanitizeDBError("recalculate knowledge score", err)
 	}

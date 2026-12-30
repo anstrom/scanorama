@@ -5,6 +5,7 @@ package db
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -27,7 +28,7 @@ func TestStoredOSGuesses(t *testing.T) {
 		family, name, class string
 		ports               bool
 	}{
-		{ap, "Embedded", "Example file server (Linux 4.14)", "storage misc", true},
+		{ap, "Linux", "Example file server (Linux 4.14)", "storage misc", true},
 		{printer, "Android", "Android 4.1.1", "phone", true},
 		{unreliable, "Windows", "Windows", "general purpose", false},
 		{empty, "", "", "", false},
@@ -47,13 +48,14 @@ func TestStoredOSGuesses(t *testing.T) {
 	}
 	coverage, err := p.hosts.HostCoverage(p.ctx, nil)
 	require.NoError(t, err)
-	assert.Equal(t, 3, coverage.MissingOS)
+	assert.Zero(t, coverage.MissingOS)
+	assert.Equal(t, 3, coverage.OSUndetermined)
 	families, err := NewStatsRepository(p.db).HostsByOSFamily(p.ctx)
 	require.NoError(t, err)
-	assert.Equal(t, []OSFamilyCount{{Family: OSFamilyUnknown, Count: 3}, {Family: "Linux", Count: 1}}, families)
+	assert.Equal(t, []OSFamilyCount{{Family: "Linux", Count: 1}}, families)
 	got, err := p.hosts.ListHostIDs(p.ctx, &HostFilters{OSFamily: OSFamilyUnknown}, 0)
 	require.NoError(t, err)
-	assert.ElementsMatch(t, ids[1:], got)
+	assert.Empty(t, got)
 	page, total, err := p.hosts.ListHosts(p.ctx, &HostFilters{SortBy: "os_family", SortOrder: "asc"}, 0, 1)
 	require.NoError(t, err)
 	require.EqualValues(t, 4, total)
@@ -277,12 +279,21 @@ func TestNewerFingerprintAfterSMB(t *testing.T) {
 	}{
 		{"Windows", "Windows 10", "Windows Server", 3},
 		{"Linux", "Ubuntu", "Ubuntu", 2},
-		{"Linux", "Linux 6.1", "Linux 6.1", 1},
+		{"Linux", "Linux 6.1", "", 1},
 	} {
 		p.detect(id, detection{tc.family, tc.name, "", hoursAgo(tc.age)})
-		assert.Equal(t, tc.want, p.evidence(id).Detection.Name)
+		if tc.want != "" {
+			assert.Equal(t, tc.want, p.evidence(id).Detection.Name)
+		} else {
+			assert.Equal(t, tc.name, p.evidence(id).Detection.Name)
+		}
 		got := p.resolve(id).Identity.OS
-		assert.Equal(t, new(tc.want), got.Label)
+		if tc.want == "" {
+			assert.Nil(t, got.Label)
+			assert.Equal(t, new("Linux"), got.Family)
+		} else {
+			assert.Equal(t, new(tc.want), got.Label)
+		}
 		require.NotNil(t, got.NmapGuess)
 		assert.Equal(t, tc.name, got.NmapGuess.Name)
 	}
@@ -292,12 +303,10 @@ func TestAcceptedGuessKeepsClassifierSignals(t *testing.T) {
 	p := newPrecedence(t)
 	id := p.host("192.0.2.49")
 	for i, tc := range []struct{ family, name string }{
-		{"Linux", "Synology DiskStation Manager 7.1"},
-		{"Windows", "Microsoft Windows Server 2012 R2"},
-		{"Windows", "Windows 10 1809"},
+		{"Linux", "Ubuntu"},
 		{"macOS", "Apple macOS 14.5 (Sonoma) (Darwin 23.5.0)"},
 	} {
-		p.detect(id, detection{tc.family, tc.name, "", hoursAgo(5 - i)})
+		p.detect(id, detection{tc.family, tc.name, "", hoursAgo(3 - i)})
 		s, _, err := p.hosts.LoadDeviceTypeSignals(p.ctx, id)
 		require.NoError(t, err)
 		assert.Equal(t, tc.name, s.OSName)
@@ -307,19 +316,21 @@ func TestAcceptedGuessKeepsClassifierSignals(t *testing.T) {
 			OSAccuracy: 100, OSPortEvidence: devicetype.OSPortsOpenAndClosed}
 		assert.Equal(t, devicetype.Classify(want).Scores, devicetype.Classify(s).Scores, tc.name)
 	}
-	p.detect(id, detection{"Linux", "Example NAS (Linux 5.10)", "", hoursAgo(1)})
+	p.detect(id, detection{"Windows", "Microsoft Windows Server 2019", "", hoursAgo(1)})
 	s, _, err := p.hosts.LoadDeviceTypeSignals(p.ctx, id)
 	require.NoError(t, err)
-	assert.Equal(t, "Linux", s.OSFamily)
-	assert.Empty(t, s.OSName)
-	assert.Empty(t, s.OSDeviceClass)
-	assert.Zero(t, s.OSAccuracy)
+	assert.Equal(t, "Windows", s.OSFamily)
+	assert.Equal(t, "Microsoft Windows Server 2019", s.OSName)
+	assert.Equal(t, "general purpose", s.OSDeviceClass)
+	assert.Equal(t, 100, s.OSAccuracy)
+	assert.Nil(t, p.resolve(id).Identity.OS.Label)
 }
 
 func TestSuggestedFamilyInInventoryOnly(t *testing.T) {
 	p := newPrecedence(t)
 	id, other := p.host("192.0.2.53"), p.host("192.0.2.54")
 	p.pin(other, &ManualOS{Family: "Windows"})
+	p.exec(`UPDATE hosts SET device_type='server', device_type_source='manual', last_seen=now() WHERE id=$1`, id)
 	p.exec(`INSERT INTO identity_observations(host_id,address,observed_at,period,source,evidence)
 		SELECT id,ip_address,now() - age,address_period(ip_address),source,
 			jsonb_build_array(jsonb_build_object('signal','os','family',family))
@@ -356,6 +367,169 @@ func TestSuggestedFamilyInInventoryOnly(t *testing.T) {
 	knowledge, err := NewSmartScanRepository(p.db).Knowledge(p.ctx, []uuid.UUID{id})
 	require.NoError(t, err)
 	assert.False(t, knowledge[id].HasOS())
+	require.NoError(t, p.hosts.RecalculateKnowledgeScore(p.ctx, id))
+	assert.Equal(t, 20, p.count("SELECT knowledge_score FROM hosts WHERE id=$1", id))
+	coverage, err := p.hosts.HostCoverage(p.ctx, nil)
+	require.NoError(t, err)
+	assert.Equal(t, 1, coverage.MissingOS)
+	missing, err := p.hosts.ListHostIDs(p.ctx, &HostFilters{Expr: &FilterExpr{
+		Field: "missing", Cmp: "is", Value: "os"}}, 0)
+	require.NoError(t, err)
+	assert.Equal(t, []uuid.UUID{id}, missing)
 	_, err = p.hosts.ConfirmOS(p.ctx, id, SeenOS{Family: "Linux"})
 	require.ErrorContains(t, err, "no detected OS")
+}
+
+func TestOSApplicabilityInventory(t *testing.T) {
+	p := newPrecedence(t)
+	printer, nas := p.host("192.0.2.71"), p.host("192.0.2.72")
+	server := p.host("192.0.2.73")
+	p.host("192.0.2.74")
+	p.settle()
+	for id, role := range map[uuid.UUID]string{printer: "printer", nas: "nas", server: "server"} {
+		p.exec("UPDATE hosts SET device_type=$2,device_type_source='manual' WHERE id=$1", id, role)
+	}
+	p.detect(printer, detection{"Linux", "Lovebox", "", hoursAgo(1)})
+	p.report(nas, "192.0.2.72", "DSM", "7.2", hoursAgo(1))
+	check := func() {
+		t.Helper()
+		coverage, err := p.hosts.HostCoverage(p.ctx, nil)
+		require.NoError(t, err)
+		assert.Equal(t, 1, coverage.OSGeneral)
+		assert.Equal(t, 1, coverage.OSUndetermined)
+		assert.Equal(t, 1, coverage.MissingOS)
+		families, err := NewStatsRepository(p.db).HostsByOSFamily(p.ctx)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, []OSFamilyCount{{Family: "DSM", Count: 1}, {Family: "Unknown", Count: 1}}, families)
+		for group, id := range map[string]uuid.UUID{"Unknown": server, "DSM": nas, "synology dsm": nas, "dsm": nas} {
+			ids, err := p.hosts.ListHostIDs(p.ctx, &HostFilters{OSFamily: group}, 0)
+			require.NoError(t, err)
+			assert.Equal(t, []uuid.UUID{id}, ids)
+		}
+		page, _, err := p.hosts.ListHosts(p.ctx, &HostFilters{SortBy: "os_family", SortOrder: "asc"}, 0, 1)
+		require.NoError(t, err)
+		require.Len(t, page, 1)
+		assert.Equal(t, nas, page[0].ID)
+		assert.Equal(t, new("DSM"), page[0].OSName)
+		assert.Nil(t, page[0].OSFamily)
+	}
+	check()
+	_, err := p.hosts.ConfirmOS(p.ctx, nas, SeenOS{Name: "DSM", Version: "7.2"})
+	require.NoError(t, err)
+	check()
+	p.pin(nas, &ManualOS{Name: "DSM", Version: "7.2"})
+	check()
+}
+
+func TestInferredOSApplicability(t *testing.T) {
+	p := newPrecedence(t)
+	id := p.host("192.0.2.75")
+	p.exec(`UPDATE hosts SET device_type='printer', device_type_source='inferred',
+		device_type_confidence=90 WHERE id=$1`, id)
+	p.detect(id, detection{"Linux", "Lovebox", "", hoursAgo(1)})
+	assert.Equal(t, "embedded", p.resolve(id).Identity.OS.Applicability)
+	p.exec(`UPDATE hosts SET device_type_confidence=1 WHERE id=$1`, id)
+	assert.Equal(t, "undetermined", p.resolve(id).Identity.OS.Applicability)
+	p.exec(`UPDATE hosts SET device_type_confidence=90, device_type_evidence=
+		'[{"source":"os_guess","points":90,"detail":"Lovebox"}]' WHERE id=$1`, id)
+	assert.Equal(t, "undetermined", p.resolve(id).Identity.OS.Applicability)
+}
+
+func TestKnowledgeScoreWithoutOSQuestion(t *testing.T) {
+	p := newPrecedence(t)
+	id := p.host("192.0.2.87")
+	p.port(p.job("completed", 1, "example"), id, 80, "open", "")
+	p.exec(`INSERT INTO port_banners(host_id,port,protocol,service) VALUES ($1,80,'tcp','http')`, id)
+	for _, tc := range []struct {
+		role, shared string
+		want         int
+	}{
+		{"server", "", 80}, {"printer", "", 100}, {"server", "cluster_address", 100},
+		{"server", "service_address", 100},
+	} {
+		p.exec(`UPDATE hosts SET device_type=$2,device_type_source='manual',
+			last_seen=now(),kubernetes_role=$3 WHERE id=$1`,
+			id, tc.role, tc.shared)
+		require.NoError(t, p.hosts.RecalculateKnowledgeScore(p.ctx, id))
+		assert.Equal(t, tc.want, p.count("SELECT knowledge_score FROM hosts WHERE id=$1", id), tc)
+	}
+}
+
+func TestSSHAndFingerprintDoNotEstablishApplicability(t *testing.T) {
+	p := newPrecedence(t)
+	id := p.host("192.0.2.88")
+	p.port(p.job("completed", 1, "example"), id, 22, "open", "")
+	p.detect(id, detection{"Linux", "Linux 6.1", "", hoursAgo(1)})
+	p.exec(`UPDATE hosts SET device_type='server',device_type_source='inferred',device_type_confidence=90,
+		device_type_evidence='[{"source":"os_guess","points":60},{"source":"port","points":30}]' WHERE id=$1`, id)
+	coverage, err := p.hosts.HostCoverage(p.ctx, nil)
+	require.NoError(t, err)
+	assert.Equal(t, 1, coverage.OSUndetermined)
+	assert.Zero(t, coverage.OSGeneral)
+}
+
+func TestUncatalogedOSCountsAsKnown(t *testing.T) {
+	p := newPrecedence(t)
+	id := p.host("192.0.2.89")
+	p.settle()
+	p.exec(`UPDATE hosts SET device_type='server', device_type_source='manual', last_seen=now() WHERE id=$1`, id)
+	p.report(id, "192.0.2.89", "Example OS", "", hoursAgo(1))
+	a := p.resolve(id).Identity.OS
+	require.Equal(t, identity.AnswerAccepted, a.State)
+	require.Equal(t, new("Example OS"), a.Label)
+	require.Nil(t, a.Family)
+	require.Nil(t, a.ProductID)
+
+	require.NoError(t, p.hosts.RecalculateKnowledgeScore(p.ctx, id))
+	assert.Equal(t, 40, p.count("SELECT knowledge_score FROM hosts WHERE id=$1", id))
+	coverage, err := p.hosts.HostCoverage(p.ctx, nil)
+	require.NoError(t, err)
+	assert.Equal(t, 1, coverage.OSGeneral)
+	assert.Zero(t, coverage.MissingOS)
+	for _, filter := range []*HostFilters{
+		{OSFamily: OSFamilyUnknown},
+		{Expr: &FilterExpr{Field: "missing", Cmp: "is", Value: "os"}},
+	} {
+		ids, err := p.hosts.ListHostIDs(p.ctx, filter, 0)
+		require.NoError(t, err)
+		assert.Empty(t, ids)
+	}
+	families, err := NewStatsRepository(p.db).HostsByOSFamily(p.ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []OSFamilyCount{{Family: "Other", Count: 1}}, families)
+	rows, _, err := p.hosts.ListHosts(p.ctx, &HostFilters{OSFamily: "Other"}, 0, 1)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, new("Example OS"), rows[0].OSName)
+	assert.Nil(t, rows[0].OSFamily)
+}
+
+func TestEmbeddedPluginEvidenceWithFingerprint(t *testing.T) {
+	p := newPrecedence(t)
+	printer, nas := p.host("192.0.2.91"), p.host("192.0.2.92")
+	p.port(p.job("completed", 1, "example"), printer, 631, "open", "")
+	p.exec(`UPDATE hosts SET vendor='HP', device_type='printer', device_type_source='manual' WHERE id=$1`, printer)
+	// A legacy classification has no stored signals. The planner must see
+	// the same applicability as inventory even when it reuses plugin evidence.
+	p.exec(`UPDATE hosts SET device_type='nas', device_type_source='inferred', device_type_confidence=90
+		WHERE id=$1`, nas)
+	ids := []uuid.UUID{printer, nas}
+	for _, id := range ids {
+		p.detect(id, detection{"Linux", "Ubuntu", "", hoursAgo(1)})
+		assert.Equal(t, identity.OSEmbedded, p.resolve(id).Identity.OS.Applicability)
+	}
+	facts, err := p.hosts.ProbeEvidence(p.ctx, ids)
+	require.NoError(t, err)
+	knowledge, err := NewSmartScanRepository(p.db).Knowledge(p.ctx, ids)
+	require.NoError(t, err)
+	for id, role := range map[uuid.UUID]string{printer: "printer", nas: "nas"} {
+		assert.Equal(t, role, facts[id].Role)
+		assert.Equal(t, role, knowledge[id].Evidence.Role)
+		assert.False(t, knowledge[id].HasOS(), role)
+	}
+	host, err := p.hosts.GetHost(p.ctx, printer)
+	require.NoError(t, err)
+	decision := DecideScan(ScanRequest{Stage: StageIdentify, Now: time.Now()}, host, knowledge[printer], nil, false)
+	assert.Equal(t, StageIdentify, decision.Stage)
+	assert.Equal(t, "hp.printer", decision.Variant)
 }

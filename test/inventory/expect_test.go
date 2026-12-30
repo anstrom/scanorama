@@ -180,7 +180,7 @@ func coverageOf(hosts []*Host) coverage {
 			}
 		}
 		count(&c.Name, isNameless(h))
-		count(&c.OS, h.OSFamily == "")
+		count(&c.OS, osApplicability(h) == "general" && h.OSFamily == "")
 		count(&c.DeviceType, h.DeviceType == "")
 		count(&c.MAC, h.MAC == "")
 		count(&c.Ports, len(h.Ports) == 0)
@@ -222,7 +222,22 @@ func suggestedHardware(h *Host) string {
 	return ""
 }
 
-// An OS outside the catalog is accepted under its observed label.
+// Every confirmed model in the generated inventory is embedded.
+func osApplicability(h *Host) string {
+	if h.Review.Answer == "confirmed" {
+		return "embedded"
+	}
+	switch h.DeviceType {
+	case "server", "workstation", "phone":
+		return "general"
+	case "":
+		return "undetermined"
+	default:
+		return "embedded"
+	}
+}
+
+// Other fingerprints supply at most a family.
 func osProduct(name string) string {
 	switch name {
 	case "Ubuntu":

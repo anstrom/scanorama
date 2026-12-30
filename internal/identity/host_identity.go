@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/anstrom/scanorama/internal/osfamily"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
@@ -93,6 +94,12 @@ type OSAnswer struct {
 	Stated  []string `json:"stated" validate:"required"`
 }
 
+// HasOS counts accepted answers and older stored families. A displayed
+// suggestion alone cannot establish OS knowledge.
+func (a OSAnswer) HasOS() bool {
+	return a.State == AnswerAccepted || a.Family != nil && *a.Family != ""
+}
+
 // DisplayFamily is for inventory grouping only. Family stays empty for
 // suggestions so classification and OS confirmation cannot consume a guess.
 func (a OSAnswer) DisplayFamily() *string {
@@ -100,6 +107,22 @@ func (a OSAnswer) DisplayFamily() *string {
 		return a.suggestedFamily
 	}
 	return a.Family
+}
+
+// InventoryGroup keeps a named platform searchable without assigning it
+// a kernel family. Never feed the grouping label back to classification.
+func (a OSAnswer) InventoryGroup() *string {
+	if family := a.DisplayFamily(); family != nil && *family != "" {
+		return family
+	}
+	if !a.HasOS() {
+		return nil
+	}
+	if a.ProductID != nil && a.Label != nil {
+		return a.Label
+	}
+	// Keep uncataloged device text out of group labels.
+	return new(osfamily.Other)
 }
 
 // SoftwareAnswer is the answer about one product on one endpoint.

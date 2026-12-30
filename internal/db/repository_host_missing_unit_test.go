@@ -185,9 +185,9 @@ func TestRecalculateKnowledgeScore_ExecutesUpdate(t *testing.T) {
 	db, mock := newMockDB(t)
 	hostID := uuid.New()
 
-	expectNoOSObservations(mock)
+	expectEmptyInventory(mock)
 	mock.ExpectExec(`UPDATE hosts`).
-		WithArgs(hostID).
+		WithArgs(hostID, 0, 25).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	require.NoError(t, NewHostRepository(db).RecalculateKnowledgeScore(context.Background(), hostID))
@@ -197,7 +197,7 @@ func TestRecalculateKnowledgeScore_ExecutesUpdate(t *testing.T) {
 func TestRecalculateKnowledgeScore_DBError(t *testing.T) {
 	db, mock := newMockDB(t)
 
-	expectNoOSObservations(mock)
+	expectEmptyInventory(mock)
 	mock.ExpectExec(`UPDATE hosts`).
 		WillReturnError(&pq.Error{Code: "53300", Message: "too many connections"})
 

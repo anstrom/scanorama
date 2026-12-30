@@ -193,7 +193,9 @@ func (db *DB) classifierSignals(ctx context.Context, tx rowsQueryer, ids []uuid.
 	if err != nil {
 		return nil, err
 	}
-	systems, err := db.resolveDetections(ctx, tx, catalog, detected, window, evidence)
+	systems, err := db.resolveDetections(ctx, tx, catalog, detected, window, detectionOptions{
+		evidence: evidence, classifying: true,
+	})
 	if err != nil {
 		return nil, err
 	}

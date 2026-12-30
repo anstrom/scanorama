@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/devicetype"
-	"github.com/anstrom/scanorama/internal/osfamily"
 )
 
 // FilterExpr is a discriminated union representing a structured filter expression.
@@ -106,14 +105,12 @@ const (
 	// filterColDeviceType maps unclassified (NULL) hosts to "unknown" so that
 	// filtering on unknown also finds hosts the classifier has not seen yet.
 	filterColDeviceType = "COALESCE(h.device_type, 'unknown')"
-	// filterColOSFamilyOrUnknown maps hosts without an OS family to
-	// OSFamilyUnknown; used only when filtering on that value, so other
-	// values keep using the os_family index.
-	filterColOSFamilyOrUnknown = "COALESCE(NULLIF(h.os_family, ''), '" + OSFamilyUnknown + "')"
+	// Only a general host can be missing its OS.
+	filterColOSFamilyOrUnknown = "COALESCE(NULLIF(h.os_family, ''), " +
+		"CASE WHEN h.os_applicability = 'general' THEN 'Unknown' END)"
 )
 
-// OSFamilyUnknown is the os filter value that selects hosts with no OS
-// family (case-insensitive).
+// OSFamilyUnknown selects general hosts missing an OS.
 const OSFamilyUnknown = "Unknown"
 
 const (
@@ -500,7 +497,7 @@ func normalizeOSFamilyExpr(expr *FilterExpr, col string) (out *FilterExpr, outCo
 	if isOSFamilyUnknownExpr(expr) {
 		return &FilterExpr{Field: expr.Field, Cmp: expr.Cmp, Value: OSFamilyUnknown}, filterColOSFamilyOrUnknown
 	}
-	return &FilterExpr{Field: expr.Field, Cmp: expr.Cmp, Value: osfamily.Canonical(expr.Value)}, col
+	return &FilterExpr{Field: expr.Field, Cmp: expr.Cmp, Value: osGroupName(expr.Value)}, col
 }
 
 // translateSimpleExpr handles fields that map directly to a SQL column expression.

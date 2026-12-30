@@ -89,9 +89,19 @@ func (c *Catalog) DetectedOS(in *ResolverInput, at time.Time, window time.Durati
 // DetectedDevice returns the hardware and unpinned OS from one pass.
 // It omits software and support assessments.
 func (find ProductLookup) DetectedDevice(in *ResolverInput, at time.Time, window time.Duration) HostIdentity {
+	return find.Device(in, at, window, false)
+}
+
+// Device resolves just the hardware and OS, including pins for inventory
+// and ignoring them when checking the underlying detection.
+func (find ProductLookup) Device(in *ResolverInput, at time.Time, window time.Duration, includePins bool) HostIdentity {
 	r := Resolver{
 		Products: find, Window: window,
 		Assess: func(lifecycle.Input) lifecycle.Result { return lifecycle.Result{} },
+	}
+	if includePins {
+		v := r.newView(in, at)
+		return HostIdentity{Hardware: v.hardware.Answer, OS: v.system()}
 	}
 	return r.detected(in, at)
 }

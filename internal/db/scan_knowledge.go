@@ -199,7 +199,7 @@ func (db *DB) resolveScanHosts(ctx context.Context, tx rowsQueryer, window evide
 	if err != nil {
 		return err
 	}
-	systems, err := db.resolveDetections(ctx, tx, catalog, ids, window, evidence)
+	systems, err := db.resolveDetections(ctx, tx, catalog, ids, window, detectionOptions{evidence: evidence})
 	if err != nil {
 		return err
 	}
