@@ -62,65 +62,169 @@ func (r *IdentityRepository) Host(ctx context.Context, id uuid.UUID,
 	return r.updateSupport(ctx, id, observation, true)
 }
 
-// Serialize changes to the findings of a host with imports, decisions and
-// merges. Read the active schedule after the lock, even for periodic checks.
+// Wait for prior writers before taking the snapshot. A writer can lock
+// hosts while changing only observations or decisions, so taking the
+// snapshot as part of the locking statement would miss its commit.
 func (r *IdentityRepository) updateSupport(ctx context.Context, id uuid.UUID, observation *identity.Observation,
 	history bool) (*IdentityReport, error) {
-	catalog, err := r.supportCatalog(ctx)
+	read, err := r.supportRead(ctx, id, observation)
 	if err != nil {
 		return nil, err
+	}
+	// An application timestamp may lead the database clock slightly.
+	if observation != nil && observation.ObservedAt.After(read.at) {
+		read.at = observation.ObservedAt
+	}
+	report, version, err := read.supportReport(read.Context(ctx), id, history)
+	read.Close()
+	if err != nil {
+		return nil, err
+	}
+	if version != nil {
+		if err := r.saveCurrentFindings(ctx, id, *version, report); err != nil {
+			return nil, err
+		}
+	}
+	return report, nil
+}
+
+func (r *IdentityRepository) supportRead(ctx context.Context, id uuid.UUID, observation *identity.Observation) (
+	*InventoryRead, error,
+) {
+	if read := r.database.inventory(ctx); read != nil {
+		if observation != nil {
+			return nil, ErrInvalidIdentity
+		}
+		return read, nil
+	}
+	if err := r.beforeSupport(ctx, id, observation); err != nil {
+		return nil, err
+	}
+	if err := StartInventory(ctx); err != nil {
+		return nil, err
+	}
+	if read := r.database.inventory(ctx); read != nil {
+		return read, nil
+	}
+	// Periodic checks and direct repository callers own their read.
+	read := r.PrepareInventory(time.Now)
+	err := read.open(ctx)
+	return read, err
+}
+
+func (r *IdentityRepository) beforeSupport(ctx context.Context, id uuid.UUID, observation *identity.Observation) error {
+	if observation == nil {
+		// Autocommit releases the lock before the read-only transaction.
+		var exists int
+		return r.database.QueryRowContext(ctx, "SELECT 1 FROM hosts WHERE id=$1 FOR NO KEY UPDATE", id).Scan(&exists)
 	}
 	tx, err := r.database.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	defer func() { _ = tx.Rollback() }()
-	lock := " FOR NO KEY UPDATE"
-	if observation != nil {
-		lock = " FOR UPDATE"
-	}
+	defer rollbackTx(tx)
 	var address string
 	var vacated bool
-	err = tx.QueryRowContext(ctx, "SELECT host(ip_address), ip_vacated FROM hosts WHERE id=$1"+lock, id).
+	err = tx.QueryRowContext(ctx, "SELECT host(ip_address), ip_vacated FROM hosts WHERE id=$1 FOR UPDATE", id).
 		Scan(&address, &vacated)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	now := time.Now().UTC().Truncate(time.Microsecond)
-	if observation != nil {
-		if vacated {
-			return nil, ErrInvalidIdentity
-		}
-		if err := importObservation(ctx, tx, id, address, now, *observation); err != nil {
-			return nil, err
-		}
+	if vacated {
+		return ErrInvalidIdentity
 	}
-	page, err := r.readResolverInputs(ctx, tx, []uuid.UUID{id}, now, catalog.Rules)
+	if err := importObservation(ctx, tx, id, address, time.Now(), *observation); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// A version is compared only across the short lifetime of one evaluation.
+// xmin identifies the findings row even if another writer restores its value.
+type supportVersion struct {
+	address, findings, decisions string
+	vacated                      bool
+	period                       int64
+}
+
+func readSupportVersion(ctx context.Context, tx *sql.Tx, id uuid.UUID) (supportVersion, error) {
+	var v supportVersion
+	err := tx.QueryRowContext(ctx, `SELECT host(h.ip_address), h.ip_vacated, COALESCE(p.period, 0),
+		COALESCE(f.xmin::text, ''), ARRAY(SELECT decision_id FROM identity_live_decisions
+			WHERE host_id = h.id ORDER BY decision_id)::text
+		FROM hosts h LEFT JOIN address_periods p ON p.ip_address = h.ip_address
+		LEFT JOIN identity_findings f ON f.host_id = h.id WHERE h.id = $1`, id).
+		Scan(&v.address, &v.vacated, &v.period, &v.findings, &v.decisions)
+	return v, err
+}
+
+// supportReport reads the schedule, current evidence and history together.
+// The same code evaluates every periodic check, including decision-only hosts.
+func (v *InventoryRead) supportReport(ctx context.Context, id uuid.UUID, history bool) (
+	*IdentityReport, *supportVersion, error,
+) {
+	if err := v.loadCatalog(ctx); err != nil {
+		return nil, nil, err
+	}
+	tx := v.tx.Tx
+	page, err := v.repo.readResolverInputs(ctx, tx, []uuid.UUID{id}, v.at, v.catalog.Rules)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	input := page.Hosts[id]
+	if input == nil {
+		return nil, nil, sql.ErrNoRows
 	}
 	result := &IdentityReport{}
 	if err := result.loadFindings(ctx, tx, id); err != nil {
-		return nil, err
-	}
-	input := page.Hosts[id]
-	if catalog.Hidden != nil {
-		input.Decisions = slices.DeleteFunc(input.Decisions, catalog.Hidden)
-	}
-	resolver := page.Resolver(catalog.Products)
-	result.Findings = resolver.Findings(input, page.At, id.String(), result.Findings)
-	if err := result.saveFindings(ctx, tx, id); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if history {
 		if err := result.loadHistory(ctx, tx, id); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
+	if v.catalog.Hidden != nil {
+		input.Decisions = slices.DeleteFunc(input.Decisions, v.catalog.Hidden)
 	}
-	return result, nil
+	previous := result.Findings
+	result.Findings = page.Resolver(v.catalog.Products).Findings(input, page.At, id.String(), previous)
+	// Reconciliation appends events and never edits existing ones. Return
+	// the fresh CheckedAt without rewriting the row for a clock tick alone.
+	if slices.EqualFunc(previous, result.Findings, func(a, b identity.Finding) bool {
+		return a.ID == b.ID && a.State == b.State && len(a.Events) == len(b.Events)
+	}) {
+		return result, nil, nil
+	}
+	version, err := readSupportVersion(ctx, tx, id)
+	return result, &version, err
+}
+
+func (r *IdentityRepository) saveCurrentFindings(ctx context.Context, id uuid.UUID, seen supportVersion,
+	report *IdentityReport) error {
+	tx, err := r.database.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return err
+	}
+	defer rollbackTx(tx)
+	var exists int
+	err = tx.QueryRowContext(ctx, "SELECT 1 FROM hosts WHERE id=$1 FOR NO KEY UPDATE", id).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// Read again *after* acquiring the lock. A lost race leaves the
+	// response intact and the next evaluation will use the new inputs.
+	current, err := readSupportVersion(ctx, tx, id)
+	if err != nil || current != seen {
+		return err
+	}
+	if err := report.saveFindings(ctx, tx, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (v *IdentityReport) loadFindings(ctx context.Context, tx *sql.Tx, id uuid.UUID) error {
