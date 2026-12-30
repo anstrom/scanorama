@@ -36,6 +36,7 @@ var needsIdentificationSQL = `((hosts.device_type_source IN ('manual', 'confirme
 // ScanKnowledge is what the planner knows about a host. An OS can be both
 // current and due for renewal.
 type ScanKnowledge struct {
+	ModelKnown                 bool
 	AdapterVendor              string
 	Family, Name               *string
 	Accuracy                   *int
