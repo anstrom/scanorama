@@ -102,6 +102,7 @@ func TestHostHandler_ListHosts_Mock(t *testing.T) {
 		assert.NotContains(t, row, "discovery_method")
 		assert.Equal(t, map[string]any{
 			"page": float64(1), "page_size": float64(50), "total_items": float64(1), "total_pages": float64(1),
+			"total_addresses": float64(1),
 		}, resp["pagination"])
 	})
 

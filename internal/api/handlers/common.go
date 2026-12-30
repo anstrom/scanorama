@@ -65,6 +65,8 @@ type PaginationInfo struct {
 	PageSize   int   `json:"page_size" example:"50"`
 	TotalItems int64 `json:"total_items" example:"150"`
 	TotalPages int   `json:"total_pages" example:"3"`
+	// On the host list, the number of addresses across all matching devices.
+	TotalAddresses *int64 `json:"total_addresses,omitempty" example:"161"`
 }
 
 // JobStoppedResponse confirms that a scan or discovery job was stopped.

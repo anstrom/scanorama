@@ -1116,7 +1116,9 @@ export interface paths {
          * @description Streams all hosts matching the active filters as a file download.
          *     Columns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,
          *     open_port_count, device_type, notes, display_name, display_name_source,
-         *     device, device_state, device_source, device_suggestion_state, device_description.
+         *     device, device_state, device_source, device_suggestion_state, device_description, addresses,
+         *     host_id, tags, services, device_id,
+         *     device_name, device_role, device_model, device_os. One row for every address of a matching device.
          *     hostname is the stored hostname; display_name is the host's name as in the host list,
          *     or its IP address, with the source ip, when it has none.
          *     Uses chunked DB reads so large exports do not buffer in memory.
@@ -1124,6 +1126,23 @@ export interface paths {
         get: operations["exportHosts"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hosts/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join hosts into one device */
+        post: operations["joinHosts"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1925,6 +1944,23 @@ export interface paths {
          */
         put: operations["setHostOS"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hosts/{id}/separate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Separate addresses from a device */
+        post: operations["separateHost"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4408,6 +4444,15 @@ export interface components {
             /** @description OpenAndClosedTCP reports whether nmap had both ports. Older scans may omit it. */
             open_and_closed_tcp?: boolean;
         };
+        "handlers.DeviceAddress": {
+            id: string;
+            ip_address: string;
+            ports?: components["schemas"]["db.PortInfo"][];
+            status: string;
+        };
+        "handlers.DeviceEditResult": {
+            host_id: string;
+        };
         "handlers.DeviceTypeCount": {
             count?: number;
             device_type?: string;
@@ -4730,6 +4775,9 @@ export interface components {
             tags?: string[];
         };
         "handlers.HostResponse": {
+            /** @description AddressIdentity is the selected address's own answer for edits and history. */
+            address_identity?: components["schemas"]["identity.HostIdentity"];
+            addresses?: components["schemas"]["handlers.DeviceAddress"][];
             automatic_tags?: string[];
             banners?: components["schemas"]["db.PortBanner"][];
             certificates?: components["schemas"]["db.Certificate"][];
@@ -4966,6 +5014,9 @@ export interface components {
             status?: string;
             timestamp?: string;
         };
+        "handlers.JoinHostsRequest": {
+            host_ids: string[];
+        };
         "handlers.KnowledgeScoreDistribution": {
             "0_25"?: number;
             "25_50"?: number;
@@ -5044,6 +5095,11 @@ export interface components {
             page?: number;
             /** @example 50 */
             page_size?: number;
+            /**
+             * @description On the host list, the number of addresses across all matching devices.
+             * @example 161
+             */
+            total_addresses?: number;
             /** @example 150 */
             total_items?: number;
             /** @example 3 */
@@ -5466,6 +5522,9 @@ export interface components {
             status?: "enabled" | "disabled";
             timestamp?: string;
         };
+        "handlers.SeparateHostRequest": {
+            all?: boolean;
+        };
         "handlers.ServiceHostListResponse": {
             data?: components["schemas"]["db.ServiceHost"][];
             pagination?: components["schemas"]["handlers.PaginationInfo"];
@@ -5679,6 +5738,7 @@ export interface components {
             zone_name: string;
         };
         "handlers.groupMemberResponse": {
+            addresses?: components["schemas"]["handlers.DeviceAddress"][];
             /**
              * @description DisplayName is the winning name chosen by the identity resolver, as in
              *     the host list. A host without a usable name has its IP address here.
@@ -6113,6 +6173,7 @@ export interface components {
             state?: "answered" | "new" | "no_answer" | "gone";
         };
         "services.AddressMap": {
+            device_count?: number;
             /** @description HostsOutside counts hosts whose address is in no active network. */
             hosts_outside?: number;
             networks?: components["schemas"]["services.AddressMapNetwork"][];
@@ -9894,6 +9955,8 @@ export interface operations {
                 sort_order?: "asc" | "desc";
                 /** @description Structured filter expression, JSON-encoded */
                 filter?: string;
+                /** @description Return up to 500 matching devices for a bulk selection */
+                selection?: boolean;
             };
             header?: never;
             path?: never;
@@ -10642,6 +10705,76 @@ export interface operations {
                 };
                 content: {
                     "text/csv": components["schemas"]["handlers.ErrorResponse"];
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    joinHosts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Host IDs */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.JoinHostsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.DeviceEditResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": components["schemas"]["handlers.ErrorResponse"];
                 };
             };
@@ -11862,6 +11995,79 @@ export interface operations {
             };
             /** @description Service Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    separateHost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Host UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Separate this address or all addresses */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["handlers.SeparateHostRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.DeviceEditResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

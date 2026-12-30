@@ -63,8 +63,9 @@ type GroupMembershipRequest struct {
 
 // groupMemberResponse is a lightweight host representation for group membership listings.
 type groupMemberResponse struct {
-	ID        string `json:"id"`
-	IPAddress string `json:"ip_address"`
+	Addresses []DeviceAddress `json:"addresses,omitempty"`
+	ID        string          `json:"id"`
+	IPAddress string          `json:"ip_address"`
 	db.HostName
 	// Hostname is the stored hostname, which may not be the display name.
 	Hostname string   `json:"hostname,omitempty"`
@@ -296,6 +297,12 @@ func (h *GroupHandler) ListGroupMembers(w http.ResponseWriter, r *http.Request) 
 		}
 		if host.Hostname != nil {
 			m.Hostname = *host.Hostname
+		}
+		if host.Device != nil {
+			for _, a := range host.Device.Members {
+				m.Addresses = append(m.Addresses,
+					DeviceAddress{ID: a.ID.String(), IPAddress: a.IPAddress.String(), Status: a.Status})
+			}
 		}
 		members = append(members, m)
 	}

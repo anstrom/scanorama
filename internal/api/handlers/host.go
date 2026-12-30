@@ -51,6 +51,7 @@ const (
 
 // HostHandler handles host-related API endpoints.
 type HostHandler struct {
+	devices    deviceEditor
 	service    HostServicer
 	logger     *slog.Logger
 	metrics    *metrics.Registry
@@ -189,6 +190,9 @@ type HostUpdateRequest struct {
 type HostResponse struct {
 	// OSApplicability is absent for a shared Kubernetes address.
 	OSApplicability string `json:"os_applicability,omitempty" enums:"general,embedded,undetermined"`
+	// AddressIdentity is the selected address's own answer for edits and history.
+	AddressIdentity *identity.HostIdentity `json:"address_identity,omitempty"`
+	Addresses       []DeviceAddress        `json:"addresses,omitempty"`
 	// LinkedHosts lists other confirmed interface addresses on the detail view only.
 	LinkedHosts *[]HostLink `json:"linked_hosts,omitempty"`
 	// Identity is what the host is: its hardware, OS and software. Every response has it.
@@ -385,6 +389,7 @@ type NameCandidateResponse struct {
 //	@Failure	503 {object} ErrorResponse
 //	@Security	ApiKeyAuth
 //	@Router	/hosts [get]
+//	@Param selection query bool false "Return up to 500 matching devices for a bulk selection"
 //	@ID	listHosts
 func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 	if err := validateHostFilterParams(r); err != nil {
@@ -399,9 +404,16 @@ func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	filters := h.getHostFilters(r)
 	filters.NameRankOrder = h.ranking.Order(ctx)
+	if r.URL.Query().Get("selection") == "true" {
+		params = PaginationParams{Page: 1, PageSize: maxBulkHostIDs}
+	}
 	hosts, total, err := h.service.ListHosts(ctx, filters, params.Offset, params.PageSize)
 	if err != nil {
 		handleDatabaseError(w, r, err, "list", entityTypeHosts, h.logger)
+		return
+	}
+	if err := db.InventoryFrom(ctx).AddressServices(ctx, hosts, false); err != nil {
+		h.identityError(w, r, err)
 		return
 	}
 	identities, err := h.resolveHosts(ctx, hosts)
@@ -419,12 +431,15 @@ func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 		host = summaries.currentHost(host)
 		resp := h.identifiedHost(host, view)
 		resp.OSDetected = nil
-		inputs := services.HostIdentityInputs(host)
 		summaries.apply(&resp, host)
-		setDisplayName(&resp, inputs, filters.NameRankOrder)
+		setDisplayName(&resp, services.HostIdentityInputs(host), filters.NameRankOrder)
+		resp.device(host, filters.NameRankOrder)
+		resp.memberDetails(db.InventoryFrom(ctx), host)
 		rows = append(rows, resp)
 	}
-	writePaginatedResponse(w, r, rows, params, total)
+	pagination := newPaginationInfo(params, total)
+	pagination.TotalAddresses = new(db.InventoryFrom(ctx).ListAddressCount(total))
+	writeJSON(w, r, http.StatusOK, PaginatedResponse{Data: rows, Pagination: pagination})
 	recordCRUDMetric(h.metrics, "api_hosts_listed_total", map[string]string{responseKeyStatus: statusSuccess})
 }
 
@@ -515,10 +530,23 @@ func (h *HostHandler) GetHost(w http.ResponseWriter, r *http.Request) {
 
 // writeHostDetail answers with all that is known about one host.
 func (h *HostHandler) writeHostDetail(w http.ResponseWriter, r *http.Request, id uuid.UUID) {
+	v := db.InventoryFrom(r.Context())
+	if v != nil {
+		if err := v.PrepareDevice(r.Context()); err != nil {
+			h.identityError(w, r, err)
+			return
+		}
+	}
 	host, err := h.service.GetHost(r.Context(), id)
 	if err != nil {
 		handleDatabaseError(w, r, err, "get", entityTypeHost, h.logger)
 		return
+	}
+	if v != nil {
+		if err := v.DeviceDetail(r.Context(), host); err != nil {
+			h.identityError(w, r, err)
+			return
+		}
 	}
 	if h.writeHost(w, r, http.StatusOK, host, true) {
 		recordCRUDMetric(h.metrics, "api_hosts_retrieved_total", nil)
@@ -1696,13 +1724,7 @@ func (h *HostHandler) resolvedResponse(host *db.Host, form devicetype.HardwareRe
 	return response
 }
 
-// The list and the details use the same inputs. OpenPortKeys are open now, while
-// Ports is the history of the host.
-func populateHardwareFields(r *HostResponse, host *db.Host, result devicetype.HardwareResult) {
-	if host.IsClusterAddress() {
-		r.Hardware = "unknown"
-		return
-	}
+func populatePlatformHints(r *HostResponse, host *db.Host) {
 	signals := devicetype.HardwareSignals{
 		Vendor: r.Vendor, MAC: r.MACAddress, Hostname: r.Hostname, VIP: host.IsVIP, Vacated: host.IPVacated,
 		OpenPorts: host.OpenPortKeys, Hypervisor: r.DeviceType == string(devicetype.Hypervisor),
@@ -1723,6 +1745,19 @@ func populateHardwareFields(r *HostResponse, host *db.Host, result devicetype.Ha
 	r.PlatformHints = slices.DeleteFunc(r.PlatformHints, func(h devicetype.PlatformHint) bool {
 		return strings.EqualFold(stringValue(host.OSName), h.Name)
 	})
+}
+
+// The list and the details use the same inputs. OpenPortKeys are open now, while
+// Ports is the history of the host.
+func populateHardwareFields(r *HostResponse, host *db.Host, result devicetype.HardwareResult) {
+	if host.IsClusterAddress() {
+		r.Hardware = "unknown"
+		return
+	}
+	// A device-wide OS or role is not evidence about this endpoint.
+	if host.Device == nil {
+		populatePlatformHints(r, host)
+	}
 	if host.HardwareOverride != nil {
 		r.Hardware = *host.HardwareOverride
 		r.HardwareSource = db.DeviceTypeSourceManual

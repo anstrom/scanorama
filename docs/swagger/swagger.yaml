@@ -1922,6 +1922,30 @@ definitions:
           may omit it.
         type: boolean
     type: object
+  handlers.DeviceAddress:
+    properties:
+      id:
+        type: string
+      ip_address:
+        type: string
+      ports:
+        items:
+          $ref: '#/definitions/db.PortInfo'
+        type: array
+      status:
+        type: string
+    required:
+    - id
+    - ip_address
+    - status
+    type: object
+  handlers.DeviceEditResult:
+    properties:
+      host_id:
+        type: string
+    required:
+    - host_id
+    type: object
   handlers.DeviceTypeCount:
     properties:
       count:
@@ -2547,6 +2571,15 @@ definitions:
     type: object
   handlers.HostResponse:
     properties:
+      address_identity:
+        allOf:
+        - $ref: '#/definitions/identity.HostIdentity'
+        description: AddressIdentity is the selected address's own answer for edits
+          and history.
+      addresses:
+        items:
+          $ref: '#/definitions/handlers.DeviceAddress'
+        type: array
       automatic_tags:
         items:
           type: string
@@ -2984,6 +3017,15 @@ definitions:
       timestamp:
         type: string
     type: object
+  handlers.JoinHostsRequest:
+    properties:
+      host_ids:
+        items:
+          type: string
+        type: array
+    required:
+    - host_ids
+    type: object
   handlers.KnowledgeScoreDistribution:
     properties:
       "0_25":
@@ -3155,6 +3197,11 @@ definitions:
         type: integer
       page_size:
         example: 50
+        type: integer
+      total_addresses:
+        description: On the host list, the number of addresses across all matching
+          devices.
+        example: 161
         type: integer
       total_items:
         example: 150
@@ -3945,6 +3992,11 @@ definitions:
       timestamp:
         type: string
     type: object
+  handlers.SeparateHostRequest:
+    properties:
+      all:
+        type: boolean
+    type: object
   handlers.ServiceHostListResponse:
     properties:
       data:
@@ -4328,6 +4380,10 @@ definitions:
     type: object
   handlers.groupMemberResponse:
     properties:
+      addresses:
+        items:
+          $ref: '#/definitions/handlers.DeviceAddress'
+        type: array
       display_name:
         description: |-
           DisplayName is the winning name chosen by the identity resolver, as in
@@ -5381,6 +5437,8 @@ definitions:
     type: object
   services.AddressMap:
     properties:
+      device_count:
+        type: integer
       hosts_outside:
         description: HostsOutside counts hosts whose address is in no active network.
         type: integer
@@ -8722,6 +8780,10 @@ paths:
         in: query
         name: filter
         type: string
+      - description: Return up to 500 matching devices for a bulk selection
+        in: query
+        name: selection
+        type: boolean
       produces:
       - application/json
       responses:
@@ -9966,6 +10028,55 @@ paths:
       summary: Set, confirm or clear a host's OS
       tags:
       - Hosts
+  /hosts/{id}/separate:
+    post:
+      consumes:
+      - application/json
+      operationId: separateHost
+      parameters:
+      - description: Host UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Separate this address or all addresses
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.SeparateHostRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.DeviceEditResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Separate addresses from a device
+      tags:
+      - Hosts
   /hosts/bulk/device-type:
     post:
       consumes:
@@ -10639,7 +10750,9 @@ paths:
         Streams all hosts matching the active filters as a file download.
         Columns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,
         open_port_count, device_type, notes, display_name, display_name_source,
-        device, device_state, device_source, device_suggestion_state, device_description.
+        device, device_state, device_source, device_suggestion_state, device_description, addresses,
+        host_id, tags, services, device_id,
+        device_name, device_role, device_model, device_os. One row for every address of a matching device.
         hostname is the stored hostname; display_name is the host's name as in the host list,
         or its IP address, with the source ip, when it has none.
         Uses chunked DB reads so large exports do not buffer in memory.
@@ -10808,6 +10921,50 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Export hosts as CSV or JSON
+      tags:
+      - Hosts
+  /hosts/join:
+    post:
+      consumes:
+      - application/json
+      operationId: joinHosts
+      parameters:
+      - description: Host IDs
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.JoinHostsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.DeviceEditResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Join hosts into one device
       tags:
       - Hosts
   /liveness:

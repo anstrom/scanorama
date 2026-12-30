@@ -7,6 +7,14 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func TestDeviceEditPermissions(t *testing.T) {
+	for _, role := range []string{RoleReadonly, RoleOperator, RoleAdmin} {
+		for _, path := range []string{"/hosts/join", "/hosts/1/separate"} {
+			assert.Equal(t, RoleAllows(role, http.MethodPut, "/hosts/1"), RoleAllows(role, http.MethodPost, path))
+		}
+	}
+}
+
 func TestRoleAllows(t *testing.T) {
 	tests := []struct {
 		name, role, method, path string

@@ -316,6 +316,10 @@ func (h *HostHandler) writeHost(w http.ResponseWriter, r *http.Request, status i
 	summaries := h.loadHostPlatform(ctx, hosts)
 	host = summaries.currentHost(host)
 	resp := h.identifiedHost(host, view)
+	if detail && host.Device != nil {
+		local := db.InventoryFrom(ctx).AddressIdentity(host.ID)
+		resp.AddressIdentity = &local
+	}
 	if detail && h.bannerRepo != nil {
 		if banners, err := h.bannerRepo.ListPortBanners(ctx, host.ID); err == nil && banners != nil {
 			resp.Banners = banners
@@ -324,6 +328,7 @@ func (h *HostHandler) writeHost(w http.ResponseWriter, r *http.Request, status i
 	rel := h.loadIdentityRelations(ctx, host.ID)
 	inputs := fullIdentityInputs(host, rel)
 	summaries.apply(&resp, host)
+	order := h.ranking.Order(ctx)
 	if detail {
 		links, err := h.linkedHosts(ctx, host.ID)
 		if err != nil {
@@ -340,10 +345,11 @@ func (h *HostHandler) writeHost(w http.ResponseWriter, r *http.Request, status i
 		if rel.certs != nil {
 			resp.Certificates = rel.certs
 		}
-		augmentWithFullIdentity(&resp, inputs, h.ranking.Order(ctx))
+		augmentWithFullIdentity(&resp, inputs, order)
 	} else {
-		setDisplayName(&resp, inputs, h.ranking.Order(ctx))
+		setDisplayName(&resp, inputs, order)
 	}
+	resp.device(host, order)
 	writeJSON(w, r, status, resp)
 	return true
 }

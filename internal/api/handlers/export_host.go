@@ -37,7 +37,9 @@ const (
 //	@Description	Streams all hosts matching the active filters as a file download.
 //	@Description	Columns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,
 //	@Description	open_port_count, device_type, notes, display_name, display_name_source,
-//	@Description	device, device_state, device_source, device_suggestion_state, device_description.
+//	@Description	device, device_state, device_source, device_suggestion_state, device_description, addresses,
+//	@Description	host_id, tags, services, device_id,
+//	@Description	device_name, device_role, device_model, device_os. One row for every address of a matching device.
 //	@Description	hostname is the stored hostname; display_name is the host's name as in the host list,
 //	@Description	or its IP address, with the source ip, when it has none.
 //	@Description	Uses chunked DB reads so large exports do not buffer in memory.
@@ -98,7 +100,8 @@ func (h *HostHandler) exportTable(
 		responseKeyStatus, "first_seen", "last_seen", "open_port_count", deviceTypeKey, "notes",
 		// Scripts read columns by position: only ever add at the end.
 		"display_name", "display_name_source", "device", "device_state", "device_source", "device_suggestion_state",
-		"device_description",
+		"device_description", "addresses", "host_id", "tags", "services", "device_id", "device_name", "device_role",
+		"device_model", "device_os",
 	}
 	return exportTable[*hostExportRow, *hostExportRow]{
 		header: header, rows: h.exportRows(ctx, filters), csv: (*hostExportRow).csv,
@@ -190,16 +193,21 @@ func (h *HostHandler) exportRows(ctx context.Context, filters *db.HostFilters) i
 				yield(nil, err)
 				return
 			}
+			v := db.InventoryFrom(ctx)
+			if err := v.AddressServices(ctx, hosts, true); err != nil {
+				yield(nil, err)
+				return
+			}
 			for _, host := range hosts {
 				id, ok := found[host.ID]
 				if !ok {
 					continue
 				}
-				row := hostToExportRow(host, filters.NameRankOrder)
-				row.setDevice(&id.Hardware)
-				row.OS = stringValue(id.OS.InventoryGroup())
-				if !yield(&row, nil) {
-					return
+				for _, member := range host.AddressRows() {
+					row := exportAddress(v, host, member, id, filters.NameRankOrder)
+					if !yield(&row, nil) {
+						return
+					}
 				}
 			}
 			if read := db.InventoryFrom(ctx); read != nil {
@@ -209,19 +217,57 @@ func (h *HostHandler) exportRows(ctx context.Context, filters *db.HostFilters) i
 	}
 }
 
+func exportAddress(
+	v *db.InventoryRead, device, member *db.Host, id identity.HostIdentity, order []string,
+) hostExportRow {
+	local := id
+	if device.Device != nil {
+		local = v.AddressIdentity(member.ID)
+	}
+	row := hostToExportRow(member, order)
+	row.HostID = member.ID.String()
+	row.Tags = append([]string{}, member.Tags...)
+	row.Services = []string{}
+	for _, p := range member.Ports {
+		row.Services = append(row.Services, strings.TrimSpace(fmt.Sprintf("%d/%s %s", p.Port, p.Protocol, p.Service)))
+	}
+	row.setDevice(&local.Hardware)
+	row.OS = stringValue(local.OS.InventoryGroup())
+	row.DeviceID = device.ID.String()
+	row.DeviceName = services.HostDisplayName(device, order).Name
+	row.DeviceRole = exportDeviceType(device)
+	row.DeviceOS = stringValue(id.OS.InventoryGroup())
+	if id.Hardware.Shown != nil {
+		row.DeviceModel = id.Hardware.Shown.Label
+	}
+	if device.Device != nil {
+		row.Addresses = device.Device.Addresses()
+	}
+	return row
+}
+
 // hostExportRow is the JSON shape for a single exported host.
 type hostExportRow struct {
-	IP            string `json:"ip"`
-	Hostname      string `json:"hostname"`
-	MAC           string `json:"mac"`
-	Vendor        string `json:"vendor"`
-	OS            string `json:"os"`
-	Status        string `json:"status"`
-	FirstSeen     string `json:"first_seen"`
-	LastSeen      string `json:"last_seen"`
-	OpenPortCount int    `json:"open_port_count"`
-	DeviceType    string `json:"device_type"`
-	Notes         string `json:"notes"`
+	HostID        string   `json:"host_id"`
+	Tags          []string `json:"tags"`
+	Services      []string `json:"services"`
+	DeviceID      string   `json:"device_id"`
+	DeviceName    string   `json:"device_name"`
+	DeviceRole    string   `json:"device_role"`
+	DeviceModel   string   `json:"device_model"`
+	DeviceOS      string   `json:"device_os"`
+	Addresses     []string `json:"addresses"`
+	IP            string   `json:"ip"`
+	Hostname      string   `json:"hostname"`
+	MAC           string   `json:"mac"`
+	Vendor        string   `json:"vendor"`
+	OS            string   `json:"os"`
+	Status        string   `json:"status"`
+	FirstSeen     string   `json:"first_seen"`
+	LastSeen      string   `json:"last_seen"`
+	OpenPortCount int      `json:"open_port_count"`
+	DeviceType    string   `json:"device_type"`
+	Notes         string   `json:"notes"`
 	db.HostName
 	Device                string `json:"device"`
 	DeviceState           string `json:"device_state"`
@@ -259,6 +305,10 @@ func hostToExportRow(host *db.Host, rankOrder []string) hostExportRow {
 		DeviceType:    exportDeviceType(host),
 		Notes:         stringValue(host.Notes),
 	}
+	row.Addresses = []string{row.IP}
+	if host.Device != nil {
+		row.Addresses = host.Device.Addresses()
+	}
 	if host.Hostname != nil {
 		row.Hostname = *host.Hostname
 	}
@@ -277,7 +327,9 @@ func (row *hostExportRow) csv() []string {
 		row.Status, row.FirstSeen, row.LastSeen, strconv.Itoa(row.OpenPortCount), row.DeviceType, csvSafe(row.Notes),
 		csvSafe(row.DisplayName), row.DisplayNameSource,
 		csvSafe(row.Device), row.DeviceState, csvSafe(row.DeviceSource), row.DeviceSuggestionState,
-		csvSafe(row.DeviceDescription),
+		csvSafe(row.DeviceDescription), strings.Join(row.Addresses, ", "),
+		row.HostID, csvSafe(strings.Join(row.Tags, ", ")), csvSafe(strings.Join(row.Services, ", ")), row.DeviceID,
+		csvSafe(row.DeviceName), row.DeviceRole, csvSafe(row.DeviceModel), csvSafe(row.DeviceOS),
 	}
 }
 
