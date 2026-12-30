@@ -30,6 +30,7 @@ const groups: Record<string, string> = {
 function group(path: Path) {
   if (path.conditions[0]?.field === "certificate_name") return "Certificates";
   switch (path.signal) {
+    case "mdns-service":
     case "mdns.service": return "mDNS services";
     case "mdns.device": return "mDNS device reports";
     case "ubiquiti.discovery": return "Ubiquiti discovery";
@@ -46,14 +47,40 @@ const verbs: Record<string, string> = {
 
 function describe(path: Path, { field, operator, values }: Condition, first: boolean): ReactNode {
   if (operator === "suffix_capture") return "the name includes the end of the MAC address";
+  if (field === "snmp_oid" && operator === "regex") return "SNMP product ID belongs to this family";
+  if (field === "model" && operator === "regex" && path.source === "identifier") {
+    return "Reports a model code in this family with no exact catalog match";
+  }
+  if (field === "port_state" && operator === "exact" && values[0] === "open") {
+    return "a scan confirms the advertised port is open";
+  }
   const label = field === "name" ? reports[path.signal ?? ""] ?? "OS name"
     : fields[field] ?? field.replaceAll("_", " ");
   const name = first || /^[A-Z]{2}/.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1);
   const value = values.map((v) => field === "device_type" && isDeviceType(v) ? deviceTypeLabel(v) : v).join(" or ");
-  if ((field === "mdns_service" || field === "type") && operator === "exact") return `${first ? "Announces" : "announces"} ${value}`;
+  const service = field === "mdns_service" || field === "type" || (field === "name" && path.signal === "mdns-service");
+  if (service && operator === "exact") return `${first ? "Announces" : "announces"} ${value}`;
+  if (first && field === "model" && operator === "exact" && path.signal === "mdns.service") return `Reports model ${value}`;
   if (operator === "regex") return <>{name} matches <code className="text-xs">{value}</code></>;
   if (field === "model" && operator === "normalized") return `Reports model ${value}`;
   return `${name} ${verbs[operator] ?? operator} ${value}`;
+}
+
+// Only combine a literal prefix with a fixed six-digit capture. Other name
+// patterns can have optional parts or more than one possible suffix length.
+function shortMACPrefix(path: Path) {
+  const [label] = path.conditions;
+  const suffix = "(?P<mac>[0-9a-f]{6})$";
+  const pattern = label?.values[0] ?? "";
+  if (label?.field !== "network_name" || label.operator !== "regex" || !pattern.endsWith(suffix) ||
+      !path.conditions.some((c) => c.operator === "suffix_capture")) return;
+  const prefix = pattern.slice(0, -suffix.length);
+  return /^\^[a-z0-9_-]+$/i.test(prefix) ? prefix.slice(1) : undefined;
+}
+
+function productIDs(path: Path) {
+  const [condition] = path.conditions;
+  return path.conditions.length === 1 && condition.field === "snmp_oid" && condition.operator === "regex";
 }
 
 const visibleItems = 4;
@@ -76,6 +103,14 @@ function Conditions({ path }: { path: Path }) {
     const names = path.conditions.filter((c) => c.field === "dns_san").flatMap((c) => c.values);
     return <>The TLS certificate on open TCP port {port} must list {names.join(" and ")}. This check skips floating addresses.</>;
   }
+  const prefix = shortMACPrefix(path);
+  if (prefix) {
+    return <>Network name is <code>{prefix}</code> followed by the last six digits of the MAC address
+      {path.conditions.slice(1).filter((c) => c.operator !== "suffix_capture").map((c, i) => (
+        <span key={i}> and {describe(path, c, false)}</span>
+      ))}
+    </>;
+  }
   return path.conditions.map((condition, j) => (
     <span key={j}>{j > 0 && " and "}{describe(path, condition, j === 0)}</span>
   ));
@@ -97,6 +132,8 @@ export function Recognition({ paths, local }: { paths: Path[]; local: boolean })
   for (const path of paths.toSorted((a, b) => Number(a.suggestion_only) - Number(b.suggestion_only))) {
     const key = group(path);
     const matches = byGroup.get(key) ?? [];
+    // One family can span several bounded expressions in the rule engine.
+    if (productIDs(path) && matches.some((p) => productIDs(p) && p.suggestion_only === path.suggestion_only)) continue;
     matches.push(path);
     byGroup.set(key, matches);
   }
