@@ -1,4 +1,5 @@
 kind: hardware
+os_product: unifi-os
 id: ubiquiti-udm-pro
 name: Dream Machine Pro
 vendor: Ubiquiti

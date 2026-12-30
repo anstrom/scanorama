@@ -30,6 +30,7 @@ const Firmware = "firmware"
 // Product describes a reusable identity. ID is assigned once and survives
 // display name changes, vendor changes and new source revisions.
 type Product struct {
+	OSProduct       string    `yaml:"os_product,omitempty" json:"os_product,omitempty"`
 	OSApplicability string    `yaml:"os_applicability,omitempty" json:"os_applicability,omitempty"`
 	OSPlatform      string    `yaml:"os_platform,omitempty" json:"os_platform,omitempty"`
 	Kind            Kind      `yaml:"kind" json:"kind"`

@@ -1,4 +1,5 @@
 kind: hardware
+os_product: lg-webos
 os_applicability: embedded
 id: lg-webos-tv
 name: LG webOS TV

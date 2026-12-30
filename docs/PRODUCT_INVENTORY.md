@@ -634,6 +634,23 @@ that reports Ubuntu still shows Ubuntu. A direct report normally takes
 priority over a fingerprint. On general and undetermined hosts a newer
 exact match for a different family can replace an older SMB reply.
 
+Hardware can name a catalog OS with `os_product` when it applies to every
+device of that model or line. Models inherit the line's OS. A `ships_with`
+relation by itself says nothing about what is running. Keep a reference to
+the manufacturer's documentation with each mapping. For example,
+[Apple TV HD and 4K](https://support.apple.com/guide/tv/which-apple-tv-model-do-i-have-atvbac878c90/tvos)
+run tvOS, while the broader Apple TV family includes earlier systems.
+Other examples are [iPhone](https://support.apple.com/guide/iphone/iphone-models-compatible-with-ios-27-iphe3fa5df43/27/ios/27),
+[Apple Watch](https://support.apple.com/en-il/118490),
+[LG webOS TV](https://webostv.developer.lge.com/faq/general-what-webos-tv),
+[DiskStation](https://kb.synology.com/en-sg/UG/Syno_UsersGuide_NAServer_7_4/1),
+[Dream Router 7](https://ui.com/download/software/udr7) and
+[Dream Machine Pro](https://ui.com/download/software/udm-pro).
+Use only a named operating system for this mapping. A generic firmware label
+is useful only with a version that the device itself reports.
+Devialet's [Phantom Ultimate](https://help.devialet.com/hc/en-us/articles/28557659122962-Differences-between-Phantom-and-Phantom-Ultimate)
+also runs Devialet OS. No model supplies a version.
+
 Scanorama identifies **Talos Linux** when the same current TLS certificate
 on open TCP port 50000 lists both `talos` and `talos.default` as DNS
 alternative names. This identifies the Linux family and leaves the version

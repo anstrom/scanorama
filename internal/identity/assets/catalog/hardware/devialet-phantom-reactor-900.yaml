@@ -1,4 +1,5 @@
 kind: hardware
+os_product: devialet-os
 os_applicability: embedded
 id: devialet-phantom-reactor-900
 name: Phantom Reactor 900

@@ -6,6 +6,7 @@
   "additionalProperties": false,
   "required": ["kind", "id", "name", "vendor", "source"],
   "properties": {
+    "os_product": {"$ref": "#/$defs/id", "description": "OS common to all devices of this hardware product, inherited by models."},
     "os_applicability": {"enum": ["general", "embedded"], "description": "Hardware policy inherited by models."},
     "os_platform": {"enum": ["firmware", "Linux", "Windows", "macOS", "BSD", "iOS", "Android", "Other"]},
     "kind": {"enum": ["hardware", "os", "software"]},
@@ -29,6 +30,7 @@
     }
   },
   "allOf": [
+    {"if": {"required": ["os_product"]}, "then": {"properties": {"kind": {"const": "hardware"}}}},
     {"if": {"required": ["os_applicability"]}, "then": {"properties": {"kind": {"const": "hardware"}}}},
     {"if": {"required": ["os_platform"]}, "then": {"properties": {"kind": {"const": "os"}}}}
   ],

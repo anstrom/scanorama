@@ -4,7 +4,7 @@
 The scoped catalog lists bundled hardware, operating systems and software.
 Recognition rules, shared platforms and private rules are not listed here; see [local rules](LOCAL_RULES.md).
 
-237 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
+242 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
 
 ## Hardware
 
@@ -175,6 +175,7 @@ Recognition rules, shared platforms and private rules are not listed here; see [
 | --- | --- | --- | --- |
 | Android TV | android-tv | Google | — |
 | Android | android | Android Open Source Project | — |
+| HomePod Software | apple-homepod-software | Apple | — |
 | iOS | apple-ios | Apple | — |
 | iPadOS | apple-ipados | Apple | — |
 | macOS | apple-macos | Apple | Mac OS X, OS X |
@@ -187,10 +188,12 @@ Recognition rules, shared platforms and private rules are not listed here; see [
 | Contiki | contiki | Contiki | — |
 | DD-WRT | dd-wrt | DD-WRT | — |
 | Debian | debian | Debian Project | Debian GNU/Linux |
+| Devialet OS | devialet-os | Devialet | — |
 | Extreme Networks ExtremeXOS | extreme-networks-extremexos | Extreme Networks | — |
 | FortiOS | fortinet-fortios | Fortinet | — |
 | FreeRTOS | freertos | FreeRTOS | — |
 | FreshTomato | freshtomato | FreshTomato | — |
+| LaserJet Pro 4300 firmware | hp-laserjet-pro-4300-firmware | HP | — |
 | Junos OS | juniper-junos | Juniper | Junos |
 | webOS | lg-webos | LG | — |
 | OpenWrt | openwrt | OpenWrt | — |
@@ -201,6 +204,7 @@ Recognition rules, shared platforms and private rules are not listed here; see [
 | QTS | qnap-qts | QNAP | — |
 | RouterOS | routeros | MikroTik | MikroTik RouterOS |
 | Samsung Tizen | samsung-tizen | Samsung | — |
+| Shelly firmware | shelly-firmware | Shelly | — |
 | DSM | synology-dsm | Synology | Synology DSM, DiskStation Manager, Synology DiskStation Manager |
 | Talos Linux | talos-linux | Sidero Labs | — |
 | Tasmota | tasmota | Tasmota | — |
@@ -208,6 +212,7 @@ Recognition rules, shared platforms and private rules are not listed here; see [
 | Ubiquiti airOS | ubiquiti-airos | Ubiquiti | — |
 | Ubiquiti EdgeOS | ubiquiti-edgeos | Ubiquiti | — |
 | Ubuntu | ubuntu | Canonical | Ubuntu Linux |
+| UniFi AP firmware | unifi-ap-firmware | Ubiquiti | — |
 | UniFi OS | unifi-os | Ubiquiti | Ubiquiti UniFi OS |
 | Unraid | unraid | Unraid | — |
 | SteamOS | valve-steamos | Valve | — |

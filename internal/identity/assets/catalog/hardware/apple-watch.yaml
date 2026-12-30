@@ -1,4 +1,5 @@
 kind: hardware
+os_product: apple-watchos
 os_applicability: embedded
 id: apple-watch
 name: Apple Watch

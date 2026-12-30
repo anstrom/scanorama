@@ -47,6 +47,7 @@ func (find ProductLookup) Label(kind productcatalog.Kind, t Target) string {
 
 // ProductInfo is what the resolver needs to know about a product.
 type ProductInfo struct {
+	OSProduct       string
 	Model           bool
 	OSApplicability string
 	OSPlatform      string
@@ -67,7 +68,7 @@ func (c *Catalog) ProductInfo(id string) (ProductInfo, bool) {
 		return ProductInfo{}, false
 	}
 	return ProductInfo{Model: p.Model != "", Kind: p.Kind, Name: p.Name, Parent: p.Relations.Parent,
-		OSApplicability: p.OSApplicability, OSPlatform: p.OSPlatform}, true
+		OSApplicability: p.OSApplicability, OSPlatform: p.OSPlatform, OSProduct: p.OSProduct}, true
 }
 
 // ResolverInput is everything known about one host.

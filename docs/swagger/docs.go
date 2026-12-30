@@ -19845,6 +19845,9 @@ const docTemplate = `{
                 "os_platform": {
                     "type": "string"
                 },
+                "os_product": {
+                    "type": "string"
+                },
                 "relations": {
                     "$ref": "#/definitions/productcatalog.Relations"
                 },

@@ -17,6 +17,9 @@ func checkReferences(products []Product, kinds map[string]Kind) error {
 	parents := make(map[string]string)
 	for i := range products {
 		p := &products[i]
+		if p.OSProduct != "" && (p.Kind != Hardware || kinds[p.OSProduct] != OS) {
+			return fmt.Errorf("%s: os_product %q must link hardware to an existing OS product", p.Path(), p.OSProduct)
+		}
 		if parent := p.Relations.Parent; parent != "" {
 			if kinds[parent] != p.Kind {
 				return fmt.Errorf("%s: relations.parent %q must name an existing %s product", p.Path(), parent, p.Kind)
