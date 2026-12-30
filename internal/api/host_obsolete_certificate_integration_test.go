@@ -13,19 +13,19 @@ import (
 )
 
 // A certificate stops identifying the host when its port closes, in the host list
-// and detail alike. It
-// stays listed, and counts again once it is read again.
+// and detail alike. It stays listed, and counts again once it is read again.
 func TestHostProductObsoleteCertificate(t *testing.T) {
 	a := newHostProductAPI(t)
 	const ip = "192.0.2.91"
 	id := a.addHost(t, ip)
+	a.exec(t, "UPDATE hosts SET device_type='printer' WHERE id=$1", id)
 	path := "/hosts/" + id.String()
 	observe := func() {
 		t.Helper()
-		name := "WiiM Pro"
+		name := "HPI123ABC"
 		a.observeCertificate(t, ip, &db.Certificate{
-			HostID: id, Port: 443, SubjectCN: &name, SANs: []string{"WiiM-Pro.example.test"},
-		}, "WiiM-Pro.example.test")
+			HostID: id, Port: 443, SubjectCN: &name, Issuer: &name,
+		})
 	}
 	check := func(want string) {
 		t.Helper()
@@ -39,13 +39,13 @@ func TestHostProductObsoleteCertificate(t *testing.T) {
 	}
 
 	observe()
-	check("wiim-pro")
+	check("hp-printers")
 	a.addPort(t, id, "filtered", "", "", time.Now())
-	check("wiim-pro")
+	check("hp-printers")
 	a.addPort(t, id, "closed", "", "", time.Now())
 	check("")
 	a.addPort(t, id, "open", "", "", time.Now())
 	check("")
 	observe()
-	check("wiim-pro")
+	check("hp-printers")
 }

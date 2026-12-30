@@ -106,7 +106,36 @@ func TestBundledRulesMatchPublicFixtures(t *testing.T) {
 	}
 }
 
-// The five legacy definitions with rules, field by field.
+func wiimSample(t *testing.T) *bundle {
+	t.Helper()
+	catalog, err := identity.DefaultCatalog()
+	require.NoError(t, err)
+	sample, err := os.ReadFile("testdata/wiim/rules/wiim-pro.yaml")
+	require.NoError(t, err)
+	shared, err := bundledRules.ReadFile("shared/linkplay.yaml")
+	require.NoError(t, err)
+	b, err := newBundle(catalog.Products(), fstest.MapFS{
+		"rules/wiim-pro.yaml":  {Data: sample},
+		"shared/linkplay.yaml": {Data: shared},
+	})
+	require.NoError(t, err)
+	return b
+}
+
+func TestSyntheticWiiMSignalsAreTestOnly(t *testing.T) {
+	fixtures, err := readFixtures(os.DirFS("testdata/wiim"))
+	require.NoError(t, err)
+	require.NotEmpty(t, fixtures)
+	assert.True(t, checkFixtures(wiimSample(t).catalog, fixtures))
+	production, err := LoadBundled()
+	require.NoError(t, err)
+	for _, signal := range []Signal{SignalHTTPServer, SignalTLSProduct} {
+		_, answers := evaluate(t, production, onPort("sample", 443, Signals{signal: {"wiim-pro"}}))
+		assert.Empty(t, answers)
+	}
+}
+
+// The legacy definitions with rules, field by field.
 func TestPortedLegacyRules(t *testing.T) {
 	b, err := loadBundle()
 	require.NoError(t, err)
@@ -115,7 +144,6 @@ func TestPortedLegacyRules(t *testing.T) {
 		ported[b.definitions[i].id] = plainRules(b.definitions[i].rules)
 	}
 	for id, want := range map[string][]Rule{
-		"wiim-pro":     {{SignalHTTPServer, OperatorExact, "wiim-pro"}, {SignalTLSProduct, OperatorExact, "wiim-pro"}},
 		"synology-dsm": {{SignalOSText, OperatorContains, "Synology DiskStation"}},
 		"esp-idf": {
 			{SignalHTTPBody, OperatorExact, "Nothing matches the given URI"},
@@ -208,8 +236,7 @@ func TestPrivateOverrideAndBundledOnTheSameEvidence(t *testing.T) {
 }
 
 func TestLocalProductsInheritNothingBundled(t *testing.T) {
-	bundled, err := loadBundle()
-	require.NoError(t, err)
+	bundled := wiimSample(t)
 	override := LocalRule{
 		ID: "local-wiim", YAML: productYAML("local-wiim", "Living Room"),
 		Override: &Override{TargetID: "wiim-pro", TargetVersion: bundled.entries["wiim-pro"].Version},

@@ -204,7 +204,7 @@ func TestRuleContributionWithoutAnExport(t *testing.T) {
 	unconfirmed.ConfirmedPublicIdentity = false
 	for name, request := range map[string]RuleContributionRequest{
 		"already covered": {
-			Target: sampleHost(1), Kind: productcatalog.Hardware, Vendor: "WiiM", Product: "WiiM Pro",
+			Target: sampleHost(1), Kind: productcatalog.Hardware, Vendor: "SMA Solar", Product: "SMA Sunny WebBox",
 			ConfirmedPublicIdentity: true,
 		},
 		"unconfirmed": unconfirmed,

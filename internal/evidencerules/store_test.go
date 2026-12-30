@@ -411,6 +411,29 @@ func TestInvalidEntriesAreRefused(t *testing.T) {
 	assert.Equal(t, "R2", stored.Product.Model)
 }
 
+func TestStoreAfterWiiMSampleRemoval(t *testing.T) {
+	work := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(work, localDirName), privateDirMode))
+	old := wiimSample(t)
+	store, err := openStore(old, work, "")
+	require.NoError(t, err)
+	override := localProduct("local-wiim", "Sample Player")
+	override.Override = &Override{TargetID: "wiim-pro", TargetVersion: old.entries["wiim-pro"].Version}
+	other := localProduct("local-other", "Other Appliance")
+	saveRules(t, store, override, other)
+	require.Equal(t, override.ID, suggestion(t, store.Snapshot().Catalog, "Sample Player"))
+
+	upgraded, err := OpenStore(work, "")
+	require.NoError(t, err)
+	require.NoError(t, upgraded.Reload())
+	view := upgraded.Snapshot()
+	assert.Contains(t, view.Private, override)
+	assert.Contains(t, messages(view.Diagnostics),
+		"local-wiim: override target unavailable or changed, check its ID, kind and version")
+	assert.Empty(t, suggestion(t, view.Catalog, "Sample Player"))
+	assert.Equal(t, other.ID, suggestion(t, view.Catalog, "Other Appliance"))
+}
+
 func TestStoreAppliesValidEntriesNextToRejectedOnes(t *testing.T) {
 	good := localProduct("local-good", "Good Appliance")
 	broken := LocalRule{ID: "local-broken", YAML: "rules: []"}

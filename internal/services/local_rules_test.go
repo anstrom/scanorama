@@ -238,7 +238,7 @@ func (s *localRuleSetup) checkSample(t *testing.T, name string, response any) {
 func TestLocalRuleLookupOnStoredEvidence(t *testing.T) {
 	setup := setupLocalRules(t)
 	for host, want := range map[byte][]string{
-		1: {"wiim-pro"},
+		1: {"sma-sunny-webbox"},
 		2: {"local-nas-os", "local-wiki", "local-wiki"},
 		3: {"local-lab-sensor", "local-hifi"},
 		4: {"apple-iphone-6"},
