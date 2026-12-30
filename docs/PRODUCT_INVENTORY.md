@@ -19,7 +19,7 @@ Keep the `/api/v1` prefix. Update generated clients from the [API schema](swagge
 | POST `/products/contributions/preview` | POST `/catalog/contributions/preview`. Both this and MCP `preview_product_contribution` take `target` and `vendor` in place of `host_id` and `manufacturer`, plus `kind`. Review the [new export](PRODUCT_CONTRIBUTIONS.md) before sharing. |
 
 For a selection, send `kind`, host or endpoint `scope` and a product's own
-`product_id` or an unlisted `label`. An OS selection also needs `family`.
+`product_id` or an unlisted `label`. An OS selection needs `family` unless it names catalog firmware.
 Replace `verdict` and `basis_observation` with `action` and a `supersedes`
 array of decision IDs, empty for a first choice.
 
@@ -435,12 +435,13 @@ port, transport and virtual host. For example, DSM belongs under **OS** and
 Plex Media Server on TCP port 32400 belongs under **Software**. Select the
 count in **Software** to see the other entries.
 
-The dashboard, coverage matrix, OS filter and sort use **OS family**. Follow
-a dashboard count to see the hosts in that family. Select the coverage count
-to find hosts missing the family. The matrix can show **Missing** alongside
-DSM when the product is known but the family is missing. In CSV and JSON
-host exports, `os` is the family shown in the inventory. The `nmap_guess` column
-keeps the raw fingerprint separate. The device fields are `device`,
+The dashboard, OS filter and sort group hosts by family or, for an OS
+without a family, by catalog platform name. An accepted OS outside the
+catalog with no family counts under **Other**. The host still shows the
+reported name. Select a count to see those hosts.
+The coverage matrix shows the product and version when available.
+In CSV and JSON host exports, `os` contains the same group name.
+Exports omit the raw nmap fingerprint. The device fields are `device`,
 `device_state`, `device_source`, `device_suggestion_state` and `device_description`.
 For unidentified hardware, `device` stays empty and `device_description`
 contains the maker and type when known. A suggestion
@@ -475,7 +476,7 @@ catalog entry. Undo and save are separate actions.
 ## Review a product
 
 - Select **Reject** to dismiss just that product in its scope.
-- Select **Set OS** or **Change OS** and choose an OS family. A product or
+- Select **Set OS** or **Change OS** and choose firmware or an OS family. A product or
   unlisted name and a version are optional. **Confirm OS** keeps the displayed
   detection. **Automatic** hands the choice back to detection.
 - Select **Add software** and enter the port, transport and optional virtual
@@ -512,10 +513,27 @@ See the [decision rules](#agreed-rules-for-operator-decisions) for hardware, OS 
 
 ### How Scanorama chooses an OS
 
-An operator's choice comes first. A direct OS report normally takes
-priority over an nmap fingerprint. The operator can reject the report.
-A newer exact match for a different family can replace an older SMB
-reply after an OS change.
+The API and MCP report `os_applicability` separately from the OS answer.
+Scanorama uses the identified hardware product, including the policy of
+its product family. Otherwise it uses a device type set or confirmed by a
+user or identified confidently without the OS guess.
+
+- **General** covers servers, workstations, laptops, phones, tablets and
+  hypervisors. Virtual machines are always general, even when they relay
+  an appliance model.
+- **Embedded** covers printers, cameras, speakers, TVs, media players,
+  hubs, smart home and IoT devices, appliances, climate and energy
+  equipment, game consoles, VoIP devices, NAS devices, routers, firewalls,
+  switches and access points. Scanorama leaves out the OS row when there
+  is no named system. It ignores nmap guesses and kernel families alone.
+- **Undetermined** means the hardware and type do not settle the question.
+  Kubernetes shared addresses have no OS of their own and no applicability.
+
+An operator's choice comes first. A direct report can identify firmware
+such as DSM 7.2 or RouterOS without a kernel family. A home-built NAS
+that reports Ubuntu still shows Ubuntu. A direct report normally takes
+priority over a fingerprint. On general and undetermined hosts a newer
+exact match for a different family can replace an older SMB reply.
 
 Scanorama identifies **Talos Linux** when the same current TLS certificate
 on open TCP port 50000 lists both `talos` and `talos.default` as DNS
@@ -529,41 +547,24 @@ header, certificate or name may belong to a service behind a proxy. Such
 a hint cannot replace a usable fingerprint.
 A rule that reads the fingerprint itself cannot confirm it.
 
-Nmap compares TCP behavior with known devices. Host details show the original
-match as **Nmap guess**. The API keeps it in `os_detected`. A 100% match can
-still name a different device with the same network stack.
+Nmap compares TCP behavior with known devices. Even a 100% match can name
+a different device with the same network stack. Only the technical details
+of a host show the original **Nmap guess** (`os_detected` in the detail API).
 
-- A scan that lacked an open or a closed TCP port supplies no OS. For older
-  scans, Scanorama checks the stored TCP ports. Without an open port it uses
-  nothing. With an open port it can use at most the family. Stored ports
-  may come from different scans.
-- Scanorama keeps the OS family from a usable match unless the evidence
-  contradicts it. An unfamiliar release name does not erase the family.
-  Only an exact match with both ports can name a system.
-- A device name can supply only its kernel family. For
-  example, a storage device running Linux 4.14 contributes **Linux**. A
-  network stack such as lwIP supplies no OS. A known router operating
-  system can keep its product and version. A compatible kernel or
-  release name in parentheses can help identify an OS. For example,
-  **Android 11 (Linux 4.19)** identifies Android 11 on an exact match.
-- If several releases tie, Scanorama keeps only their common family.
-  A device name in the tie cannot confirm a mobile OS or macOS.
+- A fingerprint needs evidence of both an open and a closed TCP port.
+  For older scans, stored ports can establish at most a family.
+- Only an exact match to a general-purpose catalog OS can supply a name
+  and version. A compatible match can otherwise supply just Linux, Windows,
+  macOS or BSD. An unfamiliar device name never becomes the OS name.
+  An exact match such as Windows Server can still help identify the device
+  type. The evidence list shows the family and the points it contributed.
+- A contradictory family or ambiguous class rules out the match.
+  Android can use a Linux kernel. Ubuntu cannot be a Windows release.
+  Scanorama also checks mobile guesses against hardware, adapter vendor
+  and device type.
 - Scanorama records a Windows report only if the SMB reply names Windows
   and the LAN manager does not identify Samba. Rules can read the OS name
   and family even when nmap found no match.
-- Device classification uses the original name, class and accuracy of
-  an accepted fingerprint. A device match contributes only the accepted
-  kernel family. A zero accuracy match contributes nothing. A product
-  such as OpenWrt uses its own version, never the kernel generation.
-- Scanorama checks the product against its family. Android can use a
-  Linux kernel. Ubuntu cannot be a Windows release.
-- Scanorama checks mobile OS guesses against hardware, the adapter
-  vendor and the device type. Only phones, tablets, TV and media devices,
-  and hosts of unknown type can keep a mobile OS guess.
-  Scanorama first uses independent evidence, such as services and an
-  operator's choices. Only an accepted OS
-  can help identify a virtual machine or suggest a platform. A model
-  advertised to a virtual machine remains a suggestion.
 
 These rules apply when Scanorama reads stored observations. No new scan is
 needed. Smart Scan uses the most recent SMB report or OS detection attempt
@@ -582,22 +583,34 @@ Setting, confirming or clearing the OS stores a decision together with the OS.
 Setting an OS ends an earlier rejection of it. Clearing an OS that nobody set
 stores no decision. OS names can have up to 120 characters after trimming.
 
-Confirming requires one current detection with an OS family. If confirmation
-fails, scan again or set the OS by hand. The report must be less than 30 days
+Confirming requires one current detection with an OS family or a
+catalog firmware name. If confirmation fails, scan again or set the OS by
+hand. The report must be less than 30 days
 old and from the current ownership period of the address. Rejected systems are
 left out. Equally strong reports that disagree leave nothing to confirm.
-An answer without an OS family cannot be confirmed. The version is empty if they
-report the same OS at the same time with different versions.
+The version is empty if they report the same OS at the same time with
+different versions.
 
 The device type and hardware form use the OS that the operator set, or else a
-detected one from a report that still counts. Scoped local rules and their previews
-use the eligible detection even while an OS is pinned. The host list, OS filters,
-counts and exports use the accepted family.
+detected one from a report that still counts. Scoped local rules and their
+previews use the eligible detection even while an OS is pinned.
 
-A host counts as missing its OS as long as the OS family is unknown. This applies to
-the coverage counts and to every filter. If a source names the OS but no family, as
-an import of DSM can, the scoped inventory still has the OS. No family is derived
-from it.
+Only general hosts count toward OS coverage (`os_general`). The coverage
+panel lists `os_undetermined` separately. **Missing OS** selects general
+hosts without an accepted OS or a known family. The **Unknown** OS filter
+selects general hosts without a display group. A suggested family can
+supply a group but does not count toward coverage or the knowledge score.
+An accepted name such as DSM counts without an inferred kernel family.
+Embedded and undetermined hosts never count as missing an OS.
+
+If only SSH is open and an nmap guess
+is the only reason to call the host a Linux server, it stays in the
+undetermined count.
+
+For embedded hosts and shared Kubernetes addresses, the knowledge score
+gives 25 points each for open ports, named services, recent activity and
+banner or SNMP data. Other hosts get 20 points for each of those facts
+and 20 for a known OS.
 
 A display name confidence, a device type confidence and an operator's answer
 measure different things. Never compare them.
@@ -874,7 +887,8 @@ it with `automatic`. A pinned name that is in the catalog gets its product ID. A
 other name stays a label.
 
 `POST /hosts/{id}/identity/decisions` can set the same manual OS. Send `select`,
-`kind: "os"`, host scope, a known `family` and `supersedes`. The name can be a
+`kind: "os"`, host scope and `supersedes`. Send a known `family` unless
+the choice names catalog firmware. The name can be a
 bundled `product_id` or a `label`. Both the name and `version` are optional.
 Both routes update the host's OS fields and the same decision history. Rejecting
 the detected OS hides it, and undoing the rejection restores it if still eligible.
@@ -887,8 +901,7 @@ Use PUT to confirm a detection.
 - `confirm` requires a single eligible detected OS matching the family, name and
   version the client displayed. If the sources agree on no version, the client
   displayed none and sends none. Conflicting equally strong sources provide no OS
-  to confirm. An OS that is already set by hand can't be confirmed, nor one that
-  was detected without a family. Return 409 without `current_decision_ids`, so a
+  to confirm. An OS that is already set by hand can't be confirmed. Return 409 without `current_decision_ids`, so a
   client can tell it from a conflict of decisions.
 - A reset undoes every live pin of the host, but no pin of another host. On a host
   without a pin it succeeds and stores no decision.
@@ -906,7 +919,7 @@ API sends today. The other messages in the examples are free.
 
 | Status | When |
 | --- | --- |
-| 400 | Unknown action, kind or product, a product of another kind, a wrong scope or port, a virtual host that is no DNS name, an address the host doesn't have, a missing or extra target, an OS choice without a family, release details outside a software choice or OS pin, an undo that names no decision, no `supersedes` or a decision named twice in it, an unknown field, a bad page, an unknown OS family, or a label that is blank, longer than 120 characters or has control characters |
+| 400 | Unknown action, kind or product, a product of another kind, a wrong scope or port, a virtual host that is no DNS name, an address the host doesn't have, a missing or extra target, an OS choice without a family or catalog firmware name, release details outside a software choice or OS pin, an undo that names no decision, no `supersedes` or a decision named twice in it, an unknown field, a bad page, an unknown OS family, or a label that is blank, longer than 120 characters or has control characters |
 | 401 | No valid credentials |
 | 403 | The session's role can't change hosts, which includes readonly and operator. API keys and the sessions created from them have no role and can. |
 | 404 | No such host |

@@ -71,8 +71,9 @@ rest. Identifying a host moves later ones to earlier pages, so read every page b
 included, with `is_active: false`, and `total_networks` counts them all. It lists at most 1,000 and
 sets `networks_truncated` when there are more.
 
-With or without a network, only general hosts without an OS count as
-`Unknown`. A summary of one network counts at most 1,000 hosts. Beyond that
+With or without a network, only general hosts without an OS group count
+as `Unknown`. An accepted OS outside the catalog with no family counts
+under `Other`. A summary of one network counts at most 1,000 hosts. Beyond that
 `truncated` is set, and `counted_hosts` says how many of `total_hosts` the lists cover.
 
 Without `--server`, `scanorama mcp` uses `SCANORAMA_SERVER_URL`, or else the API address from the config file.
