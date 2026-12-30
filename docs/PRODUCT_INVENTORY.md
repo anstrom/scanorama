@@ -156,14 +156,88 @@ history. Full identification waits only if the previous full scan covered
 all the ports and protocols needed now. A refresh tries each variant at
 most once per host while it holds the address.
 
-### UniFi console links
+### One device with several addresses
+
+Select two or more rows in **Hosts** and choose **Join**. On a host page,
+choose **Join** under **Addresses** and search for another address or name.
+Review the selection and confirm. Joining two devices combines existing manual
+joins. Addresses linked by a report still depend on that report. A floating, vacated, cluster or service address cannot join.
+
+The host list shows one row per device. Search for any address or filter
+by its network. Each filter condition can match a different address on the
+same device. An **is not** condition excludes a device if any address has
+the value. **Active** includes only devices with no paused addresses.
+**No MAC conflicts** requires every address to be free of pending conflicts.
+The addresses section on each host page lists open
+services under the address where they were seen. Follow an address to edit
+its record. Each address keeps its URL, names, notes, tags, settings, scan
+results and history. Scans, exclusions and Smart Scan still use individual
+addresses. Home, group pages and network totals count devices. The map
+still shows individual address cells. Bulk changes apply to every address
+of the selected devices. Review the address list before deleting.
+
+Choose **Separate** beside one address or **Separate all** to undo a join.
+Scanorama won't join separated addresses automatically again, but you
+can join them at any time. Manual choices
+follow the host across changes of address or MAC. A different host taking
+the old address starts without the previous membership. Separating a
+reporting host leaves other confirmed interfaces together. **Also at**
+lists confirmed addresses outside the device and offers **Join**.
+
+Use **Merge** for duplicate records when you want to move the history to
+one host and delete the other record. The survivor keeps its own join or
+separation. If it has neither, it takes the other record's choice. Two
+joins combine both groups. Use **Join** to keep both records.
+
+The list uses the lowest member UUID as a stable link and tie-breaker.
+Each host is identified independently. For each of name, type, model and
+OS the latest user decision wins. Existing names and types without
+decision dates tie. Automatic names follow the configured source order,
+inferred types use confidence, and accepted products outrank reported
+models. With no established answer, a visible suggestion can supply the
+label. The most recent observation wins, followed by the strength of the
+suggestion and the host UUID. A suggestion never establishes identity.
+OS applicability uses the chosen model and the user-set or independently
+identified role of the address that supplied the displayed type. If that
+address has no independent role, the strongest independent classification
+among the other addresses wins. An OS guess cannot establish that role.
+Software and the evidence for each answer stay on their own host.
+A device counts once for each product found on its addresses. A device
+is online when any member is up. Otherwise down takes precedence over
+unknown, followed by gone.
+
+The CLI accepts host UUIDs from the list.
+
+```text
+scanorama hosts join HOST_ID HOST_ID [HOST_ID...]
+scanorama hosts separate HOST_ID [--all]
+```
+
+The API accepts `POST /hosts/join` with `host_ids` and
+`POST /hosts/{id}/separate` with `all` (false for just this address).
+On the host list, `pagination.total_items` counts matching devices and
+`pagination.total_addresses` counts all their addresses before paging.
+For joined devices, `addresses` holds the host IDs, addresses and statuses.
+The detail response includes each address's open ports. Use the selected
+host's `address_identity` for decision IDs when editing.
+
+CSV and JSON exports list **one row per address**. A filter selects
+devices and the download includes every address of each match. Each row
+contains the address's own host ID, name, MAC, tags, notes, services and
+identity. The shared columns are `device_id`, `device_name`, `device_role`,
+`device_model`, `device_os` and `addresses`.
+
+### Automatic joins
 
 When a console reports its model code and up to 32 interfaces, Scanorama
 keeps private IPv4 and MAC pairs in configured networks with that reply.
-Both host pages show **Also at** when the other address has a current host
-with the reported MAC. Floating addresses and unresolved MAC conflicts
-do not qualify. The links disappear when the reply expires, a newer reply
-omits the address, or either network is removed.
+Scanorama joins the addresses when the other address has a current host
+with the reported MAC and was held in the same address period at the time
+of the report. Floating addresses and unresolved MAC conflicts do not
+qualify. The automatic link disappears when the reply expires, a newer
+reply omits the address, the MAC changes, or either network is removed.
+An explicit join survives the loss of a report. Shared names and SSH host
+keys never cause an automatic join.
 
 Each address keeps its own name and identity. When another active address
 shares the MAC, the model remains a suggestion. Scanorama discards public
