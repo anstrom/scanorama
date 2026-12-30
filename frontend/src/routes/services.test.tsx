@@ -284,7 +284,7 @@ describe("ServicesPage", () => {
     expect(screen.getByText("15")).toBeInTheDocument();
     expect(screen.getByText("9")).toBeInTheDocument();
 
-    const attention = screen.getByRole("group", { name: "Attention filters" });
+    const attention = screen.getByRole("group", { name: "Show only:" });
     expect(
       within(attention).getByRole("button", { name: "Cleartext access 1" }),
     ).toBeInTheDocument();
@@ -533,7 +533,7 @@ describe("ServicesPage", () => {
       search: undefined,
     });
     expect(screen.getByRole("status")).toHaveTextContent(
-      /Cleared the "Single host" attention filter and search/,
+      /Cleared the "Single host" filter and search/,
     );
   });
 
@@ -1023,7 +1023,7 @@ describe("ServicesPage URL state", () => {
       "Port: 22",
       "Protocol: UDP",
       "Network: LAN",
-      "Needs attention: New in 7 days",
+      "New in 7 days",
     ]);
 
     await click(chips.getByRole("button", { name: "Remove filter Port: 22" }));
@@ -1036,9 +1036,9 @@ describe("ServicesPage URL state", () => {
     expect(screen.getByLabelText("Filter by port")).toHaveValue("");
     expect(lastListParams().port).toBeUndefined();
 
-    await click(chips.getByRole("button", { name: "Remove filter Needs attention: New in 7 days" }));
+    await click(chips.getByRole("button", { name: "Remove filter New in 7 days" }));
     expect(lastListParams().attention).toBeUndefined();
-    expect(screen.queryByText("Needs attention: New in 7 days")).not.toBeInTheDocument();
+    expect(chips.queryByText("New in 7 days")).not.toBeInTheDocument();
   });
 
   it("shows no chips without filters", async () => {

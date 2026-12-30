@@ -479,7 +479,7 @@ export function ServicesPage() {
     const dropAttention = attention !== "" && attention !== "version_spread";
     if (dropAttention) {
       cleared.push(
-        `"${SIGNAL_BY_ID.get(attention)?.label ?? attention}" attention filter`,
+        `"${SIGNAL_BY_ID.get(attention)?.label ?? attention}" filter`,
       );
     }
     if (searchText.trim()) {
@@ -557,7 +557,7 @@ export function ServicesPage() {
     },
     attention && {
       key: "attention",
-      label: `Needs attention: ${SIGNAL_BY_ID.get(attention)?.label ?? attention}`,
+      label: SIGNAL_BY_ID.get(attention)?.label ?? attention,
       patch: { attention: undefined },
     },
   ];
@@ -601,9 +601,9 @@ export function ServicesPage() {
         <p className="text-xs text-danger">Failed to load the service summary.</p>
       )}
 
-      {/* Attention filters */}
-      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Attention filters">
-        <span className="text-xs text-text-muted mr-1">Needs attention:</span>
+      {/* Service filters */}
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-labelledby="service-filter-label">
+        <span id="service-filter-label" className="text-xs text-text-muted mr-1">Show only:</span>
         {SIGNALS.map((s) => {
           const active = attention === s.id;
           const count = counts?.[s.id];

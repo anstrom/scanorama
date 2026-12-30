@@ -145,4 +145,3 @@ its issue is closed.
 | R5 | [#2296](https://github.com/anstrom/scanorama/issues/2296) |
 | R2, R3, R6, V2, V3 | [#2297](https://github.com/anstrom/scanorama/issues/2297) |
 | V1 | [#2259](https://github.com/anstrom/scanorama/issues/2259) |
-| P2 | [#2306](https://github.com/anstrom/scanorama/issues/2306) |
