@@ -27,9 +27,12 @@ const (
 	// retentionRunLimit bounds one cleanup. The next one goes on after the last
 	// host this one started on.
 	retentionRunLimit = 10 * time.Minute
-	// retentionHostShare splits a cleanup's time: all but one part in this many
-	// is for the hosts' results, and the rest, at least, for emptied scans.
-	retentionHostShare = 5
+	// retentionTimeParts splits a cleanup's time across hosts (3/5), emptied
+	// scan jobs (1/5), and event/log tables (at least 1/5, plus unused time
+	// from earlier phases).
+	retentionTimeParts = 5
+	retentionHostParts = 3
+	retentionJobParts  = 1
 	// retentionHostPage is how many hosts are listed at a time.
 	retentionHostPage = 200
 	// maxRetentionHostFailures ends a cleanup in which this many hosts failed.
@@ -40,6 +43,10 @@ type retentionRepository interface {
 	ScannedHosts(ctx context.Context, after uuid.UUID, limit int) ([]uuid.UUID, error)
 	PurgeHost(ctx context.Context, hostID uuid.UUID, limits db.RetentionLimits) (int, bool, error)
 	DeleteEmptiedJobs(ctx context.Context, limits db.RetentionLimits) (int, bool, error)
+	DeleteExpiredTimeoutEvents(ctx context.Context, maxAgeDays int) (int, bool, error)
+	DeleteExpiredStatusEvents(ctx context.Context, maxAgeDays int) (int, bool, error)
+	DeleteExpiredDiscoveryJobs(ctx context.Context, maxAgeDays int) (int, bool, error)
+	DeleteExpiredWebhookLogs(ctx context.Context, maxAgeDays int) (int, bool, error)
 }
 
 type retentionSettings interface {
@@ -70,8 +77,17 @@ func NewRetentionService(
 
 // retentionResult counts what a cleanup deleted.
 type retentionResult struct {
-	hostScans int // results of one scan for one host
-	jobs      int
+	hostScans     int // results of one scan for one host
+	jobs          int
+	timeoutEvents int
+	statusEvents  int
+	discoveries   int
+	webhookLogs   int
+}
+
+func (r retentionResult) any() bool {
+	return r.hostScans > 0 || r.jobs > 0 || r.timeoutEvents > 0 ||
+		r.statusEvents > 0 || r.discoveries > 0 || r.webhookLogs > 0
 }
 
 // Purge runs one cleanup. It deletes nothing when both limits are 0 or when
@@ -79,8 +95,9 @@ type retentionResult struct {
 // them stops a cleanup under way.
 //
 // Every run is fair to what the one before did not reach: it goes on after the
-// host that one stopped at, and deletes emptied scans in time of its own, also
-// when the hosts used up theirs or failed. Running out of time is no error.
+// host that one stopped at, deletes emptied scans in time of its own, and gives
+// each event/log table its own share of the remaining time, also when an
+// earlier phase used up its budget or failed. Running out of time is no error.
 func (s *RetentionService) Purge(ctx context.Context) error {
 	runCtx, cancel := context.WithTimeout(ctx, s.runLimit)
 	defer cancel()
@@ -89,20 +106,33 @@ func (s *RetentionService) Purge(ctx context.Context) error {
 	}
 
 	var done retentionResult
-	hostCtx, cancelHosts := context.WithTimeout(runCtx, s.runLimit/retentionHostShare*(retentionHostShare-1))
+	hostCtx, cancelHosts := context.WithTimeout(runCtx, s.runLimit/retentionTimeParts*retentionHostParts)
 	defer cancelHosts()
 	hostErr := s.purgeHosts(hostCtx, &done)
 	outOfTime := hostCtx.Err() != nil
-	jobErr := s.deleteJobs(runCtx, &done)
-	outOfTime = outOfTime || runCtx.Err() != nil
 
-	if done.hostScans > 0 || done.jobs > 0 {
-		s.logger.Info("Purged expired scan history", "host_scans", done.hostScans, "scans_deleted", done.jobs)
+	jobCtx, cancelJobs := context.WithTimeout(runCtx, s.runLimit/retentionTimeParts*retentionJobParts)
+	defer cancelJobs()
+	jobErr := s.deleteJobs(jobCtx, &done)
+	outOfTime = outOfTime || jobCtx.Err() != nil
+
+	eventsTimedOut, eventErr := s.purgeEvents(runCtx, &done)
+	outOfTime = outOfTime || eventsTimedOut || runCtx.Err() != nil
+
+	if done.any() {
+		s.logger.Info("Purged expired history",
+			"host_scans", done.hostScans,
+			"scans_deleted", done.jobs,
+			"timeout_events", done.timeoutEvents,
+			"status_events", done.statusEvents,
+			"discovery_jobs", done.discoveries,
+			"webhook_logs", done.webhookLogs,
+		)
 	}
 	if ctx.Err() == nil && outOfTime {
-		s.logger.Info("Scan history cleanup reached its time limit; the next run continues", "limit", s.runLimit)
+		s.logger.Info("Retention cleanup reached its time limit; the next run continues", "limit", s.runLimit)
 	}
-	return errors.Join(hostErr, jobErr, ctx.Err())
+	return errors.Join(hostErr, jobErr, eventErr, ctx.Err())
 }
 
 // purgeHosts goes through the hosts once, from the one after the cursor to the
@@ -183,6 +213,76 @@ func (s *RetentionService) deleteJobs(ctx context.Context, done *retentionResult
 			return err
 		}
 		done.jobs += n
+		if !more {
+			return nil
+		}
+	}
+}
+
+type eventPurgeTask struct {
+	name  string
+	run   func(context.Context, int) (int, bool, error)
+	count *int
+}
+
+// purgeEvents deletes expired rows from the event and log tables governed by
+// retention.auto_purge_days. host_timeout_events runs before discovery_jobs so
+// expired timeouts are gone before old discovery rows are removed. Each table
+// gets an equal share of the remaining run budget so a backlog in one cannot
+// starve the rest.
+func (s *RetentionService) purgeEvents(ctx context.Context, done *retentionResult) (timedOut bool, err error) {
+	tasks := []eventPurgeTask{
+		{"host_timeout_events", s.repo.DeleteExpiredTimeoutEvents, &done.timeoutEvents},
+		{"host_status_events", s.repo.DeleteExpiredStatusEvents, &done.statusEvents},
+		{"discovery_jobs", s.repo.DeleteExpiredDiscoveryJobs, &done.discoveries},
+		{"webhook_delivery_log", s.repo.DeleteExpiredWebhookLogs, &done.webhookLogs},
+	}
+	var errs []error
+	deadline, hasDeadline := ctx.Deadline()
+	for i, task := range tasks {
+		if ctx.Err() != nil {
+			return true, errors.Join(errs...)
+		}
+		taskCtx, cancel := ctx, func() {}
+		if hasDeadline {
+			remaining := time.Until(deadline)
+			if remaining <= 0 {
+				return true, errors.Join(errs...)
+			}
+			taskCtx, cancel = context.WithTimeout(ctx, remaining/time.Duration(len(tasks)-i))
+		}
+		taskErr := s.purgeEventTable(taskCtx, task)
+		if taskCtx.Err() != nil && ctx.Err() == nil {
+			timedOut = true
+		}
+		cancel()
+		if taskErr != nil {
+			errs = append(errs, fmt.Errorf("purge %s: %w", task.name, taskErr))
+		}
+	}
+	return timedOut, errors.Join(errs...)
+}
+
+func (s *RetentionService) purgeEventTable(ctx context.Context, task eventPurgeTask) error {
+	for {
+		limits, err := s.limits(ctx)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if limits.MaxAgeDays <= 0 {
+			return nil
+		}
+		n, more, err := task.run(ctx, limits.MaxAgeDays)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		*task.count += n
 		if !more {
 			return nil
 		}

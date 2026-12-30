@@ -518,3 +518,489 @@ func TestRetentionYieldsToLocks(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, n)
 }
+
+// TestRetentionPreservesOldPortsAndDecisions checks that purging scans older
+// than 365 days never removes hosts, names, user decisions, or ports last seen
+// more than a year ago on a host that is still shown (E1, E3).
+func TestRetentionPreservesOldPortsAndDecisions(t *testing.T) {
+	t.Parallel()
+	f := newMigratedRetentionFixture(t)
+
+	host := f.host("192.0.2.50")
+	f.exec(`UPDATE hosts SET
+		custom_name = 'edge-router.example.test',
+		hostname = 'router01.example.test',
+		hostname_source = 'manual',
+		device_type = 'router',
+		device_type_source = 'confirmed',
+		tags = ARRAY['core', 'edge'],
+		notes = 'Do not touch'
+		WHERE id = $1`, host)
+
+	oldScan := f.job("completed", 400*day, "")
+	f.port(oldScan, host, 22, "open", "9.6")
+	f.port(oldScan, host, 443, "open", "1.26")
+	f.timing(oldScan, host, 1500, 100)
+
+	before := f.inventory()
+	require.Contains(t, before.Hosts, host)
+	require.Equal(t, 2, before.Hosts[host].OpenPorts)
+
+	hostScans, jobs := f.purge(RetentionLimits{MaxAgeDays: 365})
+	assert.Equal(t, 1, hostScans)
+	assert.Equal(t, 1, jobs)
+	assert.Zero(t, f.count(`SELECT COUNT(*) FROM port_scans WHERE host_id = $1`, host))
+	assert.Zero(t, f.count(`SELECT COUNT(*) FROM scan_jobs WHERE id = $1`, oldScan))
+
+	after := f.inventory()
+	assert.Equal(t, before, after)
+	assert.Equal(t, "edge-router.example.test", *after.Hosts[host].CustomName)
+	assert.Equal(t, "router", *after.Hosts[host].DeviceType)
+	assert.Equal(t, "confirmed", *after.Hosts[host].DeviceTypeSource)
+	assert.Equal(t, []string{"core", "edge"}, []string(after.Hosts[host].Tags))
+	assert.Equal(t, "Do not touch", *after.Hosts[host].Notes)
+	assert.Equal(t, []KnownPort{
+		{Port: 22, Protocol: "tcp", Open: true},
+		{Port: 443, Protocol: "tcp", Open: true},
+	}, after.KnownPorts[host])
+}
+
+// TestRetentionEventLogs covers host_timeout_events, host_status_events,
+// discovery_jobs, and webhook_delivery_log: 0 removes nothing, expired rows go
+// in batches, and rows still needed by alerts, active jobs, idle networks, or
+// unattempted webhooks stay.
+func TestRetentionEventLogs(t *testing.T) {
+	t.Parallel()
+	f := newMigratedRetentionFixture(t)
+
+	host := f.host("192.0.2.60")
+	activeNet := uuid.New()
+	idleNet := uuid.New()
+	f.exec(`INSERT INTO networks (id, name, cidr) VALUES
+		($1, 'active-net', '192.0.2.0/25'::cidr),
+		($2, 'idle-net', '192.0.2.128/25'::cidr)`, activeNet, idleNet)
+
+	// Discovery jobs:
+	// - activeNet: 2 old completed jobs + 1 recent completed job -> both old go
+	// - idleNet: 2 old completed jobs, no recent job -> older goes, latest old stays
+	// - ad-hoc (network_id NULL): 1 old completed -> goes
+	// - running old job -> stays (and protects its timeout event)
+	// - pending old job -> stays
+	// - failed job created 400d ago but completed 2h ago -> stays (24h window)
+	oldActive1, oldActive2, recentActive := uuid.New(), uuid.New(), uuid.New()
+	oldIdleOlder, oldIdleLatest := uuid.New(), uuid.New()
+	oldAdHoc, oldRunning, oldPending, recentlyFinished := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	f.exec(`INSERT INTO discovery_jobs
+		(id, network_id, network, method, status, created_at, started_at, completed_at) VALUES
+		($1, $10, '192.0.2.0/25'::cidr, 'ping', 'completed',
+			NOW() - INTERVAL '420 days', NOW() - INTERVAL '420 days', NOW() - INTERVAL '420 days'),
+		($2, $10, '192.0.2.0/25'::cidr, 'ping', 'completed',
+			NOW() - INTERVAL '390 days', NOW() - INTERVAL '390 days', NOW() - INTERVAL '390 days'),
+		($3, $10, '192.0.2.0/25'::cidr, 'ping', 'completed',
+			NOW() - INTERVAL '10 days', NOW() - INTERVAL '10 days', NOW() - INTERVAL '10 days'),
+		($4, $11, '192.0.2.128/25'::cidr, 'ping', 'completed',
+			NOW() - INTERVAL '430 days', NOW() - INTERVAL '430 days', NOW() - INTERVAL '430 days'),
+		($5, $11, '192.0.2.128/25'::cidr, 'ping', 'completed',
+			NOW() - INTERVAL '400 days', NOW() - INTERVAL '400 days', NOW() - INTERVAL '400 days'),
+		($6, NULL, '198.51.100.0/24'::cidr, 'ping', 'completed',
+			NOW() - INTERVAL '410 days', NOW() - INTERVAL '410 days', NOW() - INTERVAL '410 days'),
+		($7, $10, '192.0.2.0/25'::cidr, 'ping', 'running',
+			NOW() - INTERVAL '400 days', NOW() - INTERVAL '400 days', NULL),
+		($8, $10, '192.0.2.0/25'::cidr, 'ping', 'pending', NOW() - INTERVAL '400 days', NULL, NULL),
+		($9, $10, '192.0.2.0/25'::cidr, 'ping', 'failed',
+			NOW() - INTERVAL '400 days', NOW() - INTERVAL '3 hours', NOW() - INTERVAL '2 hours')`,
+		oldActive1, oldActive2, recentActive, oldIdleOlder, oldIdleLatest,
+		oldAdHoc, oldRunning, oldPending, recentlyFinished, activeNet, idleNet)
+
+	// Host timeout events:
+	// - oldActive1 (not kept) -> goes
+	// - scan (no discovery) -> goes
+	// - oldIdleLatest (kept as idleNet's latest discovery) -> stays
+	// - oldRunning (active discovery) -> stays
+	// - recentActive (within 365d) -> stays
+	f.exec(`INSERT INTO host_timeout_events (host_id, source, discovery_run_id, recorded_at) VALUES
+		($1, 'discovery', $2, NOW() - INTERVAL '420 days'),
+		($1, 'scan',      NULL, NOW() - INTERVAL '400 days'),
+		($1, 'discovery', $3, NOW() - INTERVAL '400 days'),
+		($1, 'discovery', $4, NOW() - INTERVAL '400 days'),
+		($1, 'discovery', $5, NOW() - INTERVAL '10 days')`,
+		host, oldActive1, oldIdleLatest, oldRunning, recentActive)
+
+	// Host status events:
+	// - old evaluated (410d ago, before oldRunning/recentlyFinished) -> goes
+	// - old unevaluated pending alert (410d ago) -> kept
+	// - recent evaluated (10d ago) -> kept
+	f.exec(`INSERT INTO host_status_events
+		(host_id, from_status, to_status, changed_at, source, alert_evaluated_at) VALUES
+		($1, 'up',   'gone', NOW() - INTERVAL '410 days', 'discovery', NOW() - INTERVAL '410 days'),
+		($1, 'gone', 'up',   NOW() - INTERVAL '410 days', 'discovery', NULL),
+		($1, 'up',   'gone', NOW() - INTERVAL '10 days',  'discovery', NOW() - INTERVAL '10 days')`,
+		host)
+
+	// Webhook delivery logs: old delivered (goes), old failed with attempts (goes),
+	// old unattempted (kept), recent delivered (kept)
+	epID := uuid.New()
+	f.exec(`INSERT INTO webhook_endpoints (id, url, secret, events, enabled)
+		VALUES ($1, 'https://hooks.example.test/retention', 'secret', ARRAY['host.offline'], true)`, epID)
+	f.exec(`INSERT INTO webhook_delivery_log
+		(endpoint_id, event_type, payload, status_code, attempt_count, last_error, delivered_at, created_at) VALUES
+		($1, 'host.offline', '{}'::jsonb, 200, 1, NULL, NOW() - INTERVAL '400 days', NOW() - INTERVAL '400 days'),
+		($1, 'host.offline', '{}'::jsonb, 500, 3, 'non-2xx response: 500', NULL, NOW() - INTERVAL '400 days'),
+		($1, 'host.offline', '{}'::jsonb, NULL, 0, NULL, NULL, NOW() - INTERVAL '400 days'),
+		($1, 'host.offline', '{}'::jsonb, 200, 1, NULL, NOW() - INTERVAL '10 days', NOW() - INTERVAL '10 days')`,
+		epID)
+
+	// 0 days deletes nothing from any of the four tables.
+	for name, fn := range map[string]func() (int, bool, error){
+		"timeout":   func() (int, bool, error) { return f.repo.DeleteExpiredTimeoutEvents(f.ctx, 0) },
+		"status":    func() (int, bool, error) { return f.repo.DeleteExpiredStatusEvents(f.ctx, 0) },
+		"discovery": func() (int, bool, error) { return f.repo.DeleteExpiredDiscoveryJobs(f.ctx, 0) },
+		"webhook":   func() (int, bool, error) { return f.repo.DeleteExpiredWebhookLogs(f.ctx, 0) },
+	} {
+		n, more, err := fn()
+		require.NoError(t, err, name)
+		assert.Zero(t, n, name)
+		assert.False(t, more, name)
+	}
+
+	// Purge at 365 days (timeout events first, then status events, discovery jobs, webhook logs).
+	n, more, err := f.repo.DeleteExpiredTimeoutEvents(f.ctx, 365)
+	require.NoError(t, err)
+	assert.Equal(t, 2, n)
+	assert.False(t, more)
+	assert.Equal(t, 3, f.count(`SELECT COUNT(*) FROM host_timeout_events`))
+	assert.Equal(t, 1, f.count(
+		`SELECT COUNT(*) FROM host_timeout_events WHERE discovery_run_id = $1`, oldIdleLatest))
+
+	n, more, err = f.repo.DeleteExpiredStatusEvents(f.ctx, 365)
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	assert.False(t, more)
+	assert.Equal(t, 2, f.count(`SELECT COUNT(*) FROM host_status_events`))
+	assert.Equal(t, 1, f.count(`SELECT COUNT(*) FROM host_status_events WHERE alert_evaluated_at IS NULL`))
+
+	n, more, err = f.repo.DeleteExpiredDiscoveryJobs(f.ctx, 365)
+	require.NoError(t, err)
+	assert.Equal(t, 4, n) // oldActive1, oldActive2, oldIdleOlder, oldAdHoc
+	assert.False(t, more)
+	for _, kept := range []uuid.UUID{recentActive, oldIdleLatest, oldRunning, oldPending, recentlyFinished} {
+		assert.Equal(t, 1, f.count(`SELECT COUNT(*) FROM discovery_jobs WHERE id = $1`, kept),
+			"expected discovery job %s to stay", kept)
+	}
+	for _, gone := range []uuid.UUID{oldActive1, oldActive2, oldIdleOlder, oldAdHoc} {
+		assert.Zero(t, f.count(`SELECT COUNT(*) FROM discovery_jobs WHERE id = $1`, gone),
+			"expected discovery job %s to be deleted", gone)
+	}
+
+	n, more, err = f.repo.DeleteExpiredWebhookLogs(f.ctx, 365)
+	require.NoError(t, err)
+	assert.Equal(t, 2, n)
+	assert.False(t, more)
+	assert.Equal(t, 2, f.count(`SELECT COUNT(*) FROM webhook_delivery_log`))
+
+	// Second pass is a no-op.
+	for name, fn := range map[string]func() (int, bool, error){
+		"timeout":   func() (int, bool, error) { return f.repo.DeleteExpiredTimeoutEvents(f.ctx, 365) },
+		"status":    func() (int, bool, error) { return f.repo.DeleteExpiredStatusEvents(f.ctx, 365) },
+		"discovery": func() (int, bool, error) { return f.repo.DeleteExpiredDiscoveryJobs(f.ctx, 365) },
+		"webhook":   func() (int, bool, error) { return f.repo.DeleteExpiredWebhookLogs(f.ctx, 365) },
+	} {
+		n, more, err := fn()
+		require.NoError(t, err, name)
+		assert.Zero(t, n, name)
+		assert.False(t, more, name)
+	}
+}
+
+// TestRetentionEventLogs_BatchingAndSkipLocked verifies that deletes run in
+// retentionRowsPerBatch chunks and skip rows locked by another transaction.
+func TestRetentionEventLogs_BatchingAndSkipLocked(t *testing.T) {
+	t.Parallel()
+	f := newMigratedRetentionFixture(t)
+
+	host := f.host("192.0.2.61")
+	total := retentionRowsPerBatch + 25
+	f.exec(`INSERT INTO host_timeout_events (host_id, source, recorded_at)
+		SELECT $1, 'scan', NOW() - INTERVAL '400 days' - (g || ' seconds')::interval
+		FROM generate_series(1, $2) g`, host, total)
+
+	// Lock the oldest row in a concurrent transaction.
+	tx, err := f.db.BeginTxx(f.ctx, nil)
+	require.NoError(t, err)
+	defer rollbackTx(tx)
+	var lockedID uuid.UUID
+	require.NoError(t, tx.GetContext(f.ctx, &lockedID,
+		`SELECT id FROM host_timeout_events ORDER BY recorded_at LIMIT 1 FOR UPDATE`))
+
+	n1, more1, err := f.repo.DeleteExpiredTimeoutEvents(f.ctx, 365)
+	require.NoError(t, err)
+	assert.Equal(t, retentionRowsPerBatch, n1)
+	assert.True(t, more1)
+
+	n2, more2, err := f.repo.DeleteExpiredTimeoutEvents(f.ctx, 365)
+	require.NoError(t, err)
+	assert.Equal(t, total-retentionRowsPerBatch-1, n2, "locked row is skipped")
+	assert.False(t, more2)
+	assert.Equal(t, 1, f.count(`SELECT COUNT(*) FROM host_timeout_events WHERE id = $1`, lockedID))
+
+	require.NoError(t, tx.Rollback())
+	n3, more3, err := f.repo.DeleteExpiredTimeoutEvents(f.ctx, 365)
+	require.NoError(t, err)
+	assert.Equal(t, 1, n3)
+	assert.False(t, more3)
+	assert.Zero(t, f.count(`SELECT COUNT(*) FROM host_timeout_events`))
+}
+
+// TestRetentionPreservesSmartScanDecisionsOnReopenedPorts checks that purging
+// old port_scans preserves Smart Scan's openedSinceSQL decision (E1, E3) for:
+//   - a port opened, closed, and reopened after a service scan;
+//   - a port reopened before a service scan and seen open again afterwards;
+//   - a port never closed;
+//   - a port closed now;
+//   - a port reopened across multiple close/reopen cycles purged in two passes;
+//   - a pre-016 retained_port_states row whose reopened_at is NULL.
+func TestRetentionPreservesSmartScanDecisionsOnReopenedPorts(t *testing.T) {
+	t.Parallel()
+
+	decide := func(f *retentionFixture, hostID uuid.UUID) ScanDecision {
+		f.t.Helper()
+		h, err := NewHostRepository(f.db).GetHost(f.ctx, hostID)
+		require.NoError(f.t, err)
+		knowledge, err := NewSmartScanRepository(f.db).Knowledge(f.ctx, []uuid.UUID{hostID})
+		require.NoError(f.t, err)
+		k := knowledge[hostID]
+		return DecideScan(ScanRequest{Intent: IntentAuto, Now: time.Now()}, h, k, k.History, false)
+	}
+
+	serviceScan := func(f *retentionFixture, ip string, daysAgo int) {
+		f.t.Helper()
+		id := f.job("completed", daysAgo*day, "services")
+		f.exec(`UPDATE scan_jobs
+			SET smart_stage = $2, stage_address = $3::inet, address_period = address_period($3::inet)
+			WHERE id = $1`, id, StageServices, ip)
+	}
+
+	type observation struct {
+		daysAgo int
+		state   string
+	}
+
+	cases := []struct {
+		name            string
+		ip              string
+		obs             []observation
+		serviceScanDays int
+		wantStage       string
+	}{
+		{
+			name: "reopened after service scan still triggers service scan",
+			ip:   "192.0.2.81",
+			obs: []observation{
+				{10, "open"},
+				{6, "closed"},
+				{3, "open"},
+			},
+			serviceScanDays: 5,
+			wantStage:       StageServices,
+		},
+		{
+			name: "reopened before service scan does not trigger redundant service scan",
+			ip:   "192.0.2.82",
+			obs: []observation{
+				{10, "open"},
+				{6, "closed"},
+				{5, "open"},
+				{2, "open"},
+			},
+			serviceScanDays: 4,
+			wantStage:       StageIdentify,
+		},
+		{
+			name: "never closed port does not look newly opened",
+			ip:   "192.0.2.83",
+			obs: []observation{
+				{10, "open"},
+				{2, "open"},
+			},
+			serviceScanDays: 5,
+			wantStage:       StageIdentify,
+		},
+		{
+			name: "closed now port does not trigger service scan",
+			ip:   "192.0.2.84",
+			obs: []observation{
+				{10, "open"},
+				{6, "closed"},
+				{3, "open"},
+				{2, "closed"},
+			},
+			serviceScanDays: 5,
+			wantStage:       StagePorts,
+		},
+		{
+			name: "reopened several times keeps latest reopening",
+			ip:   "192.0.2.85",
+			obs: []observation{
+				{20, "open"},
+				{15, "closed"},
+				{12, "open"},
+				{6, "closed"},
+				{3, "open"},
+				{2, "open"},
+			},
+			serviceScanDays: 5,
+			wantStage:       StageServices,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newMigratedRetentionFixture(t)
+			host := f.host(tc.ip)
+			f.exec(`UPDATE hosts SET custom_name = 'reopen-test.example.test' WHERE id = $1`, host)
+			for _, o := range tc.obs {
+				job := f.job("completed", o.daysAgo*day, "")
+				f.port(job, host, 8080, o.state, "")
+			}
+			serviceScan(f, tc.ip, tc.serviceScanDays)
+
+			before := decide(f, host)
+			assert.Equal(t, tc.wantStage, before.Stage)
+
+			// First purge older half (for multi-cycle cases), then purge down to 1 day.
+			f.purge(RetentionLimits{MaxAgeDays: 10})
+			assert.Equal(t, before, decide(f, host), "decision after partial cleanup")
+
+			f.purge(RetentionLimits{MaxAgeDays: 1})
+			assert.Zero(t, f.count(`SELECT COUNT(*) FROM port_scans WHERE host_id = $1`, host))
+			assert.Equal(t, before, decide(f, host), "decision after full cleanup")
+		})
+	}
+
+	t.Run("pre-016 retained row with NULL reopened_at keeps working", func(t *testing.T) {
+		t.Parallel()
+		f := newMigratedRetentionFixture(t)
+		ip := "192.0.2.86"
+		host := f.host(ip)
+		f.exec(`UPDATE hosts SET custom_name = 'pre016-test.example.test' WHERE id = $1`, host)
+
+		// Port opened 10d ago (never closed), already retained with reopened_at = NULL.
+		oldJob := f.job("completed", 10*day, "")
+		f.port(oldJob, host, 8080, "open", "")
+		f.purge(RetentionLimits{MaxAgeDays: 1})
+		f.exec(`UPDATE retained_port_states SET reopened_at = NULL WHERE host_id = $1`, host)
+
+		serviceScan(f, ip, 5)
+		assert.Equal(t, StageIdentify, decide(f, host).Stage,
+			"pre-016 retained row for never-closed port falls back to first_open_at")
+
+		// Now close at 4d and reopen at 2d, then purge again: reopened_at must be populated.
+		closedJob := f.job("completed", 4*day, "")
+		f.port(closedJob, host, 8080, "closed", "")
+		reopenedJob := f.job("completed", 2*day, "")
+		f.port(reopenedJob, host, 8080, "open", "")
+
+		before := decide(f, host)
+		assert.Equal(t, StageServices, before.Stage)
+
+		f.purge(RetentionLimits{MaxAgeDays: 1})
+		assert.Equal(t, before, decide(f, host))
+	})
+}
+
+// TestRetentionPreservesKeptDiscoveryDiff verifies that keeping an idle
+// network's latest discovery job also keeps the host_timeout_events and
+// host_status_events that GetDiscoveryDiff reads for that run, while removing
+// expired events from removed runs and outside its window.
+func TestRetentionPreservesKeptDiscoveryDiff(t *testing.T) {
+	t.Parallel()
+	f := newMigratedRetentionFixture(t)
+
+	idleNet := uuid.New()
+	f.exec(`INSERT INTO networks (id, name, cidr) VALUES ($1, 'idle-lab', '192.0.2.0/24'::cidr)`, idleNet)
+
+	// Hosts in idleNet:
+	// - newHost: discovered during idleLatest
+	// - goneHost: timed out during idleLatest
+	// - changedHost: existed before idleLatest, changed status during idleLatest
+	// - unchangedHost: existed before idleLatest, unchanged during idleLatest
+	newHost := f.host("192.0.2.10")
+	goneHost := f.host("192.0.2.11")
+	changedHost := f.host("192.0.2.12")
+	unchangedHost := f.host("192.0.2.13")
+
+	f.exec(`UPDATE hosts SET first_seen = NOW() - INTERVAL '400 days' + INTERVAL '30 seconds' WHERE id = $1`, newHost)
+	f.exec(`UPDATE hosts SET first_seen = NOW() - INTERVAL '450 days', status = 'gone' WHERE id = $1`, goneHost)
+	f.exec(`UPDATE hosts SET first_seen = NOW() - INTERVAL '450 days' WHERE id = $1`, changedHost)
+	f.exec(`UPDATE hosts SET first_seen = NOW() - INTERVAL '450 days' WHERE id = $1`, unchangedHost)
+
+	idleOlder, idleLatest := uuid.New(), uuid.New()
+	f.exec(`INSERT INTO discovery_jobs
+		(id, network_id, network, method, status, created_at, started_at, completed_at) VALUES
+		($1, $3, '192.0.2.0/24'::cidr, 'ping', 'completed',
+			NOW() - INTERVAL '440 days', NOW() - INTERVAL '440 days',
+			NOW() - INTERVAL '440 days' + INTERVAL '2 minutes'),
+		($2, $3, '192.0.2.0/24'::cidr, 'ping', 'completed',
+			NOW() - INTERVAL '400 days', NOW() - INTERVAL '400 days',
+			NOW() - INTERVAL '400 days' + INTERVAL '2 minutes')`,
+		idleOlder, idleLatest, idleNet)
+
+	// Clear trigger-generated status events from host updates above so we control exact rows.
+	f.exec(`DELETE FROM host_status_events`)
+
+	// Timeout events: one for idleOlder (should go), one for idleLatest (must stay).
+	f.exec(`INSERT INTO host_timeout_events (host_id, source, discovery_run_id, recorded_at) VALUES
+		($1, 'discovery', $2, NOW() - INTERVAL '440 days' + INTERVAL '1 minute'),
+		($1, 'discovery', $3, NOW() - INTERVAL '400 days' + INTERVAL '1 minute')`,
+		goneHost, idleOlder, idleLatest)
+
+	// Status events: one during idleOlder (should go), one outside any run (should go),
+	// and one during idleLatest's [created_at, completed_at] window (must stay).
+	f.exec(`INSERT INTO host_status_events
+		(host_id, from_status, to_status, changed_at, source, alert_evaluated_at) VALUES
+		($1, 'down', 'up',
+			NOW() - INTERVAL '440 days' + INTERVAL '1 minute', 'discovery', NOW() - INTERVAL '440 days'),
+		($1, 'up', 'down',
+			NOW() - INTERVAL '420 days', 'discovery', NOW() - INTERVAL '420 days'),
+		($1, 'down', 'up',
+			NOW() - INTERVAL '400 days' + INTERVAL '1 minute', 'discovery', NOW() - INTERVAL '400 days')`,
+		changedHost)
+
+	// The discovery window includes both endpoints. A gone status is
+	// counted through the timeout event, even inside that window.
+	f.exec(`INSERT INTO host_status_events
+		(host_id, from_status, to_status, changed_at, source, alert_evaluated_at)
+		SELECT $1::uuid, 'down', 'up', created_at, 'discovery', NOW() FROM discovery_jobs WHERE id = $2
+		UNION ALL
+		SELECT $1::uuid, 'up', 'down', completed_at, 'discovery', NOW() FROM discovery_jobs WHERE id = $2
+		UNION ALL
+		SELECT $1::uuid, 'up', 'gone', completed_at, 'discovery', NOW() FROM discovery_jobs WHERE id = $2`,
+		changedHost, idleLatest)
+
+	discRepo := NewDiscoveryRepository(f.db)
+	beforeDiff, err := discRepo.GetDiscoveryDiff(f.ctx, idleLatest)
+	require.NoError(t, err)
+	require.Len(t, beforeDiff.NewHosts, 1)
+	require.Len(t, beforeDiff.GoneHosts, 1)
+	require.Len(t, beforeDiff.ChangedHosts, 1)
+	require.Equal(t, 1, beforeDiff.UnchangedCount)
+
+	// Run event/discovery cleanup at 365 days.
+	nTE, _, err := f.repo.DeleteExpiredTimeoutEvents(f.ctx, 365)
+	require.NoError(t, err)
+	assert.Equal(t, 1, nTE, "only idleOlder's timeout event goes")
+
+	nSE, _, err := f.repo.DeleteExpiredStatusEvents(f.ctx, 365)
+	require.NoError(t, err)
+	assert.Equal(t, 3, nSE, "unrelated status events go")
+	assert.Equal(t, 3, f.count(`SELECT COUNT(*) FROM host_status_events WHERE to_status <> 'gone'`))
+
+	nDJ, _, err := f.repo.DeleteExpiredDiscoveryJobs(f.ctx, 365)
+	require.NoError(t, err)
+	assert.Equal(t, 1, nDJ, "idleOlder goes while idleLatest stays")
+
+	afterDiff, err := discRepo.GetDiscoveryDiff(f.ctx, idleLatest)
+	require.NoError(t, err)
+	assert.Equal(t, beforeDiff, afterDiff)
+}

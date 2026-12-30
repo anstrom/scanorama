@@ -99,3 +99,69 @@ func TestRetentionPurge_SavedSettings(t *testing.T) {
 	}
 	assert.Equal(t, before, others(), "a cleanup leaves other settings alone")
 }
+
+// TestRetentionPurge_Default365DaysCoversEventsAndScans verifies a freshly
+// migrated database defaults to 365 days and purges expired scans, timeout
+// events, evaluated status events, discovery jobs, and webhook delivery logs
+// while keeping recent rows and protected records.
+func TestRetentionPurge_Default365DaysCoversEventsAndScans(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	database := newRetentionTestDB(ctx, t)
+	settings := db.NewSettingsRepository(database)
+
+	days, err := settings.GetIntSetting(ctx, SettingAutoPurgeDays)
+	require.NoError(t, err)
+	assert.Equal(t, 365, days)
+
+	host := uuid.New()
+	netID := uuid.New()
+	epID := uuid.New()
+	_, err = database.ExecContext(ctx,
+		`INSERT INTO hosts (id, ip_address, status) VALUES ($1, '192.0.2.70'::inet, 'up')`, host)
+	require.NoError(t, err)
+	_, err = database.ExecContext(ctx,
+		`INSERT INTO networks (id, name, cidr) VALUES ($1, 'lab', '192.0.2.0/24'::cidr)`, netID)
+	require.NoError(t, err)
+	_, err = database.ExecContext(ctx,
+		`INSERT INTO webhook_endpoints (id, url, secret, events, enabled)
+		 VALUES ($1, 'https://hooks.example.test/e2e', 'secret', ARRAY['host.offline'], true)`, epID)
+	require.NoError(t, err)
+
+	// Old (>365d) and recent (10d) discovery jobs, timeout/status events, webhook logs.
+	_, err = database.ExecContext(ctx, `INSERT INTO discovery_jobs
+		(network_id, network, method, status, created_at, started_at, completed_at) VALUES
+		($1, '192.0.2.0/24'::cidr, 'ping', 'completed',
+			NOW() - INTERVAL '400 days', NOW() - INTERVAL '400 days', NOW() - INTERVAL '400 days'),
+		($1, '192.0.2.0/24'::cidr, 'ping', 'completed',
+			NOW() - INTERVAL '10 days', NOW() - INTERVAL '10 days', NOW() - INTERVAL '10 days')`, netID)
+	require.NoError(t, err)
+	_, err = database.ExecContext(ctx, `INSERT INTO host_timeout_events (host_id, source, recorded_at) VALUES
+		($1, 'scan', NOW() - INTERVAL '400 days'),
+		($1, 'scan', NOW() - INTERVAL '10 days')`, host)
+	require.NoError(t, err)
+	_, err = database.ExecContext(ctx, `INSERT INTO host_status_events
+		(host_id, from_status, to_status, changed_at, source, alert_evaluated_at) VALUES
+		($1, 'up', 'gone', NOW() - INTERVAL '400 days', 'discovery', NOW() - INTERVAL '400 days'),
+		($1, 'gone', 'up', NOW() - INTERVAL '400 days', 'discovery', NULL),
+		($1, 'up', 'gone', NOW() - INTERVAL '10 days',  'discovery', NOW() - INTERVAL '10 days')`, host)
+	require.NoError(t, err)
+	_, err = database.ExecContext(ctx, `INSERT INTO webhook_delivery_log
+		(endpoint_id, event_type, payload, status_code, attempt_count, delivered_at, created_at) VALUES
+		($1, 'host.offline', '{}'::jsonb, 200, 1, NOW() - INTERVAL '400 days', NOW() - INTERVAL '400 days'),
+		($1, 'host.offline', '{}'::jsonb, 200, 1, NOW() - INTERVAL '10 days',  NOW() - INTERVAL '10 days')`, epID)
+	require.NoError(t, err)
+
+	service := NewRetentionService(db.NewRetentionRepository(database), settings, slog.New(slog.DiscardHandler))
+	require.NoError(t, service.Purge(ctx))
+
+	count := func(table string) int {
+		var n int
+		require.NoError(t, database.GetContext(ctx, &n, `SELECT COUNT(*) FROM `+table))
+		return n
+	}
+	assert.Equal(t, 1, count("discovery_jobs"))
+	assert.Equal(t, 1, count("host_timeout_events"))
+	assert.Equal(t, 2, count("host_status_events")) // 1 recent + 1 pending alert
+	assert.Equal(t, 1, count("webhook_delivery_log"))
+}

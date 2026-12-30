@@ -30,12 +30,23 @@ func (f fakeRetentionSettings) GetSetting(_ context.Context, key string) (*db.Se
 
 // fakeRetentionRepo has batches[id] full batches of expired scans per host.
 type fakeRetentionRepo struct {
-	hosts      []uuid.UUID
-	batches    map[uuid.UUID]int
-	purgeHook  func(ctx context.Context, id uuid.UUID) error
-	limits     []db.RetentionLimits
-	jobBatches int
-	jobCalls   int
+	hosts          []uuid.UUID
+	batches        map[uuid.UUID]int
+	purgeHook      func(ctx context.Context, id uuid.UUID) error
+	limits         []db.RetentionLimits
+	jobBatches     int
+	jobCalls       int
+	timeoutBatches int
+	timeoutCalls   int
+	timeoutDays    []int
+	timeoutHook    func(ctx context.Context) error
+	statusBatches  int
+	statusCalls    int
+	statusHook     func(ctx context.Context) error
+	discBatches    int
+	discCalls      int
+	webhookBatches int
+	webhookCalls   int
 }
 
 func (f *fakeRetentionRepo) ScannedHosts(_ context.Context, after uuid.UUID, limit int) ([]uuid.UUID, error) {
@@ -70,6 +81,61 @@ func (f *fakeRetentionRepo) DeleteEmptiedJobs(context.Context, db.RetentionLimit
 	return 1, f.jobBatches > 0, nil
 }
 
+func (f *fakeRetentionRepo) DeleteExpiredTimeoutEvents(
+	ctx context.Context, days int,
+) (deleted int, more bool, err error) {
+	f.timeoutCalls++
+	f.timeoutDays = append(f.timeoutDays, days)
+	if f.timeoutHook != nil {
+		if err := f.timeoutHook(ctx); err != nil {
+			return 0, false, err
+		}
+	}
+	if f.timeoutBatches <= 0 {
+		return 0, false, nil
+	}
+	f.timeoutBatches--
+	return 1, f.timeoutBatches > 0, nil
+}
+
+func (f *fakeRetentionRepo) DeleteExpiredStatusEvents(
+	ctx context.Context, _ int,
+) (deleted int, more bool, err error) {
+	f.statusCalls++
+	if f.statusHook != nil {
+		if err := f.statusHook(ctx); err != nil {
+			return 0, false, err
+		}
+	}
+	if f.statusBatches <= 0 {
+		return 0, false, nil
+	}
+	f.statusBatches--
+	return 1, f.statusBatches > 0, nil
+}
+
+func (f *fakeRetentionRepo) DeleteExpiredDiscoveryJobs(
+	context.Context, int,
+) (deleted int, more bool, err error) {
+	f.discCalls++
+	if f.discBatches <= 0 {
+		return 0, false, nil
+	}
+	f.discBatches--
+	return 1, f.discBatches > 0, nil
+}
+
+func (f *fakeRetentionRepo) DeleteExpiredWebhookLogs(
+	context.Context, int,
+) (deleted int, more bool, err error) {
+	f.webhookCalls++
+	if f.webhookBatches <= 0 {
+		return 0, false, nil
+	}
+	f.webhookBatches--
+	return 1, f.webhookBatches > 0, nil
+}
+
 func newFakeRetentionRepo(hosts int) *fakeRetentionRepo {
 	repo := &fakeRetentionRepo{batches: map[uuid.UUID]int{}}
 	for range hosts {
@@ -99,13 +165,90 @@ func TestRetentionPurge_ProcessesEveryHostAndBatch(t *testing.T) {
 	repo := newFakeRetentionRepo(retentionHostPage + 3)
 	repo.batches[repo.hosts[0]] = 3
 	repo.jobBatches = 2
+	repo.timeoutBatches = 2
+	repo.statusBatches = 3
+	repo.discBatches = 1
+	repo.webhookBatches = 2
 
 	require.NoError(t, newTestRetentionService(repo, retentionTestSettings("7", "20")).Purge(t.Context()))
 	for _, id := range repo.hosts {
 		assert.Zero(t, repo.batches[id])
 	}
 	assert.Equal(t, 2, repo.jobCalls)
+	assert.Equal(t, 2, repo.timeoutCalls)
+	assert.Equal(t, []int{7, 7}, repo.timeoutDays)
+	assert.Equal(t, 3, repo.statusCalls)
+	assert.Equal(t, 1, repo.discCalls)
+	assert.Equal(t, 2, repo.webhookCalls)
 	assert.Equal(t, db.RetentionLimits{MaxAgeDays: 7, MaxScansPerHost: 20, FullTCPCooldownDays: 30}, repo.limits[0])
+}
+
+func TestRetentionPurge_EventLogsOnlyRunWhenAgeLimitPositive(t *testing.T) {
+	repo := newFakeRetentionRepo(1)
+	repo.timeoutBatches = 2
+	repo.statusBatches = 2
+	repo.discBatches = 2
+	repo.webhookBatches = 2
+
+	require.NoError(t, newTestRetentionService(repo, retentionTestSettings("0", "5")).Purge(t.Context()))
+	assert.Equal(t, 1, repo.jobCalls)
+	assert.Zero(t, repo.timeoutCalls, "max_scan_history alone must not delete event logs")
+	assert.Zero(t, repo.statusCalls)
+	assert.Zero(t, repo.discCalls)
+	assert.Zero(t, repo.webhookCalls)
+}
+
+func TestRetentionPurge_EventTableErrorsAndTimeoutDoNotStarveOthers(t *testing.T) {
+	t.Run("error in one table continues to others", func(t *testing.T) {
+		repo := newFakeRetentionRepo(1)
+		boom := errors.New("timeout table error")
+		repo.timeoutHook = func(context.Context) error { return boom }
+		repo.statusBatches = 1
+		repo.discBatches = 1
+		repo.webhookBatches = 1
+
+		err := newTestRetentionService(repo, retentionTestSettings("365", "0")).Purge(t.Context())
+		require.ErrorIs(t, err, boom)
+		assert.Equal(t, 1, repo.statusCalls)
+		assert.Equal(t, 1, repo.discCalls)
+		assert.Equal(t, 1, repo.webhookCalls)
+	})
+
+	t.Run("slow event table does not starve remaining tables", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			repo := newFakeRetentionRepo(1)
+			repo.timeoutHook = func(ctx context.Context) error {
+				<-ctx.Done()
+				return ctx.Err()
+			}
+			repo.statusBatches = 1
+			repo.discBatches = 1
+			repo.webhookBatches = 1
+
+			require.NoError(t, newTestRetentionService(repo, retentionTestSettings("365", "0")).Purge(t.Context()))
+			assert.Equal(t, 1, repo.timeoutCalls)
+			assert.Equal(t, 1, repo.statusCalls)
+			assert.Equal(t, 1, repo.discCalls)
+			assert.Equal(t, 1, repo.webhookCalls)
+		})
+	})
+
+	t.Run("clearing auto_purge_days mid-event-purge stops immediately", func(t *testing.T) {
+		repo := newFakeRetentionRepo(1)
+		settings := retentionTestSettings("365", "0")
+		repo.timeoutBatches = 3
+		repo.statusBatches = 2
+		repo.timeoutHook = func(context.Context) error {
+			settings[SettingAutoPurgeDays] = "0"
+			return nil
+		}
+
+		require.NoError(t, newTestRetentionService(repo, settings).Purge(t.Context()))
+		assert.Equal(t, 1, repo.timeoutCalls)
+		assert.Zero(t, repo.statusCalls)
+		assert.Zero(t, repo.discCalls)
+		assert.Zero(t, repo.webhookCalls)
+	})
 }
 
 func TestRetentionPurge_Limits(t *testing.T) {

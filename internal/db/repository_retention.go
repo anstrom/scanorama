@@ -94,15 +94,17 @@ const expiredHostJobsSQL = `
 	FOR NO KEY UPDATE OF j SKIP LOCKED`
 
 // Retain the latest record of the current owner where possible, even
-// during a MAC conflict. The first opening still spans the entire history.
+// during a MAC conflict. The first opening still spans the entire history, and
+// reopened_at keeps the earliest open sighting after the latest closure in the
+// current address period so Smart Scan decisions stay unchanged after cleanup.
 func retainPortsSQL(source string) string {
 	const columns = `id, port, protocol, state, service_name, service_version, service_product, banner,
-			scanned_at, first_open_at, first_open_job_id, origin`
+			scanned_at, first_open_at, first_open_job_id, origin, reopened_at`
 	return `
 	WITH incoming AS (` + source + `),
 	candidates AS (
 		SELECT id, port, COALESCE(protocol, 'tcp') AS protocol, state, service_name, service_version,
-			service_product, banner, scanned_at, first_open_at, first_open_job_id, origin
+			service_product, banner, scanned_at, first_open_at, first_open_job_id, origin, reopened_at
 		FROM incoming
 		UNION ALL
 		SELECT ` + columns + `
@@ -113,13 +115,22 @@ func retainPortsSQL(source string) string {
 	INSERT INTO retained_port_states (host_id, ` + columns + `)
 	SELECT DISTINCT ON (port, protocol) $1::uuid, id, port, protocol, state, service_name, service_version,
 		service_product, banner, scanned_at,
-		FIRST_VALUE(first_open_at) OVER opened, FIRST_VALUE(first_open_job_id) OVER opened, origin
+		FIRST_VALUE(first_open_at) OVER opened, FIRST_VALUE(first_open_job_id) OVER opened, origin,
+		MIN(COALESCE(reopened_at, first_open_at))
+			FILTER (WHERE COALESCE(reopened_at, first_open_at) > ap.closed_at)
+			OVER (PARTITION BY port, protocol)
 	FROM candidates
 	LEFT JOIN (
 		SELECT h.ip_address, held.period, CASE WHEN NOT h.is_vip THEN h.mac_address END AS mac
 		FROM hosts h JOIN address_periods held ON held.ip_address = h.ip_address
 		WHERE h.id = $1 AND NOT h.ip_vacated
 	) owner ON true
+	LEFT JOIN (
+		SELECT ip_address AS ap_ip, period AS ap_period, port AS ap_port,
+			transport AS ap_protocol, closed_at
+		FROM address_ports
+	) ap ON ap.ap_ip = owner.ip_address AND ap.ap_period = owner.period
+		AND ap.ap_port = candidates.port AND ap.ap_protocol = candidates.protocol
 	WINDOW opened AS (PARTITION BY port, protocol ORDER BY first_open_at NULLS LAST, id)
 	ORDER BY port, protocol, ` + ownedPort + ` DESC, ` + newestFirst + `
 	ON CONFLICT (host_id, port, protocol) DO UPDATE SET
@@ -127,7 +138,7 @@ func retainPortsSQL(source string) string {
 		service_version = EXCLUDED.service_version, service_product = EXCLUDED.service_product,
 		banner = EXCLUDED.banner, scanned_at = EXCLUDED.scanned_at,
 		first_open_at = EXCLUDED.first_open_at, first_open_job_id = EXCLUDED.first_open_job_id,
-		origin = EXCLUDED.origin`
+		origin = EXCLUDED.origin, reopened_at = EXCLUDED.reopened_at`
 }
 
 // retainHostHistorySQL stores the earliest first scan and the latest timing
@@ -289,6 +300,154 @@ func (r *RetentionRepository) DeleteEmptiedJobs(
 	n, err := result.RowsAffected()
 	if err != nil {
 		return 0, false, fmt.Errorf("count deleted scans: %w", err)
+	}
+	return int(n), n == retentionRowsPerBatch, nil
+}
+
+// Use the same expiration test for a discovery and the events its diff reads.
+// The latest finished job of each registered network survives even when idle.
+const latestDiscoveriesCTE = `latest_per_network AS MATERIALIZED (
+		SELECT DISTINCT ON (network_id) id
+		FROM discovery_jobs
+		WHERE network_id IS NOT NULL AND status IN ('completed', 'failed')
+		ORDER BY network_id, COALESCE(completed_at, started_at, created_at) DESC, id DESC
+	)`
+
+const expiredDiscoverySQL = `d.status IN ('completed', 'failed')
+		  AND d.created_at < NOW() - make_interval(days => $1::int)
+		  AND COALESCE(d.completed_at, d.started_at, d.created_at) < NOW() - make_interval(days => $1::int)
+		  AND GREATEST(d.created_at, COALESCE(d.completed_at, d.started_at)) < NOW() - INTERVAL '1 day'
+		  AND (d.network_id IS NULL OR d.id NOT IN (SELECT id FROM latest_per_network))`
+
+// deleteExpiredTimeoutEventsSQL deletes one batch of host_timeout_events older
+// than $1 days, leaving any event attached to a discovery job that retention
+// keeps (so GetDiscoveryDiff and activity counts stay unchanged).
+// Uses idx_host_timeout_events_recorded_at and tid-scans the locked batch.
+const deleteExpiredTimeoutEventsSQL = `
+	WITH ` + latestDiscoveriesCTE + `,
+	batch AS (
+		SELECT te.ctid FROM host_timeout_events te
+		WHERE te.recorded_at < NOW() - make_interval(days => $1::int)
+		  AND (te.discovery_run_id IS NULL OR te.discovery_run_id IN (
+			SELECT d.id FROM discovery_jobs d WHERE ` + expiredDiscoverySQL + `
+		  ))
+		ORDER BY te.recorded_at
+		LIMIT $2
+		FOR UPDATE OF te SKIP LOCKED
+	)
+	DELETE FROM host_timeout_events te WHERE te.ctid = ANY(ARRAY(SELECT ctid FROM batch))`
+
+// deleteExpiredStatusEventsSQL deletes one batch of host_status_events older
+// than $1 days that have already been checked against alert rules and do not
+// fall in a kept discovery job's GetDiscoveryDiff window. Rows with
+// alert_evaluated_at IS NULL are pending alerts and stay until evaluated.
+// Uses idx_host_status_events_changed_at (backward scan) and tid-scans the batch.
+const deleteExpiredStatusEventsSQL = `
+	WITH ` + latestDiscoveriesCTE + `,
+	kept_old_discoveries AS MATERIALIZED (
+		SELECT d.network, d.created_at, d.completed_at
+		FROM discovery_jobs d
+		WHERE d.created_at < NOW() - make_interval(days => $1::int)
+		  AND NOT (` + expiredDiscoverySQL + `)
+	),
+	batch AS (
+		SELECT se.ctid FROM host_status_events se
+		WHERE se.changed_at < NOW() - make_interval(days => $1::int)
+		  AND se.alert_evaluated_at IS NOT NULL
+		  AND NOT EXISTS (
+			SELECT 1
+			FROM kept_old_discoveries k
+			JOIN hosts h ON h.id = se.host_id
+			WHERE h.ip_address <<= k.network::cidr
+			  AND se.to_status <> 'gone' AND h.first_seen < k.created_at
+			  AND se.changed_at >= k.created_at
+			  AND (k.completed_at IS NULL OR se.changed_at <= k.completed_at)
+		  )
+		ORDER BY se.changed_at
+		LIMIT $2
+		FOR UPDATE OF se SKIP LOCKED
+	)
+	DELETE FROM host_status_events se WHERE se.ctid = ANY(ARRAY(SELECT ctid FROM batch))`
+
+// deleteExpiredDiscoveryJobsSQL deletes one batch of finished discovery_jobs
+// older than $1 days. Active jobs (pending/running), jobs from the last 24
+// hours (covering unresolved-failure queries), and each registered network's
+// latest finished discovery job are kept.
+// Uses idx_discovery_jobs_created_at; latest_per_network is materialized only
+// when at least one candidate row exists.
+const deleteExpiredDiscoveryJobsSQL = `
+	WITH ` + latestDiscoveriesCTE + `,
+	batch AS (
+		SELECT d.ctid FROM discovery_jobs d
+		WHERE ` + expiredDiscoverySQL + `
+		ORDER BY d.created_at
+		LIMIT $2
+		FOR UPDATE OF d SKIP LOCKED
+	)
+	DELETE FROM discovery_jobs d WHERE d.ctid = ANY(ARRAY(SELECT ctid FROM batch))`
+
+// deleteExpiredWebhookLogsSQL deletes one batch of webhook_delivery_log rows
+// older than $1 days. Webhook deliveries are retried in memory and logged only
+// after attempts finish; any unattempted row (delivered_at IS NULL,
+// attempt_count = 0, last_error IS NULL) is kept.
+// Uses idx_webhook_delivery_log_created_at and tid-scans the locked batch.
+const deleteExpiredWebhookLogsSQL = `
+	WITH batch AS (
+		SELECT w.ctid FROM webhook_delivery_log w
+		WHERE w.created_at < NOW() - make_interval(days => $1::int)
+		  AND (w.delivered_at IS NOT NULL OR w.attempt_count > 0 OR w.last_error IS NOT NULL)
+		ORDER BY w.created_at
+		LIMIT $2
+		FOR UPDATE OF w SKIP LOCKED
+	)
+	DELETE FROM webhook_delivery_log w WHERE w.ctid = ANY(ARRAY(SELECT ctid FROM batch))`
+
+// DeleteExpiredTimeoutEvents deletes one batch of expired host_timeout_events.
+// Nothing is deleted when maxAgeDays <= 0.
+func (r *RetentionRepository) DeleteExpiredTimeoutEvents(
+	ctx context.Context, maxAgeDays int,
+) (deleted int, more bool, err error) {
+	return r.deleteExpiredBatch(ctx, "delete expired host timeout events", deleteExpiredTimeoutEventsSQL, maxAgeDays)
+}
+
+// DeleteExpiredStatusEvents deletes one batch of expired, alert-evaluated
+// host_status_events. Nothing is deleted when maxAgeDays <= 0.
+func (r *RetentionRepository) DeleteExpiredStatusEvents(
+	ctx context.Context, maxAgeDays int,
+) (deleted int, more bool, err error) {
+	return r.deleteExpiredBatch(ctx, "delete expired host status events", deleteExpiredStatusEventsSQL, maxAgeDays)
+}
+
+// DeleteExpiredDiscoveryJobs deletes one batch of expired finished
+// discovery_jobs, preserving each registered network's latest finished run.
+// Nothing is deleted when maxAgeDays <= 0.
+func (r *RetentionRepository) DeleteExpiredDiscoveryJobs(
+	ctx context.Context, maxAgeDays int,
+) (deleted int, more bool, err error) {
+	return r.deleteExpiredBatch(ctx, "delete expired discovery jobs", deleteExpiredDiscoveryJobsSQL, maxAgeDays)
+}
+
+// DeleteExpiredWebhookLogs deletes one batch of expired webhook_delivery_log
+// rows. Nothing is deleted when maxAgeDays <= 0.
+func (r *RetentionRepository) DeleteExpiredWebhookLogs(
+	ctx context.Context, maxAgeDays int,
+) (deleted int, more bool, err error) {
+	return r.deleteExpiredBatch(ctx, "delete expired webhook delivery logs", deleteExpiredWebhookLogsSQL, maxAgeDays)
+}
+
+func (r *RetentionRepository) deleteExpiredBatch(
+	ctx context.Context, op, query string, maxAgeDays int,
+) (deleted int, more bool, err error) {
+	if maxAgeDays <= 0 {
+		return 0, false, nil
+	}
+	result, err := r.db.ExecContext(ctx, query, maxAgeDays, retentionRowsPerBatch)
+	if err != nil {
+		return 0, false, sanitizeDBError(op, err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return 0, false, fmt.Errorf("%s: count rows: %w", op, err)
 	}
 	return int(n), n == retentionRowsPerBatch, nil
 }
