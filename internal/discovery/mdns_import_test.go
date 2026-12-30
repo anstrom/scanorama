@@ -23,6 +23,7 @@ func TestMDNSReportValidation(t *testing.T) {
 		func(r *MDNSReport) { r.Services[0].Address = "10.0.6.2" },
 		func(r *MDNSReport) { r.Services[0].Port = new(uint16) },
 		func(r *MDNSReport) { r.Services[0].Type = "_invalid._tcp.local" },
+		func(r *MDNSReport) { r.Services[0].Version = "18.2" },
 		func(r *MDNSReport) { r.Services[0].Type = "_spotify-connect._tcp" },
 		func(r *MDNSReport) { r.Services[0].Model = "name\nother" },
 		func(r *MDNSReport) { r.ObservedAt = now.Add(-2 * maxSweepAge) },
@@ -79,6 +80,40 @@ func TestMDNSUnknownOwner(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 	_, err = NewEngine(nil).ImportMDNS(t.Context(), in)
 	require.ErrorIs(t, err, ErrImportUnavailable)
+}
+
+func TestMDNSVersionConflicts(t *testing.T) {
+	in := MDNSReport{Network: "192.0.2.0/24", ObservedAt: time.Now()}
+	network, err := sweepNetwork(in.Network)
+	require.NoError(t, err)
+	const address = "192.0.2.8"
+	s := MDNSEndpoint{Address: address, Type: "_airplay._tcp", Port: new(uint16(7000)), Model: "AppleTV6,2",
+		Version: "18.2"}
+	in.Services = []MDNSEndpoint{s, s}
+	check := func(version string) {
+		rows, groupErr := in.group(network, time.Now(), &MDNSResult{})
+		require.NoError(t, groupErr)
+		endpoints := rows[netip.MustParseAddr(address)]
+		require.Len(t, endpoints, 1)
+		require.Equal(t, s.Model, endpoints[0].Model)
+		require.Equal(t, version, endpoints[0].Version)
+	}
+	check("18.2")
+	for i := range 1022 {
+		s.Version = fmt.Sprintf("18.%d.%d", i/100, i%100)
+		in.Services = append(in.Services, s)
+	}
+	check("")
+
+	second := s
+	second.Model = "AppleTV11,1"
+	in.Services = []MDNSEndpoint{s, second, s}
+	rows, err := in.group(network, time.Now(), &MDNSResult{})
+	require.NoError(t, err)
+	claims := rows[netip.MustParseAddr(address)]
+	require.Len(t, claims, 2)
+	require.Empty(t, claims[0].Version)
+	require.Empty(t, claims[1].Version)
 }
 
 func TestMDNSListingValidation(t *testing.T) {

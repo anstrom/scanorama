@@ -18,6 +18,7 @@ import (
 	"github.com/miekg/dns"
 	"golang.org/x/net/ipv4"
 
+	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/productrules"
 )
 
@@ -28,6 +29,7 @@ type Service struct {
 	Type    string
 	Port    uint16
 	Model   string
+	Version string
 }
 
 func link(prefix netip.Prefix) (*net.Interface, netip.Addr, error) {
@@ -277,7 +279,7 @@ func (a responses) services(catalog productrules.Catalog) []Service {
 
 func compare(a, b Service) int {
 	return cmp.Or(a.Address.Compare(b.Address), strings.Compare(a.Type, b.Type),
-		cmp.Compare(a.Port, b.Port), strings.Compare(a.Model, b.Model))
+		cmp.Compare(a.Port, b.Port), strings.Compare(a.Model, b.Model), strings.Compare(a.Version, b.Version))
 }
 
 // Require the whole chain in the responder's answer. Never use an instance
@@ -329,7 +331,9 @@ func endpoints(peer netip.Addr, catalog productrules.Catalog, instances map[stri
 		if srv == nil || srv.Hdr.Ttl == 0 || srv.Port == 0 || !addresses[strings.ToLower(srv.Target)] {
 			continue
 		}
-		rows = append(rows, Service{peer, service, srv.Port, model(catalog.MDNSModelKeys[service], txt[instance])})
+		rows = append(rows, Service{Address: peer, Type: service, Port: srv.Port,
+			Model:   model(catalog.MDNSModelKeys[service], txt[instance]),
+			Version: capability.MDNSTXTVersion(service, txt[instance])})
 	}
 	return rows
 }

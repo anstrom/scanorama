@@ -19,7 +19,9 @@ func TestMDNSReplies(t *testing.T) {
 		{"_ipp._tcp", "HP LaserJet", "MacBookPro18,3", "MacBookPro18,3"},
 	} {
 		var claims []structured.Reply
-		for _, r := range mdnsReplies([]MDNSService{{tc.service, 7000, tc.model}, {"_raop._tcp", 7000, tc.other}}) {
+		for _, r := range mdnsReplies([]MDNSService{
+			{Type: tc.service, Port: 7000, Model: tc.model}, {Type: "_raop._tcp", Port: 7000, Model: tc.other},
+		}) {
 			reply, ok := structured.FromFacts(r.Source, r.Facts)
 			require.True(t, ok)
 			require.False(t, reply.ReportsHardware())

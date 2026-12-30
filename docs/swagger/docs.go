@@ -14453,6 +14453,9 @@ const docTemplate = `{
                 },
                 "type": {
                     "type": "string"
+                },
+                "version": {
+                    "type": "string"
                 }
             }
         },

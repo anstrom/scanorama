@@ -192,7 +192,7 @@ and accepted identities are not affected.
 | `hostname` | host | A name from mDNS or reverse DNS (PTR) |
 | `os_text` | host | The detected OS name from a scan |
 | `snmp_text`, `snmp_oid` | host | SNMP system description and object ID |
-| `mdns_service` | host | An announced service type |
+| `mdns_service` | host | An announced service type whose port has not since been found closed |
 | `http_title` | endpoint | A page title |
 | `service_banner` | endpoint | A service banner |
 | `http_server` | endpoint | Only `wiim-pro`, `linkplay` or `esp-idf` |

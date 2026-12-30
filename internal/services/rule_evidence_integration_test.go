@@ -242,8 +242,8 @@ func TestStoredRuleEvidence(t *testing.T) {
 		{name: "pending MAC conflict", event: func(id uuid.UUID) {
 			s.exec(`INSERT INTO host_mac_conflicts(host_id,reported_mac) VALUES($1,$2)`, id, storedOtherMAC)
 		}},
-		// An announcement does not depend on the state of a port.
-		{name: "closed port", want: announced,
+		// Closing the advertised listener ends both DNS-SD claims too.
+		{name: "closed port",
 			event: func(id uuid.UUID) { s.port(id, "closed", later) }},
 		// The reads still count, but the port is not known to be open.
 		{name: "filtered port", want: slices.Concat(reads, announced),

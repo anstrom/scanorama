@@ -4133,6 +4133,7 @@ export interface components {
             /** @description Port must be present. Zero denotes a DNS-SD listing without a model. */
             port: number;
             type: string;
+            version?: string;
         };
         "discovery.MDNSReport": {
             network: string;

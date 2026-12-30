@@ -8,13 +8,13 @@
   scope: listener
   signal: mdns-service
   match: {field: name, exact: _home-assistant._tcp}
-  outputs: [{product: home-assistant}]
+  outputs: [{product: home-assistant, version_from: version}]
 # https://github.com/esphome/esphome/blob/dev/esphome/components/mdns/mdns_component.cpp
 - id: esphome-mdns
   scope: listener
   signal: mdns-service
   match: {field: name, exact: _esphomelib._tcp}
-  outputs: [{product: esphome}]
+  outputs: [{product: esphome, version_from: version}]
 # https://github.com/xbmc/xbmc/blob/master/xbmc/network/NetworkServices.cpp
 - id: kodi-mdns
   scope: listener

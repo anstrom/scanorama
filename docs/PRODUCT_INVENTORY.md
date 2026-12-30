@@ -274,6 +274,11 @@ Scanorama accepts the software on the advertised address, transport and port
 only when a scan independently found that listener open. The announcement must
 be at least as recent as the latest open observation. After a new scan, the
 software may need to advertise again. A type listing alone never opens a port.
+The TXT key `version` gives the application release for
+[Home Assistant](https://github.com/home-assistant/core/blob/dev/homeassistant/components/zeroconf/__init__.py)
+and [ESPHome](https://api-docs.esphome.io/mdns__component_8cpp_source).
+Both can run on [general computers](https://esphome.io/components/host/), so
+neither field establishes the host OS.
 
 [Text rules](../internal/evidencerules/rules) suggest products. A matching
 web title can describe a service behind a proxy. A manufacturer may use an

@@ -32,9 +32,10 @@ func unrecognizedType(name string) bool {
 
 // MDNSService is one DNS-SD advertisement. Port zero denotes only a listed type.
 type MDNSService struct {
-	Type  string `json:"type"`
-	Port  uint16 `json:"port"`
-	Model string `json:"model,omitempty"`
+	Type    string `json:"type"`
+	Port    uint16 `json:"port"`
+	Model   string `json:"model,omitempty"`
+	Version string `json:"version,omitempty"`
 }
 
 type mdnsReply struct {
@@ -53,7 +54,8 @@ func mdnsReplies(services []MDNSService) []mdnsReply {
 	listing := mdnsReply{Source: mdnsTypesSource}
 	for _, s := range services {
 		if s.Port == 0 {
-			if !unrecognizedType(s.Type) || s.Model != "" || len(listing.Facts) >= dnssd.MaxUnrecognizedTypes {
+			if !unrecognizedType(s.Type) || s.Model != "" || s.Version != "" ||
+				len(listing.Facts) >= dnssd.MaxUnrecognizedTypes {
 				return nil
 			}
 			listing.Facts = append(listing.Facts, capability.StoredFact{Source: mdnsTypesSource, Value: s.Type})
@@ -63,6 +65,9 @@ func mdnsReplies(services []MDNSService) []mdnsReply {
 		facts := []capability.StoredFact{mdnsFact("mdns.service.type", s.Type), mdnsFact("mdns.service.port", port)}
 		if s.Model != "" {
 			facts = append(facts, mdnsFact("mdns.service.model", s.Model))
+		}
+		if key := capability.MDNSVersionKey(s.Type, s.Version); key != "" {
+			facts = append(facts, mdnsFact(mdnsServiceSource+"."+key, s.Version))
 		}
 		replies = append(replies, mdnsReply{Source: mdnsServiceSource, Scope: s.Type + ":" + port, Facts: facts})
 	}

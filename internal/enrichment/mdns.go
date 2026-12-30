@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/miekg/dns"
 
+	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
 )
@@ -119,7 +120,8 @@ func (e *MDNSEnricher) Enrich(ctx context.Context, ip string) (db.MDNSInfo, erro
 	}
 
 	if info.Name != "" {
-		readModel(e.serviceRecords(ctx, target, info.Name, records), &info)
+		owner := mdnsOwner{fqdn: dns.Fqdn(info.Name), ip: net.ParseIP(ip)}
+		owner.readModel(e.serviceRecords(ctx, target, owner, records), &info)
 	}
 	return info, nil
 }
@@ -161,13 +163,19 @@ func reverseTXT(records []dns.RR, label, fqdn string) []dns.RR {
 	return result
 }
 
-func (e *MDNSEnricher) serviceRecords(ctx context.Context, target, name string, reverse []dns.RR) []dns.RR {
+type mdnsOwner struct {
+	fqdn string
+	ip   net.IP
+}
+
+func (e *MDNSEnricher) serviceRecords(ctx context.Context, target string, host mdnsOwner, reverse []dns.RR) []dns.RR {
 	ctx, cancel := context.WithTimeout(ctx, e.serviceTimeout)
 	defer cancel()
 
-	fqdn := dns.Fqdn(name)
-	label := name[:len(name)-len(".local")] + "."
+	fqdn := host.fqdn
+	label := fqdn[:len(fqdn)-len("local.")]
 	records := reverseTXT(reverse, label, fqdn)
+	records = appendOwnership(records, reverse)
 	var direct, airplay, raop []dns.RR
 	var wg sync.WaitGroup
 	wg.Go(func() {
@@ -190,10 +198,10 @@ func (e *MDNSEnricher) serviceRecords(ctx context.Context, target, name string, 
 	var friendly []dns.RR
 	if instance != "" && !strings.EqualFold(instance, label+airPlayService) {
 		var info db.MDNSInfo
-		readModel(matchingTXT(records, label+deviceInfoService), &info)
+		host.readModel(matchingTXT(records, label+deviceInfoService), &info)
 		select {
 		case <-directDone:
-			readModel(direct, &info)
+			host.readModel(direct, &info)
 		case <-halfway:
 		}
 		if info.Model == "" || info.OSXVersion == "" {
@@ -208,8 +216,7 @@ func (e *MDNSEnricher) serviceRecords(ctx context.Context, target, name string, 
 	return append(records, raop...)
 }
 
-// browseService prefers an SRV match regardless of PTR order. Without SRV,
-// accept a single unambiguous PTR, never a known proxy target.
+// Prefer a matching SRV. A single unambiguous PTR can still give a model.
 func (e *MDNSEnricher) browseService(ctx context.Context, target, service, fqdn string) (string, []dns.RR) {
 	records := e.query(ctx, target, service, dns.TypePTR)
 	var candidate string
@@ -245,15 +252,43 @@ func srvTarget(records []dns.RR, name string) string {
 	return ""
 }
 
-// Only return TXT records for the chosen owner, including on a follow-up.
+func appendOwnership(dst, records []dns.RR) []dns.RR {
+	for _, rr := range records {
+		switch rr.(type) {
+		case *dns.SRV, *dns.A, *dns.AAAA:
+			dst = append(dst, rr)
+		}
+	}
+	return dst
+}
+
+// Keep ownership records from both replies. A contradictory follow-up
+// invalidates even an SRV match from the first reply.
 func (e *MDNSEnricher) instanceTXT(ctx context.Context, target, owner string, extra []dns.RR) []dns.RR {
 	if owner == "" {
 		return nil
 	}
-	if records := matchingTXT(extra, owner); len(records) != 0 {
+	records := matchingTXT(extra, owner)
+	if len(records) == 0 {
+		follow := e.query(ctx, target, owner, dns.TypeTXT)
+		records = appendOwnership(matchingTXT(follow, owner), follow)
+	}
+	records = appendOwnership(records, extra)
+	// Spend the remaining service budget on an SRV when it can show that a
+	// sleep proxy answered for another device. Silence keeps the model.
+	service := airPlayService
+	if isInstance(owner, raopService) {
+		service = raopService
+	}
+	if !isInstance(owner, service) || srvTarget(records, owner) != "" {
 		return records
 	}
-	return matchingTXT(e.query(ctx, target, owner, dns.TypeTXT), owner)
+	for _, rr := range records {
+		if txt, ok := rr.(*dns.TXT); ok && serviceModel(txt.Txt, service) != "" {
+			return appendOwnership(records, e.query(ctx, target, owner, dns.TypeSRV))
+		}
+	}
+	return records
 }
 
 func matchingTXT(records []dns.RR, owner string) []dns.RR {
@@ -270,9 +305,62 @@ func isInstance(name, service string) bool {
 	return dns.CountLabel(name) == dns.CountLabel(service)+1 && dns.IsSubDomain(service, name)
 }
 
+// A multihomed host can supply several addresses. Only a nonempty set
+// for the queried family that excludes our address contradicts the PTR.
+func (host mdnsOwner) addressesAgree(records []dns.RR) bool {
+	ipv4 := host.ip.To4() != nil
+	found := false
+	for _, rr := range records {
+		if !strings.EqualFold(rr.Header().Name, host.fqdn) {
+			continue
+		}
+		switch r := rr.(type) {
+		case *dns.A:
+			if ipv4 && host.ip.Equal(r.A) {
+				return true
+			}
+			found = found || ipv4
+		case *dns.AAAA:
+			if !ipv4 && host.ip.Equal(r.AAAA) {
+				return true
+			}
+			found = found || !ipv4
+		}
+	}
+	return !found
+}
+
+// Missing SRV data leaves a model usable. A different target invalidates
+// it. A friendly device-info label can borrow the matching AirPlay SRV.
+func (host mdnsOwner) servicePort(records []dns.RR, name, service string) (port uint16, consistent bool) {
+	var companion string
+	if service == deviceInfoService {
+		companion = name[:len(name)-len(service)] + airPlayService
+	}
+	var ambiguous bool
+	for _, rr := range records {
+		r, ok := rr.(*dns.SRV)
+		if !ok || !strings.EqualFold(r.Hdr.Name, name) && !strings.EqualFold(r.Hdr.Name, companion) {
+			continue
+		}
+		if !strings.EqualFold(r.Target, host.fqdn) {
+			return 0, false
+		}
+		ambiguous = ambiguous || port != 0 && port != r.Port
+		port = r.Port
+	}
+	if ambiguous {
+		return 0, true
+	}
+	return port, true
+}
+
 // Keep every distinct model in a browse. Only the resolver knows whether
 // two different codes or model names identify the same catalog product.
-func readModel(records []dns.RR, info *db.MDNSInfo) {
+func (host mdnsOwner) readModel(records []dns.RR, info *db.MDNSInfo) {
+	if !host.addressesAgree(records) {
+		return
+	}
 	var claims []string
 	for _, service := range []string{deviceInfoService, airPlayService, raopService} {
 		for _, rr := range records {
@@ -280,10 +368,9 @@ func readModel(records []dns.RR, info *db.MDNSInfo) {
 			if !ok || !isInstance(txt.Hdr.Name, service) {
 				continue
 			}
-			if info.OSXVersion == "" {
-				info.OSXVersion = txtValue(txt.Txt, "osxvers")
-			}
-			if model := serviceModel(txt.Txt, service); model != "" {
+			port, consistent := host.servicePort(records, txt.Hdr.Name, service)
+			if model := serviceModel(txt.Txt, service); consistent && model != "" {
+				host.readAdvertisement(info, service, port, txt)
 				if !slices.ContainsFunc(claims, func(seen string) bool {
 					return devicetype.SameMDNSHardware(seen, model)
 				}) {
@@ -298,6 +385,27 @@ func readModel(records []dns.RR, info *db.MDNSInfo) {
 		info.Model, info.Conflict = claims[0], nil
 	default:
 		info.Model, info.Conflict = "", claims
+		info.OSVersion, info.OSXVersion = "", ""
+		info.ServicePort = 0
+	}
+}
+
+// Keep the service port of the release we use. A public AirPlay release
+// is more precise than a device-info generation.
+func (host mdnsOwner) readAdvertisement(info *db.MDNSInfo, service string, port uint16, txt *dns.TXT) {
+	if info.OSXVersion == "" {
+		info.ServicePort = cmp.Or(info.ServicePort, port)
+	}
+	switch {
+	case service == deviceInfoService:
+		label := txt.Hdr.Name[:len(txt.Hdr.Name)-len(service)]
+		if port != 0 || strings.EqualFold(label+"local.", host.fqdn) {
+			info.OSXVersion = cmp.Or(info.OSXVersion, capability.MDNSTXTVersion("_device-info._tcp", txt.Txt))
+		}
+	case service == airPlayService && port != 0:
+		if version := capability.MDNSTXTVersion("_airplay._tcp", txt.Txt); version != "" && info.OSVersion == "" {
+			info.OSVersion, info.ServicePort = version, port
+		}
 	}
 }
 

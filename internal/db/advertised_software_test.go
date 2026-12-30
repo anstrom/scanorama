@@ -22,7 +22,7 @@ func TestAdvertisedSoftware(t *testing.T) {
 		Address: address, Transport: "tcp", Port: port, ObservedAt: at,
 	}}
 	resolve := func(service string, listeners ...Listener) []identity.SoftwareAnswer {
-		facts := mdnsReplies([]MDNSService{{Type: service, Port: port}})[0].Facts
+		facts := mdnsReplies([]MDNSService{{Type: service, Port: port, Version: "2025.3.1"}})[0].Facts
 		e := &HostEvidence{}
 		e.Listeners = listeners
 		e.Replies = []probe.Observation{{
@@ -44,6 +44,11 @@ func TestAdvertisedSoftware(t *testing.T) {
 			require.Len(t, got, 1)
 			require.Equal(t, identity.AnswerAccepted, got[0].State)
 			require.Equal(t, tc.product, *got[0].ProductID)
+			if tc.product == "kodi" {
+				require.Nil(t, got[0].Version)
+			} else {
+				require.Equal(t, "2025.3.1", *got[0].Version)
+			}
 			require.Equal(t, mdnsServiceSource, got[0].Evidence.Source)
 			require.Empty(t, resolve(tc.similar, listener))
 			require.Empty(t, resolve(tc.service))

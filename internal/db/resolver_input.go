@@ -374,7 +374,9 @@ func (h *resolverHost) addAdvertisedSoftware(e *HostEvidence, catalog *identity.
 			Source: o.Source, ObservedAt: o.ObservedAt, State: PortStateOpen,
 			Subject: identity.Subject{Address: address, Transport: transport, Port: port},
 		}
-		item := identity.ObservedItem{Evidence: identity.Evidence{Signal: "mdns-service", Name: service}}
+		item := identity.ObservedItem{Evidence: identity.Evidence{
+			Signal: "mdns-service", Name: service, Version: reply.Fields["version"],
+		}}
 		reports := catalog.ObservedReports(&observed, []identity.ObservedItem{item})
 		for j := range reports {
 			h.add(&reports[j])

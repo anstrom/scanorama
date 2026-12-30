@@ -89,13 +89,21 @@ SELECT latest.* FROM (
 			CASE WHEN o.source NOT IN ('mdns.service','mdns.device') THEN o.id END DESC
 	) AS freshness,
 		o.id,o.host_id,o.address,o.source,o.network_scope,o.transport,o.port,o.observed_at,
-		o.evidence,o.observed_mac,o.probe_state,o.period
+		o.evidence,o.observed_mac,o.probe_state,o.period,
+		CASE WHEN o.source='mdns.service' THEN right(split_part(o.virtual_host,':',1),3)
+			WHEN o.source='mdns.device' THEN 'tcp'
+			ELSE o.transport END AS evidence_transport,
+		CASE WHEN o.source='mdns.service' THEN substring(o.virtual_host FROM ':([0-9]{1,5})$')::int
+			WHEN o.source='mdns.device' THEN substring(jsonb_path_query_first(o.evidence,
+				'$[*] ? (@.Source == "mdns.device.port")')->>'Value' FROM '^[0-9]{1,5}$')::int
+			ELSE o.port END AS evidence_port
 	FROM identity_observations o
 	WHERE ` + scope + ` AND o.observed_at > $2 AND o.observed_at <= $3
 		AND (o.state='collected' OR (o.state='listed' AND o.source='mdns.types'))
 ) latest JOIN hosts ON hosts.id=latest.host_id
 JOIN address_periods held ON held.ip_address=hosts.ip_address
-WHERE latest.freshness=1 AND ` + latestObservation("latest.transport", "latest.port").inPeriod("held.period").eligible()
+WHERE latest.freshness=1 AND ` + latestObservation("latest.evidence_transport", "latest.evidence_port").
+		inPeriod("held.period").eligible()
 }
 
 var currentPluginSQL = currentPluginQuery("o.host_id=ANY($1::uuid[])")
