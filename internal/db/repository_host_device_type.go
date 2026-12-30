@@ -67,7 +67,7 @@ var deviceTypeHostQuery = `
 		mdns.observed_at, (sd.origin).observed_at, os.observed_at,
 		COALESCE(os.name, ''), COALESCE(os.family, ''), adapter.observed_at,
 		COALESCE(adapter.mac::text, ''), COALESCE(adapter.vendor, ''),
-		os.observed_at IS NOT NULL OR ` + hasOSObservation + `,
+		COALESCE((` + osCandidateCondition + `), false),
 		CASE WHEN os.fingerprint IS NOT NULL THEN
 			jsonb_build_object('at', os.checked_at, 'guess', os.fingerprint) END, hosts.kubernetes_role,
 		COALESCE(hosts.mac_address::text, ''), hosts.is_vip, hosts.ip_vacated, COALESCE(hosts.hardware_override, ''),
@@ -182,7 +182,7 @@ func (db *DB) classifierSignals(ctx context.Context, tx rowsQueryer, ids []uuid.
 	var detected []uuid.UUID
 	for id, s := range evidence {
 		signals[id] = &s.HostSignals
-		if !s.OSManual && s.hasOSReport {
+		if s.hasOSReport {
 			detected = append(detected, id)
 		}
 	}
@@ -194,7 +194,7 @@ func (db *DB) classifierSignals(ctx context.Context, tx rowsQueryer, ids []uuid.
 		return nil, err
 	}
 	systems, err := db.resolveDetections(ctx, tx, catalog, detected, window, detectionOptions{
-		evidence: evidence, classifying: true,
+		evidence: evidence, classifying: true, includePins: true,
 	})
 	if err != nil {
 		return nil, err

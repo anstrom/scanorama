@@ -42,6 +42,8 @@ type Port struct {
 // Signals is everything the classifier knows about one host. Every field is
 // optional; missing data simply scores nothing.
 type Signals struct {
+	// Form is fixed by the resolver before the final OS is known.
+	Form           *HardwareResult
 	KubernetesRole string
 	OpenPorts      []Port
 	// Vendor is the MAC OUI vendor name.
@@ -300,6 +302,18 @@ func (r *Result) guestFallback(s Signals) {
 		}
 		return
 	}
+	hw := s.Form
+	if hw == nil {
+		inferred := independentForm(s)
+		hw = &inferred
+	}
+	if hw.Hardware == Virtual {
+		r.Type, r.Confidence, r.Evidence = VirtualMachine, hw.Confidence, hw.Evidence
+		r.Scores[r.Type] = hw.Confidence
+	}
+}
+
+func independentForm(s Signals) HardwareResult {
 	form := HardwareSignals{
 		MAC: s.MAC, Vendor: s.Vendor, OSManual: s.OSManual,
 		MDNSModel: s.MDNSModel, MDNSName: s.MDNSName, Hostname: s.HardwareHostname,
@@ -310,10 +324,7 @@ func (r *Result) guestFallback(s Signals) {
 	for _, p := range s.OpenPorts {
 		form.OpenPorts = append(form.OpenPorts, portKey(p))
 	}
-	if hw := ClassifyHardware(form); hw.Hardware == Virtual {
-		r.Type, r.Confidence, r.Evidence = VirtualMachine, hw.Confidence, hw.Evidence
-		r.Scores[r.Type] = hw.Confidence
-	}
+	return ClassifyHardware(form)
 }
 
 // scoreVendor reports whether a virtual NIC carries a server hint. A
