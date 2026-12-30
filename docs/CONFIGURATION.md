@@ -691,24 +691,30 @@ The **Configuration** card on the **Admin** page groups settings under **Scannin
 
 #### Data retention
 
-Two settings limit how much scan history is kept. Both are `0` by default, which disables them. When both are set, a scan's results go as soon as either limit is passed.
+New installations start with a 365-day age limit and no per-host limit. Upgrades keep both saved values, including `0`.
 
-| Setting | Effect |
+**Set both limits to `0` to keep everything.** Zero turns off only that limit. For example, with `auto_purge_days = 0` and `max_scan_history = 1`, cleanup keeps all discovery runs and event logs but only the latest finished scan results for each host. When both limits apply, cleanup removes results that exceed either limit.
+
+| Setting | What cleanup removes |
 |---|---|
-| `retention.auto_purge_days` | Deletes the results of scans that ended more than this many days ago, and the scans themselves, including failed scans and scans without results. |
-| `retention.max_scan_history` | Keeps the results of this many finished scans per host, the latest ones, and deletes the host's older results. |
+| `retention.auto_purge_days` | Finished scan results, empty scan records, finished discovery runs, evaluated host status events, host timeout events, and webhook delivery logs older than this many days. |
+| `retention.max_scan_history` | Results beyond the most recent number of finished scans you specify for each host. Cleanup also removes scan records emptied this way. Discovery runs and event logs are unaffected. |
 
-The cleanup runs when the server starts and then every hour, for at most 10 minutes at a time. A run that stops early, because of the time or after 10 hosts failed, is continued by the next one with the hosts it did not reach. Only finished scans (completed or failed) count and are deleted. If either setting holds anything but a whole number of at least 0, nothing is deleted and the log has a warning.
+The cleanup runs when the server starts and then every hour, in small batches, for at most 10 minutes at a time. A run that stops early, because of the time limit or after 10 hosts failed, is continued by the next one with what it did not reach. Only finished scans and discovery runs (completed or failed) count and are deleted. If either setting holds anything but a whole number of at least 0, nothing is deleted and the log has a warning.
 
-**The deleted history cannot be brought back.** Before you set a limit, and before the first start of a version that applies one you saved earlier, make a backup if you may need the history. See [Scan history cleanup](DEPLOYMENT.md#scan-history-cleanup).
+**Deleted history cannot be brought back.** Before you lower a limit, make a backup if you may need the older history.
 
 What stays:
 
-- A host's current ports, services, slow-scan mark and scan timing, and when a port was first seen open. The slow-scan mark and timing use the latest measured scan without service or OS detection, which take a fixed time however few ports they check. The durations of those scans remain in individual scan history until that history expires. If an older job was deleted or its detection settings were never recorded, its timing may still affect the mark until a newer qualifying scan replaces it.
+- Hosts, names, tags, notes, user decisions, and identity observations.
+- A host's current ports, services, slow-scan mark and scan timing, when a port was first seen open, and when a closed port reopened (including ports last seen more than a year ago). The slow-scan mark and timing use the latest measured scan without service or OS detection, which take a fixed time however few ports they check. The durations of those scans remain in individual scan history until that history expires. If an older job was deleted or its detection settings were never recorded, its timing may still affect the mark until a newer qualifying scan replaces it.
 - Results other hosts still need. A scan of several hosts loses only the results of the hosts that are past the limit, and is deleted when none are left. Until then its number of hosts up is still that of the original scan, but its open ports and results cover only the hosts that remain, and it can still be listed under a host whose results are gone.
-- The entry of a scan created or finished less than a day ago, without its results. A Smart Scan entry stays for 7 days, and a full TCP one or its timing sample for `smartscan.full_tcp_cooldown_days`, because it stops the same stage from being queued again.
+- Active (`pending` or `running`) scans and discovery runs, and timeout events attached to an active discovery run.
+- Scans and discovery runs created or finished less than a day ago (keeping recent unresolved failures visible). A Smart Scan entry stays for 7 days, and a full TCP one or its timing sample for `smartscan.full_tcp_cooldown_days`, because it stops the same stage from being queued again.
+- Each registered network's latest finished discovery run, even when it is older than `retention.auto_purge_days`, together with the host timeout and host status events needed for its discovery diff.
+- Host status events that have not yet been evaluated against alert rules (`alert_evaluated_at` is empty), and any unattempted webhook delivery log rows.
 
-Scan counts, scan comparisons, activity and profile usage cover only the scans that are left. Discovery jobs and host status events are not affected.
+Scan counts, scan comparisons, discovery diffs of removed runs, activity, webhook delivery logs, and profile usage cover only the history that is left.
 
 ---
 

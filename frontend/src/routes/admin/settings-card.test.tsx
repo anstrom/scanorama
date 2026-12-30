@@ -152,4 +152,34 @@ describe("SettingsCard", () => {
     });
     expect(toastSuccess).toHaveBeenCalledWith("Setting saved.");
   });
+
+  it("explains what data retention removes and keeps in the Data Retention tab", async () => {
+    mockUseSettings.mockReturnValue({
+      data: [
+        {
+          key: "retention.auto_purge_days",
+          value: "365",
+          type: "int",
+          description:
+            "Delete finished scan results, discovery runs, evaluated host status events, host timeout events, and webhook delivery logs older than this many days. Zero turns off the age limit. Set both this and max_scan_history to 0 to keep everything.",
+        },
+        {
+          key: "retention.max_scan_history",
+          value: "0",
+          type: "int",
+          description:
+            "Keep results from this many recent finished scans per host. This limit leaves discovery runs and event logs alone. Zero turns off the per-host limit. Set both this and auto_purge_days to 0 to keep everything.",
+        },
+      ],
+      isLoading: false,
+    });
+
+    render(<SettingsCard />);
+    await userEvent.click(screen.getByRole("button", { name: "Data Retention" }));
+
+    expect(screen.getByText(/Cleanup runs at startup and every hour/i)).toBeVisible();
+    expect(screen.getByText(/set both to 0 to keep everything/i)).toBeVisible();
+    expect(screen.getByRole("spinbutton", { name: "Auto purge days" })).toHaveValue(365);
+    expect(screen.getByRole("spinbutton", { name: "Max scan history" })).toHaveValue(0);
+  });
 });
