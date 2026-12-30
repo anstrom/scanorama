@@ -78,10 +78,12 @@ type SweepReport struct {
 // the addresses excluded covers are not probed: the caller reads them from
 // the server the report is for.
 func (e *Engine) SweepReport(ctx context.Context, cfg *Config, excluded db.ExclusionList) (*SweepReport, error) {
-	cfg = withCanonicalMethod(cfg)
-	if err := checkSweepMethod(cfg.Method); err != nil {
+	method, err := sweepMethod(cfg.Method)
+	if err != nil {
 		return nil, err
 	}
+	local := *cfg
+	local.Method = method
 	ipnet, err := sweepNetwork(cfg.Network)
 	if err != nil {
 		return nil, err
@@ -91,7 +93,7 @@ func (e *Engine) SweepReport(ctx context.Context, cfg *Config, excluded db.Exclu
 		maxHosts = defaultMaxHosts
 	}
 
-	found, err := e.nmapScan(ctx, *ipnet, maxHosts, cfg, excluded)
+	found, err := e.nmapScan(ctx, *ipnet, maxHosts, &local, excluded)
 	if err != nil {
 		return nil, err
 	}
@@ -113,17 +115,17 @@ func (e *Engine) SweepReport(ctx context.Context, cfg *Config, excluded db.Exclu
 	return report, nil
 }
 
-// checkSweepMethod accepts the discovery methods nmap runs. A DNS sweep asks
-// the server's resolver and has no report.
-func checkSweepMethod(method string) error {
-	switch method {
+// A report requires an explicit method. A DNS sweep has no nmap report.
+func sweepMethod(method string) (string, error) {
+	canonical, _ := db.NormalizeDiscoveryMethod(method)
+	switch canonical {
 	case methodTCP, methodPing, methodICMP, methodARP:
-		return nil
+		return canonical, nil
 	case methodDNS:
-		return errors.NewScanError(errors.CodeValidation,
+		return "", errors.NewScanError(errors.CodeValidation,
 			"the dns method has no nmap report: use ping, tcp, arp or icmp")
 	default:
-		return errors.NewScanError(errors.CodeValidation,
+		return "", errors.NewScanError(errors.CodeValidation,
 			fmt.Sprintf("invalid discovery method %q: use ping, tcp, arp or icmp", method))
 	}
 }
@@ -182,11 +184,8 @@ func (e *Engine) ImportReport(ctx context.Context, in ImportInput) (*db.Discover
 	if e.db == nil {
 		return nil, ErrImportUnavailable
 	}
-	method, known := db.NormalizeDiscoveryMethod(in.Method)
-	if !known {
-		method = in.Method
-	}
-	if err := checkSweepMethod(method); err != nil {
+	method, err := sweepMethod(in.Method)
+	if err != nil {
 		return nil, err
 	}
 	ipnet, err := sweepNetwork(in.Network)

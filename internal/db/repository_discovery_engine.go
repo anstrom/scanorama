@@ -70,6 +70,10 @@ const responseTimeStatsSQL = `response_time_ms = COALESCE($6::integer, response_
 // whose CIDR it targets exactly, so the run stamps that network's last
 // discovery.
 func (r *DiscoveryRepository) SaveDiscoveryJob(ctx context.Context, job *DiscoveryJob) error {
+	method, err := DiscoveryJobMethod(job.Method)
+	if err != nil {
+		return err
+	}
 	query := `
 		INSERT INTO discovery_jobs (id, network_id, network, method, status, created_at, completed_at,
 			hosts_discovered, hosts_responsive, error_message, unprivileged, remote)
@@ -84,11 +88,11 @@ func (r *DiscoveryRepository) SaveDiscoveryJob(ctx context.Context, job *Discove
 			unprivileged = EXCLUDED.unprivileged
 		WHERE discovery_jobs.status = 'running'`
 
-	_, err := r.db.ExecContext(ctx, query,
+	_, err = r.db.ExecContext(ctx, query,
 		job.ID,
 		job.NetworkID,
 		job.Network.String(),
-		job.Method,
+		method,
 		job.Status,
 		job.CreatedAt,
 		job.CompletedAt,

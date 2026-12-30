@@ -184,6 +184,26 @@ func TestCIDRScanAndDiscoveryAllowed(t *testing.T) {
 	}
 }
 
+func TestResolveDiscoveryTargetCIDRMethod(t *testing.T) {
+	const cidr = "192.0.2.0/24"
+	database, mock := newMockDB(t)
+	s, _ := schedulerWithJob(t, true)
+	s.db = database
+	for _, method := range []string{"", "tcp_connect", "bogus"} {
+		mock.ExpectQuery(cidrFlagsQuery).WithArgs(cidr).WillReturnRows(flagRows(true, true))
+		_, got, err := s.resolveDiscoveryTarget("job", DiscoveryJobConfig{Network: cidr, Method: method})
+		if method == "bogus" {
+			require.ErrorContains(t, err, "invalid discovery method")
+			continue
+		}
+		require.NoError(t, err)
+		assert.Equal(t, db.DiscoveryMethodTCP, got)
+	}
+	err := s.AddDiscoveryJob(t.Context(), "job", "0 * * * *", DiscoveryJobConfig{Network: cidr, Method: "bogus"})
+	require.ErrorContains(t, err, "invalid discovery method")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 // A discovery schedule targets a registered network by id. Its own method
 // must win over the network's; without one the network's is used.
 func TestResolveDiscoveryTarget_JobMethodOverridesNetworkMethod(t *testing.T) {

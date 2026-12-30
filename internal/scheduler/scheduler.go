@@ -261,6 +261,14 @@ func (s *Scheduler) Stop() {
 
 // AddDiscoveryJob adds a new scheduled discovery job.
 func (s *Scheduler) AddDiscoveryJob(ctx context.Context, name, cronExpr string, config DiscoveryJobConfig) error {
+	// An ID-only schedule inherits the network's current method at run time.
+	if config.Network != "" || config.Method != "" {
+		method, err := db.DiscoveryJobMethod(config.Method)
+		if err != nil {
+			return err
+		}
+		config.Method = method
+	}
 	job, err := s.createScheduledJob(ctx, name, cronExpr, db.ScheduledJobTypeDiscovery, config)
 	if err != nil {
 		return err
@@ -1486,7 +1494,7 @@ func (s *Scheduler) resolveDiscoveryTarget(
 		network, method, err = s.resolveDiscoveryNetwork(jobName, config.NetworkID)
 		// The job's own method wins; the network's is the default.
 		if err == nil && config.Method != "" {
-			method = config.Method
+			method, err = db.DiscoveryJobMethod(config.Method)
 		}
 		return network, method, err
 	}
@@ -1503,7 +1511,8 @@ func (s *Scheduler) resolveDiscoveryTarget(
 			return "", "", fmt.Errorf("network %s has discovery disabled: %w", config.Network, errNetworkGated)
 		}
 	}
-	return config.Network, config.Method, nil
+	method, err = db.DiscoveryJobMethod(config.Method)
+	return config.Network, method, err
 }
 
 // resolveDiscoveryNetwork looks up a discovery job's network by id. Its

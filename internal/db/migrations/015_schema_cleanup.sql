@@ -119,7 +119,9 @@ ALTER TABLE discovery_jobs
     ALTER COLUMN status SET NOT NULL,
     ALTER COLUMN created_at SET NOT NULL,
     ADD CONSTRAINT discovery_jobs_method_check CHECK (
-        method IN ('ping', 'tcp', 'arp', 'icmp', 'dns')
+        -- An empty method on a legacy run means the probe was unspecified.
+        -- Keep it as recorded. New jobs resolve their method before insertion.
+        method IN ('', 'ping', 'tcp', 'arp', 'icmp', 'dns')
     );
 
 UPDATE scan_jobs

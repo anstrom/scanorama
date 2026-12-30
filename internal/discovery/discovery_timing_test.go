@@ -8,6 +8,7 @@ import (
 
 	"github.com/Ullaakut/nmap/v3"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // nmapArgs applies options to a bare scanner and returns the resulting
@@ -123,7 +124,8 @@ func TestDiscoveryHostTimeout(t *testing.T) {
 // TCP SYN ping and is recorded as tcp.
 func TestWithCanonicalMethod(t *testing.T) {
 	in := &Config{Method: "tcp_connect"}
-	out := withCanonicalMethod(in)
+	out, err := withCanonicalMethod(in)
+	require.NoError(t, err)
 
 	assert.Equal(t, methodTCP, out.Method)
 	assert.Equal(t, "tcp_connect", in.Method, "the caller's config is not modified")
@@ -131,5 +133,10 @@ func TestWithCanonicalMethod(t *testing.T) {
 	args := nmapArgs((&Engine{}).buildNmapLibraryOptions(makeTargets(1), out, maxTimeout, false))
 	assert.Contains(t, strings.Join(args, " "), "-PS")
 
-	assert.Equal(t, "bogus", withCanonicalMethod(&Config{Method: "bogus"}).Method)
+	out, err = withCanonicalMethod(&Config{})
+	require.NoError(t, err)
+	assert.Equal(t, methodTCP, out.Method)
+
+	_, err = (&Engine{}).Discover(t.Context(), &Config{Network: "192.0.2.0/24", Method: "bogus"})
+	require.ErrorContains(t, err, "invalid discovery method")
 }
