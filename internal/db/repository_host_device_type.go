@@ -493,6 +493,9 @@ func (r *HostRepository) ConfirmDeviceType(
 	if err != nil {
 		return nil, fmt.Errorf("confirm device type: rows affected: %w", err)
 	}
+	if n > 0 {
+		r.scoreAfterEdit(ctx, []uuid.UUID{hostID})
+	}
 	host, err := r.GetHost(ctx, hostID)
 	if err != nil {
 		return nil, err
@@ -567,6 +570,9 @@ func (r *HostRepository) setDeviceType(
 					"host_id", id, "error", err)
 			}
 		}
+	}
+	if n > 0 {
+		r.scoreAfterEdit(ctx, ids)
 	}
 	return n, nil
 }

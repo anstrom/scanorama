@@ -582,14 +582,26 @@ func TestDeviceTypeRefresh_ChangedAfterTheFirstRead(t *testing.T) {
 	f := newRefreshFixture(t)
 	old := f.read.Add(-identity.Policy{}.ObservationWindow())
 	camera := devicetype.Camera
+	var saved chan error
 	for name, tc := range map[string]struct {
 		change func()
 		want   [2]string
 	}{
 		"newer reply": {func() { f.phone(f.read) }, [2]string{"phone", "inferred"}},
 		"user's choice": {func() {
-			_, err := f.hosts.SetManualDeviceType(f.ctx, f.id, &camera, "")
-			require.NoError(t, err)
+			// The post-commit score refresh also reads the gated banner table.
+			// Let the gate open as soon as the manual choice is visible.
+			saved = make(chan error, 1)
+			go func() {
+				h, err := f.hosts.SetManualDeviceType(f.ctx, f.id, &camera, "")
+				if err == nil {
+					assert.Positive(t, h.KnowledgeScore)
+				}
+				saved <- err
+			}()
+			require.Eventually(t, func() bool {
+				return f.inferred().Source == "manual"
+			}, 10*time.Second, 5*time.Millisecond)
 		}, [2]string{"camera", "manual"}},
 	} {
 		f.exec(`DELETE FROM hosts`)
@@ -603,6 +615,10 @@ func TestDeviceTypeRefresh_ChangedAfterTheFirstRead(t *testing.T) {
 			assert.Empty(t, busy, name)
 			return err
 		}, tc.change)
+		if saved != nil {
+			require.NoError(t, <-saved)
+			saved = nil
+		}
 		got := f.inferred()
 		assert.Equal(t, tc.want, [2]string{got.Type, got.Source}, name)
 	}

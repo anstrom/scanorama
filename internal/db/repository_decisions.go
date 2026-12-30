@@ -80,6 +80,8 @@ func (r *DecisionRepository) Decide(
 	}
 	if stored.IsOSPin() || restore {
 		hosts.reclassifyAfterEdit(ctx, hostID)
+	} else if stored.Kind == productcatalog.Hardware || stored.Action == identity.ActionRevoke {
+		hosts.scoreAfterEdit(ctx, []uuid.UUID{hostID})
 	}
 	return stored, nil
 }

@@ -187,7 +187,7 @@ func TestRecalculateKnowledgeScore_ExecutesUpdate(t *testing.T) {
 
 	expectEmptyInventory(mock)
 	mock.ExpectExec(`UPDATE hosts`).
-		WithArgs(hostID, 0, 25).
+		WithArgs(pq.Array([]uuid.UUID{hostID}), "{0}", "{25}").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	require.NoError(t, NewHostRepository(db).RecalculateKnowledgeScore(context.Background(), hostID))
