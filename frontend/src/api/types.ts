@@ -4851,24 +4851,13 @@ export interface components {
             observed_ports?: number;
             /** @description OpenPorts counts the ports whose latest state is open. */
             open_ports?: number;
-            /** @description Deprecated: use OSFamily instead. */
-            os?: string;
             /**
              * @description OSApplicability is absent for a shared Kubernetes address.
              * @enum {string}
              */
             os_applicability?: "general" | "embedded" | "undetermined";
-            /**
-             * @description OSConfidence is the nmap detection confidence percentage (0–100);
-             *     omitted when the OS is set manually or confirmed.
-             */
-            os_confidence?: number;
             /** @description OSDetected is nmap's guess. It is evidence even when no OS is accepted. */
             os_detected?: components["schemas"]["handlers.DetectedOSResponse"];
-            /** @description OSFamily is the accepted OS family, if known. */
-            os_family?: string;
-            /** @description OSName is the accepted product or label. A family alone has no name. */
-            os_name?: string;
             /**
              * @description OSReason is the reason given with a manual OS; omitted for a detected
              *     OS and a manual OS set without one.
@@ -4881,10 +4870,6 @@ export interface components {
              * @enum {string}
              */
             os_source?: "manual" | "confirmed";
-            /** @description Deprecated: use OSName / OSVersion instead. */
-            os_version?: string;
-            /** @description OSVersion is the accepted OS generation or version. */
-            os_version_detail?: string;
             /** @description PendingMACConflicts is present on list rows with unresolved MAC reports. */
             pending_mac_conflicts?: number;
             platform_hints?: components["schemas"]["devicetype.PlatformHint"][];

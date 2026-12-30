@@ -398,6 +398,10 @@ func (a *identityAPI) talosPort(t *testing.T, id uuid.UUID, state string) {
  FROM hosts WHERE id=$2`, job, id, state)
 }
 
+func osLabel(host map[string]any) any {
+	return osView(host)["answer"].(map[string]any)["label"]
+}
+
 func TestHostPlatformCertificate(t *testing.T) {
 	a := newHostProductAPI(t)
 	const ip = "192.0.2.90"
@@ -406,25 +410,25 @@ func TestHostPlatformCertificate(t *testing.T) {
 	read := func() map[string]any { return a.requestProductJSON(t, http.MethodGet, path, nil) }
 	cert := &db.Certificate{HostID: id, Port: 50000, SubjectCN: new("node-1"), SANs: []string{"talos", "talos.default"}}
 	a.observeCertificate(t, ip, cert)
-	require.Nil(t, read()["os_name"], "no open listener")
+	require.Nil(t, osLabel(read()), "no open listener")
 	a.talosPort(t, id, "open")
-	require.Equal(t, "Talos Linux", read()["os_name"])
+	require.Equal(t, "Talos Linux", osLabel(read()))
 	require.Nil(t, read()["platform_hints"])
 	a.exec(t, "UPDATE hosts SET is_vip=true WHERE id=$1", id)
 	vip := read()
-	require.Nil(t, vip["os_name"])
+	require.Nil(t, osLabel(vip))
 	require.Equal(t, []any{map[string]any{"name": "Talos Linux", "shared_address": true, "evidence": []any{
 		"50000/tcp", "TLS SAN talos", "TLS SAN talos.default",
 	}}}, vip["platform_hints"])
 	a.exec(t, "UPDATE hosts SET is_vip=false WHERE id=$1", id)
 	a.talosPort(t, id, "closed")
-	require.Nil(t, read()["os_name"])
+	require.Nil(t, osLabel(read()))
 	a.talosPort(t, id, "open")
-	require.Nil(t, read()["os_name"], "reopening cannot revive a certificate")
+	require.Nil(t, osLabel(read()), "reopening cannot revive a certificate")
 	a.observeCertificate(t, ip, cert)
-	require.Equal(t, "Talos Linux", read()["os_name"])
+	require.Equal(t, "Talos Linux", osLabel(read()))
 	a.exec(t, `UPDATE certificates SET origin.observed_at=NOW()-INTERVAL '365 days' WHERE host_id=$1`, id)
-	require.Nil(t, read()["os_name"])
+	require.Nil(t, osLabel(read()))
 }
 
 func TestStoredTalosInventory(t *testing.T) {
@@ -433,7 +437,7 @@ func TestStoredTalosInventory(t *testing.T) {
 	id := a.addHost(t, ip)
 	path := "/hosts/" + id.String()
 	a.talosPort(t, id, "open")
-	require.Nil(t, a.checkOS(t, path, identityTestKey, nil)["os_name"])
+	require.Nil(t, a.checkOS(t, path, identityTestKey, nil)["answer"].(map[string]any)["label"])
 	a.observeCertificate(t, ip, &db.Certificate{HostID: id, Port: 50000, SANs: []string{"talos", "talos.default"}})
 	check := func() {
 		t.Helper()
@@ -443,15 +447,15 @@ func TestStoredTalosInventory(t *testing.T) {
 		require.Equal(t, "talos-linux", answer["product_id"])
 		assert.Equal(t, "certificate", answer["evidence"].(map[string]any)["source"])
 		assert.Empty(t, answer["suggestions"])
-		assert.Equal(t, "Talos Linux", view["os_name"])
-		assert.Equal(t, "Linux", view["os_family"])
-		assert.Nil(t, view["os_version_detail"])
+		assert.Equal(t, "Talos Linux", answer["shown"].(map[string]any)["label"])
+		assert.Equal(t, "Linux", answer["family"])
+		assert.Nil(t, answer["version"])
 		assert.Nil(t, view["os_confidence"])
 	}
 	check()
 	list := a.requestProductJSON(t, http.MethodGet, "/hosts?os=Linux", nil)["data"].([]any)
 	require.Len(t, list, 1)
-	assert.Equal(t, "Talos Linux", list[0].(map[string]any)["os_name"])
+	assert.Equal(t, "Talos Linux", osLabel(list[0].(map[string]any)))
 	counts, err := db.NewStatsRepository(a.database).HostsByOSFamily(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, []db.OSFamilyCount{{Family: "Linux", Count: 1}}, counts)
@@ -470,7 +474,7 @@ func TestStoredTalosInventory(t *testing.T) {
 	require.True(t, saved)
 	check()
 	pin := a.requestProductJSON(t, http.MethodPut, path+"/os", map[string]any{"family": "Linux", "name": "Debian"})
-	assert.Equal(t, "Debian", a.checkOS(t, path, identityTestKey, pin)["os_name"])
+	assert.Equal(t, "Debian", a.checkOS(t, path, identityTestKey, pin)["answer"].(map[string]any)["label"])
 }
 
 func (a *identityAPI) discoverAdapter(t *testing.T, ip, mac, vendor string) {

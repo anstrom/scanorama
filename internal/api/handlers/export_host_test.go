@@ -488,8 +488,7 @@ func TestHostAndExportUseLeadingSuggestions(t *testing.T) {
 	}
 	view := identity.ProductLookup(catalog.ProductInfo).DetectedDevice(&in, at, 0)
 	response := h.identifiedHost(host, view)
-	assert.Equal(t, "Linux", response.OSFamily)
-	assert.Nil(t, response.OSConfidence)
+	assert.Equal(t, "Linux", response.Identity.OS.Shown.Label)
 	assert.Nil(t, response.Identity.OS.Family)
 	store.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, exportPageSize).
 		Return([]*db.Host{host}, int64(1), nil).Times(2)

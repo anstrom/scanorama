@@ -16160,10 +16160,6 @@ const docTemplate = `{
                     "description": "OpenPorts counts the ports whose latest state is open.",
                     "type": "integer"
                 },
-                "os": {
-                    "description": "Deprecated: use OSFamily instead.",
-                    "type": "string"
-                },
                 "os_applicability": {
                     "description": "OSApplicability is absent for a shared Kubernetes address.",
                     "type": "string",
@@ -16173,10 +16169,6 @@ const docTemplate = `{
                         "undetermined"
                     ]
                 },
-                "os_confidence": {
-                    "description": "OSConfidence is the nmap detection confidence percentage (0–100);\nomitted when the OS is set manually or confirmed.",
-                    "type": "integer"
-                },
                 "os_detected": {
                     "description": "OSDetected is nmap's guess. It is evidence even when no OS is accepted.",
                     "allOf": [
@@ -16184,14 +16176,6 @@ const docTemplate = `{
                             "$ref": "#/definitions/handlers.DetectedOSResponse"
                         }
                     ]
-                },
-                "os_family": {
-                    "description": "OSFamily is the accepted OS family, if known.",
-                    "type": "string"
-                },
-                "os_name": {
-                    "description": "OSName is the accepted product or label. A family alone has no name.",
-                    "type": "string"
                 },
                 "os_reason": {
                     "description": "OSReason is the reason given with a manual OS; omitted for a detected\nOS and a manual OS set without one.",
@@ -16204,14 +16188,6 @@ const docTemplate = `{
                         "manual",
                         "confirmed"
                     ]
-                },
-                "os_version": {
-                    "description": "Deprecated: use OSName / OSVersion instead.",
-                    "type": "string"
-                },
-                "os_version_detail": {
-                    "description": "OSVersion is the accepted OS generation or version.",
-                    "type": "string"
                 },
                 "pending_mac_conflicts": {
                     "description": "PendingMACConflicts is present on list rows with unresolved MAC reports.",

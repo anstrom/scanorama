@@ -27,7 +27,11 @@ func osView(host map[string]any) map[string]any {
 
 func (a *identityAPI) checkOS(t *testing.T, path, key string, written map[string]any) map[string]any {
 	t.Helper()
-	detail := osView(routeObject(t, a.serve(http.MethodGet, path, key, nil)))
+	host := routeObject(t, a.serve(http.MethodGet, path, key, nil))
+	for _, old := range []string{"os", "os_version", "os_family", "os_name", "os_version_detail", "os_confidence"} {
+		require.NotContains(t, host, old)
+	}
+	detail := osView(host)
 	page := routeObject(t, a.serve(http.MethodGet, "/hosts", key, nil))
 	rows := page["data"].([]any)
 	require.Len(t, rows, 1)
@@ -69,10 +73,10 @@ func TestHostIdentityOSManualRoutes(t *testing.T) {
 				assert.Equal(t, []any{row["id"]}, answer["decision_ids"])
 				assert.Equal(t, row["decided_at"], answer["evidence"].(map[string]any)["observed_at"])
 				assert.Equal(t, tc.name, row["label"])
-				assert.Equal(t, tc.name, view["os_name"])
+				assert.Equal(t, tc.name, answer["label"])
 				assert.Equal(t, "manual", view["os_source"])
-				assert.Equal(t, "Linux", view["os_family"])
-				assert.Equal(t, "24", view["os_version_detail"])
+				assert.Equal(t, "Linux", answer["family"])
+				assert.Equal(t, "24", answer["version"])
 				assert.Equal(t, "", row["reason"])
 				delete(answer, "decision_ids")
 				delete(answer["evidence"].(map[string]any), "observed_at")
@@ -98,14 +102,10 @@ func TestHostIdentityOSDetection(t *testing.T) {
 		answer := view["answer"].(map[string]any)
 		if name == "" {
 			assert.Equal(t, "unidentified", answer["state"])
-			assert.Nil(t, view["os_name"])
-			assert.Nil(t, view["os_family"])
-			assert.Nil(t, view["os_version_detail"])
+			assert.Nil(t, answer["shown"])
 		} else {
 			assert.Equal(t, name, answer["label"])
-			assert.Equal(t, name, view["os_name"])
-			assert.Equal(t, answer["family"], view["os_family"])
-			assert.Equal(t, answer["version"], view["os_version_detail"])
+			assert.NotNil(t, answer["shown"])
 		}
 		if source == "" {
 			assert.Nil(t, view["os_source"])
@@ -214,8 +214,9 @@ func TestFirmwareAPI(t *testing.T) {
 	get := routeObject(t, a.serve(http.MethodGet, path, identityTestKey, nil))
 	for _, host := range []map[string]any{post, put, get} {
 		assert.Equal(t, "embedded", host["os_applicability"])
-		assert.Equal(t, "DSM", host["os_name"])
-		assert.Equal(t, "7.2", host["os_version_detail"])
+		answer := osView(host)["answer"].(map[string]any)
+		assert.Equal(t, "DSM 7.2", answer["shown"].(map[string]any)["label"])
+		assert.Equal(t, "7.2", answer["version"])
 		assert.NotContains(t, host, "os_family")
 	}
 }

@@ -54,9 +54,9 @@ func TestHostHandler_SetHostOS_Manual(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	var raw map[string]any
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
-	assert.Equal(t, "iOS", raw["os_family"])
-	assert.Equal(t, "Apple tvOS", raw["os_name"])
-	assert.Equal(t, "17", raw["os_version_detail"])
+	assert.NotContains(t, raw, "os_family")
+	assert.NotContains(t, raw, "os_name")
+	assert.NotContains(t, raw, "os_version_detail")
 	assert.Equal(t, "manual", raw["os_source"])
 	assert.NotContains(t, raw, "os_confidence", "nmap's accuracy does not describe a manual OS")
 	detected, ok := raw["os_detected"].(map[string]any)
@@ -118,7 +118,7 @@ func TestHostHandler_SetHostOS_Automatic(t *testing.T) {
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
 	assert.NotContains(t, raw, "os_source")
 	assert.NotContains(t, raw, "os_detected", "a detected OS is the match itself")
-	assert.EqualValues(t, 90, raw["os_confidence"])
+	assert.NotContains(t, raw, "os_confidence")
 }
 
 func TestHostHandler_SetHostOS_Confirm(t *testing.T) {
@@ -142,7 +142,7 @@ func TestHostHandler_SetHostOS_Confirm(t *testing.T) {
 	var raw map[string]any
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
 	assert.Equal(t, "confirmed", raw["os_source"])
-	assert.Equal(t, longName, raw["os_name"])
+	assert.NotContains(t, raw, "os_name")
 	assert.NotContains(t, raw, "os_reason")
 	detected, ok := raw["os_detected"].(map[string]any)
 	require.True(t, ok, "nmap's match is reported next to a confirmed OS")
@@ -381,6 +381,6 @@ func TestHostHandler_SetFirmware(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	var raw map[string]any
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
-	assert.Equal(t, "DSM", raw["os_name"])
+	assert.NotContains(t, raw, "os_name")
 	assert.NotContains(t, raw, "os_family")
 }

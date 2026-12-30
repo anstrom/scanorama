@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -68,7 +69,7 @@ func TestScanRun_ProfileDecidesPortsAndType(t *testing.T) {
 
 func TestScanRun_LiveHosts(t *testing.T) {
 	linux := hostSeen("10.0.0.1", "up", time.Hour)
-	linux.OSFamily = "Linux"
+	linux.Identity.OS.Shown = &identity.Shown{Family: new("Linux")}
 	ignored := hostSeen("10.0.0.2", "up", time.Hour)
 	ignored.IsIgnored = true
 	vacated := hostSeen("10.0.0.5", "up", time.Hour)
