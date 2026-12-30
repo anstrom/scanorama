@@ -132,11 +132,16 @@ An unfamiliar platform alone cannot establish a model.
 For a confidently inferred router, Smart Scan checks only UDP 10001
 and only when the adapter vendor is Ubiquiti or unknown. A current
 adapter sighting takes precedence over the vendor in the host list.
-Routers with low confidence still get the full identification stage.
-The usual exclusions and seven-day retry interval apply. A full check
-also covers the model. A completed model check does not delay full
-identification if confidence drops. A manual or confirmed type still
-skips this stage.
+The model check stops when a current model is known or a user has
+decided, including **Unknown**. Routers with low confidence still get
+full identification. A manual or confirmed type skips identification.
+
+Smart Scan waits seven days after an inconclusive identification only
+if the attempt covered all the ports needed now, including the protocol.
+A full check that included UDP 10001 covers the model check. A model
+check alone never delays full identification. If the address changes
+hands, the new host starts with its own history. A refresh tries each
+stage at most once per host while it holds the address.
 
 When a console reports its model code and up to 32 interfaces, Scanorama
 keeps private IPv4 and MAC pairs in configured networks with that reply.
