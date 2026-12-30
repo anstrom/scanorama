@@ -651,6 +651,15 @@ is useful only with a version that the device itself reports.
 Devialet's [Phantom Ultimate](https://help.devialet.com/hc/en-us/articles/28557659122962-Differences-between-Phantom-and-Phantom-Ultimate)
 also runs Devialet OS. No model supplies a version.
 
+The catalog is the fallback for accepted hardware. It cannot renew support
+or count as a direct report. A current SNMP system description can give
+a catalog OS name and dotted release, a Debian major release, a Cisco IOS software version, or
+a RouterOS board description. UniFi discovery can name UniFi OS explicitly
+or report a BZ access point firmware release. A Protect bridge version
+belongs to that component. For HP Color LaserJet Pro MFP 4301–4303,
+one dotted firmware version in the printer's IPP response qualifies.
+Component lists and build numbers do not.
+
 Scanorama identifies **Talos Linux** when the same current TLS certificate
 on open TCP port 50000 lists both `talos` and `talos.default` as DNS
 alternative names. This identifies the Linux family and leaves the version

@@ -1,0 +1,8 @@
+kind: os
+os_platform: firmware
+id: hp-laserjet-pro-4300-firmware
+name: LaserJet Pro 4300 firmware
+vendor: HP
+source:
+  provider: hp
+  revision: https://support.hp.com/us-en/document/ish_7582388-7582482-16

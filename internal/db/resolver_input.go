@@ -607,7 +607,11 @@ func (h *resolverHost) addSNMP(e *HostEvidence, rules ResolverRules) {
 	if e.SNMPObservedAt.IsZero() || e.SNMPSysDescr == "" {
 		return
 	}
-	at := &EvidenceEndpoint{Source: "snmp", Address: h.Host.Address, ObservedAt: e.SNMPObservedAt}
+	const snmpPort = 161
+	at := &EvidenceEndpoint{Source: "snmp", Address: h.Host.Address, Transport: ProtocolUDP,
+		Port: snmpPort, ObservedAt: e.SNMPObservedAt}
+	target, release := rules.Catalog.SystemDescription(e.SNMPSysDescr)
+	h.addSystem(at, target, release)
 	for _, product := range rules.Catalog.HardwareModels(e.SNMPSysDescr) {
 		if !rules.Devices.AcceptsProductVendor(product, e.Adapter.Vendor) {
 			continue
@@ -616,12 +620,25 @@ func (h *resolverHost) addSNMP(e *HostEvidence, rules ResolverRules) {
 	}
 }
 
+func (h *resolverHost) addSystem(at *EvidenceEndpoint, target identity.Target, release identity.Release) {
+	if target.ProductID == "" || h.Host.Floating {
+		return
+	}
+	h.add(&identity.Report{
+		Kind: productcatalog.OS, Target: target, Release: release, Strength: identity.StrengthObserved,
+		Endpoint: identity.Endpoint{Address: at.Address, Transport: at.Transport, Port: at.Port},
+		Source:   at.Source, ObservedAt: at.ObservedAt,
+	})
+}
+
 func (h *resolverHost) addReply(o *probe.Observation, vendor string, rules ResolverRules) {
 	reply, service, ok := hardwareReply(o)
 	if !ok {
 		return
 	}
 	target := rules.Devices.ReplyTarget(reply, vendor)
+	system, release := rules.Catalog.ReplyOS(reply)
+	h.addSystem(replyEndpoint(o), system, release)
 	// An unrecognized reply still replaces the previous one from this service.
 	report := hardwareAt(replyEndpoint(o), target, identity.StrengthHint)
 	report.Service = service

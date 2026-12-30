@@ -1,0 +1,8 @@
+kind: os
+os_platform: firmware
+id: unifi-ap-firmware
+name: UniFi AP firmware
+vendor: Ubiquiti
+source:
+  provider: ubiquiti
+  revision: https://ui.com/download/software/u6-lr
