@@ -289,9 +289,15 @@ serve. The cluster takes its name from the API address when one is known.
 The answering node is the active node with the same current MAC. If several
 nodes match, Scanorama leaves the owner unknown.
 
-An API certificate can appear at both a node and a floating address. The
-node's own DNS name can distinguish them. Distinct node certificates can
-also identify a shared IP. Scanorama compares authority key IDs and IP
+An API certificate can appear at both a node and a floating address, also
+in a cluster with one node. If both have the same MAC and a recent scan
+found Cilium's health port (4240) open on only one of them, that one is the
+node: Cilium listens there on the node's own address. A later scan that finds
+the port on the other address corrects the answer, and with both open the port
+decides nothing. The device identification profile and the profiles for
+general computers check this port. Otherwise the node's own DNS name can
+distinguish the addresses.
+Distinct node certificates can also identify a shared IP. Scanorama compares authority key IDs and IP
 names, never the issuer's display name. A service address needs an open
 service, no node listeners and exactly one active node sharing its MAC.
 

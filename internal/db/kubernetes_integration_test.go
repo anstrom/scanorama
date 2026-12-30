@@ -151,6 +151,80 @@ func TestKubernetesSharedDNSName(t *testing.T) {
 		WHERE kubernetes_role='control_plane' AND kubernetes_group='ca:first'`))
 }
 
+// One control node and its floating address, with no names to tell them apart.
+func TestKubernetesSingleNode(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	r := NewHostRepository(f.db)
+	const v, ip, mac = "192.0.2.41", "192.0.2.42", "02:00:00:00:00:41"
+	api := f.kubeHost(v, "", mac, 6443, 10250, 50000)
+	node := f.kubeHost(ip, "", mac, 6443, 10250, 50000)
+	f.kubeLeaf(api, v, ip, v, "first", "alpha", 6443)
+	f.kubeLeaf(node, ip, ip, v, "first", "alpha", 6443)
+	refresh := func() { require.NoError(t, r.RefreshKubernetes(f.ctx, time.Now())) }
+	refresh()
+	f.kubeCheck(node, "", "", false)
+	f.kubeCheck(api, "", "", false)
+
+	f.listener(node, 4240, "open", time.Now().Add(-90*24*time.Hour))
+	refresh()
+	f.kubeCheck(node, "", "", false)
+
+	f.listener(node, 4240, "open", time.Now())
+	refresh()
+	f.kubeCheck(node, controlPlane, "", false)
+	f.kubeCheck(api, clusterAddress, vipDetected, true)
+	assert.Equal(t, 2, f.count("SELECT count(*) FROM hosts WHERE kubernetes_group='ca:first'"))
+
+	f.listener(node, 4240, "closed", time.Now())
+	refresh()
+	f.kubeCheck(node, controlPlane, "", false)
+	f.kubeCheck(api, clusterAddress, vipDetected, true)
+
+	no := false
+	_, err := r.UpdateHost(f.ctx, api, UpdateHostInput{IsVIP: &no})
+	require.NoError(t, err)
+	f.listener(node, 4240, "open", time.Now())
+	refresh()
+	f.kubeCheck(node, controlPlane, "", false)
+	f.kubeCheck(api, "", vipUser, false)
+}
+
+// Scans can reach the addresses in any order. Later evidence corrects a first
+// answer, also where Cilium listens on every address.
+func TestKubernetesSingleNodeCorrection(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	r := NewHostRepository(f.db)
+	const v, ip, mac = "192.0.2.43", "192.0.2.44", "02:00:00:00:00:43"
+	api := f.kubeHost(v, "", mac, 6443, 10250, 4240)
+	node := f.kubeHost(ip, "", mac, 6443, 10250)
+	f.kubeLeaf(api, v, ip, v, "first", "alpha", 6443)
+	f.kubeLeaf(node, ip, ip, v, "first", "alpha", 6443)
+	refresh := func() { require.NoError(t, r.RefreshKubernetes(f.ctx, time.Now())) }
+	refresh()
+	f.kubeCheck(api, controlPlane, "", false)
+	f.kubeCheck(node, clusterAddress, vipDetected, true)
+
+	f.listener(node, 4240, "open", time.Now())
+	refresh()
+	assert.Zero(t, f.count("SELECT count(*) FROM hosts WHERE kubernetes_role<>'' OR is_vip"), "both answer")
+
+	f.listener(api, 4240, "closed", time.Now())
+	refresh()
+	f.kubeCheck(node, controlPlane, "", false)
+	f.kubeCheck(api, clusterAddress, vipDetected, true)
+
+	f.exec("DELETE FROM certificates WHERE host_id=$1", api)
+	f.listener(api, 4240, "open", time.Now())
+	refresh()
+	f.kubeCheck(api, clusterAddress, vipDetected, true)
+}
+
+func TestClusterHealthPortScanned(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	assert.Equal(t, 7, f.count(`SELECT count(*) FROM scan_profiles
+		WHERE built_in AND ports ~ '^T:[0-9,-]*,4240,.*,U:'`))
+}
+
 func TestKubernetesSharedAddress(t *testing.T) {
 	f := newMigratedRetentionFixture(t)
 	r := NewHostRepository(f.db)

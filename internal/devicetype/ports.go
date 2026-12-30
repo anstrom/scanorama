@@ -40,16 +40,21 @@ func IdentificationPorts() []Port {
 // the page titles served there are classifier signals (HTTPTitles).
 var httpTitlePorts = []int{80, 443, 8080, 8443}
 
+// clusterPorts have no port rule either. Cilium's health port tells a
+// Kubernetes node from the floating address it answers for.
+var clusterPorts = []int{4240}
+
 // IdentificationPortSpec returns the ports an identification scan probes as
 // an nmap port list, "T:22,80,...,U:53,161,...": IdentificationPorts plus
-// the common web UI ports, whose page titles the classifier reads.
+// the common web UI ports, whose page titles the classifier reads, and
+// clusterPorts.
 func IdentificationPortSpec() string {
 	ports := IdentificationPorts()
 	have := make(map[string]bool, len(ports))
 	for _, p := range ports {
 		have[portKey(p)] = true
 	}
-	for _, n := range httpTitlePorts {
+	for _, n := range slices.Concat(httpTitlePorts, clusterPorts) {
 		p := Port{Number: n, Protocol: protoTCP}
 		if !have[portKey(p)] {
 			ports = append(ports, p)

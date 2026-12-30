@@ -43,6 +43,7 @@ type kubeHost struct {
 	up, conflict, vip         bool
 	origin                    string
 	nodePorts, kubelet, proxy bool
+	health                    bool
 	openAt                    time.Time
 	api, agent                kubeCert
 	platform                  string
@@ -81,8 +82,8 @@ func (h *kubeHost) apiServer() bool {
 			(h.api.subject == "kube-apiserver" && slices.Contains(h.api.names, "kubernetes.default")))
 }
 
-// The certificate can appear on both addresses. Only an independent name
-// for this address can distinguish them in a single-node cluster.
+// The certificate can appear on both addresses. A name for this address is
+// independent of it.
 func (h *kubeHost) namedNode() bool {
 	for _, name := range h.names {
 		name = strings.ToLower(strings.TrimSuffix(name, "."))
@@ -99,8 +100,22 @@ func (h *kubeHost) namedNode() bool {
 	return false
 }
 
+// nodeRatherThan tells two addresses with one certificate apart. Cilium serves
+// its health port on the node's own address, never on a floating one. Without a
+// node address it listens on all of them, so two open ports decide nothing.
+// Only a shared MAC shows that both addresses lead to one machine.
+func (h *kubeHost) nodeRatherThan(peer *kubeHost) bool {
+	if h.health != peer.health && h.mac != "" && h.mac == peer.mac {
+		return h.health
+	}
+	return h.namedNode() && !peer.namedNode()
+}
+
+// A detected address with an open health port is compared again, so that a
+// first answer from partial scans can be corrected.
 func (h *kubeHost) nodeEligible() bool {
-	return !h.conflict && !h.vip && h.apiServer()
+	floating := h.vip && (h.origin != vipDetected || !h.health)
+	return !h.conflict && !floating && h.apiServer()
 }
 
 type kubeInventory map[string]*kubeHost
@@ -133,7 +148,7 @@ func (hosts kubeInventory) controlNodes() map[string]membership {
 		if !h.nodeEligible() || len(byIP[ip]) > 1 {
 			continue
 		}
-		// A shared leaf with no unique name match is ambiguous unless
+		// A shared leaf is ambiguous unless a name, the health port or
 		// independent certificates establish which IP is shared.
 		if !hosts.ownsLeaf(h, byIP) {
 			continue
@@ -148,7 +163,6 @@ func (hosts kubeInventory) controlNodes() map[string]membership {
 }
 
 func (hosts kubeInventory) ownsLeaf(h *kubeHost, byIP map[string]map[string]bool) bool {
-	named := h.namedNode()
 	shared := false
 	for _, ip := range h.api.ips {
 		if len(byIP[ip]) > 1 {
@@ -159,11 +173,11 @@ func (hosts kubeInventory) ownsLeaf(h *kubeHost, byIP map[string]map[string]bool
 		if peer == nil || peer == h || !peer.nodeEligible() {
 			continue
 		}
-		if peer.api.fingerprint == h.api.fingerprint && (!named || peer.namedNode()) {
+		if peer.api.fingerprint == h.api.fingerprint && !h.nodeRatherThan(peer) {
 			return false
 		}
 	}
-	return named || h.kubelet || h.proxy || shared
+	return h.namedNode() || h.kubelet || h.proxy || h.health || shared
 }
 
 func (hosts kubeInventory) apiAddresses(nodes map[string]membership) {

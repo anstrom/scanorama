@@ -60,6 +60,56 @@ func TestKubernetesWorkerNeedsEvidence(t *testing.T) {
 	assert.Empty(t, hosts.detect())
 }
 
+func TestKubernetesHealthPort(t *testing.T) {
+	const a, b = "192.0.2.1", "192.0.2.2"
+	for name, tt := range map[string]struct {
+		first, second         bool
+		name                  string
+		firstRole, secondRole string
+	}{
+		"first":   {first: true, firstRole: controlPlane, secondRole: clusterAddress},
+		"second":  {second: true, firstRole: clusterAddress, secondRole: controlPlane},
+		"neither": {},
+		"both":    {first: true, second: true},
+		"both and a name": {first: true, second: true, name: "alpha",
+			firstRole: controlPlane, secondRole: clusterAddress},
+		"port over a name": {second: true, name: "alpha", firstRole: clusterAddress, secondRole: controlPlane},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cert := kubeCert{key: "one", fingerprint: "leaf", ips: []string{a, b}, at: time.Now(),
+				names: []string{"kubernetes.default.svc", "alpha"}}
+			host := func(ip string, health bool) *kubeHost {
+				return &kubeHost{ip: ip, mac: "a", up: true, nodePorts: true, kubelet: true, health: health, api: cert}
+			}
+			hosts := kubeInventory{a: host(a, tt.first), b: host(b, tt.second)}
+			hosts[a].names = []string{tt.name}
+			found := hosts.detect()
+			assert.Equal(t, tt.firstRole, found[a].role)
+			assert.Equal(t, tt.secondRole, found[b].role)
+			assert.Equal(t, found[a].group, found[b].group)
+		})
+	}
+}
+
+// Several servers can share one certificate. Another machine's missing port
+// says nothing about its address.
+func TestKubernetesHealthPortOtherMachines(t *testing.T) {
+	const a, b, v = "192.0.2.1", "192.0.2.2", "192.0.2.3"
+	cert := kubeCert{key: "one", fingerprint: "leaf", ips: []string{a, b, v}, at: time.Now(),
+		names: []string{"kubernetes.default.svc", "alpha", "beta"}}
+	hosts := kubeInventory{
+		a: {ip: a, mac: "a", up: true, kubelet: true, health: true, api: cert, names: []string{"alpha"}},
+		b: {ip: b, mac: "b", up: true, kubelet: true, api: cert, names: []string{"beta"}},
+		v: {ip: v, mac: "a", up: true, kubelet: true, api: cert},
+	}
+	assert.Empty(t, hosts.detect())
+	delete(hosts, v)
+	hosts[b].names = nil
+	hosts[a].names = nil
+	hosts[a].mac, hosts[b].mac = "", ""
+	assert.Empty(t, hosts.detect(), "unknown MAC addresses")
+}
+
 func TestKubernetesInventory(t *testing.T) {
 	const n = "192.0.2.1"
 	const v = "192.0.2.2"

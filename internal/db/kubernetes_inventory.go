@@ -44,6 +44,7 @@ var kubeInventorySQL = fmt.Sprintf(`
 		array_append(ARRAY(SELECT r.fqdn FROM dns_zone_records r JOIN dns_zones z ON z.id = r.zone_id
 			WHERE %[2]s AND r.record_type IN ('A','AAAA')), COALESCE(h.hostname,'')),
 		p.seen, COALESCE(p.node,false), COALESCE(p.kubelet,false), COALESCE(p.proxy,false),
+		COALESCE(p.health,false),
 		COALESCE(c.port,0), COALESCE(c.authority_key_id,''), COALESCE(c.fingerprint,''), COALESCE(c.subject_cn,''),
 		c.sans, ARRAY(SELECT host(ip) FROM unnest(c.ip_sans) ip), c.seen
 	FROM selected h
@@ -52,7 +53,8 @@ var kubeInventorySQL = fmt.Sprintf(`
 		SELECT max(observed_at) FILTER (WHERE observed_at > $1) AS seen,
 			bool_or(port IN (6443,2379,2380,10250,10256,50000,50001)) AS node,
 			bool_or(port = 10250 AND observed_at > $1) AS kubelet,
-			bool_or(port = 10256 AND observed_at > $1) AS proxy
+			bool_or(port = 10256 AND observed_at > $1) AS proxy,
+			bool_or(port = 4240 AND observed_at > $1) AS health
 		FROM address_ports WHERE ip_address = h.ip_address AND period = address_period(h.ip_address)
 			AND transport = 'tcp' AND state = 'open' AND observed_at <= $2
 	) p ON true`, originAt("c.origin", "'tcp'", "c.port").current(), dnsZoneRecordOwner, osCertificatePorts())
@@ -72,7 +74,7 @@ func readKubernetes(ctx context.Context, tx *sql.Tx, w evidenceWindow) (kubeInve
 		var previous, open, seen sql.NullTime
 		err := rows.Scan(&h.id, &h.ip, &h.mac, &h.up, &h.vip, &h.origin, &h.conflict,
 			&h.previous.role, &h.previous.group, &previous, &h.previous.platform, &pinnedOS, pq.Array(&h.names),
-			&open, &h.nodePorts, &h.kubelet, &h.proxy, &port, &cert.key, &cert.fingerprint, &cert.subject,
+			&open, &h.nodePorts, &h.kubelet, &h.proxy, &h.health, &port, &cert.key, &cert.fingerprint, &cert.subject,
 			pq.Array(&cert.names), pq.Array(&cert.ips), &seen)
 		if err != nil {
 			return nil, fmt.Errorf("scan Kubernetes evidence: %w", err)
@@ -141,7 +143,7 @@ func (r *HostRepository) refreshKubernetes(ctx context.Context, at time.Time) er
 	changed := make([]string, 0, len(hosts))
 	for ip, h := range hosts {
 		next := found[ip]
-		if next.role == "" && h.previous.address() && w.contains(h.previous.seen) && h.allowed() {
+		if next.role == "" && h.keepsAddress(w) {
 			next = h.previous
 		}
 		if next.role != "" {
@@ -169,6 +171,12 @@ func (r *HostRepository) refreshKubernetes(ctx context.Context, at time.Time) er
 		return err
 	}
 	return sanitizeDBError("commit Kubernetes refresh", tx.Commit())
+}
+
+// keepsAddress holds a shared address through a missed scan. An open health port
+// next to the API certificate means that the address may be the node itself.
+func (h *kubeHost) keepsAddress(w evidenceWindow) bool {
+	return h.previous.address() && w.contains(h.previous.seen) && h.allowed() && (!h.health || !h.apiServer())
 }
 
 func (h *kubeHost) store(ctx context.Context, tx *sql.Tx, m membership) error {
