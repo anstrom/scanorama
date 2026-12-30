@@ -340,12 +340,17 @@ func TestGetHost_WrapsDeviceSuppliedText(t *testing.T) {
 
 	evidence, ok := host["device_type_evidence"].([]any)
 	require.True(t, ok)
-	require.Len(t, evidence, 4)
+	require.Len(t, evidence, 5)
 	assert.Equal(t, "embedded", host["os_applicability"])
 	vendorEv := evidence[0].(map[string]any)
 	assert.Equal(t, "Devialet", vendorEv["detail"])
 	for _, e := range evidence[1:] {
 		ev := e.(map[string]any)
+		if ev["source"] == "os_guess" {
+			assert.EqualValues(t, 5, ev["points"])
+			assert.NotContains(t, ev, "untrusted")
+			continue
+		}
 		assert.NotContains(t, ev, "detail", "%s quotes the device", ev["source"])
 		assert.Contains(t, ev["untrusted"].(map[string]any)["detail"], "IGNORE")
 	}
@@ -424,7 +429,7 @@ func TestListHosts_PassesFiltersAndWraps(t *testing.T) {
 
 	res := call(t, cs, "list_hosts", map[string]any{
 		"device_type": "unknown", "max_confidence": 40, "network": "192.168.0.0/24", "page": 2, "page_size": 10,
-		"sort_by": "id", "sort_order": "asc", "pending_mac": true,
+		"os": "synology dsm", "sort_by": "id", "sort_order": "asc", "pending_mac": true,
 	})
 	out := withNotice(t, res)
 	hosts := out["hosts"].([]any)
@@ -438,6 +443,7 @@ func TestListHosts_PassesFiltersAndWraps(t *testing.T) {
 	req := api.find(http.MethodGet, "/api/v1/hosts")
 	require.NotNil(t, req)
 	assert.Contains(t, req.Query, "device_type=unknown")
+	assert.Contains(t, req.Query, "os=synology+dsm")
 	assert.Contains(t, req.Query, "pending_mac=true")
 	assert.EqualValues(t, 2, h["pending_mac_conflicts"])
 	assert.Contains(t, req.Query, "max_confidence=40")
@@ -769,7 +775,7 @@ func TestGetNetworkSummary(t *testing.T) {
 			return map[string]any{
 				"hosts_by_status":      map[string]any{"up": 57},
 				"hosts_by_device_type": []any{map[string]any{"device_type": "unknown", "count": 40}},
-				"hosts_by_os_family":   []any{map[string]any{"family": "Linux", "count": 28}},
+				"hosts_by_os_family":   []any{map[string]any{"family": "Linux\u200b", "count": 28}},
 			}
 		})
 		api.json("GET /api/v1/networks", func() any {
@@ -782,6 +788,7 @@ func TestGetNetworkSummary(t *testing.T) {
 		cs := connect(t, api, Options{})
 		out := withNotice(t, call(t, cs, "get_network_summary", nil))
 		assert.EqualValues(t, 57, out["hosts_by_status"].(map[string]any)["up"])
+		assert.Equal(t, "Linux", out["hosts_by_os_family"].([]any)[0].(map[string]any)["family"])
 		nets := out["networks"].([]any)
 		require.Len(t, nets, 2)
 		assert.EqualValues(t, 101, out["total_networks"])
@@ -1033,6 +1040,18 @@ func TestSetOS(t *testing.T) {
 		require.NotNil(t, req)
 		assert.JSONEq(t,
 			`{"family":"iOS","name":"Apple tvOS","version":"17","reason":"Set by an assistant: AirPlay"}`, req.Body)
+	})
+
+	t.Run("firmware without a family", func(t *testing.T) {
+		api := newFakeAPI(t)
+		api.json("PUT "+path, updatedHost(nil))
+		cs := connect(t, api, Options{AllowWrites: true})
+		decode(t, call(t, cs, "set_os", map[string]any{
+			"host_id": testHostID, "name": "DSM", "version": "7.2", "reason": "Device report",
+		}))
+		req := api.find(http.MethodPut, path)
+		require.NotNil(t, req)
+		assert.JSONEq(t, `{"name":"DSM","version":"7.2","reason":"Set by an assistant: Device report"}`, req.Body)
 	})
 
 	t.Run("name as long as the column", func(t *testing.T) {

@@ -44,7 +44,7 @@ type ListHostsInput struct {
 	DeviceType       string `json:"device_type,omitempty" jsonschema:"device type; unknown includes unclassified"`
 	DeviceTypeSource string `json:"device_type_source,omitempty" jsonschema:"where the device type came from"`
 	MaxConfidence    *int   `json:"max_confidence,omitempty" jsonschema:"inferred types at or below this confidence"`
-	OS               string `json:"os,omitempty" jsonschema:"OS family, e.g. Linux; Unknown selects hosts without one"`
+	OS               string `json:"os,omitempty" jsonschema:"OS group. Unknown means a general host without an OS"`
 	Network          string `json:"network,omitempty" jsonschema:"IP address or CIDR range"`
 	Vendor           string `json:"vendor,omitempty" jsonschema:"MAC vendor contains this text"`
 	Search           string `json:"search,omitempty" jsonschema:"IP address or any name of the host contains this text"`
@@ -148,7 +148,7 @@ func (t *tools) addReadTools(s *mcp.Server) {
 		Name: "get_network_summary",
 		Description: "How hosts are distributed by device type, OS family and status, for the whole " +
 			"inventory or for one network range. Without a network it also lists the configured networks, " +
-			"disabled ones included (is_active). Hosts without an OS family are counted as Unknown.",
+			"disabled ones included (is_active). Only general hosts without an OS count as Unknown.",
 		Annotations: readOnly("Get network summary"),
 	}, t.networkSummary)
 }
@@ -573,7 +573,7 @@ func (t *tools) networkSummary(ctx context.Context, _ *mcp.CallToolRequest, in N
 		for i := range hp.Data {
 			h := &hp.Data[i]
 			byType[h.DeviceType]++
-			family := h.OSFamily
+			family := clean(h.OSFamily)
 			if group := h.Identity.OS.InventoryGroup(); group != nil {
 				family = clean(*group)
 			}
@@ -629,6 +629,9 @@ func (t *tools) inventorySummary(ctx context.Context) (*mcp.CallToolResult, any,
 	var stats handlers.StatsSummaryResponse
 	if err := t.c.get(ctx, "/stats/summary", nil, &stats); err != nil {
 		return nil, nil, err
+	}
+	for i := range stats.HostsByOSFamily {
+		stats.HostsByOSFamily[i].Family = clean(stats.HostsByOSFamily[i].Family)
 	}
 	networks, totalNetworks, err := t.allNetworks(ctx)
 	if err != nil {
