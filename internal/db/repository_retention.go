@@ -266,9 +266,9 @@ const deleteEmptiedJobsSQL = `
 		  AND NOT EXISTS (SELECT 1 FROM port_scans ps WHERE ps.job_id = j.id)
 		  AND NOT EXISTS (SELECT 1 FROM host_scan_timings t WHERE t.job_id = j.id)
 		  AND GREATEST(j.created_at, COALESCE(j.completed_at, j.started_at)) < NOW() - INTERVAL '1 day'
-		  AND (COALESCE(j.execution_details->>'name', '') NOT LIKE 'Smart Scan: %'
+		  AND (j.smart_stage IS NULL
 		    OR j.created_at < NOW() - make_interval(days =>
-				CASE WHEN j.execution_details->>'name' ~ '\[(full_tcp|timing_sample)\]$' THEN $2::int ELSE $3::int END))
+				CASE WHEN j.smart_stage IN ('full_tcp','timing_sample') THEN $2::int ELSE $3::int END))
 		LIMIT $4
 		FOR UPDATE OF j SKIP LOCKED
 	)`

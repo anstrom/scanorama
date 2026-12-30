@@ -12,23 +12,18 @@ import (
 
 func TestFilterExpr_SmartGap(t *testing.T) {
 	for _, gap := range smartGapValues {
-		condition, ok := smartGapSQL(gap)
-		require.True(t, ok, gap)
-		for cmp, want := range map[string]string{
-			"is": "(" + condition + ")", "is_not": "(" + condition + ") IS NOT TRUE",
-		} {
+		for _, cmp := range []string{"is", "is_not"} {
 			expr, err := ParseFilterExpr([]byte(`{"field":"smart_gap","cmp":"` + cmp + `","value":"` + gap + `"}`))
 			require.NoError(t, err)
+			sql, _, err := TranslateFilterExpr(expr, 1)
+			require.NoError(t, err)
+			assert.Equal(t, "FALSE", sql)
+			expr.gapIDs = []uuid.UUID{uuid.New()}
 			sql, args, err := TranslateFilterExpr(expr, 1)
 			require.NoError(t, err)
-			if gap == SmartGapStale {
-				assert.Equal(t, want, sql)
-				assert.Empty(t, args)
-			} else {
-				assert.Contains(t, sql, condition)
-				assert.Equal(t, cmp == "is_not", strings.HasSuffix(sql, " IS NOT TRUE"))
-				assert.NotEmpty(t, args)
-			}
+			assert.Contains(t, sql, "h.id = ANY($1::uuid[])")
+			assert.Equal(t, cmp == "is_not", strings.HasPrefix(sql, "NOT"))
+			assert.Equal(t, []any{pq.Array(expr.gapIDs)}, args)
 		}
 	}
 	for data, want := range map[string]string{

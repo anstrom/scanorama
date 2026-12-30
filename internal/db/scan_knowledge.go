@@ -2,13 +2,13 @@ package db
 
 import (
 	"context"
-	"strconv"
+	"database/sql"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 
-	"github.com/anstrom/scanorama/internal/oui"
+	"github.com/anstrom/scanorama/internal/identity"
 )
 
 // Renew after 21 days of the default 30, leaving time for another run.
@@ -21,27 +21,17 @@ const IdentificationRetryInterval = 7 * 24 * time.Hour
 // still needs identification.
 const UncertainTypeConfidence = 50
 
-// Match KnownVendor and VendorMatchesBrand in Smart Scan's router check.
-// A current sighting takes priority over the host's inventory vendor.
-const scanVendorSQL = `btrim(COALESCE(NULLIF(adapter.vendor, ''), hosts.vendor, ''), E' \t\n\r\f\013')`
-
-var needsIdentificationSQL = `((hosts.device_type_source IN ('manual', 'confirmed')) IS NOT TRUE
-	AND (COALESCE(hosts.device_type, '') IN ('', 'unknown')
-		OR (hosts.device_type = 'router' AND (
-			lower(` + scanVendorSQL + `) IN ('', 'unknown')
-			OR ` + scanVendorSQL + ` = '` + oui.RandomizedLabel + `'
-			OR ` + scanVendorSQL + ` ~* '(^|[^[:alnum:]])ubiquiti([^[:alnum:]]|$)'))
-		OR COALESCE(hosts.device_type_confidence, 0) < ` + strconv.Itoa(UncertainTypeConfidence) + `))`
-
 // ScanKnowledge is what the planner knows about a host. An OS can be both
 // current and due for renewal.
 type ScanKnowledge struct {
-	ModelKnown                 bool
-	AdapterVendor              string
-	Family, Name               *string
-	Accuracy                   *int
-	OSDue, OSTaken, OSInFlight bool
-	HasOpenPorts, HasServices  bool
+	ModelKnown                bool
+	AdapterVendor             string
+	Family, Name              *string
+	Accuracy                  *int
+	OSDue                     bool
+	Period                    int64
+	History                   StageHistory
+	HasOpenPorts, HasServices bool
 }
 
 // HasOS accepts a detection with a name alone, even without a family.
@@ -61,29 +51,23 @@ func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID) str
 	since, until := args.add(window.since), args.add(window.until)
 	renew := window.until.Add(-time.Duration(float64(window.until.Sub(window.since)) * osRenewalFraction))
 	due := args.add(renew)
-	// Materialize qualifying jobs once. IN lets PostgreSQL hash the names
-	// even when it estimates a single match for the JSON name pattern.
-	const stageName = "('Smart Scan: ' || host(hosts.ip_address) || ' [os_detection]')"
-	retrySince := args.add(window.until.Add(-IdentificationRetryInterval))
-	taken := stageTakenSQL(args, retrySince, false)
-
 	// Keep the closure check inside each banner's eligibility test with
 	// IS TRUE. Otherwise PostgreSQL can join every banner to every port.
 	banner := originAt("pb.origin", "pb.protocol", "pb.port").eligibleWithin(since, until)
-	return `WITH os_jobs AS MATERIALIZED (
-		SELECT sj.execution_details->>'name' AS name, (` + activeStageSQL + `) AS in_flight
-		FROM scan_jobs sj
-		WHERE ` + taken + ` AND sj.execution_details->>'name' LIKE 'Smart Scan: % [os\_detection]'
-	)
-	SELECT hosts.id, hosts.ip_address, hosts.status, hosts.ip_vacated, hosts.ignore_scanning,
+	return `SELECT hosts.id, COALESCE(hosts.status,''), hosts.ip_vacated,
+		COALESCE(hosts.ignore_scanning,false),
 		hosts.knowledge_score, hosts.last_seen, hosts.exclude_scheduled_scans,
-		` + needsIdentificationSQL + ` AS needs_identification,
+		hosts.custom_name, hosts.hostname, hosts.hostname_source, hosts.mdns_name, hosts.vendor,
+		hosts.device_type, hosts.device_type_source, hosts.device_type_confidence,
+		COALESCE(address_period(hosts.ip_address),0),
+		COALESCE((` + osCandidateCondition + `), false),
+		EXISTS (SELECT FROM network_exclusions e LEFT JOIN networks n ON n.id=e.network_id
+			WHERE e.enabled AND hosts.ip_address <<= e.excluded_cidr
+			  AND (e.network_id IS NULL OR hosts.ip_address <<= n.cidr)),
 		COALESCE(adapter.vendor, '') AS adapter_vendor,
 		` + currentFamilySQL + ` AS family, ` + currentNameSQL + ` AS name, ` + scanAccuracySQL + ` AS accuracy,
 		(NOT ` + osPinnedSQL + ` AND (os.checked_at IS NULL
 			OR os.checked_at < ` + due + `)) AS os_due,
-		` + stageName + ` IN (SELECT name FROM os_jobs) AS os_taken,
-		` + stageName + ` IN (SELECT name FROM os_jobs WHERE in_flight) AS os_in_flight,
 		hosts.id IN (SELECT p.host_id FROM current_ports p WHERE p.state = 'open'
 			AND p.observed_at > ` + since + ` AND p.observed_at <= ` + until + ports + `) AS has_ports,
 		hosts.id IN (SELECT pb.host_id FROM port_banners pb JOIN hosts ON hosts.id = pb.host_id
@@ -92,38 +76,109 @@ func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID) str
 			AND adapter.observed_at > ` + since + ` AND adapter.observed_at <= ` + until + hosts
 }
 
-// Knowledge uses the time of the scan for renewal, including a scan whose
-// result the resolver cannot accept.
+type scanHost struct {
+	host Host
+	ScanKnowledge
+	resolveOS, excluded bool
+}
+
+func (s *scanHost) read(rows *sql.Rows) error {
+	h := &s.host
+	return rows.Scan(&h.ID, &h.Status, &h.IPVacated, &h.IgnoreScanning,
+		&h.KnowledgeScore, &h.LastSeen, &h.ExcludeScheduledScans,
+		&h.CustomName, &h.Hostname, &h.HostnameSource, &h.MDNSName, &h.Vendor,
+		&h.DeviceType, &h.DeviceTypeSource, &h.DeviceTypeConfidence,
+		&s.Period, &s.resolveOS, &s.excluded,
+		&s.AdapterVendor, &s.Family, &s.Name, &s.Accuracy, &s.OSDue, &s.HasOpenPorts, &s.HasServices)
+}
+
+// Knowledge reads the same facts as the gap projection, limited to a batch.
 func (r *SmartScanRepository) Knowledge(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]ScanKnowledge, error) {
 	out := make(map[uuid.UUID]ScanKnowledge, len(ids))
 	if len(ids) == 0 {
 		return out, nil
 	}
-	window := r.db.evidenceWindow(time.Now())
-	systems, err := r.db.operatingSystems(ctx, window, ids)
+	hosts, err := r.db.scanHosts(ctx, r.db.evidenceWindow(time.Now()), ids, "")
 	if err != nil {
 		return nil, err
 	}
+	for id, h := range hosts {
+		out[id] = h.ScanKnowledge
+	}
+	return out, nil
+}
+
+// Gap counts and filters need no profile hint. The OS answer can only
+// affect the next stage when detection is due.
+func (s *scanHost) needsResolution(gapsOnly bool) bool {
+	return s.resolveOS && (!gapsOnly || s.OSDue) || s.Identification(&s.host) == VariantUniFi
+}
+
+// Resolve OS observations, unanswered router models and history against
+// the same snapshot. Never load profiles or perform per-host queries here.
+func (db *DB) scanHosts(ctx context.Context, window evidenceWindow, ids []uuid.UUID, network string) (
+	map[uuid.UUID]*scanHost, error,
+) {
+	tx, err := db.beginSnapshot(ctx)
+	if err != nil {
+		return nil, sanitizeDBError("begin scan planning", err)
+	}
+	defer rollbackTx(tx)
 	args := &sqlArgs{}
-	query := `SELECT id, family, name, accuracy, os_due, os_taken, os_in_flight, has_ports, has_services,
-		adapter_vendor FROM (` +
-		scanKnowledgeSQL(args, window, ids) + `) h`
-	rows, err := r.db.QueryContext(ctx, query, args.values...)
+	query := scanKnowledgeSQL(args, window, ids)
+	if network != "" {
+		query += " WHERE hosts.ip_address <<= " + args.add(network) + "::inet"
+	}
+	rows, err := tx.QueryContext(ctx, query, args.values...)
 	if err != nil {
 		return nil, sanitizeDBError("read scan knowledge", err)
 	}
 	defer closeRows(rows)
+	hosts := make(map[uuid.UUID]*scanHost)
+	var resolve []uuid.UUID
 	for rows.Next() {
-		var id uuid.UUID
-		var k ScanKnowledge
-		if err := rows.Scan(&id, &k.Family, &k.Name, &k.Accuracy,
-			&k.OSDue, &k.OSTaken, &k.OSInFlight, &k.HasOpenPorts, &k.HasServices, &k.AdapterVendor); err != nil {
+		h := new(scanHost)
+		if err := h.read(rows); err != nil {
 			return nil, sanitizeDBError("scan host knowledge", err)
 		}
-		if a, ok := systems[id]; ok {
-			k.Family, k.Name, k.Accuracy = a.Family, a.Label, a.ScanAccuracy()
+		hosts[h.host.ID] = h
+		if h.needsResolution(ids == nil) {
+			resolve = append(resolve, h.host.ID)
 		}
-		out[id] = k
 	}
-	return out, sanitizeDBError("read scan knowledge", rows.Err())
+	if err := rows.Err(); err != nil {
+		return nil, sanitizeDBError("read scan knowledge", err)
+	}
+	if len(resolve) > 0 {
+		catalog, err := identity.DefaultCatalog()
+		if err != nil {
+			return nil, err
+		}
+		systems, err := db.resolveDetections(ctx, tx, catalog, resolve, window, nil)
+		if err != nil {
+			return nil, err
+		}
+		for id := range systems {
+			system := systems[id]
+			h := hosts[id]
+			h.ModelKnown = system.modelKnown
+			if h.resolveOS {
+				a := &system.answer
+				h.Family, h.Name, h.Accuracy = a.Family, a.Label, a.ScanAccuracy()
+			}
+		}
+	}
+	if len(hosts) > 0 {
+		err = readStageHistory(ctx, tx, hosts, window.until)
+	}
+	return hosts, err
+}
+
+// MatchesScope is shared by schedule selection and its skipped-host count.
+func (k ScanKnowledge) MatchesScope(h *Host, score int, cutoff *time.Time, fillGaps bool) bool {
+	if h.KnowledgeScore < score || cutoff != nil && h.LastSeen.Before(*cutoff) {
+		return true
+	}
+	at, active := k.History.Last(StageOS, "")
+	return fillGaps && (k.OSDue && at.IsZero() && !active || k.Identification(h) != "")
 }

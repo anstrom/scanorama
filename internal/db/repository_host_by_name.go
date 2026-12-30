@@ -132,6 +132,9 @@ func (r *HostRepository) hostConditions(
 	}
 	current := *filters
 	current.Expr = filters.Expr.within(r.db.evidenceWindow(time.Now()))
+	if err := r.db.bindGaps(ctx, current.Expr, filters.Network); err != nil {
+		return "", nil, false, err
+	}
 	where, args = buildHostFilters(&current)
 	if filters.Product != "" {
 		ids, err := r.hostsForProduct(ctx, filters.Product)
