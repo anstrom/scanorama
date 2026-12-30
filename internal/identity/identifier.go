@@ -48,7 +48,7 @@ func (f *identifierFamily) match(reply structured.Reply) (ModelMatch, bool) {
 }
 
 func (f *identifierFamily) key(value string) string {
-	if f.source == "mdns.device" {
+	if f.source == mdnsDeviceSource {
 		return strings.ToLower(value)
 	}
 	return value

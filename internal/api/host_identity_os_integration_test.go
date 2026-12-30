@@ -230,6 +230,11 @@ func TestApplianceOSViews(t *testing.T) {
 		assert.Equal(t, label, rows[0]["device_os"])
 	}
 	check("tvOS", "catalog")
+	ok, err = hosts.SaveMDNSServices(t.Context(), ip, snapshot, time.Now(),
+		[]db.MDNSService{{Type: "_airplay._tcp", Port: 7000, Model: "AppleTV6,2", Version: "18.2"}})
+	require.NoError(t, err)
+	require.True(t, ok)
+	check("tvOS 18.2", "mdns.service")
 	snmp := db.NewSNMPRepository(a.database)
 	read, err := snmp.BeginRead(t.Context())
 	require.NoError(t, err)

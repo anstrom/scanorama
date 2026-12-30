@@ -45,6 +45,14 @@ func TestCatalogOSInventory(t *testing.T) {
 	assert.Equal(t, new("tvOS"), page[0].OSName)
 	assert.Equal(t, []string{"apple-tvos accepted"}, p.current(id))
 
+	requireHeld(t)(p.hosts.SaveMDNSServices(p.ctx, ip, snapshot, time.Now(),
+		[]MDNSService{{Type: "_airplay._tcp", Port: 7000, Model: "AppleTV6,2", Version: "18.2"}}))
+	check(1)
+	page, _, err = p.hosts.ListHosts(p.ctx, &HostFilters{OSFamily: "tvOS"}, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	assert.Equal(t, new("18.2"), page[0].OSVersion)
+
 	p.exec("UPDATE address_periods SET period = period + 1000 WHERE ip_address=$1::inet", ip)
 	check(2)
 	assert.Empty(t, p.current(id))

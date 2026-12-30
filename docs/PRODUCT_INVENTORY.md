@@ -339,9 +339,9 @@ hold:
   address.
 - It came from the same device. No MAC conflict is pending, and the host's MAC
   has not been replaced since. A floating address can change MAC.
-- Its port was not found closed since in the same period. This does not apply
-  to replies that describe the whole host, such as mDNS. The port of SNMP is
-  UDP 161.
+- Its port was not found closed since in the same period. SNMP uses UDP 161.
+  An mDNS advertisement uses the port it names. Host records without a port
+  are exempt from this check.
 
 A host can be shown under a hostname that was taken from an mDNS or SNMP answer. That
 name stays on display, but only the answer itself can identify the host.
@@ -666,6 +666,34 @@ or report a BZ access point firmware release. A Protect bridge version
 belongs to that component. For HP Color LaserJet Pro MFP 4301–4303,
 one dotted firmware version in the printer's IPP response qualifies.
 Component lists and build numbers do not.
+
+[AirPlay](https://github.com/openairplay/airplay-spec/blob/master/src/service_discovery.md)
+reports the public OS version in `osvers`. The same TXT record must have a
+recognized Apple model that agrees with the resolved hardware. A rejected
+model cannot supply a version. An iPad reports iOS before version 13 and
+[iPadOS from 13](https://support.apple.com/en-gb/103821).
+Other Apple models distinguish tvOS, iOS, macOS and
+[HomePod Software](https://support.apple.com/en-us/108045). The AirPlay server's
+`srcvers` and a component's firmware version cannot supply this information.
+On Macs, `_device-info._tcp` can give only a generation in `osxvers`.
+Scanorama uses an explicit [device-info table](https://github.com/rapid7/recog/blob/master/xml/mdns_device-info_txt.xml)
+and the [Darwin release history](https://en.wikipedia.org/wiki/Darwin_(operating_system)#Release_history).
+For example, 24 means macOS 15 and 25 means macOS 26. An unknown generation
+supplies no version. A Mac model announced through Apple's mDNS services
+alone suggests macOS. An Apple vendor name cannot do that.
+
+The DNS-SD browser saves versions in dated `mdns.service` observations.
+Direct lookups keep them beside the matching model in `mdns.device`.
+A fresh discovery renews the observation even when the version is unchanged.
+In a direct lookup, a missing SRV record leaves the model usable. An AirPlay
+release needs a matching SRV target. A Mac can report its generation without
+a port in a `_device-info` record under its own host label. A different SRV
+target disqualifies the service. If the target lists addresses in the queried
+family, one must match the queried address.
+An advertisement cannot open a port. A later closure of the advertised port
+ends both the model and version evidence from that reply.
+The older `hosts.mdns_osxvers` field remains available to API clients
+and never supplies evidence for an OS answer.
 
 Scanorama identifies **Talos Linux** when the same current TLS certificate
 on open TCP port 50000 lists both `talos` and `talos.default` as DNS

@@ -1,0 +1,8 @@
+kind: os
+os_platform: firmware
+id: apple-homepod-software
+name: HomePod Software
+vendor: Apple
+source:
+  provider: apple
+  revision: https://support.apple.com/en-us/108045

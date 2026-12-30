@@ -225,6 +225,125 @@ func TestReportedFamilyPreservesModel(t *testing.T) {
 	}
 }
 
+func TestAppleSystemReports(t *testing.T) {
+	rules := defaultRules(t)
+	now := time.Now().UTC()
+	resolver := (&ResolverPage{At: now}).Resolver(rules.Catalog.ProductInfo)
+	airplay := func(h *resolverHost, model, version string, port uint16, at time.Time) {
+		h.Host.Address = "192.0.2.42"
+		reply := mdnsReplies([]MDNSService{{Type: "_airplay._tcp", Port: port, Model: model, Version: version}})[0]
+		h.addReply(&probe.Observation{Source: reply.Source, ObservedAt: at, Facts: reply.Facts,
+			Target: probe.Target{Endpoint: netip.MustParseAddrPort("192.0.2.42:0")}}, "Apple", rules)
+	}
+	for _, tc := range []struct{ model, version, want string }{
+		{"AppleTV6,2", "18.2", "tvOS 18.2"},
+		{"AppleTV3,1", "7.8", ""},
+		{"AppleTV99,9", "18.2", ""},
+		{"AudioAccessory5,1", "18.2", "HomePod Software 18.2"},
+		{"AudioAccessory99,1", "18.2", ""},
+		{"iPhone15,4", "18.2", "iOS 18.2"},
+		{"iPad13,4", "18.2", "iPadOS 18.2"},
+		{"iPad5,3", "13.1", "iPadOS 13.1"},
+		{"iPad5,3", "12.4", "iOS 12.4"},
+		{"MacBookPro18,3", "", "macOS"},
+		{"MacBookPro18,3", "15.1", "macOS 15.1"},
+		{"", "18.2", ""},
+	} {
+		h := &resolverHost{}
+		airplay(h, tc.model, tc.version, 7000, now)
+		answer := resolver.Resolve(&h.ResolverInput, now).Identity.OS
+		if tc.want == "" {
+			assert.Nil(t, answer.Shown, tc.model)
+			continue
+		}
+		require.NotNil(t, answer.Shown, tc.model)
+		assert.Equal(t, tc.want, answer.Shown.Label, tc.model)
+		if tc.version == "" {
+			assert.Equal(t, identity.AnswerUnidentified, answer.State)
+			e := &HostEvidence{}
+			e.SNMPSysDescr, e.SNMPObservedAt = "Debian 12", now.Add(-time.Hour)
+			h.addSNMP(e, rules)
+			assert.Equal(t, "Debian 12", resolver.Resolve(&h.ResolverInput, now).Identity.OS.Shown.Label)
+		}
+		h.Host.Period++
+		assert.Nil(t, resolver.Resolve(&h.ResolverInput, now).Identity.OS.Shown)
+	}
+	h := &resolverHost{}
+	airplay(h, "Mac14,2", "15.2", 7001, now)
+	airplay(h, "Mac14,2", "15.1", 7000, now.Add(-time.Hour))
+	require.Equal(t, "macOS 15.2", resolver.Resolve(&h.ResolverInput, now).Identity.OS.Shown.Label)
+}
+
+func TestAppleSystemNeedsMatchingHardware(t *testing.T) {
+	rules := defaultRules(t)
+	now := time.Now().UTC()
+	resolver := (&ResolverPage{At: now}).Resolver(rules.Catalog.ProductInfo)
+	for _, tc := range []struct {
+		name, model, vendor, product, want string
+		reject, closed                     bool
+	}{
+		{"rejected", "AppleTV6,2", "Apple", "apple-tv-4k-1", "", true, false},
+		{"same hardware", "AppleTV6,2", "Apple", "apple-tv-4k-1", "tvOS 18.2", false, false},
+		{"different model", "AppleTV6,2", "Apple", "apple-tv-4k-2", "tvOS", false, false},
+		{"different OS", "AppleTV6,2", "Apple", "lg-webos-tv", "webOS", false, false},
+		{"proxy", "AudioAccessory5,1", "Example Networks", "", "", false, false},
+		{"closed", "AppleTV6,2", "Apple", "", "", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &resolverHost{}
+			h.Host.Address = "192.0.2.42"
+			s := MDNSService{Type: "_airplay._tcp", Port: 7000, Model: tc.model, Version: "18.2"}
+			reply := mdnsReplies([]MDNSService{s})[0]
+			h.addReply(&probe.Observation{Source: reply.Source, ObservedAt: now, Facts: reply.Facts,
+				Target: probe.Target{Endpoint: netip.MustParseAddrPort("192.0.2.42:0")}}, tc.vendor, rules)
+			if tc.closed {
+				h.Ports = []identity.PortState{{ClosedAt: now, Endpoint: identity.Endpoint{
+					Address: h.Host.Address, Transport: "tcp", Port: 7000}}}
+			}
+			if tc.product != "" {
+				d := identity.OperatorDecision{ID: "choice", Kind: productcatalog.Hardware, Scope: identity.HostScope(),
+					Target: identity.Target{ProductID: tc.product}, Action: identity.ActionSelect, DecidedAt: now}
+				if tc.reject {
+					d.Action = identity.ActionReject
+				}
+				h.Decisions = []identity.OperatorDecision{d}
+			}
+			got := resolver.Resolve(&h.ResolverInput, now).Identity
+			if tc.want == "" {
+				require.Nil(t, got.OS.Shown)
+				require.Nil(t, got.Hardware.ProductID)
+			} else {
+				require.NotNil(t, got.OS.Shown)
+				assert.Equal(t, tc.want, got.OS.Shown.Label)
+			}
+		})
+	}
+}
+
+func TestMacOSGeneration(t *testing.T) {
+	rules := defaultRules(t)
+	now := time.Now().UTC()
+	resolver := (&ResolverPage{At: now}).Resolver(rules.Catalog.ProductInfo)
+	for _, tc := range []struct{ generation, release, want string }{
+		{"22", "", "macOS 13"}, {"24", "", "macOS 15"}, {"25", "", "macOS 26"},
+		{"99", "", "macOS"}, {"24", "15.2", "macOS 15.2"},
+	} {
+		h := &resolverHost{}
+		h.Host.Address = "192.0.2.42"
+		o := probe.Observation{Source: mdnsDeviceSource, ObservedAt: now,
+			Target: probe.Target{Endpoint: netip.MustParseAddrPort("192.0.2.42:0")},
+			Facts: []capability.StoredFact{mdnsFact("mdns.device.model", "Mac14,2"),
+				mdnsFact("mdns.device.osxvers", tc.generation)}}
+		if tc.release != "" {
+			o.Facts = append(o.Facts, mdnsFact("mdns.device.osvers", tc.release))
+		}
+		h.addReply(&o, "Apple", rules)
+		got := resolver.Resolve(&h.ResolverInput, now).Identity.OS
+		require.NotNil(t, got.Shown)
+		assert.Equal(t, tc.want, got.Shown.Label)
+	}
+}
+
 func TestCurrentSystemReports(t *testing.T) {
 	rules := defaultRules(t)
 	now := time.Now().UTC()
