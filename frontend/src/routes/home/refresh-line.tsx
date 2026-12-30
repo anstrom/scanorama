@@ -66,17 +66,20 @@ export function RefreshLine({ refresh }: { refresh: ReturnType<typeof useRefresh
   const result = outcome(status);
   const detail = result && status ? failures(status) : "";
   const finishedAt = status?.state === "done" && status.finished_at;
+  const waiting = status?.state === "scanning" && (status.scans_queued ?? 0) > 0
+    && settledScans(status) >= (status.scans_queued ?? 0);
   return (
     <div className="text-[13px] text-text-secondary">
       <div className="flex items-center gap-2">
-        <span role="status" aria-live="polite" aria-atomic="true" className={!result || finishedAt ? "sr-only" : "mt-1"}>
-          {status?.state === "discovering" ? "Looking for hosts." :
+        <span role="status" aria-live="polite" aria-atomic="true" className={waiting || (result && !finishedAt) ? "mt-1" : "sr-only"}>
+          {waiting ? "Waiting for other scans to finish." :
+            status?.state === "discovering" ? "Looking for hosts." :
             status?.state === "scanning" ? "Scanning hosts." : result}
           {detail}
         </span>
         {running && (
           <>
-            <span className="mt-1 tabular-nums">{progress(status)}</span>
+            {!waiting && <span className="mt-1 tabular-nums">{progress(status)}</span>}
             <Button variant="secondary" disabled={stopping} onClick={stop}>Stop</Button>
           </>
         )}
