@@ -175,6 +175,29 @@ does not by itself identify a product.
 The [coverage test](../internal/services/catalog_coverage_test.go) lists
 the products that still need independent evidence and explains each gap.
 
+## Kubernetes clusters
+
+The host panel links control plane nodes, workers and the addresses they
+serve. The cluster takes its name from the API address when one is known.
+The answering node is the active node with the same current MAC. If several
+nodes match, Scanorama leaves the owner unknown.
+
+An API certificate can appear at both a node and a floating address. The
+node's own DNS name can distinguish them. Distinct node certificates can
+also identify a shared IP. Scanorama compares authority key IDs and IP
+names, never the issuer's display name. A service address needs an open
+service, no node listeners and exactly one active node sharing its MAC.
+
+Under **Floating VIP / cluster address**, a manual choice in either direction
+takes priority. An automatically detected address keeps its flag through a
+missed scan until the supporting observation ages out of the inventory
+window. During failover the address keeps its identity and the new MAC
+does not trigger a conflict.
+
+After upgrading, refresh the inventory so the certificate reader can
+collect IP names and authority key IDs. Reclassifying old records alone
+cannot recover them. No Kubernetes credentials are needed.
+
 ## Which evidence counts
 
 One rule decides whether a structured reply, service banner, HTTP title or
