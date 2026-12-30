@@ -1116,13 +1116,9 @@ func (s *SmartScanService) plan(ctx context.Context, hosts []*db.Host) (*scanPla
 	return plan, nil
 }
 
-// profileHint prefers the current answer. Only a profile or port choice
-// may fall back to what the host page still shows.
+// Profiles and ports use only the OS established for this plan.
 func (s *scanPlan) profileHint(host *db.Host) *db.Host {
 	k := s.knowledge[host.ID]
-	if !k.HasOS() && k.OSDue && (host.OSMethod == nil || *host.OSMethod != "nmap") {
-		return host
-	}
 	hint := *host
 	hint.OSFamily, hint.OSName, hint.OSConfidence = k.Family, k.Name, k.Accuracy
 	return &hint

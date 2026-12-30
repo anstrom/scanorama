@@ -253,16 +253,25 @@ func TestPrecedence_Merge(t *testing.T) {
 				_, err := p.hosts.SetManualDeviceType(p.ctx, h.id, &h.role, "")
 				require.NoError(t, err)
 			}
-			target, source, os, role := older, newer, "Debian", "camera"
+			target, source, role := older, newer, "camera"
 			if reverse {
-				target, source, os, role = newer, older, "Ubuntu", "server"
+				target, source, role = newer, older, "server"
 			}
 			p.merge(target, source)
 
-			assert.Equal(t, [3]string{"Linux", os, "manual"}, p.os(target))
+			assert.Equal(t, [3]string{"", "", "manual"}, p.os(target))
+			knowledge, err := NewSmartScanRepository(p.db).Knowledge(p.ctx, []uuid.UUID{target})
+			require.NoError(t, err)
+			assert.False(t, knowledge[target].HasOS(), "a disputed pin cannot select a profile")
+			scheduled, err := NewSchedulerRepository(p.db).HostsForScheduledScan(p.ctx,
+				ScheduledScanFilter{OSFamily: []string{"Linux"}})
+			require.NoError(t, err)
+			assert.Empty(t, scheduled)
 			assert.Equal(t, [2]string{role, "manual"}, p.role(target))
 			got := p.resolve(target).Identity
 			assert.Equal(t, identity.AnswerDisputed, got.OS.State)
+			require.NotNil(t, got.OS.Shown)
+			assert.Equal(t, "Ubuntu", got.OS.Shown.Label)
 			assert.Equal(t, identity.AnswerDisputed, got.Hardware.State)
 			assert.Len(t, got.Hardware.Choices, 2)
 		})

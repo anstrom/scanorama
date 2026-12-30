@@ -157,10 +157,10 @@ func TestSmartScanRepository_Knowledge(t *testing.T) {
 			ids[i] = uuid.New()
 		}
 		mock.ExpectBegin()
-		mock.ExpectQuery("WHERE hosts.id = ANY").WillReturnRows(sqlmock.NewRows(make([]string, 27)).
+		mock.ExpectQuery("WHERE hosts.id = ANY").WillReturnRows(sqlmock.NewRows(make([]string, 26)).
 			AddRow(ids[0], "up", false, false, 0, time.Now(), false,
 				nil, nil, nil, nil, nil, nil, nil, nil,
-				0, false, false, "Example", false, false, "Linux", nil, 90, false, true, false))
+				0, false, false, "Example", false, false, "Linux", nil, false, true, false))
 		mock.ExpectQuery("FROM scan_jobs sj").WillReturnRows(sqlmock.NewRows([]string{"id"}))
 		mock.ExpectRollback()
 		got, err := repo.Knowledge(t.Context(), ids)
