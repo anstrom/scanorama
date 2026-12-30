@@ -104,10 +104,36 @@ old models so operators can identify them even after support ends.
 ## Collecting device evidence after a local scan
 
 The [probe engine](../internal/enrichment/probe/engine.go) runs compiled Go
-plugins. The [registry](../internal/enrichment/plugins/registry.go) enables
-[Ubiquiti discovery](../internal/enrichment/plugins/ubiquiti/plugin.go) for
-eligible local scans. Existing collectors still run independently. A catalog
-edit cannot start a probe.
+plugins. The [registry](../internal/enrichment/plugins/registry.go) is part
+of the binary. A catalog edit cannot start a probe.
+
+The [inventory read](../internal/db/probe_evidence.go) supplies current open
+ports, adapter maker, role, advertised services, banners, HTTP titles and
+SNMP system description. The resolver answers the model question in the
+same snapshot. A current exact model, a reported
+model or an operator answer, including “unknown,” closes that question. A family alone or a
+suggestion leaves the question open.
+
+- [HP printers](../internal/enrichment/plugins/hp/plugin.go) require open
+  TCP 631. A known role other than printer rules out the host. An HP
+  adapter needs a printer role, open TCP 9100, a PDL data stream service,
+  an HP printer banner or a default HP printer name. A shared queue can
+  advertise IPP or IPPS, so neither advertisement suffices. With an unknown
+  maker, require the banner or name. With another maker, require the banner
+  and either the printer role or open TCP 9100. Unusable firmware values leave the reported model intact.
+  The decoder discards serial numbers, counters and job data.
+- [UniFi discovery](../internal/enrichment/plugins/ubiquiti/plugin.go) accepts
+  open or `open|filtered` UDP 10001. It checks the reported interface against
+  the target. Even with a model answer, the plugin refreshes console
+  interface links only if the device answered discovery during its current
+  address period and its last eligible reply is at least seven days old.
+  An older timestamp can permit a refresh without reviving expired facts.
+  A matching printer takes priority over an unanswered UDP port
+  when a scan covers both.
+
+The writer saves observations only. The resolver applies catalog rules to
+the model field and can show an unmapped model as text. Printer firmware
+remains a fact about the components reported by the printer.
 
 ### Register a plugin
 
@@ -118,17 +144,19 @@ edit cannot start a probe.
    Use the plugin ID as the source and append a dot and field name to form
    each capability ID. Grant hardware eligibility only when the protocol
    identifies the device itself.
-2. Define a `probe.Plugin` with a stable lowercase ID, one UDP port, the
-   capability IDs, a request builder and a decoder. Both callbacks receive a
-   read-only target value. Keep them concurrency safe and honor cancellation.
-   The optional `Eligible` predicate can only narrow the eligible targets.
-   Callbacks must perform no I/O. They run inside the binary without a sandbox.
+2. Define a `probe.Plugin` with a stable lowercase ID, capability IDs, a
+   pure `Trigger(probe.Evidence)` and a pure decoder. Declare exactly one
+   request. Set `UDPPort` with a datagram builder, or set `IPPPort` for
+   the fixed printer attribute request. A trigger can narrow eligibility
+   but cannot authorize a destination. Callbacks perform no I/O, run
+   concurrently and must honor cancellation.
 3. Add the descriptor to `plugins.New`. The server shares one engine and
    inventory writer across queued, scheduled and Smart Scan jobs through
    `scanning.WithProbes`. Invalid or duplicate registrations fail startup.
    Registration order sets priority. Revisit the attempt budget when adding
    another plugin. The defaults allow eight concurrent hosts and one attempt
-   per host, with one second for the exchange and two seconds for the host.
+   per host. UDP gets one second and IPP gets three seconds. The host
+   budget is five seconds.
 4. Exercise the decoder with saved synthetic replies and malformed input.
    See [the two-plugin loopback tests](../internal/enrichment/probe/engine_test.go)
    for a fake writer, timeouts, concurrent scans and failure isolation.
@@ -141,7 +169,7 @@ responders. No physical device or network scan is required.
 
 ```sh
 go test ./internal/identity ./internal/devicetype -run 'TestStructured|TestUniFi'
-go test -tags integration ./internal/scanning -run 'TestPluginImportAndLocalPolicy|TestUbiquitiLocalDiscovery'
+go test -tags integration ./internal/scanning -run 'TestPluginImportAndLocalPolicy|TestUbiquitiLocalDiscovery|TestPrinter'
 ```
 
 The [echo fixture](../internal/scanning/probes_db_test.go) stores a board
@@ -159,21 +187,31 @@ their original local results. It checks the scanned IP, CIDR or nmap user
 hostname and the original exclusions. After queueing and request preparation,
 the runner checks the address, host status, MAC conflicts and current exclusions
 again before each send. It skips imports and fails closed on policy lookup errors.
-Only an observed open UDP port qualifies by default. A plugin may opt in to
-`open|filtered` with `AllowOpenFiltered`. Explicit results take precedence
+Only an observed open port qualifies by default. UDP plugins can opt in
+to `open|filtered` with `AllowOpenFiltered`. Explicit results take precedence
 over summarized port ranges. A plain filtered port never qualifies.
 
-The engine performs a single connected IPv4 UDP exchange per attempt.
-Requests and replies are limited to 4096 bytes each. Unix sockets have
-broadcast disabled. Other platforms skip transport. Interface networks,
+The engine allows eight sends per second with a burst of eight across
+scans. Each attempt uses one IPv4 endpoint.
+
+- UDP uses a connected socket with broadcast disabled on Unix and skips
+  the exchange elsewhere. The request and reply each fit in 4096 bytes.
+- [IPP](../internal/enrichment/probe/ipp.go) sends one Get-Printer-Attributes
+  operation to `/ipp/print` over HTTP POST. It requests only
+  `printer-make-and-model` and `printer-firmware-string-version`. The
+  engine uses a numeric address, no proxy, credentials, redirects or
+  compression, and separate 16 KiB limits for response headers and body.
+  It accepts only HTTP 200 with `application/ipp`.
+
+Interface networks,
 registered networks and scan CIDRs all count as possible subnet boundaries.
 This conservative choice can skip a valid host at either end of a smaller
 scan range inside a larger subnet. A /31 or /32 creates no such boundary.
 A host ending in .255 inside a /23 can qualify.
 
 One engine limits concurrent hosts across scans. The per-host deadline
-starts after admission and covers requests, decoding and writes. Each
-exchange has its own shorter budget if configured. The one-minute batch
+starts after the first rate token and covers requests, policy checks,
+decoding and writes. The exchange deadline starts after the ownership check. The one-minute batch
 limit includes policy queries and waiting for a slot. The runner reports
 unfinished scheduling and returns IDs for writes that already committed.
 See [product inventory](PRODUCT_INVENTORY.md#plugin-observations) for the
