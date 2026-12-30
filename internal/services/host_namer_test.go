@@ -68,3 +68,16 @@ func TestHostNamer_SetNames_NilNamer(t *testing.T) {
 	assert.Error(t, namer.SetNames(context.Background(),
 		[]NamedHost{{ID: uuid.New(), IPAddress: "192.0.2.10", Name: &db.HostName{}}}))
 }
+
+func TestOtherHostNamesJoinedDevice(t *testing.T) {
+	first := &db.Host{CustomName: new("Desk"), PTRNames: []string{"first.example.test", "SECOND.example.test."}}
+	second := &db.Host{CustomName: new("Lab"), CertDNSNames: []string{"second.example.test"}}
+	host := &db.Host{Device: &db.Device{Members: []*db.Host{first, second}}}
+	display := HostDisplayName(host, DefaultIdentityRankOrder)
+	require.Equal(t, "Desk", display.Name)
+	assert.Equal(t, []OtherName{
+		{Name: "Lab", Sources: []string{"custom"}},
+		{Name: "second.example.test", Sources: []string{"cert", "ptr"}},
+		{Name: "first.example.test", Sources: []string{"ptr"}},
+	}, OtherHostNames(host, display.Name, DefaultIdentityRankOrder))
+}

@@ -671,3 +671,40 @@ func TestGetHostLinkedNames(t *testing.T) {
 	}}, raw["linked_hosts"])
 	assert.NotEqual(t, "new.example.test", raw["display_name"])
 }
+
+func TestHostHandler_ListHosts_OtherNames(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	plain := makeHost(uuid.New(), "192.0.2.1")
+	plain.Hostname = new("main.example.test")
+	plain.MDNSName = new("invalid.example.test")
+	plain.PTRNames = []string{"MAIN.example.test."}
+	one := makeHost(uuid.New(), "192.0.2.2")
+	one.Hostname = new("stored.example.test")
+	one.HostnameSource = nil
+	one.CustomName = new("Desk")
+	many := makeHost(uuid.New(), "192.0.2.3")
+	many.Hostname = new("reverse.example.test")
+	many.CustomName = new("Lab")
+	many.CertDNSNames = []string{"web.example.test"}
+	many.DNSZoneNames = []db.HostDNSZoneName{{FQDN: "WEB.example.test.", RecordType: "CNAME"}}
+	many.PTRNames = []string{"Web.example.test.", "web.example.test"}
+	store.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, gomock.Any()).
+		Return([]*db.Host{plain, one, many}, int64(3), nil)
+
+	w := httptest.NewRecorder()
+	h.ListHosts(w, httptest.NewRequest(http.MethodGet, "/api/v1/hosts", http.NoBody))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	rows := raw["data"].([]any)
+	require.Len(t, rows, 3)
+	assert.NotContains(t, rows[0], "other_names")
+	assert.Equal(t, []any{
+		map[string]any{"name": "stored.example.test", "sources": []any{"hostname"}},
+	}, rows[1].(map[string]any)["other_names"])
+	assert.Equal(t, []any{
+		map[string]any{"name": "web.example.test", "sources": []any{"cert", "dns_zone", "ptr"}},
+		map[string]any{"name": "reverse.example.test", "sources": []any{"ptr"}},
+	}, rows[2].(map[string]any)["other_names"])
+}

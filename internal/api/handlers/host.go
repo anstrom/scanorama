@@ -322,6 +322,8 @@ type HostResponse struct {
 	// serializes as [] not null. Empty on list responses (computed only on
 	// GET /hosts/{id} where the related tables are joined).
 	NameCandidates []NameCandidateResponse `json:"name_candidates"`
+	// OtherNames lists usable alternatives to display_name in rank order on GET /hosts.
+	OtherNames []services.OtherName `json:"other_names,omitempty"`
 }
 
 // DetectedOSResponse is the OS nmap matched last, as recorded in os_details.
@@ -434,6 +436,7 @@ func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 		summaries.apply(&resp, host)
 		setDisplayName(&resp, services.HostIdentityInputs(host), filters.NameRankOrder)
 		resp.device(host, filters.NameRankOrder)
+		resp.OtherNames = services.OtherHostNames(host, resp.DisplayName, filters.NameRankOrder)
 		resp.memberDetails(db.InventoryFrom(ctx), host)
 		rows = append(rows, resp)
 	}

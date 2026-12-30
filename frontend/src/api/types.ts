@@ -4918,6 +4918,8 @@ export interface components {
              * @enum {string}
              */
             os_source?: "manual" | "confirmed";
+            /** @description OtherNames lists usable alternatives to display_name in rank order on GET /hosts. */
+            other_names?: components["schemas"]["services.OtherName"][];
             /** @description PendingMACConflicts is present on list rows with unresolved MAC reports. */
             pending_mac_conflicts?: number;
             platform_hints?: components["schemas"]["devicetype.PlatformHint"][];
@@ -6386,6 +6388,10 @@ export interface components {
             exclusions?: components["schemas"]["services.ExclusionCounts"];
             hosts?: components["schemas"]["services.NetworkHosts"];
             networks?: components["schemas"]["services.NetworkCounts"];
+        };
+        "services.OtherName": {
+            name: string;
+            sources: string[];
         };
         "services.ProfileRecommendation": {
             /** @description the ScanStage.Stage value to use */

@@ -16390,6 +16390,13 @@ const docTemplate = `{
                         "confirmed"
                     ]
                 },
+                "other_names": {
+                    "description": "OtherNames lists usable alternatives to display_name in rank order on GET /hosts.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/services.OtherName"
+                    }
+                },
                 "pending_mac_conflicts": {
                     "description": "PendingMACConflicts is present on list rows with unresolved MAC reports.",
                     "type": "integer"
@@ -20608,6 +20615,24 @@ const docTemplate = `{
                 },
                 "networks": {
                     "$ref": "#/definitions/services.NetworkCounts"
+                }
+            }
+        },
+        "services.OtherName": {
+            "type": "object",
+            "required": [
+                "name",
+                "sources"
+            ],
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
