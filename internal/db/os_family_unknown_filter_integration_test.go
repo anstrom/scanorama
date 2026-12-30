@@ -31,6 +31,13 @@ func TestListHosts_OSFamilyUnknown(t *testing.T) {
 		}
 	})
 
+	_, err := database.ExecContext(ctx, `INSERT INTO identity_observations
+		(host_id, observed_at, address, period, source, evidence)
+		SELECT id, now(), ip_address, address_period(ip_address), 'inventory-import',
+			jsonb_build_array(jsonb_build_object('signal','os','family',os_family))
+		FROM hosts WHERE ip_address = '198.18.53.3'`)
+	require.NoError(t, err)
+
 	listed := func(f *HostFilters) []string {
 		f.Search = "198.18.53."
 		hosts, _, err := repo.ListHosts(ctx, f, 0, 10)

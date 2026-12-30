@@ -45,8 +45,8 @@ func expectNoOSObservations(mock sqlmock.Sqlmock) {
 
 func expectEmptyInventory(mock sqlmock.Sqlmock) {
 	mock.ExpectBegin()
-	mock.ExpectQuery("SELECT hosts.id, CASE WHEN os_method").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "family"}))
+	mock.ExpectQuery("SELECT hosts.id FROM hosts WHERE TRUE").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	mock.ExpectRollback()
 }
 

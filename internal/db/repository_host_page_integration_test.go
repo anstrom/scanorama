@@ -154,7 +154,9 @@ func seedHostPage(t *testing.T, f *retentionFixture) map[string]HostFilters {
 		($1, 'PTR', 'other.example.test'), ($1, 'PTR', 'alias.example.test')`, closed)
 	f.exec(`UPDATE hosts SET first_seen = NOW() - INTERVAL '4 days', last_seen = NOW() - INTERVAL '1 day'`)
 	f.exec(`UPDATE hosts SET last_seen = NOW(), status = 'down' WHERE id = $1`, outside)
-	f.exec(`UPDATE hosts SET hostname = 'node.example.test', os_family = 'Linux',
+	_, err := NewHostRepository(f.db).BulkSetOS(t.Context(), []uuid.UUID{timed, retained}, &ManualOS{Family: "Linux"})
+	require.NoError(t, err)
+	f.exec(`UPDATE hosts SET hostname = 'node.example.test',
 		vendor = 'Vendor', device_type = 'router', device_type_confidence = 60, device_type_source = 'inferred',
 		response_time_ms = 1, response_time_avg_ms = 3, knowledge_score = 50,
 		last_port_scan_at = NOW() - INTERVAL '1 day', tags = ARRAY['edge'] WHERE id = ANY($1::uuid[])`,

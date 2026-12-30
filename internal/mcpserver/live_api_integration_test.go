@@ -180,6 +180,12 @@ func TestNetworkSummary_OSCountsAgree(t *testing.T) {
 		require.NoError(t, err)
 	}
 
+	_, err := database.ExecContext(t.Context(), `INSERT INTO identity_observations
+		(host_id, observed_at, address, period, source, evidence)
+		SELECT id, now(), ip_address, address_period(ip_address), 'inventory-import',
+			jsonb_build_array(jsonb_build_object('signal','os','family',os_family))
+		FROM hosts WHERE os_family <> ''`)
+	require.NoError(t, err)
 	cs := connect(t, handler, Options{})
 	whole := withNotice(t, call(t, cs, "get_network_summary", nil))
 	one := decode(t, call(t, cs, "get_network_summary", map[string]any{"network": "192.0.2.0/24"}))

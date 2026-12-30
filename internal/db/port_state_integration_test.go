@@ -31,6 +31,9 @@ func seedPortHistory(t *testing.T, database *DB, ip string) uuid.UUID {
 		VALUES ($1::inet, 'up', 'linux', now()) RETURNING id`, ip).Scan(&id))
 	t.Cleanup(func() { _, _ = database.ExecContext(ctx, "DELETE FROM hosts WHERE id=$1", id) })
 
+	_, err := NewHostRepository(database).SetManualOS(ctx, id, &ManualOS{Family: "Linux"})
+	require.NoError(t, err)
+
 	scans := NewScanRepository(database)
 	states := []string{"open", "open", "open", "closed"}
 	for i, state := range states {
