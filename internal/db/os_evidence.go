@@ -67,9 +67,17 @@ func insertOSDetection(ctx context.Context, tx *sqlx.Tx, ip string, read Evidenc
 // exist. Rules and the resolver use ObservedItem.ReplacesSMB to choose between them.
 // Renewal uses the most recent check of either kind, even a failed fingerprint.
 // The resolver separately decides which OS the inventory can show.
-var currentOS = currentOSWithin("$2", "$3")
-
+// host-os and smb rows (state=”) are written only by insertOSDetectionSQL
+// without a port.
 func currentOSWithin(since, until string) string {
+	return currentOSInPeriod(since, until, "")
+}
+
+func currentOSInPeriod(since, until, heldPeriod string) string {
+	elig := latestObservation("", "")
+	if heldPeriod != "" {
+		elig = elig.inPeriod(heldPeriod)
+	}
 	return `LEFT JOIN LATERAL (
 		SELECT latest.observed_at, max(latest.observed_at) OVER () AS checked_at,
 		       latest.evidence->0->>'family' AS family, latest.evidence->0->>'name' AS name,
@@ -82,7 +90,7 @@ func currentOSWithin(since, until string) string {
 			  AND o.source IN ('host-os', 'smb') AND o.observed_at <= ` + until + `
 			ORDER BY o.source, o.period DESC NULLS LAST, o.observed_at DESC, o.id DESC
 		) latest
-		WHERE ` + latestObservation("''", "0").eligibleWithin(since, until) + `
+		WHERE ` + elig.eligibleWithin(since, until) + `
 		ORDER BY (latest.source = 'smb') DESC, latest.observed_at DESC LIMIT 1
 	) os ON true`
 }

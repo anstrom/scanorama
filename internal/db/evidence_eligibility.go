@@ -21,8 +21,19 @@ import (
 // evidenceAt names the SQL expressions for one observed value: the endpoint it
 // was read from, the period of that address (see address_periods in migration 102),
 // the MAC its host had then (NULL when unknown), and the time.
+//
+// Leave transport and port empty only for evidence that never belongs to a port
+// (reverse DNS, mDNS names, and OS/SMB detections). When heldPeriod is set, the
+// caller has already joined address_periods on hosts.ip_address and current()
+// reuses that period instead of repeating the lookup per row.
 type evidenceAt struct {
 	address, mac, observed, period, transport, port string
+	heldPeriod                                      string
+}
+
+func (e evidenceAt) inPeriod(periodExpr string) evidenceAt {
+	e.heldPeriod = periodExpr
+	return e
 }
 
 // originAt is the evidence whose origin (migration 102) is in column.
@@ -70,11 +81,30 @@ func (e evidenceAt) eligibleWithin(since, until string) string {
 	AND ` + e.current() + `)`)
 }
 
+// eligibleForJoinedPort is eligibleWithin for a caller that has already
+// filtered the host (not vacated, no open MAC conflict) and joined the unique
+// address_ports row for the same (address, port, transport) in heldPeriod.
+func (e evidenceAt) eligibleForJoinedPort(since, until, host, heldPeriod, closedAt string) string {
+	return e.sql(`(@observed > ` + since + ` AND @observed <= ` + until + `
+	AND ` + host + `.ip_address = @address
+	AND (` + host + `.is_vip OR @mac IS NULL OR ` + host + `.mac_address IS NULL OR @mac = ` + host + `.mac_address)
+	AND @period = ` + heldPeriod + `
+	AND (` + closedAt + ` >= @observed) IS NOT TRUE)`)
+}
+
 // current is true for a value of the current period of its address whose port was
 // not found closed in it since. A closure later than the evaluation also ends it: only
 // a clock that runs ahead gives one, and then to withhold the value is the safe side.
+// Host-scoped evidence with empty transport and port has no port to close.
 func (e evidenceAt) current() string {
-	return e.sql(`@period = (SELECT held.period FROM address_periods held WHERE held.ip_address = @address)
+	periodCheck := `@period = (SELECT held.period FROM address_periods held WHERE held.ip_address = @address)`
+	if e.heldPeriod != "" {
+		periodCheck = `@period = ` + e.heldPeriod
+	}
+	if e.port == "" && e.transport == "" {
+		return e.sql(periodCheck)
+	}
+	return e.sql(periodCheck + `
 	AND NOT EXISTS (SELECT 1 FROM address_ports closed
 		WHERE closed.ip_address = @address AND closed.port = @port AND closed.transport = @transport
 		AND closed.period = @period AND closed.closed_at >= @observed)`)
@@ -145,8 +175,9 @@ var currentCertificatesSQL = `
 	       hosts.is_vip
 	FROM certificates cert
 	JOIN hosts ON hosts.id = cert.host_id
+	JOIN address_periods held ON held.ip_address = hosts.ip_address
 	WHERE cert.host_id = ANY($1::uuid[])
-	  AND ` + originAt("cert.origin", "'tcp'", "cert.port").eligible() + `
+	  AND ` + originAt("cert.origin", "'tcp'", "cert.port").inPeriod("held.period").eligible() + `
 	ORDER BY cert.host_id, cert.port`
 
 // readCurrentCertificates calls emit for every eligible certificate of the
@@ -286,6 +317,7 @@ var currentReadsSQL = `
 	       named.product, named.version
 	FROM port_banners pb
 	JOIN hosts ON hosts.id = pb.host_id
+	JOIN address_periods held ON held.ip_address = hosts.ip_address
 	CROSS JOIN LATERAL (VALUES
 	    ('` + SourceBannerGrab + `', pb.origin, pb.service, pb.service_guessed, pb.version,
 	     pb.raw_banner, pb.http_title, pb.http_response_headers),
@@ -302,7 +334,7 @@ var currentReadsSQL = `
 	) b
 	` + bannerProductSQL + `
 	WHERE pb.host_id = ANY($1::uuid[])
-	  AND ` + originAt("r.origin", "pb.protocol", "pb.port").eligible() + `
+	  AND ` + originAt("r.origin", "pb.protocol", "pb.port").inPeriod("held.period").eligible() + `
 	ORDER BY pb.host_id, pb.port, pb.protocol, r.source`
 
 // readCurrentReads adds the eligible reads of ports, and the banners and titles
@@ -384,6 +416,8 @@ func (s *HostSignals) addReads() {
 // including failures. Each value has its own resolved_at. host_dns_records
 // dates the copy, which may come from a much older lookup. Only a lookup
 // after the current holder got the address can be assigned its period.
+// Reverse DNS lookups come from dns_cache (direction='reverse') and never have
+// a target port; address_periods is already joined as ownership.
 var reverseNamesSQL = `
 	SELECT hosts.id, dns.resolved_value, dns.resolved_at
 	FROM hosts
@@ -392,8 +426,8 @@ var reverseNamesSQL = `
 	WHERE hosts.id = ANY($1::uuid[]) AND dns.last_error IS NULL AND dns.resolved_value <> ''
 	  AND dns.resolved_at > ownership.changed_at AND ` + (evidenceAt{
 	address: "ownership.ip_address", mac: "NULL::macaddr", observed: "dns.resolved_at",
-	period: "ownership.period", transport: "''", port: "0",
-}).eligible() + `
+	period: "ownership.period",
+}).inPeriod("ownership.period").eligible() + `
 	ORDER BY hosts.id, dns.resolved_at DESC, dns.resolved_value`
 
 func readReverseNames(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow,

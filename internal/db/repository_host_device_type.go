@@ -43,6 +43,11 @@ const currentAdapterJoin = `
 // SNMP data, the mDNS name and a detected OS count only while eligible. Only a
 // typed hostname counts on its own. A cached DNS answer can predate the current
 // address period even if host_dns_records.resolved_at is recent (#2159).
+//
+// Each per-host lookup stays LATERAL so PostgreSQL always uses host_id indexes
+// even before ANALYZE (when a set-based CTE's low row estimate can flip an
+// outer LEFT JOIN into an O(N^2) nested loop). Reusing held.period avoids
+// repeating address_periods scans on every row.
 var deviceTypeHostQuery = `
 	SELECT
 		hosts.id,
@@ -73,16 +78,20 @@ var deviceTypeHostQuery = `
 		COALESCE(hosts.mac_address::text, ''), hosts.is_vip, hosts.ip_vacated, COALESCE(hosts.hardware_override, ''),
 		CASE WHEN hosts.hostname_source IN ('mdns', 'snmp') THEN '' ELSE COALESCE(hosts.hostname, '') END
 	FROM hosts
-	LEFT JOIN host_snmp_data sd ON sd.host_id = hosts.id
-		AND ` + originAt("sd.origin", "'udp'", "161").eligible() + `
 	` + currentAdapterJoin + `
-	` + currentMDNSName + `
-	` + currentOS + `
+	LEFT JOIN LATERAL (
+		SELECT sd.sys_descr, sd.sys_object_id, sd.sys_name, sd.origin
+		FROM host_snmp_data sd
+		WHERE sd.host_id = hosts.id
+		  AND ` + originAt("sd.origin", "'udp'", "161").inPeriod("held.period").eligible() + `
+	) sd ON true
+	` + currentMDNSNameInPeriod("held.period") + `
+	` + currentOSInPeriod("$2", "$3", "held.period") + `
 	WHERE hosts.id = ANY($1::uuid[])`
 
 // The classifier needs the cluster's names only. A pod that listens on a Cilium
 // port instead doesn't change what the node is.
-var classifiedListener = kubernetesService("hosts", "cp.transport", "cp.port", "''")
+var classifiedListener = kubernetesService("cp", "cp.transport", "cp.port", "''")
 
 // deviceTypePortsQuery returns the ports that are open or closed now
 // (current_ports in migration 102) and were found so in the evidence window. The
@@ -107,13 +116,17 @@ var classifiedListener = kubernetesService("hosts", "cp.transport", "cp.port", "
 // compare every port with the entire host list.
 var deviceTypePortsQuery = `
 	WITH selected AS MATERIALIZED (
-		SELECT id, ip_address FROM hosts
+		SELECT id, ip_address, mac_address, is_vip, kubernetes_role, kubernetes_platform
+		FROM hosts
 		WHERE id = ANY($1::uuid[]) AND NOT ip_vacated AND (` + noMACConflictSQL + `)
 	), current_ports AS (
-		SELECT h.id AS host_id, p.port, p.transport, p.state, p.service, p.observed_at FROM selected h
+		SELECT h.id AS host_id, h.ip_address, h.mac_address, h.is_vip,
+		       h.kubernetes_role, h.kubernetes_platform, held.period,
+		       p.port, p.transport, p.state, p.service, p.observed_at, p.closed_at
+		FROM selected h
 		JOIN address_periods held ON held.ip_address = h.ip_address
 		JOIN LATERAL (
-			SELECT port, transport, state, service, observed_at
+			SELECT port, transport, state, service, observed_at, closed_at
 			FROM address_ports
 			WHERE ip_address = h.ip_address AND period = held.period
 			  AND state IN ('open', 'closed') AND observed_at > $2 AND observed_at <= $3
@@ -128,14 +141,14 @@ var deviceTypePortsQuery = `
 	           NULLIF(NULLIF(LOWER(BTRIM(cp.service)), 'unknown'), ''),
 	           CASE WHEN NOT COALESCE(pb.service_guessed, false) THEN NULLIF(BTRIM(pb.service), '') END,
 	           ''),
-	       host(hosts.ip_address), cp.observed_at
+	       host(cp.ip_address), cp.observed_at
 	FROM current_ports cp
-	JOIN hosts ON hosts.id = cp.host_id
 	LEFT JOIN port_definitions pd
 		ON pd.port = cp.port AND pd.protocol = cp.transport
 	LEFT JOIN port_banners pb
 		ON pb.host_id = cp.host_id AND pb.port = cp.port AND pb.protocol = cp.transport
-		AND ` + originAt("pb.origin", "pb.protocol", "pb.port").eligible() + `
+		AND ` + originAt("pb.origin", "pb.protocol", "pb.port").
+	eligibleForJoinedPort("$2", "$3", "cp", "cp.period", "cp.closed_at") + `
 	ORDER BY cp.host_id, cp.port, cp.transport`
 
 // LoadDeviceTypeSignals gathers the classifier inputs stored for a host and

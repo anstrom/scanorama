@@ -72,7 +72,7 @@ func expectRefreshed(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 
 // expectSignalQueries queues the six signal queries for one host.
 func expectSignalQueries(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
-	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).
+	mock.ExpectQuery(`FROM host_snmp_data sd`).
 		WithArgs(pq.Array([]uuid.UUID{id}), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow(
 			id, "HP Inc.", "Embedded", "HP LaserJet", 97, "printer", "true", "", "", source, nil, nil,
@@ -160,7 +160,7 @@ func TestLoadDeviceTypeSignals_BannerQueryError(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
 	mock.ExpectBegin()
-	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).
+	mock.ExpectQuery(`FROM host_snmp_data sd`).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).
 			AddRow(id, "", "", "", 0, "", "", "", "", "", nil, nil, "", "", "", "", "", "", 0,
 				"192.0.2.1", nil, nil, nil, "", "", nil, "", "", false, nil, "", "", false, false, "", ""))
@@ -178,7 +178,8 @@ func TestLoadDeviceTypeSignals_NotFound(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
 	mock.ExpectBegin()
-	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).WillReturnRows(sqlmock.NewRows(deviceTypeHostCols))
+	mock.ExpectQuery(`FROM host_snmp_data sd`).
+		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols))
 	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
 	mock.ExpectQuery(`FROM port_banners`).WillReturnRows(sqlmock.NewRows(deviceTypeBannerCols))
 	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
@@ -196,7 +197,7 @@ func TestLoadDeviceTypeSignals_PortQueryError(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
 	mock.ExpectBegin()
-	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).
+	mock.ExpectQuery(`FROM host_snmp_data sd`).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).
 			AddRow(id, "", "", "", 0, "", "", "", "", "", nil, nil, "", "", "", "", "", "", 0,
 				"192.0.2.1", nil, nil, nil, "", "", nil, "", "", false, nil, "", "", false, false, "", ""))
@@ -295,7 +296,7 @@ func TestRefreshDeviceType_Errors(t *testing.T) {
 		},
 		"signals": func(m sqlmock.Sqlmock) {
 			expectLocked(m, id, "inferred")
-			m.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).WillReturnError(sql.ErrConnDone)
+			m.ExpectQuery(`FROM host_snmp_data sd`).WillReturnError(sql.ErrConnDone)
 			m.ExpectRollback()
 		},
 		"update": func(m sqlmock.Sqlmock) {
@@ -595,7 +596,7 @@ func TestLoadDeviceTypeSignals_ManualOSIsReliable(t *testing.T) {
 	db, mock := newMockDB(t)
 	id := uuid.New()
 	mock.ExpectBegin()
-	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).
+	mock.ExpectQuery(`FROM host_snmp_data sd`).
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow(
 			id, "Apple, Inc.", "iOS", "Apple tvOS", 100, "game console", "false", "manual", "", "inferred", nil, nil,
 			"lounge", "", "", "", "", "", 0, "192.0.2.1", nil, nil, portsFoundAt, "Detected", "Other",
