@@ -12,7 +12,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/capability"
+	"github.com/anstrom/scanorama/internal/enrichment/plugins/ubiquiti"
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
+	"github.com/anstrom/scanorama/internal/identity"
+	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
 const (
@@ -282,4 +285,35 @@ func TestPluginStructuredEvidenceSharedByPageAndClassifier(t *testing.T) {
 	database = f.db
 	read(2)
 	assert.Equal(t, 2, f.count(countCollectedSQL, id))
+}
+
+func TestUniFiRefreshHistory(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.39"
+	id := f.host(ip)
+	p := ubiquiti.Plugin()
+	f.choose(id, identity.OperatorDecision{Action: identity.ActionUnknown, Kind: productcatalog.Hardware,
+		Scope: identity.HostScope(), Reason: "No matching model"})
+	trigger := func() bool {
+		facts, err := NewHostRepository(f.db).ProbeEvidence(f.ctx, []uuid.UUID{id})
+		require.NoError(t, err)
+		e := facts[id]
+		require.True(t, e.ModelAnswered)
+		e.State = probe.OpenOrFiltered
+		return p.Trigger(e)
+	}
+	assert.False(t, trigger(), "unknown decision without prior participation")
+	o := f.reply(id, ip)
+	o.Source = p.ID
+	o.Target.Endpoint = netip.AddrPortFrom(o.Target.Endpoint.Addr(), p.UDPPort)
+	o.Facts = []capability.StoredFact{{Source: p.ID + ".platform", ParserRef: "ubiquiti.discovery.v1",
+		Value: "Example"}}
+	f.storeReply(o, true)
+	assert.False(t, trigger(), "fresh reply")
+	f.exec(`UPDATE identity_observations SET observed_at=now()-interval '40 days' WHERE host_id=$1`, id)
+	assert.Empty(t, f.currentReplies(id)[id])
+	assert.True(t, trigger(), "refresh beyond identity window")
+	f.exec(`UPDATE hosts SET ip_address='192.0.2.40' WHERE id=$1`, id)
+	f.exec(`UPDATE hosts SET ip_address=$2 WHERE id=$1`, id, ip)
+	assert.False(t, trigger(), "previous address period")
 }

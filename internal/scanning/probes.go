@@ -72,8 +72,20 @@ func runPluginEnrichment(ctx context.Context, database *db.DB, cfg *ScanConfig,
 		return nil
 	}
 	repo := db.NewHostRepository(database)
+	ids := make([]uuid.UUID, len(hosts))
 	for i := range hosts {
-		hosts[i].CanProbe = repo.CanProbeHost
+		ids[i] = hosts[i].ID
+	}
+	facts, err := repo.ProbeEvidence(ctx, ids)
+	if err != nil {
+		logging.Warn("skipping identification plugins: host evidence unavailable", "error", err)
+		return nil
+	}
+	for i := range hosts {
+		if e, ok := facts[hosts[i].ID]; ok {
+			hosts[i].Evidence = e
+			hosts[i].CanProbe = repo.CanProbeHost
+		}
 	}
 	return cfg.Probes.Run(ctx, hosts, prefixes)
 }

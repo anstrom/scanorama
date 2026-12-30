@@ -43,6 +43,7 @@ type Host struct {
 	ID                 uuid.UUID
 	Address            netip.Addr
 	MAC                string
+	Evidence           Evidence
 	UDPState           func(uint16) State
 	CanProbe           Policy
 	ConfiguredNetworks []netip.Prefix
@@ -71,16 +72,33 @@ type Value struct {
 	Interfaces map[netip.Addr]string
 }
 
-// Plugin declares one bounded UDP request/reply exchange. Callbacks are trusted
-// Go code, must be concurrency safe, and must not do their own I/O. Eligible
-// may be nil and must be a quick predicate. Request and Decode must honor
-// cancellation. A decoder returns no values when the reply does not match.
+// Evidence is a read-only view of current inventory. State describes the
+// plugin's own endpoint in the local scan. Stored evidence can suggest a
+// scan but cannot authorize a send.
+type Evidence struct {
+	State             State
+	Role, Vendor      string
+	ModelAnswered     bool
+	Ports             []Endpoint
+	Services, Banners []string
+	Names             []string
+	ReplyAge          map[string]time.Duration // last reply per source during this address period
+}
+
+// Endpoint distinguishes a TCP listener from a UDP port with the same number.
+type Endpoint struct {
+	Protocol string
+	Port     uint16
+}
+
+// Plugin callbacks are trusted, concurrent Go code. Trigger is a pure
+// predicate. Request and Decode must honor cancellation and perform no I/O.
 type Plugin struct {
 	ID                string
 	UDPPort           uint16
 	AllowOpenFiltered bool
 	Capabilities      []string
-	Eligible          func(Target) bool
+	Trigger           func(Evidence) bool
 	Request           func(context.Context, Target) ([]byte, error)
 	Decode            func(context.Context, Target, []byte) ([]Value, error)
 }
@@ -157,7 +175,7 @@ func New(limits Limits, writer Writer, plugins ...Plugin) (*Engine, error) {
 
 func register(p Plugin) (registered, error) {
 	if !pluginID.MatchString(p.ID) || p.UDPPort == 0 ||
-		p.Request == nil || p.Decode == nil || len(p.Capabilities) == 0 {
+		p.Trigger == nil || p.Request == nil || p.Decode == nil || len(p.Capabilities) == 0 {
 		return registered{}, fmt.Errorf("invalid probe plugin %q", p.ID)
 	}
 	outputs := make(map[string]capability.Output, len(p.Capabilities))
@@ -186,7 +204,8 @@ func (e *Engine) Run(ctx context.Context, hosts []Host, prefixes []netip.Prefix)
 	var wg sync.WaitGroup
 	remaining := len(hosts)
 schedule:
-	for i, h := range hosts {
+	for i := range hosts {
+		h := &hosts[i]
 		if ctx.Err() != nil {
 			break
 		}
@@ -233,7 +252,7 @@ type job struct {
 
 // Resolve port evidence before waiting for a slot. A TCP-only scan should
 // never queue behind active probes or delay the post-scan hook.
-func (e *Engine) jobs(ctx context.Context, h Host) []job {
+func (e *Engine) jobs(ctx context.Context, h *Host) []job {
 	defer func() {
 		if recover() != nil {
 			slog.WarnContext(ctx, "identification port lookup panicked", "host_id", h.ID)
@@ -249,20 +268,22 @@ func (e *Engine) jobs(ctx context.Context, h Host) []job {
 		}
 		t := Target{Endpoint: netip.AddrPortFrom(h.Address, p.UDPPort), MAC: h.MAC, State: state}
 		t.ConfiguredNetworks = h.ConfiguredNetworks
-		if p.accepts(ctx, t) {
+		facts := h.Evidence
+		facts.State = state
+		if p.accepts(ctx, facts) {
 			jobs = append(jobs, job{registered: p, target: t, canProbe: h.CanProbe, networkID: h.NetworkID})
 		}
 	}
 	return jobs
 }
 
-func (p *registered) accepts(ctx context.Context, t Target) bool {
+func (p *registered) accepts(ctx context.Context, facts Evidence) bool {
 	defer func() {
 		if recover() != nil {
 			slog.WarnContext(ctx, "identification eligibility check panicked", "plugin", p.ID)
 		}
 	}()
-	return p.Eligible == nil || p.Eligible(t)
+	return p.Trigger(facts)
 }
 
 func (e *Engine) runHost(ctx context.Context, id uuid.UUID, jobs []job) bool {

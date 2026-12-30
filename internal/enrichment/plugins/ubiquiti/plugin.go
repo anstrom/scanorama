@@ -5,12 +5,15 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
 	"github.com/anstrom/scanorama/internal/identity"
 )
 
 const source = "ubiquiti.discovery"
+const discoveryPort = 10001
+const interfaceRefreshInterval = 7 * 24 * time.Hour
 
 // NeedsModel applies to routers whose current model is still unanswered.
 // A known adapter from a different manufacturer rules out this check.
@@ -22,15 +25,23 @@ func NeedsModel(vendor string, answered bool) bool {
 // socket policy and all I/O belong to the probe engine.
 func Plugin() probe.Plugin {
 	return probe.Plugin{
-		ID: source, UDPPort: 10001, AllowOpenFiltered: true,
+		ID: source, UDPPort: discoveryPort, AllowOpenFiltered: true,
 		Capabilities: []string{
 			source + ".name", source + ".mac", source + ".platform", source + ".chipset",
 			source + ".board", source + ".description", source + ".component_firmware", source + ".uptime_seconds",
 			source + ".model_code",
 		},
+		Trigger: trigger,
 		Request: request,
 		Decode:  decode,
 	}
+}
+
+// Even a known console needs current interface pairs for address links.
+func trigger(e probe.Evidence) bool {
+	age, answered := e.ReplyAge[source]
+	return (e.State == probe.Open || e.State == probe.OpenOrFiltered) &&
+		(!e.ModelAnswered || answered && age >= interfaceRefreshInterval)
 }
 
 func request(ctx context.Context, _ probe.Target) ([]byte, error) {

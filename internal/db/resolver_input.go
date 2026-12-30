@@ -119,6 +119,15 @@ func (r *IdentityRepository) DecisionHistory(
 func (r *IdentityRepository) readResolverInputs(
 	ctx context.Context, tx *sql.Tx, ids []uuid.UUID, at time.Time, rules ResolverRules,
 ) (page *ResolverPage, err error) {
+	return r.readResolverPage(ctx, tx, ids, at, rules, nil)
+}
+
+// Collection can reuse current signals without a second inventory read.
+// Never expose historical evidence used to date operator decisions.
+func (r *IdentityRepository) readResolverPage(
+	ctx context.Context, tx *sql.Tx, ids []uuid.UUID, at time.Time, rules ResolverRules,
+	facts map[uuid.UUID]probe.Evidence,
+) (page *ResolverPage, err error) {
 	window := newEvidenceWindow(at, r.Policy)
 	page = &ResolverPage{
 		At: window.until, Hosts: make(map[uuid.UUID]*identity.ResolverInput, len(ids)), policy: r.Policy,
@@ -149,7 +158,7 @@ func (r *IdentityRepository) readResolverInputs(
 			return nil, err
 		}
 	}
-	if err := hosts.readReports(ctx, tx, ids, window, rules); err != nil {
+	if err := hosts.readReportsWithFacts(ctx, tx, ids, window, rules, facts); err != nil {
 		return nil, err
 	}
 	for id, host := range hosts {
@@ -248,12 +257,24 @@ func (hosts resolverHosts) readDecisions(ctx context.Context, q rowsQueryer, ids
 func (hosts resolverHosts) readReports(
 	ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow, rules ResolverRules,
 ) error {
+	return hosts.readReportsWithFacts(ctx, q, ids, window, rules, nil)
+}
+
+func (hosts resolverHosts) readReportsWithFacts(
+	ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow, rules ResolverRules,
+	facts map[uuid.UUID]probe.Evidence,
+) error {
 	if err := hosts.readObserved(ctx, q, ids, window, rules.Catalog); err != nil {
 		return err
 	}
 	evidence, err := readHostEvidence(ctx, q, ids, window)
 	if err != nil {
 		return err
+	}
+	if facts != nil {
+		for id, e := range evidence {
+			facts[id] = probeEvidence(e)
+		}
 	}
 	return hosts.addEvidence(evidence, rules)
 }
