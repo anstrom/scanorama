@@ -236,7 +236,7 @@ func TestMergeHosts_RetiredAdapter(t *testing.T) {
 		f.exec("SELECT record_adapter_sighting(ip_address,mac_address,vendor,now(),NULL) FROM hosts WHERE id=$1", m.b)
 		f.exec(`INSERT INTO host_known_macs(host_id,mac_address) SELECT id,mac_address FROM hosts WHERE id=$1`, m.b)
 		assert.Empty(t, f.reported(m.a, rules))
-		require.Equal(t, []string{"mac-vendor|vendor||hp-printers|"}, f.reported(m.b, rules))
+		require.Equal(t, []string{"mac-vendor|hint||hp-printers|"}, f.reported(m.b, rules))
 		f.merge(t, m.target, m.source)
 		assert.Empty(t, f.reported(m.target, rules))
 	})

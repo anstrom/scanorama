@@ -39,7 +39,8 @@ func (f *retentionFixture) reported(id uuid.UUID, rules ResolverRules) []string 
 		if r.Port != 0 {
 			at = fmt.Sprintf("%d/%s", r.Port, r.Transport)
 		}
-		out = append(out, strings.Join([]string{r.Source, string(r.Strength), at, r.Target.ProductID + r.Target.Label,
+		out = append(out, strings.Join([]string{r.Source, string(r.Strength), at,
+			r.Target.ProductID + r.Target.Label + r.IssuerBrand,
 			r.Release.Version}, "|"))
 	}
 	slices.Sort(out)
@@ -314,7 +315,7 @@ func TestResolverInputHints(t *testing.T) {
 		{"company of an issuer", "device_type='tv_media'", defaultRules(t),
 			func(g *retentionFixture, id uuid.UUID, ip string) {
 				g.certificate(id, ip, "player.example", "Linkplay")
-			}, []string{"certificate|company|443/tcp|wiim|"}},
+			}, []string{"certificate|hint|443/tcp|wiim|"}},
 		{"two models in one browse", "", defaultRules(t), func(g *retentionFixture, id uuid.UUID, ip string) {
 			hosts := NewHostRepository(g.db)
 			snapshot, err := hosts.MDNSSnapshot(g.ctx)
@@ -337,7 +338,7 @@ func TestResolverInputHints(t *testing.T) {
 		{"adapter", seen + "vendor='Example Adapters', mac_address='02:00:00:00:00:01'", adapters,
 			func(g *retentionFixture, id uuid.UUID, ip string) {
 				g.exec("SELECT record_adapter_sighting($1,'02:00:00:00:00:01','Example Adapters',now(),NULL)", ip)
-			}, []string{"mac-vendor|vendor||hp-printers|"}},
+			}, []string{"mac-vendor|hint||hp-printers|"}},
 		{"adapter without a hint", seen + "vendor='Example'", adapters, nil,
 			[]string{}},
 		{"adapter last seen before the period",

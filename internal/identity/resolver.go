@@ -112,19 +112,14 @@ const (
 	StrengthObserved Strength = "observed" // a structured report
 	StrengthHint     Strength = "hint"     // a reviewed rule
 	StrengthPrivate  Strength = "private"  // a rule of this installation
-	// StrengthVendor is the vendor of the network adapter. It is a hint if a
-	// reviewed rule maps it to a product and the adapter is the host's own, and
-	// says nothing otherwise.
-	StrengthVendor Strength = "vendor"
-	// StrengthCompany is the brand that the company behind a certificate is best known
-	// for. It is a hint for hardware that nothing else tells about, and never renews
-	// a choice.
-	StrengthCompany Strength = "company"
 )
 
+// AdapterSource identifies hints that require the host's own network adapter.
+const AdapterSource = "mac-vendor"
+
 func (s Strength) known() bool {
-	return s == StrengthObserved || s == StrengthHint || s == StrengthPrivate || s == StrengthVendor ||
-		s == StrengthCompany || s == StrengthDevice || s == StrengthReported
+	return s == StrengthObserved || s == StrengthHint || s == StrengthPrivate ||
+		s == StrengthDevice || s == StrengthReported
 }
 
 // Report is what one source found at one time. Leave out a report whose period
@@ -141,6 +136,9 @@ type Report struct {
 	Release Release
 	// ReportedModel is the original model behind a reviewed product, for comparing claims only.
 	ReportedModel string
+	// IssuerBrand names only the brand associated with a certificate issuer.
+	// It can fill an empty display, never corroborate a decision.
+	IssuerBrand string
 	// ReportedFamily is the catalog family matched by this same structured reply.
 	ReportedFamily string
 	// PackageSource is where the software was packaged, "" for its own vendor.
@@ -207,6 +205,7 @@ type knowledge struct {
 	answers    []*OperatorDecision // select and unknown, oldest first
 	rejections []*OperatorDecision // oldest first
 	reports    []*Report           // the most telling first, see compareReports
+	brands     []*Report           // last-resort issuer hints, kept out of the evidence for a choice
 }
 
 // view is the input of one host, reduced to what counts at a time.
@@ -315,7 +314,16 @@ func resolveForm(in *ResolverInput, direct *answered, includePins bool) devicety
 func (v *view) resolveHardware(in *ResolverInput) {
 	s := subject{kind: productcatalog.Hardware, scope: HostScope()}
 	k := v.known(s)
-	k.reports = slices.DeleteFunc(k.reports, func(r *Report) bool { return !v.weigh(r) })
+	k.reports = slices.DeleteFunc(k.reports, func(r *Report) bool {
+		if r.IssuerBrand != "" {
+			r.Target = Target{ProductID: r.IssuerBrand}
+			if v.weigh(r) {
+				k.brands = append(k.brands, r)
+			}
+			return true
+		}
+		return !v.weigh(r)
+	})
 	v.hardware = v.answer(s)
 	v.applicability = v.osApplicability()
 	if !v.host.ClusterAddress && v.hardware.State == AnswerUnidentified && len(v.hardware.Suggestions) == 0 {
@@ -450,11 +458,8 @@ func (v *view) weigh(r *Report) bool {
 	if r.Guess != nil {
 		v.fingerprint = r
 	}
-	if r.Strength == StrengthVendor {
-		if r.Target.ProductID == "" || !v.host.PhysicalCandidate() {
-			return false
-		}
-		r.Strength = StrengthHint
+	if r.Source == AdapterSource && (r.Target.ProductID == "" || !v.host.PhysicalCandidate()) {
+		return false
 	}
 	if r.Kind == productcatalog.Software && r.Port == 0 {
 		return false
@@ -462,8 +467,7 @@ func (v *view) weigh(r *Report) bool {
 	if r.Target.key() == (Target{}) {
 		return r.Kind == productcatalog.OS && r.Strength == StrengthObserved && r.Release.Family != ""
 	}
-	hint := r.Strength == StrengthHint || r.Strength == StrengthCompany
-	return !hint || !v.Products.product(r.Kind, r.Target).Overridden
+	return r.Strength != StrengthHint || !v.Products.product(r.Kind, r.Target).Overridden
 }
 
 // Reviewed device evidence still respects local replacements. A name loses

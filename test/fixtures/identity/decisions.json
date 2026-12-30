@@ -4405,10 +4405,10 @@
         {"id": "chosen", "address": "192.0.2.13", "form": "physical", "virtual_address": false}
       ],
       "events": [
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "vip", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "label": "Hewlett Packard"},
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "guest", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.11", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "label": "Hewlett Packard"},
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "moved", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.12", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "label": "Hewlett Packard"},
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "chosen", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.13", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "label": "Hewlett Packard"},
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "vip", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "label": "Hewlett Packard"},
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "guest", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.11", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "label": "Hewlett Packard"},
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "moved", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.12", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "label": "Hewlett Packard"},
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "chosen", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.13", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "label": "Hewlett Packard"},
         {"at": "2026-01-03T00:00:00Z", "type": "retire", "host": "moved", "address": "192.0.2.12"},
         {"at": "2026-01-04T12:00:00Z", "type": "decide", "host": "vip", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "hp-printers", "supersedes": []}},
         {"at": "2026-01-04T12:00:00Z", "type": "decide", "host": "guest", "id": "d2", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "hp-printers", "supersedes": []}},
@@ -4528,8 +4528,8 @@
         {"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}
       ],
       "events": [
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
-        {"at": "2026-01-04T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-04T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "label": "Example Vendor"}
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
+        {"at": "2026-01-04T12:00:00Z", "type": "observe", "host": "device", "observed_at": "2026-01-04T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "label": "Example Vendor"}
       ],
       "checks": [
         {
@@ -4588,11 +4588,11 @@
         {"id": "moved", "address": "192.0.2.14", "form": "physical", "virtual_address": false}
       ],
       "events": [
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "printer", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "bare", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.11", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "label": "Hewlett Packard"},
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "vip", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.12", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "guest", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.13", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "moved", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.14", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "printer", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "bare", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.11", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "label": "Hewlett Packard"},
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "vip", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.12", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "guest", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.13", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "moved", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.14", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
         {"at": "2026-01-03T00:00:00Z", "type": "retire", "host": "moved", "address": "192.0.2.14"}
       ],
       "checks": [
@@ -5694,10 +5694,10 @@
       "events": [
         {"at": "2026-01-02T12:00:00Z", "type": "decide", "host": "printer", "id": "d1", "decision": {"action": "select", "kind": "software", "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 32400}, "product_id": "plex", "supersedes": []}},
         {"at": "2026-01-03T12:00:00Z", "type": "retire", "host": "printer", "address": "192.0.2.10"},
-        {"at": "2026-01-04T12:00:00Z", "type": "observe", "host": "printer", "observed_at": "2026-01-04T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
+        {"at": "2026-01-04T12:00:00Z", "type": "observe", "host": "printer", "observed_at": "2026-01-04T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
         {"at": "2026-01-04T12:00:00Z", "type": "close", "host": "printer", "observed_at": "2026-01-04T12:00:00Z", "address": "192.0.2.10", "transport": "tcp", "port": 32400},
         {"at": "2026-01-06T12:00:00Z", "type": "assign", "host": "printer", "address": "192.0.2.10"},
-        {"at": "2026-01-08T12:00:00Z", "type": "observe", "host": "printer", "observed_at": "2026-01-08T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"}
+        {"at": "2026-01-08T12:00:00Z", "type": "observe", "host": "printer", "observed_at": "2026-01-08T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"}
       ],
       "checks": [
         {
@@ -5950,7 +5950,7 @@
         {"at": "2026-01-01T12:00:00Z", "type": "observe", "host": "media", "observed_at": "2026-01-01T12:00:00Z", "address": "192.0.2.10", "source": "port-scan", "strength": "observed", "kind": "software", "product_id": "nginx", "label": "NGINX", "transport": "tcp", "port": 443},
         {"at": "2026-01-02T12:00:00Z", "type": "decide", "host": "media", "id": "d1", "decision": {"action": "select", "kind": "software", "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 32400}, "product_id": "plex", "supersedes": []}},
         {"at": "2026-01-03T12:00:00Z", "type": "retire", "host": "media", "address": "192.0.2.10"},
-        {"at": "2026-01-04T12:00:00Z", "type": "observe", "host": "media", "observed_at": "2026-01-04T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
+        {"at": "2026-01-04T12:00:00Z", "type": "observe", "host": "media", "observed_at": "2026-01-04T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
         {"at": "2026-01-04T12:00:00Z", "type": "close", "host": "media", "observed_at": "2026-01-04T12:00:00Z", "address": "192.0.2.10", "transport": "tcp", "port": 32400},
         {"at": "2026-01-05T12:00:00Z", "type": "assign", "host": "other", "address": "192.0.2.10"},
         {"at": "2026-01-06T12:00:00Z", "type": "close", "host": "media", "observed_at": "2026-01-06T12:00:00Z", "address": "192.0.2.10", "transport": "tcp", "port": 32400},
@@ -6002,7 +6002,7 @@
         {"at": "2026-01-01T12:00:00Z", "type": "observe", "host": "media", "observed_at": "2026-01-01T12:00:00Z", "address": "192.0.2.10", "source": "port-scan", "strength": "observed", "kind": "software", "product_id": "nginx", "label": "NGINX", "transport": "tcp", "port": 443},
         {"at": "2026-01-02T12:00:00Z", "type": "decide", "host": "media", "id": "d1", "decision": {"action": "select", "kind": "software", "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 32400}, "product_id": "plex", "supersedes": []}},
         {"at": "2026-01-03T12:00:00Z", "type": "retire", "host": "media", "address": "192.0.2.10"},
-        {"at": "2026-01-04T12:00:00Z", "type": "observe", "host": "media", "observed_at": "2026-01-04T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
+        {"at": "2026-01-04T12:00:00Z", "type": "observe", "host": "media", "observed_at": "2026-01-04T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
         {"at": "2026-01-04T12:00:00Z", "type": "close", "host": "media", "observed_at": "2026-01-04T12:00:00Z", "address": "192.0.2.10", "transport": "tcp", "port": 32400},
         {"at": "2026-01-05T12:00:00Z", "type": "assign", "host": "other", "address": "192.0.2.10"},
         {"at": "2026-01-06T12:00:00Z", "type": "close", "host": "media", "observed_at": "2026-01-06T12:00:00Z", "address": "192.0.2.10", "transport": "tcp", "port": 32400},
@@ -6053,12 +6053,12 @@
         {"id": "spare", "address": "192.0.2.13", "form": "physical", "virtual_address": false}
       ],
       "events": [
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "printer", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "printer-vip", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.11", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "spare-vip", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.12", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "printer", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "printer-vip", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.11", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "spare-vip", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.12", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
         {"at": "2026-01-04T12:00:00Z", "type": "merge", "host": "printer", "source_host": "printer-vip", "address": "192.0.2.10"},
         {"at": "2026-01-04T12:00:00Z", "type": "merge", "host": "spare-vip", "source_host": "spare", "address": "192.0.2.13"},
-        {"at": "2026-01-04T13:00:00Z", "type": "observe", "host": "spare-vip", "observed_at": "2026-01-04T13:00:00Z", "address": "192.0.2.13", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"}
+        {"at": "2026-01-04T13:00:00Z", "type": "observe", "host": "spare-vip", "observed_at": "2026-01-04T13:00:00Z", "address": "192.0.2.13", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"}
       ],
       "checks": [
         {
@@ -6138,10 +6138,10 @@
         {"id": "spare", "address": "192.0.2.13", "form": "physical", "virtual_address": false}
       ],
       "events": [
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "printer", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "printer-vip", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.11", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "spare-vip", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.12", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "spare", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.13", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "printer", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "printer-vip", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.11", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "spare-vip", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.12", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "spare", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.13", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
         {"at": "2026-01-04T12:00:00Z", "type": "merge", "host": "printer", "source_host": "printer-vip", "address": "192.0.2.11"},
         {"at": "2026-01-04T12:00:00Z", "type": "merge", "host": "spare-vip", "source_host": "spare", "address": "192.0.2.12"}
       ],
@@ -6175,15 +6175,15 @@
       "hosts": [{"id": "printer", "address": "192.0.2.10", "period": "p1", "form": "physical", "virtual_address": false}],
       "events": [
         {"at": "2026-01-02T12:00:00Z", "type": "decide", "host": "printer", "id": "d1", "decision": {"action": "select", "kind": "software", "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 32400}, "product_id": "plex", "supersedes": []}},
-        {"at": "2026-01-03T12:00:00Z", "type": "observe", "host": "printer", "observed_at": "2026-01-03T12:00:00Z", "address": "192.0.2.10", "period": "p1", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
+        {"at": "2026-01-03T12:00:00Z", "type": "observe", "host": "printer", "observed_at": "2026-01-03T12:00:00Z", "address": "192.0.2.10", "period": "p1", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
         {"at": "2026-01-03T12:00:00Z", "type": "close", "host": "printer", "observed_at": "2026-01-03T12:00:00Z", "address": "192.0.2.10", "period": "p1", "transport": "tcp", "port": 32400},
         {"at": "2026-01-03T12:00:00Z", "type": "retire", "host": "printer", "address": "192.0.2.10"},
         {"at": "2026-01-03T12:00:00Z", "type": "assign", "host": "printer", "address": "192.0.2.10", "period": "p2"},
-        {"at": "2026-01-05T12:00:00Z", "type": "observe", "host": "printer", "observed_at": "2026-01-03T12:00:00Z", "address": "192.0.2.10", "period": "p1", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
+        {"at": "2026-01-05T12:00:00Z", "type": "observe", "host": "printer", "observed_at": "2026-01-03T12:00:00Z", "address": "192.0.2.10", "period": "p1", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
         {"at": "2026-01-05T12:00:00Z", "type": "close", "host": "printer", "observed_at": "2026-01-03T12:00:00Z", "address": "192.0.2.10", "period": "p1", "transport": "tcp", "port": 32400},
-        {"at": "2026-01-05T12:00:00Z", "type": "observe", "host": "printer", "observed_at": "2026-01-03T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
+        {"at": "2026-01-05T12:00:00Z", "type": "observe", "host": "printer", "observed_at": "2026-01-03T12:00:00Z", "address": "192.0.2.10", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
         {"at": "2026-01-05T12:00:00Z", "type": "close", "host": "printer", "observed_at": "2026-01-03T12:00:00Z", "address": "192.0.2.10", "transport": "tcp", "port": 32400},
-        {"at": "2026-01-07T12:00:00Z", "type": "observe", "host": "printer", "observed_at": "2026-01-03T12:00:00Z", "address": "192.0.2.10", "period": "p2", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
+        {"at": "2026-01-07T12:00:00Z", "type": "observe", "host": "printer", "observed_at": "2026-01-03T12:00:00Z", "address": "192.0.2.10", "period": "p2", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
         {"at": "2026-01-07T12:00:00Z", "type": "close", "host": "printer", "observed_at": "2026-01-03T12:00:00Z", "address": "192.0.2.10", "period": "p2", "transport": "tcp", "port": 32400}
       ],
       "checks": [
@@ -6294,12 +6294,12 @@
       "events": [
         {"at": "2026-01-02T12:00:00Z", "type": "decide", "host": "old-a", "id": "d1", "decision": {"action": "select", "kind": "software", "scope": {"type": "endpoint", "address": "192.0.2.10", "transport": "tcp", "port": 32400}, "product_id": "plex", "supersedes": []}},
         {"at": "2026-01-02T12:00:00Z", "type": "decide", "host": "old-b", "id": "d2", "decision": {"action": "select", "kind": "software", "scope": {"type": "endpoint", "address": "192.0.2.12", "transport": "tcp", "port": 32400}, "product_id": "plex", "supersedes": []}},
-        {"at": "2026-01-03T12:00:00Z", "type": "observe", "host": "old-a", "observed_at": "2026-01-03T12:00:00Z", "address": "192.0.2.10", "period": "old-a-1", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
+        {"at": "2026-01-03T12:00:00Z", "type": "observe", "host": "old-a", "observed_at": "2026-01-03T12:00:00Z", "address": "192.0.2.10", "period": "old-a-1", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
         {"at": "2026-01-03T12:00:00Z", "type": "close", "host": "old-a", "observed_at": "2026-01-03T12:00:00Z", "address": "192.0.2.10", "period": "old-a-1", "transport": "tcp", "port": 32400},
         {"at": "2026-01-03T12:00:00Z", "type": "retire", "host": "old-a", "address": "192.0.2.10"},
         {"at": "2026-01-03T12:00:00Z", "type": "assign", "host": "new-a", "address": "192.0.2.10", "period": "new-a-2"},
         {"at": "2026-01-03T12:00:00Z", "type": "observe", "host": "new-a", "observed_at": "2026-01-03T12:00:00Z", "address": "192.0.2.10", "period": "new-a-2", "source": "upnp", "strength": "hint", "kind": "hardware", "product_id": "synology-diskstation", "label": "DiskStation"},
-        {"at": "2026-01-03T12:00:00Z", "type": "observe", "host": "old-b", "observed_at": "2026-01-03T12:00:00Z", "address": "192.0.2.12", "period": "old-b-1", "source": "mac-vendor", "strength": "vendor", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
+        {"at": "2026-01-03T12:00:00Z", "type": "observe", "host": "old-b", "observed_at": "2026-01-03T12:00:00Z", "address": "192.0.2.12", "period": "old-b-1", "source": "mac-vendor", "strength": "hint", "kind": "hardware", "product_id": "hp-printers", "label": "HP Printers"},
         {"at": "2026-01-03T12:00:00Z", "type": "close", "host": "old-b", "observed_at": "2026-01-03T12:00:00Z", "address": "192.0.2.12", "period": "old-b-1", "transport": "tcp", "port": 32400},
         {"at": "2026-01-03T12:00:00Z", "type": "retire", "host": "old-b", "address": "192.0.2.12"},
         {"at": "2026-01-03T12:00:00Z", "type": "assign", "host": "new-b", "address": "192.0.2.12", "period": "new-b-2"},
