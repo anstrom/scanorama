@@ -100,6 +100,7 @@ function setupDefaultMocks() {
       hosts_by_os_family: [
         { family: "Linux", count: 24 },
         { family: "embedded", count: 20 },
+        { family: "DSM", count: 3 },
         { family: "unknown", count: 9 },
       ],
     },
@@ -418,6 +419,7 @@ describe("ScheduleFormModal — scan settings", () => {
     expect(screen.getByLabelText("Profile")).toHaveValue("auto");
     expect(screen.getByLabelText("Linux")).not.toBeChecked();
     expect(screen.getByLabelText("embedded")).toBeInTheDocument();
+    expect(screen.queryByLabelText("DSM")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("unknown")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Method")).not.toBeInTheDocument();
   });

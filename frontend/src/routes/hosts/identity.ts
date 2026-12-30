@@ -81,7 +81,8 @@ export function bestGuess(answer: Answer, type?: HostResponse["device_type"]): G
   switch (answer.state) {
     case "accepted":
     case "reported": {
-      const label = named(answer);
+      const label = "family" in answer && answer.label && answer.version
+        ? [answer.label, answer.version].join(" ") : named(answer);
       return label ? { label, from: "answer", target: answer, evidence: answer.evidence } : undefined;
     }
     case "disputed": {

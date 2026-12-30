@@ -24,7 +24,7 @@ interface Conflict {
 
 export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, children, technicalDetails, showCertificate }: {
   hostId: string;
-  host: Pick<HostResponse, "identity" | "ip_address" | "ip_vacated" | "os_detected" | "mac_address" | "vendor" | "device_type">;
+  host: Pick<HostResponse, "identity" | "kubernetes_role" | "os_applicability" | "ip_address" | "ip_vacated" | "os_detected" | "mac_address" | "vendor" | "device_type">;
   showCertificate?: boolean;
   typeEditor?: ReactNode;
   children?: ReactNode;
@@ -48,6 +48,8 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
   const opener = useRef<HTMLElement | null>(null);
   const identity = hostIdentity(host);
   const { hardware, os } = identity;
+  const osGuess = bestGuess(os);
+  const omitOS = host.os_applicability === "embedded" && !osGuess;
   const raw = host.os_detected;
   const detectedOS = os.state === "accepted" && os.label && (raw?.name || raw?.family) === os.family
     ? undefined : raw;
@@ -173,7 +175,9 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
       {!address && row("hardware", "Device", device?.label,
         <AnswerRow kind="hardware" answer={hardware} {...controls} />, device?.from === "description")}
       {row("type", "Type", typeLabel(host.device_type), typeEditor, typeLabel(host.device_type) === "—")}
-      {!address && row("os", "OS", bestGuess(os)?.label, <AnswerRow kind="os" answer={os} {...controls} />)}
+      {!address && (omitOS ? (edit?.kind === "os" ? editor : canDecide &&
+        <Button variant="ghost" disabled={disabled} onClick={() => start("os", os)}>Set OS</Button>
+      ) : row("os", "OS", osGuess?.label, <AnswerRow kind="os" answer={os} {...controls} />))}
       {row("software", "Software", names.slice(0, 2).join(", "), <>
         {!software.length && <p>No software detected yet.</p>}
         {software.map((answer, index) => (
@@ -199,9 +203,9 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
           <h4 className="font-medium">Device</h4>
           <AnswerRow kind="hardware" answer={hardware} detailed {...controls} />
         </section>
-        <section>
+        {(!omitOS || detectedOS || os.rejected.length > 0) && <section>
           <h4 className="font-medium">Operating system</h4>
-          <AnswerRow kind="os" answer={os} detailed {...controls} />
+          {(!omitOS || os.rejected.length > 0) && <AnswerRow kind="os" answer={os} detailed {...controls} />}
           {detectedOS && (detectedOS.name || detectedOS.family) && (
             <p className="text-text-muted">
               Nmap guess · {detectedOS.name || detectedOS.family}
@@ -209,7 +213,7 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
               {detectedOS.open_and_closed_tcp === false && <> · Missing an open or closed TCP port</>}
             </p>
           )}
-        </section>
+        </section>}
         </>}
         {software.map((answer, index) => (
           <section key={index}>
@@ -288,7 +292,7 @@ function AnswerRow({ kind, type, answer, identity, disabled, canDecide, canSetOS
 
   const guess = bestGuess(answer, type);
   const target = guess?.target;
-  const confirmOS = kind === "os" && canSetOS && os.source === "observed" && os.family && guess?.from === "answer";
+  const confirmOS = kind === "os" && canSetOS && os.source === "observed" && (os.family || os.product_id) && guess?.from === "answer";
   const selectable = target && (target.product_id || target.label);
   const chosen = guess?.from === "answer" && answer.source === "operator";
   return (
@@ -299,7 +303,7 @@ function AnswerRow({ kind, type, answer, identity, disabled, canDecide, canSetOS
         <div className="flex flex-wrap items-center gap-1 [&>button]:px-2">
           {confirmOS ? (
             <Button disabled={disabled} onClick={() => void save({
-              confirm: true, family: os.family!, name: os.label ?? undefined, version: os.version ?? undefined,
+              confirm: true, family: os.family ?? undefined, name: os.label ?? undefined, version: os.version ?? undefined,
             })}>Correct</Button>
           ) : selectable && !chosen && (
             <Button disabled={disabled} onClick={() => choose("select", target)}>Correct</Button>

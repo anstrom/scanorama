@@ -94,7 +94,7 @@ describe("BatchSmartScanPreviewModal groups", () => {
       />,
     );
 
-    for (const [name, gap] of [["No OS info: show 4 hosts", "no_os_info"], ["Stale (>30 days): show 1 host", "stale"]]) {
+    for (const [name, gap] of [["OS detection due: show 4 hosts", "no_os_info"], ["Stale (>30 days): show 1 host", "stale"]]) {
       const link = screen.getByRole("link", { name });
       const url = new URL(link.getAttribute("href")!, "http://test");
       expect(url.pathname).toBe("/hosts");
@@ -103,7 +103,7 @@ describe("BatchSmartScanPreviewModal groups", () => {
     }
     expect(screen.queryByRole("link", { name: /No open ports/ })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("link", { name: /No OS info/ }));
+    await userEvent.click(screen.getByRole("link", { name: /OS detection due/ }));
     expect(onClose).toHaveBeenCalled();
   });
 });

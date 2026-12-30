@@ -87,6 +87,17 @@ describe("BulkOSDialog", () => {
     expect(await screen.findByText("OS set on 2 hosts.")).toBeInTheDocument();
   });
 
+  it("sets firmware without a family", async () => {
+    const mutateAsync = mockMutation(useBulkSetHostOS, vi.fn().mockResolvedValue({ updated: 2 }));
+    render(<ToastProvider><BulkOSDialog scope={ids} count={2} onClose={vi.fn()} onDone={vi.fn()} /></ToastProvider>);
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Family" }), "firmware");
+    const apply = screen.getByRole("button", { name: "Apply to 2 hosts" });
+    expect(apply).toBeDisabled();
+    await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "DSM");
+    await userEvent.click(apply);
+    expect(mutateAsync).toHaveBeenCalledWith({ scope: ids, os: { name: "DSM", version: "" } });
+  });
+
   it("restores the detected OS with automatic", async () => {
     const mutateAsync = mockMutation(useBulkSetHostOS, vi.fn().mockResolvedValue({ updated: 1 }));
     render(

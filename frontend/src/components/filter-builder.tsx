@@ -12,6 +12,7 @@ import { cn } from "../lib/utils";
 import { Button } from "./button";
 import {
   FILTER_FIELDS,
+  SMART_GAPS,
   CMP_LABELS,
   getFieldMeta,
   getOperatorsForType,
@@ -92,7 +93,7 @@ function ValueInput({ condition, onChange, tagSuggestions = [], groupOptions = [
         <option value="">Select…</option>
         {(meta?.values ?? []).map((v) => (
           <option key={v} value={v}>
-            {v}
+            {condition.field === "smart_gap" ? SMART_GAPS.find(({ gap }) => gap === v)?.label : v}
           </option>
         ))}
       </select>

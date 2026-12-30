@@ -172,6 +172,12 @@ describe("FilterBuilder", () => {
     expect(screen.getByRole("textbox", { name: "Filter value" })).toBeInTheDocument();
   });
 
+  it("labels the OS detection gap without changing its filter value", () => {
+    const group = makeGroup({ conditions: [{ field: "smart_gap", cmp: "is", value: "no_os_info" }] });
+    render(<FilterBuilder value={group} onApply={vi.fn()} />);
+    expect(screen.getByRole("option", { name: "OS detection due" })).toHaveValue("no_os_info");
+  });
+
   it("shows a select for enum fields (status)", () => {
     const group = makeGroup();
     render(<FilterBuilder value={group} onApply={vi.fn()} />);

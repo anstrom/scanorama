@@ -17,7 +17,7 @@ const mockDetails = vi.mocked(useHostCoverageDetails);
 
 const coverage = {
   data: {
-    total: 58,
+    total: 58, os_general: 30, os_undetermined: 5,
     missing: { name: 24, os: 9, device_type: 30, mac: 0, ports: 4, services: 10 },
     with_open_ports: 40,
   },
@@ -47,6 +47,7 @@ const full: HostResponse = {
 };
 const bare: HostResponse = {
   id: "b",
+  os_applicability: "general",
   ip_address: "192.0.2.2",
   display_name: "192.0.2.2",
   display_name_source: "ip",
@@ -126,9 +127,10 @@ describe("CoverageMatrix", () => {
     expect(doubtful[6]).toBe("1 certificate");
   });
 
-  it("keeps a known product beside a missing OS family", () => {
+  it("counts a named firmware platform as known", () => {
     renderMatrix({ hosts: [{ ...bare, identity: identityCase("known-os-without-family") }] });
-    expect(cells("192.0.2.2")[2]).toMatch(/Missing.*DSM/);
+    expect(cells("192.0.2.2")[2]).toContain("DSM");
+    expect(cells("192.0.2.2")[2]).not.toContain("Missing");
   });
 
   it("marks open ports without any name as missing", () => {
@@ -139,7 +141,7 @@ describe("CoverageMatrix", () => {
 
   it("shows coverage in the headers and filters to the hosts missing a value", async () => {
     const props = renderMatrix();
-    expect(screen.getByRole("button", { name: /^OS family: known for 49 of 58/ })).toHaveTextContent("49/58");
+    expect(screen.getByRole("button", { name: /^OS: known for 21 of 30/ })).toHaveTextContent("21/30");
     expect(screen.getByRole("button", { name: /^Services: known for 30 of 40/ })).toHaveTextContent("30/40");
     expect(screen.getByRole("button", { name: /^MAC address: known for 58 of 58/ })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: /^Ports scanned: known for 54 of 58/ }));

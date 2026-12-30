@@ -544,7 +544,7 @@ describe("HostsPage", () => {
     render(<HostsPage />);
     const os = within(screen.getAllByRole("row")[1]).getAllByRole("cell")[columnIndex("OS")];
     expect(os).toHaveTextContent(identity.os.label);
-    expect(within(os).getByTitle(identity.os.label)).toHaveClass("truncate");
+    expect(within(os).getByTitle(`${identity.os.label} 7.2`)).toHaveClass("truncate");
   });
 
   it("keeps endpoint details and rejected software out of the list", async () => {

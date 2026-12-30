@@ -3,6 +3,7 @@
 // ScanNetworkModal; the matching fields live in scan-how-fields.tsx.
 import { useState } from "react";
 import { useProfiles } from "../api/hooks/use-profiles";
+import { SMART_GAPS } from "../lib/filter-expr";
 import { validatePortSpec } from "../lib/utils";
 import type { components } from "../api/types";
 import type {
@@ -183,12 +184,7 @@ export function smartScopeFor(targets: string[]): SmartScope {
  * smart_gap filter field that lists a group's hosts.
  */
 export function smartSuggestionGroups(summary: SuggestionSummary) {
-  return [
-    { label: "No OS info", gap: "no_os_info", ...summary.no_os_info },
-    { label: "No open ports", gap: "no_ports", ...summary.no_ports },
-    { label: "No service banners", gap: "no_services", ...summary.no_services },
-    { label: "Stale (>30 days)", gap: "stale", ...summary.stale },
-  ];
+  return SMART_GAPS.map(({ gap, label }) => ({ gap, label, ...summary[gap] }));
 }
 
 /** Hosts Smart scan would queue, at most: groups can overlap. */
