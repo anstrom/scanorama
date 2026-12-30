@@ -44,6 +44,14 @@ const migrationLockKey int64 = 0x7363616e6d696772
 // migrationUnlockTimeout bounds the advisory-unlock call made after a run.
 const migrationUnlockTimeout = 10 * time.Second
 
+// freshInstallDefaultsSQL adjusts seeded settings for brand-new databases in
+// the same transaction as 001_baseline.sql (whose checksum is immutable).
+// Existing databases already have 001_baseline recorded and never run this.
+const freshInstallDefaultsSQL = `
+	UPDATE public.settings
+	SET value = '365'::jsonb
+	WHERE key = 'retention.auto_purge_days'`
+
 // migrationConn is the subset of *sqlx.DB / *sqlx.Conn the migrator needs.
 // Up and Status pass a pinned *sqlx.Conn so every statement runs on the
 // backend that holds the advisory lock.
@@ -130,6 +138,15 @@ func (m *Migrator) executeMigration(
 	_, err = tx.ExecContext(ctx, contentStr)
 	if err != nil {
 		return nil, fmt.Errorf("failed to execute migration %s: %w", filename, err)
+	}
+
+	// Apply fresh-install defaults in the same transaction as the baseline.
+	// Existing installations already have 001_baseline in schema_migrations, so
+	// they keep their stored retention setting (including 0) across upgrades.
+	if filename == baselineFile {
+		if _, err := tx.ExecContext(ctx, freshInstallDefaultsSQL); err != nil {
+			return nil, fmt.Errorf("apply fresh install defaults: %w", err)
+		}
 	}
 
 	nextOwned, err := m.recordAppliedMigration(ctx, tx, filename, migrationName, checksum, prevOwned, before)
