@@ -4,6 +4,8 @@ import { renderHookWithQuery } from "../../test/utils";
 import { ApiError } from "../errors";
 import {
   useServices,
+  useServiceReport,
+  useReportDevices,
   useServiceHosts,
   useServiceSummary,
 } from "./use-services";
@@ -191,5 +193,44 @@ describe("useServiceSummary", () => {
     const { result } = renderHookWithQuery(() => useServiceSummary());
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.error).toBeInstanceOf(ApiError);
+  });
+});
+
+describe("useServiceReport", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  it("loads the selected report with its own filters", async () => {
+    mockGet.mockImplementation((() => ok({ data: [{ name: "Sample" }], pagination })) as typeof mockGet);
+    const { result } = renderHookWithQuery(() => useServiceReport("web", { search: "amp" }));
+    expect(result.current.isLoading).toBe(true);
+    await waitFor(() => expect(result.current.data?.data[0].name).toBe("Sample"));
+    expect(mockGet).toHaveBeenCalledWith("/services/reports/{kind}", {
+      params: { path: { kind: "web" }, query: { search: "amp" } },
+    });
+  });
+
+  it("surfaces errors", async () => {
+    mockGet.mockImplementation((() => fail()) as typeof mockGet);
+    const { result } = renderHookWithQuery(() => useServiceReport("ssh", {}));
+    await waitFor(() => expect(result.current.error).toBeInstanceOf(ApiError));
+  });
+});
+
+describe("useReportDevices", () => {
+  beforeEach(() => vi.resetAllMocks());
+  it("loads a page by key", async () => {
+    mockGet.mockImplementation((() => ok({ data: [{ display_name: "Sample" }], pagination })) as typeof mockGet);
+    const { result } = renderHookWithQuery(() => useReportDevices("web", "key", 2, 25));
+    expect(result.current.isLoading).toBe(true);
+    await waitFor(() => expect(result.current.data?.data[0].display_name).toBe("Sample"));
+    expect(mockGet).toHaveBeenCalledWith("/services/reports/{kind}/{key}/devices", {
+      params: { path: { kind: "web", key: "key" }, query: { page: 2, page_size: 25 } },
+    });
+  });
+
+  it("surfaces errors", async () => {
+    mockGet.mockImplementation((() => fail()) as typeof mockGet);
+    const { result } = renderHookWithQuery(() => useReportDevices("ssh", "key", 1, 50));
+    await waitFor(() => expect(result.current.error).toBeInstanceOf(ApiError));
   });
 });
