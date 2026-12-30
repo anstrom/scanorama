@@ -160,16 +160,11 @@ func (db *DB) resolveDetections(ctx context.Context, tx rowsQueryer, catalog *id
 		}
 		answer := device.OS
 		out[id] = detectedSystem{
-			answer: answer, scan: acceptedScan(&answer, h.Reports),
-			modelKnown: modelAnswered(&device.Hardware, devices),
+			modelKnown: probeModelAnswered(device.Hardware, active.Rules.Catalog),
+			answer:     answer, scan: acceptedScan(&answer, h.Reports),
 		}
 	}
 	return out, nil
-}
-
-func modelAnswered(hw *identity.Answer, devices *identity.DeviceRecognition) bool {
-	return len(hw.DecisionIDs) > 0 || hw.State == identity.AnswerReported ||
-		hw.State == identity.AnswerAccepted && hw.ProductID != nil && !devices.IsFamily(*hw.ProductID)
 }
 
 func acceptedScan(answer *identity.OSAnswer, reports []identity.Report) string {

@@ -159,7 +159,7 @@ func TestScheduledSmartScanIdentifiesKnownHosts(t *testing.T) {
 	host("192.0.2.5", "device_type='unknown', device_type_source=NULL, exclude_scheduled_scans=true")
 	tried := host("192.0.2.6", "device_type='unknown', device_type_source=NULL")
 	router := host("192.0.2.7", "device_type='router', device_type_source='inferred', device_type_confidence=95")
-	host("192.0.2.8", "device_type='router', device_type_source='manual', device_type_confidence=95")
+	manualRouter := host("192.0.2.8", "device_type='router', device_type_source='manual', device_type_confidence=95")
 	host("192.0.2.9", "device_type='router', device_type_confidence=95, exclude_scheduled_scans=true")
 	s.completedStage("192.0.2.6", stageDeviceIdentification)
 	queue := func(fillGaps bool) (map[uuid.UUID]string, *BatchResult) {
@@ -179,7 +179,8 @@ func TestScheduledSmartScanIdentifiesKnownHosts(t *testing.T) {
 	queued, _ := queue(false)
 	assert.Empty(t, queued, "an explicit threshold stays strict")
 	queued, result := queue(true)
-	assert.Len(t, queued, 3)
+	assert.Len(t, queued, 4)
+	assert.Equal(t, "10001", queued[manualRouter])
 	assert.Equal(t, "10001", queued[router])
 	assert.Contains(t, queued[open], "6443")
 	assert.Contains(t, queued, uncertain)
@@ -206,8 +207,8 @@ func TestRouterIdentificationScope(t *testing.T) {
 		{"no vendor", "", "", "inferred", 95, "udp"},
 		{"unknown", " Unknown ", "", "inferred", 95, "udp"},
 		{"randomized MAC", oui.RandomizedLabel, "", "inferred", 95, "udp"},
-		{"manual", "Ubiquiti", "", "manual", 95, ""},
-		{"confirmed", "Ubiquiti", "", "confirmed", 95, ""},
+		{"manual", "Ubiquiti", "", "manual", 95, "udp"},
+		{"confirmed", "Ubiquiti", "", "confirmed", 95, "udp"},
 		{"low confidence", "Cisco", "", "inferred", 49, "syn"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

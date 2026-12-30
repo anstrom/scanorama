@@ -22,7 +22,7 @@ const (
 // system MIB, HTTP title and DNS-SD collection.
 func Plugin() probe.Plugin {
 	return probe.Plugin{
-		ID: source, IPPPort: ippPort,
+		ID: source, IPPPort: ippPort, Reason: "check the printer model",
 		Capabilities: []string{source + ".model", source + ".firmware"},
 		Trigger:      trigger, Decode: decode,
 	}
@@ -40,11 +40,18 @@ var (
 // A print server can advertise IPP and repeat a downstream printer's
 // banner. Never let the queue override a known non-printer role.
 func trigger(e probe.Evidence) bool {
+	if e.State != probe.Open && !slices.Contains(e.Ports, probe.Endpoint{Protocol: "tcp", Port: ippPort}) {
+		return false
+	}
 	role := devicetype.Type(e.Role)
 	printer := role == devicetype.Printer
 	if e.ModelAnswered || !printer && role != "" && role != devicetype.Unknown {
 		return false
 	}
+	return printerSignal(e, printer)
+}
+
+func printerSignal(e probe.Evidence, printer bool) bool {
 	direct := slices.Contains(e.Ports, probe.Endpoint{Protocol: "tcp", Port: directPrintPort})
 	banner := slices.ContainsFunc(e.Banners, printerBanner.MatchString)
 	if maker.MatchString(strings.TrimSpace(e.Vendor)) {

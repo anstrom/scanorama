@@ -100,12 +100,12 @@ func TestKnownRouterIdentification(t *testing.T) {
 	}
 	check(stageDeviceIdentification)
 	h.DeviceTypeSource = strPtr("manual")
-	check(stageSkip)
+	check(stageDeviceIdentification)
 	h.DeviceTypeSource = strPtr("confirmed")
-	check(stageSkip)
+	check(stageDeviceIdentification)
 	h.DeviceTypeSource = strPtr("inferred")
 	setHistory(svc, stageDeviceIdentification)
-	check(stageSkip)
+	check(stageDeviceIdentification) // A full scan does not record which plugin ran.
 }
 
 func TestRouterModelDoesNotDelayFullIdentification(t *testing.T) {
@@ -154,7 +154,8 @@ func TestRouterModelDoesNotDelayFullIdentification(t *testing.T) {
 	queue(2)
 	h.DeviceTypeConfidence = intPtr(95)
 	jobs = jobs[1:]
-	queue(1) // Full identification already covered the discovery port.
+	queue(2) // The full scan has its own attempt key.
+	require.Equal(t, "ubiquiti.discovery", jobs[1].Smart.Variant)
 }
 
 func TestEvaluateHost_DeviceIdentificationNotRepeatedWithinInterval(t *testing.T) {
@@ -352,7 +353,8 @@ func setHistory(svc *SmartScanService, stages ...string) {
 	read := svc.knowledgeFn
 	svc.knowledgeFn = func(ctx context.Context, hosts []*db.Host) (map[uuid.UUID]db.ScanKnowledge, error) {
 		facts, err := read(ctx, hosts)
-		for id, k := range facts {
+		for id := range facts {
+			k := facts[id]
 			for _, st := range stages {
 				k.History = append(k.History, db.StageAttempt{Stage: st, Variant: db.VariantFull,
 					Ports: devicetype.IdentificationPortSpec(), At: time.Now()})

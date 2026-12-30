@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
 	"github.com/anstrom/scanorama/internal/identity"
 )
@@ -14,18 +15,13 @@ import (
 const source = "ubiquiti.discovery"
 const discoveryPort = 10001
 const interfaceRefreshInterval = 7 * 24 * time.Hour
-
-// NeedsModel applies to routers whose current model is still unanswered.
-// A known adapter from a different manufacturer rules out this check.
-func NeedsModel(vendor string, answered bool) bool {
-	return !answered && (!identity.KnownVendor(vendor) || identity.VendorMatchesBrand(vendor, "Ubiquiti"))
-}
+const interfaceRefreshMaxAge = 90 * 24 * time.Hour
 
 // Plugin describes a single v1 discovery exchange. Scan scope, port state,
 // socket policy and all I/O belong to the probe engine.
 func Plugin() probe.Plugin {
 	return probe.Plugin{
-		ID: source, UDPPort: discoveryPort, AllowOpenFiltered: true,
+		ID: source, UDPPort: discoveryPort, Reason: "check the UniFi model and interfaces", AllowOpenFiltered: true,
 		Capabilities: []string{
 			source + ".name", source + ".mac", source + ".platform", source + ".chipset",
 			source + ".board", source + ".description", source + ".component_firmware", source + ".uptime_seconds",
@@ -39,9 +35,16 @@ func Plugin() probe.Plugin {
 
 // Even a known console needs current interface pairs for address links.
 func trigger(e probe.Evidence) bool {
-	age, answered := e.ReplyAge[source]
-	return (e.State == probe.Open || e.State == probe.OpenOrFiltered) &&
-		(!e.ModelAnswered || answered && age >= interfaceRefreshInterval)
+	age, participated := e.ReplyAge[source]
+	participated = participated && age <= interfaceRefreshMaxAge
+	if e.ModelAnswered {
+		return participated && age >= interfaceRefreshInterval
+	}
+	// A local scan has already checked the endpoint. For a new scan,
+	// require a past reply or a router with a compatible adapter.
+	return e.State == probe.Open || e.State == probe.OpenOrFiltered || participated ||
+		e.Role == string(devicetype.Router) &&
+			(!identity.KnownVendor(e.Vendor) || identity.VendorMatchesBrand(e.Vendor, "Ubiquiti"))
 }
 
 func request(ctx context.Context, _ probe.Target) ([]byte, error) {

@@ -8,6 +8,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 
+	"github.com/anstrom/scanorama/internal/enrichment/plugins"
+	"github.com/anstrom/scanorama/internal/enrichment/probe"
 	"github.com/anstrom/scanorama/internal/identity"
 )
 
@@ -24,8 +26,7 @@ const UncertainTypeConfidence = 50
 // ScanKnowledge is what the planner knows about a host. An OS can be both
 // current and due for renewal.
 type ScanKnowledge struct {
-	ModelKnown                bool
-	AdapterVendor             string
+	Evidence                  probe.Evidence
 	Family, Name              *string
 	Accuracy                  *int
 	OSDue                     bool
@@ -48,6 +49,15 @@ func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID) str
 		selected := " = ANY(" + args.add(pq.Array(ids)) + "::uuid[])"
 		hosts, ports = " WHERE hosts.id"+selected, " AND host_id"+selected
 	}
+	// A coarse shortlist only. The resolver checks address ownership and
+	// freshness before a trigger can select work.
+	var endpoints []int
+	var sources []string
+	for plugin := range plugins.All() {
+		endpoints = append(endpoints, int(plugin.Endpoint().Port))
+		sources = append(sources, plugin.ID)
+	}
+	portList, sourceList := args.add(pq.Array(endpoints)), args.add(pq.Array(sources))
 	since, until := args.add(window.since), args.add(window.until)
 	renew := window.until.Add(-time.Duration(float64(window.until.Sub(window.since)) * osRenewalFraction))
 	due := args.add(renew)
@@ -65,6 +75,11 @@ func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID) str
 			WHERE e.enabled AND hosts.ip_address <<= e.excluded_cidr
 			  AND (e.network_id IS NULL OR hosts.ip_address <<= n.cidr)),
 		COALESCE(adapter.vendor, '') AS adapter_vendor,
+		hosts.id IN (SELECT p.host_id FROM current_ports p WHERE p.state='open'
+			AND p.port=ANY(` + portList + `::int[])
+			AND p.observed_at > ` + since + ` AND p.observed_at <= ` + until + ports + `),
+		hosts.id IN (SELECT host_id FROM identity_observations
+			WHERE state='collected' AND source=ANY(` + sourceList + `::text[])` + ports + `),
 		` + currentFamilySQL + ` AS family, ` + currentNameSQL + ` AS name, ` + scanAccuracySQL + ` AS accuracy,
 		(NOT ` + osPinnedSQL + ` AND (os.checked_at IS NULL
 			OR os.checked_at < ` + due + `)) AS os_due,
@@ -79,7 +94,7 @@ func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID) str
 type scanHost struct {
 	host Host
 	ScanKnowledge
-	resolveOS, excluded bool
+	resolveOS, excluded, pluginSignal, priorReply bool
 }
 
 func (s *scanHost) read(rows *sql.Rows) error {
@@ -89,7 +104,8 @@ func (s *scanHost) read(rows *sql.Rows) error {
 		&h.CustomName, &h.Hostname, &h.HostnameSource, &h.MDNSName, &h.Vendor,
 		&h.DeviceType, &h.DeviceTypeSource, &h.DeviceTypeConfidence,
 		&s.Period, &s.resolveOS, &s.excluded,
-		&s.AdapterVendor, &s.Family, &s.Name, &s.Accuracy, &s.OSDue, &s.HasOpenPorts, &s.HasServices)
+		&s.Evidence.Vendor, &s.pluginSignal, &s.priorReply,
+		&s.Family, &s.Name, &s.Accuracy, &s.OSDue, &s.HasOpenPorts, &s.HasServices)
 }
 
 // Knowledge reads the same facts as the gap projection, limited to a batch.
@@ -108,13 +124,21 @@ func (r *SmartScanRepository) Knowledge(ctx context.Context, ids []uuid.UUID) (m
 	return out, nil
 }
 
-// Gap counts and filters need no profile hint. The OS answer can only
-// affect the next stage when detection is due.
-func (s *scanHost) needsResolution(gapsOnly bool) bool {
-	return s.resolveOS && (!gapsOnly || s.OSDue) || s.Identification(&s.host) == VariantUniFi
+// The short list also includes plugins that can start from role and
+// adapter alone, without a previously observed endpoint.
+func (s *scanHost) needsPluginEvidence() bool {
+	if s.pluginSignal || s.priorReply {
+		return true
+	}
+	for _, variant := range s.identificationVariants(&s.host) {
+		if variant != VariantFull {
+			return true
+		}
+	}
+	return false
 }
 
-// Resolve OS observations, unanswered router models and history against
+// Resolve OS observations, plugin evidence and history against
 // the same snapshot. Never load profiles or perform per-host queries here.
 func (db *DB) scanHosts(ctx context.Context, window evidenceWindow, ids []uuid.UUID, network string) (
 	map[uuid.UUID]*scanHost, error,
@@ -135,14 +159,17 @@ func (db *DB) scanHosts(ctx context.Context, window evidenceWindow, ids []uuid.U
 	}
 	defer closeRows(rows)
 	hosts := make(map[uuid.UUID]*scanHost)
-	var resolve []uuid.UUID
+	var resolve, prior []uuid.UUID
 	for rows.Next() {
 		h := new(scanHost)
 		if err := h.read(rows); err != nil {
 			return nil, sanitizeDBError("scan host knowledge", err)
 		}
 		hosts[h.host.ID] = h
-		if h.needsResolution(ids == nil) {
+		if h.priorReply {
+			prior = append(prior, h.host.ID)
+		}
+		if h.resolveOS && (ids != nil || h.OSDue) || h.needsPluginEvidence() {
 			resolve = append(resolve, h.host.ID)
 		}
 	}
@@ -150,22 +177,8 @@ func (db *DB) scanHosts(ctx context.Context, window evidenceWindow, ids []uuid.U
 		return nil, sanitizeDBError("read scan knowledge", err)
 	}
 	if len(resolve) > 0 {
-		catalog, err := identity.DefaultCatalog()
-		if err != nil {
+		if err := db.resolveScanHosts(ctx, tx, window, hosts, resolve, prior); err != nil {
 			return nil, err
-		}
-		systems, err := db.resolveDetections(ctx, tx, catalog, resolve, window, nil)
-		if err != nil {
-			return nil, err
-		}
-		for id := range systems {
-			system := systems[id]
-			h := hosts[id]
-			h.ModelKnown = system.modelKnown
-			if h.resolveOS {
-				a := &system.answer
-				h.Family, h.Name, h.Accuracy = a.Family, a.Label, a.ScanAccuracy()
-			}
 		}
 	}
 	if len(hosts) > 0 {
@@ -174,11 +187,49 @@ func (db *DB) scanHosts(ctx context.Context, window evidenceWindow, ids []uuid.U
 	return hosts, err
 }
 
+// Read classifier inputs once for the union of OS and plugin candidates.
+func (db *DB) resolveScanHosts(ctx context.Context, tx rowsQueryer, window evidenceWindow,
+	hosts map[uuid.UUID]*scanHost, ids, prior []uuid.UUID,
+) error {
+	catalog, err := identity.DefaultCatalog()
+	if err != nil {
+		return err
+	}
+	evidence, err := readHostEvidence(ctx, tx, ids, window)
+	if err != nil {
+		return err
+	}
+	systems, err := db.resolveDetections(ctx, tx, catalog, ids, window, evidence)
+	if err != nil {
+		return err
+	}
+	ages := map[uuid.UUID]probe.Evidence{}
+	if len(prior) > 0 {
+		if err := readReplyAges(ctx, tx, prior, window.until, ages); err != nil {
+			return err
+		}
+	}
+	for id := range systems {
+		system := systems[id]
+		h := hosts[id]
+		if e := evidence[id]; e != nil {
+			h.Evidence = probeEvidence(e)
+		}
+		h.Evidence.ModelAnswered = system.modelKnown
+		h.Evidence.ReplyAge = ages[id].ReplyAge
+		if h.resolveOS {
+			a := &system.answer
+			h.Family, h.Name, h.Accuracy = a.Family, a.Label, a.ScanAccuracy()
+		}
+	}
+	return nil
+}
+
 // MatchesScope is shared by schedule selection and its skipped-host count.
 func (k ScanKnowledge) MatchesScope(h *Host, score int, cutoff *time.Time, fillGaps bool) bool {
 	if h.KnowledgeScore < score || cutoff != nil && h.LastSeen.Before(*cutoff) {
 		return true
 	}
 	at, active := k.History.Last(StageOS, "")
-	return fillGaps && (k.OSDue && at.IsZero() && !active || k.Identification(h) != "")
+	return fillGaps && (k.OSDue && at.IsZero() && !active || len(k.identificationVariants(h)) > 0)
 }

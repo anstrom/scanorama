@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/enrichment/probe"
 )
 
 func TestScanDecision(t *testing.T) {
@@ -31,11 +32,11 @@ func TestScanDecision(t *testing.T) {
 	old.Ports = devicetype.IdentificationPortSpec() + ",65000"
 	check(StageHistory{old}, false, StageSkip, "", "2026-12-10 12:00 UTC")
 	h.DeviceType, h.DeviceTypeConfidence = new("router"), new(95)
-	check(nil, false, StageIdentify, VariantUniFi, "")
-	check(StageHistory{old}, false, StageSkip, "", "recently")
+	check(nil, false, StageIdentify, "ubiquiti.discovery", "")
+	check(StageHistory{old}, false, StageIdentify, "ubiquiti.discovery", "")
 	old.Ports = "T:10001,U:161"
-	check(StageHistory{old}, false, StageIdentify, VariantUniFi, "")
-	k.ModelKnown = true
+	check(StageHistory{old}, false, StageIdentify, "ubiquiti.discovery", "")
+	k.Evidence.ModelAnswered = true
 	check(nil, false, StageSkip, "", ReasonComplete)
 	h.DeviceTypeConfidence = new(30)
 	check(nil, false, StageIdentify, VariantFull, "")
@@ -55,4 +56,34 @@ func TestFullTCPDecision(t *testing.T) {
 	assert.Equal(t, StageSample, plan(false).Stage)
 	req.FullTCPBlock = ""
 	assert.Equal(t, StageFullTCP, plan(false).Stage)
+}
+
+func TestPluginPriorityAndRetry(t *testing.T) {
+	now := time.Now()
+	req := ScanRequest{Stage: StageIdentify, Now: now}
+	h := &Host{Status: HostStatusUp, DeviceType: new("printer"), DeviceTypeConfidence: new(95), Vendor: new("HP")}
+	k := ScanKnowledge{Evidence: probe.Evidence{
+		Ports:    []probe.Endpoint{{Protocol: "tcp", Port: 631}},
+		ReplyAge: map[string]time.Duration{"ubiquiti.discovery": 40 * 24 * time.Hour},
+	}}
+	history := make(StageHistory, 0, 2)
+	plan := func() ScanDecision { return DecideScan(req, h, k, history, false) }
+	assert.Equal(t, "hp.printer", plan().Variant)
+	history = append(history, StageAttempt{Stage: StageIdentify, Variant: "ubiquiti.discovery", Active: true})
+	assert.Equal(t, ReasonInFlight, plan().Reason)
+	history = history[:0]
+	history = append(history, StageAttempt{Stage: StageIdentify, Variant: "hp.printer", Ports: "631", At: now})
+	assert.Equal(t, "ubiquiti.discovery", plan().Variant)
+	history = append(history, StageAttempt{Stage: StageIdentify, Variant: "ubiquiti.discovery", At: now})
+	assert.Equal(t, StageSkip, plan().Stage)
+	history[0].Active = true
+	assert.Equal(t, ReasonInFlight, plan().Reason)
+	history[0].Active = false
+	req.Now = now.Add(IdentificationRetryInterval + time.Second)
+	assert.Equal(t, "hp.printer", plan().Variant)
+	h.DeviceType, h.DeviceTypeSource = new("router"), new("confirmed")
+	k.Evidence.ModelAnswered = true
+	assert.Equal(t, "ubiquiti.discovery", plan().Variant)
+	k.Evidence.ReplyAge = nil
+	assert.Equal(t, ReasonComplete, plan().Reason)
 }

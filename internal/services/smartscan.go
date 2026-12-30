@@ -16,7 +16,7 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
 
-	"github.com/anstrom/scanorama/internal/enrichment/plugins/ubiquiti"
+	"github.com/anstrom/scanorama/internal/enrichment/plugins"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 
 	"github.com/anstrom/scanorama/internal/osfamily"
@@ -157,7 +157,6 @@ const (
 	stageServiceScan          = db.StageServices
 	stageRefresh              = db.StageRefresh
 	stageDeviceIdentification = db.StageIdentify
-	uniFiModelCheck           = db.VariantUniFi
 	stageFullTCP              = db.StageFullTCP
 	stageTimingSample         = db.StageSample
 	deviceTypeLowConfidence   = db.UncertainTypeConfidence
@@ -517,14 +516,25 @@ func (s *scanPlan) evaluate(
 }
 
 func (s *SmartScanService) identificationFor(ctx context.Context, variant string) *ScanStage {
-	if variant == uniFiModelCheck {
+	if variant == db.VariantFull {
+		return s.stageDeviceIdentification(ctx)
+	}
+	for plugin := range plugins.All() {
+		if plugin.ID != variant {
+			continue
+		}
+		endpoint := plugin.Endpoint()
+		scanType := scanTypeSYN
+		if endpoint.Protocol == "udp" {
+			scanType = scanTypeUDP
+		}
 		return &ScanStage{
-			Stage: stageDeviceIdentification, variant: variant, ScanType: scanTypeUDP,
-			Ports: fmt.Sprint(ubiquiti.Plugin().UDPPort), Reason: "check for a UniFi gateway model",
+			Stage: stageDeviceIdentification, variant: variant, ScanType: scanType,
+			Ports: fmt.Sprint(endpoint.Port), Reason: plugin.Reason,
 			runOptions: &db.ScanRunOptions{Timing: "polite"},
 		}
 	}
-	return s.stageDeviceIdentification(ctx)
+	return &ScanStage{Stage: stageSkip, Reason: db.ReasonComplete}
 }
 
 // stageDeviceIdentification returns a ScanStage that probes the device type
@@ -1235,7 +1245,7 @@ func (s *SmartScanService) createAndQueueScan(
 		return uuid.Nil, err
 	}
 	label := stage.Stage
-	if stage.variant == uniFiModelCheck {
+	if stage.variant != "" && stage.variant != db.VariantFull {
 		label = stage.variant
 	}
 	src := source

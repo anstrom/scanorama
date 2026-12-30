@@ -295,12 +295,18 @@ func TestUniFiRefreshHistory(t *testing.T) {
 	p := ubiquiti.Plugin()
 	f.choose(id, identity.OperatorDecision{Action: identity.ActionUnknown, Kind: productcatalog.Hardware,
 		Scope: identity.HostScope(), Reason: "No matching model"})
+	f.exec("UPDATE hosts SET device_type='router',device_type_confidence=95 WHERE id=$1", id)
 	trigger := func() bool {
+		known, err := NewSmartScanRepository(f.db).Knowledge(f.ctx, []uuid.UUID{id})
+		require.NoError(t, err)
+		h := &Host{Status: HostStatusUp, DeviceType: new("router"), DeviceTypeConfidence: new(95)}
+		next := DecideScan(ScanRequest{Stage: StageIdentify, Now: time.Now()}, h, known[id], nil, false)
 		facts, err := NewHostRepository(f.db).ProbeEvidence(f.ctx, []uuid.UUID{id})
 		require.NoError(t, err)
 		e := facts[id]
 		require.True(t, e.ModelAnswered)
 		e.State = probe.OpenOrFiltered
+		assert.Equal(t, p.Trigger(e), next.Variant == p.ID)
 		return p.Trigger(e)
 	}
 	assert.False(t, trigger(), "unknown decision without prior participation")
