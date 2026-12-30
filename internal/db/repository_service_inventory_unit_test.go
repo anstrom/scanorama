@@ -22,8 +22,10 @@ var serviceGroupCols = []string{
 	"is_cleartext", "is_database", "is_single_host", "is_new", "is_version_spread",
 }
 
-var serviceHostCols = []string{
-	"host_id", "ip_address", "hostname", "status", "port", "protocol",
+var serviceGroupWithTotalCols = append([]string{"total"}, serviceGroupCols...)
+
+var serviceHostWithTotalCols = []string{
+	"total", "host_id", "ip_address", "hostname", "status", "port", "protocol",
 	"service", "product", "version", "banner", "first_seen", "last_seen",
 }
 
@@ -37,8 +39,14 @@ var serviceSpreadCols = []string{"service", "product", "version", "hosts"}
 // anyTime stands for one end of the evidenceWindow.
 var anyTime = sqlmock.AnyArg()
 
-func countRows(n int64) *sqlmock.Rows {
-	return sqlmock.NewRows([]string{"count"}).AddRow(n)
+func emptyServiceGroupWithTotal(total int64) *sqlmock.Rows {
+	return sqlmock.NewRows(serviceGroupWithTotalCols).AddRow(
+		total, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+}
+
+func emptyServiceHostWithTotal(total int64) *sqlmock.Rows {
+	return sqlmock.NewRows(serviceHostWithTotalCols).AddRow(
+		total, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 }
 
 // ── ListServices ──────────────────────────────────────────────────────────────
@@ -48,17 +56,14 @@ func TestServiceInventory_ListServices_MapsRows(t *testing.T) {
 	first := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
 	last := time.Date(2026, 12, 17, 8, 0, 0, 0, time.UTC)
 
-	// Defaults: a 7-day new window, the evidence window and the cleartext names; then limit, offset.
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM flagged`).
-		WithArgs(DefaultServiceNewDays, anyTime, anyTime, sqlmock.AnyArg()).
-		WillReturnRows(countRows(2))
-	mock.ExpectQuery(`FROM flagged\s+ORDER BY host_count DESC, service ASC, product ASC, version ASC `+
-		`LIMIT \$5 OFFSET \$6`).
+	// Defaults: a 7-day new window, the evidence window, cleartext names, then limit and offset.
+	mock.ExpectQuery(`FROM flagged(?s:.*)SELECT \* FROM filtered `+
+		`ORDER BY host_count DESC, service ASC, product ASC, version ASC LIMIT \$5 OFFSET \$6`).
 		WithArgs(DefaultServiceNewDays, anyTime, anyTime, sqlmock.AnyArg(), 25, 50).
-		WillReturnRows(sqlmock.NewRows(serviceGroupCols).
-			AddRow("ssh", "OpenSSH", "9.6p1", "remote", "{2222/tcp,22/tcp,22/udp}", 3, 4, 12, 5, first, last,
+		WillReturnRows(sqlmock.NewRows(serviceGroupWithTotalCols).
+			AddRow(2, "ssh", "OpenSSH", "9.6p1", "remote", "{2222/tcp,22/tcp,22/udp}", 3, 4, 12, 5, first, last,
 				false, false, false, true, true).
-			AddRow("telnet", "", "", "", "{23/tcp}", 1, 1, 1, 0, nil, nil,
+			AddRow(2, "telnet", "", "", "", "{23/tcp}", 1, 1, 1, 0, nil, nil,
 				true, false, true, false, false))
 
 	groups, total, err := NewServiceInventoryRepository(db).
@@ -108,8 +113,7 @@ func TestServiceInventory_ListServices_SkipTotalRunsNoCountQuery(t *testing.T) {
 
 func TestServiceInventory_ListServices_Empty(t *testing.T) {
 	db, mock := newMockDB(t)
-	mock.ExpectQuery("SELECT COUNT").WillReturnRows(countRows(0))
-	mock.ExpectQuery("FROM flagged").WillReturnRows(sqlmock.NewRows(serviceGroupCols))
+	mock.ExpectQuery("FROM flagged").WillReturnRows(emptyServiceGroupWithTotal(0))
 
 	groups, total, err := NewServiceInventoryRepository(db).
 		ListServices(context.Background(), &ServiceListFilters{}, 0, 50)
@@ -117,6 +121,20 @@ func TestServiceInventory_ListServices_Empty(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(0), total)
 	assert.NotNil(t, groups, "an empty page is [] on the wire, not null")
+	assert.Empty(t, groups)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestServiceInventory_ListServices_PagePastEndPreservesTotal(t *testing.T) {
+	db, mock := newMockDB(t)
+	mock.ExpectQuery("FROM flagged").WillReturnRows(emptyServiceGroupWithTotal(12))
+
+	groups, total, err := NewServiceInventoryRepository(db).
+		ListServices(context.Background(), &ServiceListFilters{}, 100, 25)
+
+	require.NoError(t, err)
+	assert.Equal(t, int64(12), total)
+	assert.NotNil(t, groups)
 	assert.Empty(t, groups)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -143,13 +161,10 @@ func TestServiceInventory_ListServices_Filters(t *testing.T) {
 		`AND \(service ILIKE \$11 OR product ILIKE \$11 OR version ILIKE \$11\) AND is_version_spread`
 
 	mock.ExpectQuery(`hosts\.ip_address <<= \(SELECT n\.cidr FROM networks n WHERE n\.id = \$4\) ` +
-		`AND r\.port = \$5 AND r\.protocol = \$6(?s:.*)FROM flagged ` + where).
-		WithArgs(args...).
-		WillReturnRows(countRows(0))
-	mock.ExpectQuery(where +
-		` ORDER BY last_seen DESC NULLS LAST, service ASC, product ASC, version ASC LIMIT \$12 OFFSET \$13`).
+		`AND r\.port = \$5 AND r\.protocol = \$6(?s:.*)FROM flagged ` + where +
+		`(?s:.*)ORDER BY last_seen DESC NULLS LAST, service ASC, product ASC, version ASC LIMIT \$12 OFFSET \$13`).
 		WithArgs(append(args, 10, 0)...).
-		WillReturnRows(sqlmock.NewRows(serviceGroupCols))
+		WillReturnRows(emptyServiceGroupWithTotal(0))
 
 	_, _, err := NewServiceInventoryRepository(db).ListServices(context.Background(), filters, 0, 10)
 
@@ -159,8 +174,8 @@ func TestServiceInventory_ListServices_Filters(t *testing.T) {
 
 func TestServiceInventory_ListServices_IgnoresUnknownSortAndAttention(t *testing.T) {
 	db, mock := newMockDB(t)
-	mock.ExpectQuery(`FROM flagged\s*$`).WillReturnRows(countRows(0))
-	mock.ExpectQuery(`FROM flagged\s+ORDER BY host_count DESC`).WillReturnRows(sqlmock.NewRows(serviceGroupCols))
+	mock.ExpectQuery(`FROM flagged\s+\)(?s:.*)ORDER BY host_count DESC`).
+		WillReturnRows(emptyServiceGroupWithTotal(0))
 
 	_, _, err := NewServiceInventoryRepository(db).ListServices(context.Background(),
 		&ServiceListFilters{SortBy: "1; DROP TABLE hosts", Attention: "nope"}, 0, 10)
@@ -170,19 +185,8 @@ func TestServiceInventory_ListServices_IgnoresUnknownSortAndAttention(t *testing
 }
 
 func TestServiceInventory_ListServices_Errors(t *testing.T) {
-	t.Run("count query fails", func(t *testing.T) {
-		db, mock := newMockDB(t)
-		mock.ExpectQuery("SELECT COUNT").WillReturnError(fmt.Errorf("connection refused"))
-
-		_, _, err := NewServiceInventoryRepository(db).
-			ListServices(context.Background(), &ServiceListFilters{}, 0, 10)
-		require.Error(t, err)
-		require.NoError(t, mock.ExpectationsWereMet())
-	})
-
 	t.Run("list query fails", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		mock.ExpectQuery("SELECT COUNT").WillReturnRows(countRows(1))
 		mock.ExpectQuery("FROM flagged").WillReturnError(fmt.Errorf("connection refused"))
 
 		_, _, err := NewServiceInventoryRepository(db).
@@ -193,9 +197,9 @@ func TestServiceInventory_ListServices_Errors(t *testing.T) {
 
 	t.Run("row does not scan", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		mock.ExpectQuery("SELECT COUNT").WillReturnRows(countRows(1))
-		mock.ExpectQuery("FROM flagged").WillReturnRows(sqlmock.NewRows(serviceGroupCols).
-			AddRow("ssh", "", "", "", "{22/tcp}", "not-a-number", 1, 1, 0, nil, nil, false, false, false, false, false))
+		mock.ExpectQuery("FROM flagged").WillReturnRows(sqlmock.NewRows(serviceGroupWithTotalCols).
+			AddRow(1, "ssh", "", "", "", "{22/tcp}", "not-a-number", 1, 1, 0, nil, nil,
+				false, false, false, false, false))
 
 		_, _, err := NewServiceInventoryRepository(db).
 			ListServices(context.Background(), &ServiceListFilters{}, 0, 10)
@@ -204,9 +208,9 @@ func TestServiceInventory_ListServices_Errors(t *testing.T) {
 
 	t.Run("iteration fails", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		mock.ExpectQuery("SELECT COUNT").WillReturnRows(countRows(1))
-		mock.ExpectQuery("FROM flagged").WillReturnRows(sqlmock.NewRows(serviceGroupCols).
-			AddRow("ssh", "", "", "", "{22/tcp}", 1, 1, 1, 0, nil, nil, false, false, false, false, false).
+		mock.ExpectQuery("FROM flagged").WillReturnRows(sqlmock.NewRows(serviceGroupWithTotalCols).
+			AddRow(1, "ssh", "", "", "", "{22/tcp}", 1, 1, 1, 0, nil, nil,
+				false, false, false, false, false).
 			RowError(0, fmt.Errorf("connection reset")))
 
 		_, _, err := NewServiceInventoryRepository(db).
@@ -226,13 +230,10 @@ func TestServiceInventory_ListServiceHosts_MapsRows(t *testing.T) {
 	// $1 days, $2 and $3 the evidence window, $4 port, then service, product and version; an empty version
 	// is still an exact match.
 	where := `FROM obs WHERE service = \$5 AND product = \$6 AND version = \$7`
-	mock.ExpectQuery(`SELECT COUNT\(\*\) `+where).
-		WithArgs(DefaultServiceNewDays, anyTime, anyTime, 22, "ssh", "OpenSSH", "").
-		WillReturnRows(countRows(1))
-	mock.ExpectQuery(where+`\s+ORDER BY ip_address ASC, port ASC, protocol ASC\s+LIMIT \$8 OFFSET \$9`).
+	mock.ExpectQuery(where+`(?s:.*)ORDER BY ip_address ASC, port ASC, protocol ASC\s+LIMIT \$8 OFFSET \$9`).
 		WithArgs(DefaultServiceNewDays, anyTime, anyTime, 22, "ssh", "OpenSSH", "", 20, 40).
-		WillReturnRows(sqlmock.NewRows(serviceHostCols).
-			AddRow(hostID.String(), "10.0.0.5", "nas", "up", 22, "tcp",
+		WillReturnRows(sqlmock.NewRows(serviceHostWithTotalCols).
+			AddRow(1, hostID.String(), "10.0.0.5", "nas", "up", 22, "tcp",
 				"ssh", "OpenSSH", "", "SSH-2.0-OpenSSH", seen, nil))
 
 	hosts, total, err := NewServiceInventoryRepository(db).ListServiceHosts(context.Background(),
@@ -258,11 +259,9 @@ func TestServiceInventory_ListServiceHosts_MapsRows(t *testing.T) {
 
 func TestServiceInventory_ListServiceHosts_ServiceOnly(t *testing.T) {
 	db, mock := newMockDB(t)
-	mock.ExpectQuery(`FROM obs WHERE service = \$4\s*$`).
-		WithArgs(DefaultServiceNewDays, anyTime, anyTime, "http").WillReturnRows(countRows(0))
-	mock.ExpectQuery(`FROM obs WHERE service = \$4\s+ORDER BY`).
+	mock.ExpectQuery(`FROM obs WHERE service = \$4(?s:.*)ORDER BY`).
 		WithArgs(DefaultServiceNewDays, anyTime, anyTime, "http", 50, 0).
-		WillReturnRows(sqlmock.NewRows(serviceHostCols))
+		WillReturnRows(emptyServiceHostWithTotal(0))
 
 	hosts, total, err := NewServiceInventoryRepository(db).
 		ListServiceHosts(context.Background(), &ServiceHostFilters{Service: "http"}, 0, 50)
@@ -277,26 +276,17 @@ func TestServiceInventory_ListServiceHosts_ServiceOnly(t *testing.T) {
 func TestServiceInventory_ListServiceHosts_Errors(t *testing.T) {
 	filters := &ServiceHostFilters{Service: "ssh"}
 
-	t.Run("count query fails", func(t *testing.T) {
-		db, mock := newMockDB(t)
-		mock.ExpectQuery("SELECT COUNT").WillReturnError(fmt.Errorf("connection refused"))
-		_, _, err := NewServiceInventoryRepository(db).ListServiceHosts(context.Background(), filters, 0, 10)
-		require.Error(t, err)
-	})
-
 	t.Run("list query fails", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		mock.ExpectQuery("SELECT COUNT").WillReturnRows(countRows(1))
-		mock.ExpectQuery("SELECT host_id").WillReturnError(fmt.Errorf("connection refused"))
+		mock.ExpectQuery("SELECT c\\.total").WillReturnError(fmt.Errorf("connection refused"))
 		_, _, err := NewServiceInventoryRepository(db).ListServiceHosts(context.Background(), filters, 0, 10)
 		require.Error(t, err)
 	})
 
 	t.Run("row does not scan", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		mock.ExpectQuery("SELECT COUNT").WillReturnRows(countRows(1))
-		mock.ExpectQuery("SELECT host_id").WillReturnRows(sqlmock.NewRows(serviceHostCols).
-			AddRow("not-a-uuid", "10.0.0.5", "", "up", 22, "tcp", "ssh", "", "", "", nil, nil))
+		mock.ExpectQuery("SELECT c\\.total").WillReturnRows(sqlmock.NewRows(serviceHostWithTotalCols).
+			AddRow(1, "not-a-uuid", "10.0.0.5", "", "up", 22, "tcp", "ssh", "", "", "", nil, nil))
 		_, _, err := NewServiceInventoryRepository(db).ListServiceHosts(context.Background(), filters, 0, 10)
 		require.ErrorContains(t, err, "failed to scan service host row")
 	})
@@ -422,9 +412,8 @@ func TestServiceInventory_FilterValuesAreBoundArguments(t *testing.T) {
 		args := make([]driver.Value, 0, 10)
 		args = append(args,
 			DefaultServiceNewDays, anyTime, anyTime, sqlmock.AnyArg(),
-			strings.ToLower(hostile), pattern, pattern, pattern)
-		mock.ExpectQuery("").WithArgs(args...).WillReturnRows(countRows(0))
-		mock.ExpectQuery("").WithArgs(append(args, 10, 0)...).WillReturnRows(sqlmock.NewRows(serviceGroupCols))
+			strings.ToLower(hostile), pattern, pattern, pattern, 10, 0)
+		mock.ExpectQuery("").WithArgs(args...).WillReturnRows(emptyServiceGroupWithTotal(0))
 
 		_, _, err := NewServiceInventoryRepository(db).ListServices(context.Background(), &ServiceListFilters{
 			Service: hostile, Product: hostile, Version: hostile, Search: hostile,
@@ -437,10 +426,8 @@ func TestServiceInventory_FilterValuesAreBoundArguments(t *testing.T) {
 
 	t.Run("ListServices protocol scope", func(t *testing.T) {
 		db, mock := newInjectionMockDB(t)
-		mock.ExpectQuery("").WithArgs(DefaultServiceNewDays, anyTime, anyTime, hostile, sqlmock.AnyArg()).
-			WillReturnRows(countRows(0))
 		mock.ExpectQuery("").WithArgs(DefaultServiceNewDays, anyTime, anyTime, hostile, sqlmock.AnyArg(), 10, 0).
-			WillReturnRows(sqlmock.NewRows(serviceGroupCols))
+			WillReturnRows(emptyServiceGroupWithTotal(0))
 
 		_, _, err := NewServiceInventoryRepository(db).ListServices(context.Background(),
 			&ServiceListFilters{ServiceScope: ServiceScope{Protocol: hostile}}, 0, 10)
@@ -453,11 +440,8 @@ func TestServiceInventory_FilterValuesAreBoundArguments(t *testing.T) {
 		db, mock := newInjectionMockDB(t)
 		value := hostile
 		mock.ExpectQuery("").
-			WithArgs(DefaultServiceNewDays, anyTime, anyTime, strings.ToLower(hostile), hostile, hostile).
-			WillReturnRows(countRows(0))
-		mock.ExpectQuery("").
 			WithArgs(DefaultServiceNewDays, anyTime, anyTime, strings.ToLower(hostile), hostile, hostile, 10, 0).
-			WillReturnRows(sqlmock.NewRows(serviceHostCols))
+			WillReturnRows(emptyServiceHostWithTotal(0))
 
 		_, _, err := NewServiceInventoryRepository(db).ListServiceHosts(context.Background(),
 			&ServiceHostFilters{Service: hostile, Product: &value, Version: &value}, 0, 10)
