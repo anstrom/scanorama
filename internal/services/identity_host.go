@@ -1,10 +1,61 @@
 package services
 
 import (
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/anstrom/scanorama/internal/db"
 )
+
+// OtherName keeps the spelling of the highest-ranked usable candidate.
+type OtherName struct {
+	Name    string   `json:"name" validate:"required"`
+	Sources []string `json:"sources" validate:"required"`
+}
+
+// OtherHostNames walks sources before addresses so the ranking applies to
+// the whole device. Each candidate is checked against its own address.
+func OtherHostNames(host *db.Host, display string, order []string) []OtherName {
+	members := []*db.Host{host}
+	if host.Device != nil {
+		members = host.Device.Members
+	}
+	names := make([]OtherName, 0)
+	index := make(map[string]int)
+	key := func(name string) string { return strings.ToLower(strings.TrimSuffix(name, ".")) }
+	shown := key(display)
+	add := func(name string, source Source) {
+		k := key(name)
+		if k == "" || k == shown {
+			return
+		}
+		i, exists := index[k]
+		if !exists {
+			index[k] = len(names)
+			names = append(names, OtherName{Name: name, Sources: []string{string(source)}})
+		} else if !slices.Contains(names[i].Sources, string(source)) {
+			names[i].Sources = append(names[i].Sources, string(source))
+		}
+	}
+	inputs := make([]IdentityInputs, len(members))
+	for i, member := range members {
+		inputs[i] = HostIdentityInputs(member)
+		if name, ok := trimmedCustomName(member.CustomName); ok {
+			add(name, SourceCustom)
+		}
+	}
+	for _, source := range rankedSources(order) {
+		for i := range inputs {
+			for _, candidate := range candidatesFrom(inputs[i], source) {
+				if candidate.Usable {
+					add(candidate.Name, candidate.Source)
+				}
+			}
+		}
+	}
+	return names
+}
 
 // HostIdentityInputs builds an IdentityInputs snapshot using only fields that
 // live on the Host row itself, plus the PTR names, DNS zone names, SNMP sysName

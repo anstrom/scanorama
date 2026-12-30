@@ -2846,6 +2846,12 @@ definitions:
         - manual
         - confirmed
         type: string
+      other_names:
+        description: OtherNames lists usable alternatives to display_name in rank
+          order on GET /hosts.
+        items:
+          $ref: '#/definitions/services.OtherName'
+        type: array
       pending_mac_conflicts:
         description: PendingMACConflicts is present on list rows with unresolved MAC
           reports.
@@ -5925,6 +5931,18 @@ definitions:
         $ref: '#/definitions/services.NetworkHosts'
       networks:
         $ref: '#/definitions/services.NetworkCounts'
+    type: object
+  services.OtherName:
+    properties:
+      name:
+        type: string
+      sources:
+        items:
+          type: string
+        type: array
+    required:
+    - name
+    - sources
     type: object
   services.ProfileRecommendation:
     properties:

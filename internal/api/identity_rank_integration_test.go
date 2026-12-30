@@ -91,7 +91,7 @@ func TestSavedRankOrder_AppliesToEveryEndpoint(t *testing.T) {
 	}
 
 	views := []string{
-		"/hosts", "/hosts/export?format=csv", "/hosts/export?format=json", "/hosts/changes",
+		"/hosts/export?format=csv", "/hosts/export?format=json", "/hosts/changes",
 		"/networks/address-map", "/search?q=192.0.2.10", "/groups/" + group.String() + "/hosts",
 		"/certificates/expiring?days=30",
 	}
@@ -120,7 +120,11 @@ func TestSavedRankOrder_AppliesToEveryEndpoint(t *testing.T) {
 		// "Front desk" sorts before both kinds of name.
 		var page struct {
 			Data []struct {
-				ID uuid.UUID `json:"id"`
+				ID          uuid.UUID `json:"id"`
+				DisplayName string    `json:"display_name"`
+				OtherNames  []struct {
+					Name string `json:"name"`
+				} `json:"other_names"`
 			} `json:"data"`
 		}
 		sorted := serve(http.MethodGet, "/hosts?sort_by=display_name&sort_order=asc", "")
@@ -128,6 +132,12 @@ func TestSavedRankOrder_AppliesToEveryEndpoint(t *testing.T) {
 		require.Len(t, page.Data, 3)
 		assert.Equal(t, named, page.Data[0].ID)
 		assert.Equal(t, first, page.Data[1].ID)
+		for _, row := range page.Data[1:] {
+			assert.Contains(t, row.DisplayName, shown)
+			assert.NotContains(t, row.DisplayName, hidden)
+			require.Len(t, row.OtherNames, 1)
+			assert.Contains(t, row.OtherNames[0].Name, hidden)
+		}
 	}
 
 	save := func(order string) {
