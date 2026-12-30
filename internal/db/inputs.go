@@ -13,8 +13,18 @@ import (
 
 // ── Scan inputs ───────────────────────────────────────────────────────────────
 
+// StageKey identifies smart work for one ownership period of one address.
+// An empty stage denotes an ordinary scan.
+type StageKey struct {
+	Address string
+	Period  int64
+	Stage   string
+	Variant string
+}
+
 // CreateScanInput holds the data required to create a new scan record.
 type CreateScanInput struct {
+	Smart       StageKey
 	ExcludeSlow bool
 	Name        string
 	Description string

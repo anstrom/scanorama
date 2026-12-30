@@ -348,6 +348,11 @@ type ScanJob struct {
 	Source           *string    `db:"source" json:"source,omitempty"`
 	QueuedAt         *time.Time `db:"queued_at" json:"queued_at,omitempty"`
 	ResultsPurgedAt  *time.Time `db:"results_purged_at" json:"-"`
+	SmartStage       *string    `db:"smart_stage" json:"-"`
+	StageVariant     *string    `db:"stage_variant" json:"-"`
+	StageAddress     *string    `db:"stage_address" json:"-"`
+	AddressPeriod    *int64     `db:"address_period" json:"-"`
+	StagePorts       *string    `db:"stage_ports" json:"-"`
 }
 
 // OSFingerprint represents OS detection information.
