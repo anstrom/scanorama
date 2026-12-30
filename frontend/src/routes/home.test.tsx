@@ -618,7 +618,7 @@ describe("HomePage refresh", () => {
     [{ state: "discovering", networks_done: 2, networks_failed: 1, networks_total: 3 }, "Looking for hosts: 3 of 3 networks"],
     [{ state: "discovering", networks_total: 0 }, "Looking for hosts…"],
     [{ state: "scanning", scans_done: 12, scans_queued: 30 }, "Scanning hosts: 12 of 30 scans done"],
-    [{ state: "scanning", scans_done: 2, scans_failed: 1, scans_queued: 3 }, "Scanning hosts: 3 of 3 scans done"],
+    [{ state: "scanning", scans_done: 2, scans_failed: 1, scans_queued: 3 }, "Waiting for other scans to finish."],
     [{ state: "scanning", scans_queued: 0 }, "Checking which hosts need a scan."],
   ] as const)("shows %s without announcing every count and offers Stop", async (status, text) => {
     mockRefresh(status);
@@ -629,6 +629,13 @@ describe("HomePage refresh", () => {
     for (const button of screen.getAllByRole("button", { name: /^Refresh/ })) expect(button).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it("announces a wait for other scans when the refresh has finished its own", async () => {
+    mockRefresh({ state: "scanning", scans_done: 9, scans_queued: 9 });
+    await renderWithRouter(<HomePage />);
+    expect(screen.getByRole("status")).toHaveTextContent("Waiting for other scans to finish.");
+    expect(screen.queryByText(/9 of 9/)).not.toBeInTheDocument();
   });
 
   it.each([
