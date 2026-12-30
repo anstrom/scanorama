@@ -25,53 +25,28 @@ func nmapReport(t *testing.T, raw string) Report {
 	return reports[0]
 }
 
-func TestNmapDeviceMatches(t *testing.T) {
-	for _, tc := range []struct {
-		host, raw, family string
-	}{
-		{"Example access point", `{"family":"Embedded","name":"Acme NAS device (Linux 4.14)",
-			"device_class":"storage misc","version":"4.14",
-			"accuracy":100,"open_and_closed_tcp":true}`, "Linux"},
-		{"Example robot vacuum", `{"family":"Embedded","name":"Acme wireless broadband router",
-			"device_class":"router",
-			"accuracy":100,"open_and_closed_tcp":true}`, ""},
-		{"Example washing machine", `{"family":"Embedded","name":"Acme garage door opener",
-			"accuracy":100,"open_and_closed_tcp":true}`, ""},
-		{"Example printer", `{"family":"Android","name":"Android 4.1.1",
-			"device_class":"phone",
-			"accuracy":100,"open_and_closed_tcp":true}`, ""},
-		{"Example Mac workstation", `{"family":"iOS","name":"Apple iOS 13.7",
-			"device_class":"phone",
-			"accuracy":100,"open_and_closed_tcp":true}`, ""},
-		{"MacBookPro18,3", `{"family":"iOS","name":"Apple iOS 13.7","accuracy":100,"open_and_closed_tcp":true}`, ""},
-		{"iMac21,1", `{"family":"iOS","name":"Apple iOS","accuracy":100,"open_and_closed_tcp":true}`, ""},
-		{"HP LaserJet Example", `{"family":"Android","name":"Android","accuracy":100,"open_and_closed_tcp":true}`, ""},
-		{"iPhone", `{"family":"Android","name":"Android","accuracy":100,"open_and_closed_tcp":true}`, ""},
-		{"MacBookAir8,1", `{"name":"Apple iOS 13.7","accuracy":100,"open_and_closed_tcp":true}`, ""},
-		{"Example chip", `{"family":"Embedded","name":"Acme (lwIP 2.1.0 - 2.2.0)",
-			"accuracy":100,"open_and_closed_tcp":true}`, ""},
-	} {
-		t.Run(tc.host, func(t *testing.T) {
-			hardware := hardwareReport("", "model", StrengthHint)
-			hardware.Target.Label = tc.host
-			in := testInput(hardware, nmapReport(t, tc.raw))
-			r, _ := testResolver(t)
-			got := r.Resolve(in, resolvedAt).Identity
-			require.Len(t, got.Hardware.Suggestions, 1)
-			assert.Equal(t, tc.host, got.Hardware.Suggestions[0].Label)
-			if tc.family == "" {
-				assert.Equal(t, AnswerUnidentified, got.OS.State)
-			} else {
-				assert.Equal(t, AnswerAccepted, got.OS.State)
-				assert.Equal(t, &tc.family, got.OS.Family)
-			}
-			assert.Nil(t, got.OS.Label)
-			assert.Nil(t, got.OS.ProductID)
-			assert.Nil(t, got.OS.Version)
-			assert.Empty(t, got.OS.Suggestions)
-			assert.Equal(t, got.OS, r.DetectedOS(in, resolvedAt))
-		})
+func TestOSApplicability(t *testing.T) {
+	r, _ := testResolver(t)
+	for _, role := range devicetype.All() {
+		in := testInput()
+		in.Host.DeviceType = role
+		want := "embedded"
+		switch role {
+		case devicetype.Server, devicetype.Workstation, devicetype.Laptop, devicetype.Phone, devicetype.Tablet,
+			devicetype.Hypervisor, devicetype.VirtualMachine:
+			want = "general"
+		case devicetype.Unknown:
+			want = "undetermined"
+		case devicetype.ClusterAddress, devicetype.ServiceAddress:
+			want = ""
+		}
+		assert.Equal(t, want, r.DetectedOS(in, resolvedAt).Applicability, role)
 	}
+	in := testInput(hardwareReport("apple-iphone-15", "device", StrengthDevice))
+	in.Host.DeviceType = devicetype.Printer
+	assert.Equal(t, "general", r.DetectedOS(in, resolvedAt).Applicability)
+	in.Reports[0].Strength = StrengthHint
+	assert.Equal(t, "embedded", r.DetectedOS(in, resolvedAt).Applicability)
 }
 
 func TestNmapPortsAndAccuracy(t *testing.T) {
@@ -86,7 +61,7 @@ func TestNmapPortsAndAccuracy(t *testing.T) {
 		{"zero accuracy", true, true, new(true), 0, OS{}},
 		{"no ports", false, false, nil, 100, OS{}},
 		{"closed alone", false, true, nil, 100, OS{}},
-		{"open alone", true, false, nil, 100, OS{Family: "Linux"}},
+		{"open alone", true, false, nil, 100, OS{}},
 		{"both stored", true, true, nil, 100, OS{Family: "Linux"}},
 		{"recorded false wins", true, true, new(false), 100, OS{}},
 		{"recorded true wins", false, false, new(true), 100, OS{"Linux", "Ubuntu", "24"}},
@@ -176,13 +151,6 @@ func TestNmapConflicts(t *testing.T) {
 	assert.Equal(t, AnswerUnidentified, r.DetectedOS(in, resolvedAt).State)
 }
 
-func TestNetworkOSVersionInName(t *testing.T) {
-	in := testInput(nmapReport(t,
-		`{"family":"Embedded","name":"Cisco IOS 15.2","open_and_closed_tcp":true,"accuracy":100}`))
-	got := testCatalog(t).DetectedOS(in, resolvedAt, 0)
-	assert.Equal(t, new("15.2"), got.Version)
-}
-
 func TestNmapOSNames(t *testing.T) {
 	for _, tc := range []struct{ name, family, class, want, product string }{
 		{"Acme NAS device (Linux 4.14)", "Linux", "", "Linux", ""},
@@ -190,13 +158,13 @@ func TestNmapOSNames(t *testing.T) {
 		{"Windows or Linux", "", "", "", ""},
 		{"", "Embedded", "router", "", ""},
 		{"Windows 10", "Linux", "", "", ""},
-		{"MikroTik RouterOS 7.1", "Embedded", "router", "Embedded", "routeros"}, //nolint:misspell // catalog ID
-		{"Ubiquiti EdgeOS 2.0", "Embedded", "router", "Embedded", "ubiquiti-edgeos"},
-		{"Cisco IOS 15.2", "Embedded", "router", "Embedded", "cisco-ios"},
-		{"Windows 10", "Windows", "", "Windows", "-"},
-		{"Apple macOS 13", "macOS", "", "macOS", "-"},
-		{"Linux 6.1", "Linux", "", "Linux", "-"},
-		{"FreeBSD 14", "BSD", "", "BSD", "-"},
+		{"MikroTik RouterOS 7.1", "Embedded", "router", "", ""},
+		{"Ubiquiti EdgeOS 2.0", "Embedded", "router", "", ""},
+		{"Cisco IOS 15.2", "Embedded", "router", "", ""},
+		{"Windows 10", "Windows", "", "Windows", ""},
+		{"Apple macOS 13", "macOS", "", "macOS", "apple-macos"},
+		{"Linux 6.1", "Linux", "", "Linux", ""},
+		{"FreeBSD 14", "BSD", "", "BSD", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			version := tc.name[strings.LastIndex(tc.name, " ")+1:]
@@ -204,7 +172,7 @@ func TestNmapOSNames(t *testing.T) {
 				"open_and_closed_tcp": true, "device_class": tc.class, "version": version})
 			require.NoError(t, err)
 			in := testInput(nmapReport(t, string(data)))
-			in.Host.DeviceType = devicetype.Router
+			in.Host.DeviceType = devicetype.Unknown
 			got := testCatalog(t).DetectedOS(in, resolvedAt, 0)
 			assert.Equal(t, nullable(tc.want), got.Family)
 			if tc.product == "" {
@@ -213,9 +181,7 @@ func TestNmapOSNames(t *testing.T) {
 			} else {
 				assert.NotNil(t, got.Label)
 				assert.Equal(t, &version, got.Version)
-				if tc.product != "-" {
-					assert.Equal(t, new(tc.product), got.ProductID)
-				}
+				assert.Equal(t, new(tc.product), got.ProductID)
 			}
 		})
 	}
@@ -232,11 +198,11 @@ func TestFingerprintProductFamily(t *testing.T) {
 		{"Android 4.1.1", "Linux", "Android", devicetype.Phone},
 		{"Ubuntu", "Windows", "", devicetype.Workstation},
 		{"MikroTik RouterOS 7.1", "Windows", "", devicetype.Router},
-		{"Ubiquiti EdgeOS 2.0", "Linux", "Linux", devicetype.Router},
+		{"Ubiquiti EdgeOS 2.0", "Linux", "", devicetype.Router},
 		{"pfSense", "Linux", "", devicetype.Router},
-		{"pfSense", "BSD", "BSD", devicetype.Router},
+		{"pfSense", "BSD", "", devicetype.Router},
 		{"Debian", "Linux", "Linux", devicetype.Server},
-		{"Cisco IOS 15.2", "Embedded", "Embedded", devicetype.Router},
+		{"Cisco IOS 15.2", "Embedded", "", devicetype.Router},
 		{"iOS", "Windows", "", devicetype.Phone},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -264,13 +230,13 @@ func TestNmapReleaseNames(t *testing.T) {
 		{"Android 11 (Linux 4.19)", "Android", "Android", "11"},
 		{"Android 13", "Android", "Android", "13"},
 		{"Apple iOS 13.7 (Darwin 19.6.0)", "iOS", "iOS", "13.7"},
-		{"Apple iOS 14.0 - 15.6", "iOS", "iOS", ""},
+		{"Apple iOS 14.0 - 15.6", "iOS", "", ""},
 		{"Apple iOS 16", "iOS", "iOS", ""},
 		{"Apple iOS 17", "iOS", "iOS", ""},
 		{"Apple iPadOS 17", "iOS", "iOS", ""},
-		{"Apple tvOS", "iOS", "iOS", ""},
-		{"Apple tvOS 17", "iOS", "iOS", ""},
-		{"watchOS 10", "iOS", "iOS", ""},
+		{"Apple tvOS", "iOS", "", ""},
+		{"Apple tvOS 17", "iOS", "", ""},
+		{"watchOS 10", "iOS", "", ""},
 		{"Apple macOS 12 (Monterey)", "macOS", "macOS", "12"},
 		{"Apple macOS 13", "macOS", "macOS", ""},
 		{"Apple OS X 10.10", "macOS", "macOS", ""},
@@ -289,19 +255,19 @@ func TestNmapReleaseNames(t *testing.T) {
 		{"Microsoft Windows Server 2019", "Windows", "Windows", ""},
 		{"Microsoft Windows Server 2022", "Windows", "Windows", ""},
 		{"Windows 10 Pro 19045", "Windows", "Windows", ""},
-		{"OpenWrt 21.02 (Linux 5.4)", "Linux", "Linux", ""},
+		{"OpenWrt 21.02 (Linux 5.4)", "Linux", "", ""},
 		{"OpenWrt Kamikaze 7.09 (Linux 2.6.22)", "Linux", "Linux", ""},
 		{"Oracle VM Server 3.4.2 (Linux 4.1)", "Linux", "Linux", ""},
 		{"VMware ESXi 7.0.3", "Other", "Other", ""},
-		{"pfSense 2.7", "BSD", "BSD", ""},
-		{"pfSense", "BSD", "BSD", ""},
-		{"Cisco IOS 15.X", "Embedded", "Embedded", ""},
-		{"MikroTik RouterOS 6.X", "Embedded", "Embedded", ""},
-		{"Contiki OS", "Embedded", "Embedded", ""},
-		{"Example WAP (Linux 2.6)", "Embedded", "Linux", ""},
-		{"Windows appliance", "Embedded", "Windows", ""},
+		{"pfSense 2.7", "BSD", "", ""},
+		{"pfSense", "BSD", "", ""},
+		{"Cisco IOS 15.X", "Embedded", "", ""},
+		{"MikroTik RouterOS 6.X", "Embedded", "", ""},
+		{"Contiki OS", "Embedded", "", ""},
+		{"Example WAP (Linux 2.6)", "Embedded", "", ""},
+		{"Windows appliance", "Embedded", "", ""},
 		{"Android appliance", "Android", "", ""},
-		{"Android appliance on Linux", "Android", "Linux", ""},
+		{"Android appliance on Linux", "Android", "", ""},
 		{"Example control system", "Embedded", "", ""},
 		{"Example printer", "Embedded", "", ""},
 		{"Example game console", "Embedded", "", ""},
@@ -330,7 +296,11 @@ func TestNmapReleaseNames(t *testing.T) {
 				require.NoError(t, err)
 				in := testInput(nmapReport(t, string(raw)))
 				got := testCatalog(t).DetectedOS(in, resolvedAt, 0)
-				assert.Equal(t, nullable(tc.want), got.Family, "accuracy %d", accuracy)
+				want := tc.want
+				if accuracy < 100 && (want == "Android" || want == "iOS" || want == "Other") {
+					want = ""
+				}
+				assert.Equal(t, nullable(want), got.Family, "accuracy %d", accuracy)
 				require.NotNil(t, got.NmapGuess)
 				assert.Equal(t, tc.name, got.NmapGuess.Name)
 				if accuracy == 100 && tc.version != "" {
@@ -362,10 +332,10 @@ func TestRejectedReportDoesNotDisplaceFingerprint(t *testing.T) {
 func TestTiedOSReleases(t *testing.T) {
 	for _, tc := range []struct{ family, first, second, want string }{
 		{"macOS", "Apple macOS 13 (Ventura)", "Apple macOS 14 (Sonoma)", "macOS"},
-		{"iOS", "Apple iOS 14.2", "Apple iOS 15.4", "iOS"},
-		{"Android", "Android 12", "Android 13", "Android"},
+		{"iOS", "Apple iOS 14.2", "Apple iOS 15.4", ""},
+		{"Android", "Android 12", "Android 13", ""},
 		{"Android", "Android 12", "Example device", ""},
-		{"macOS", "Example device", "Apple macOS 13 (Ventura)", ""},
+		{"macOS", "Example device", "Apple macOS 13 (Ventura)", "macOS"},
 		{"iOS", "Apple iOS 13.7", "Apple macOS 12", ""},
 	} {
 		name := tc.first + " or " + tc.second
@@ -414,17 +384,17 @@ func TestMobileGuessCannotSettleGuestHardware(t *testing.T) {
 	}
 }
 
-func TestProductVersionOverridesKernelGeneration(t *testing.T) {
-	for _, tc := range []struct{ name, id, version string }{
-		{"OpenWrt 22.03 (Linux 5.10)", "openwrt", "22.03"},
-		{"Synology DiskStation Manager 7.1 (Linux 5.10)", "synology-dsm", "7.1"},
-		{"MikroTik RouterOS 7.12 (Linux 5.10)", "routeros", "7.12"}, //nolint:misspell // catalog ID
-		{"OpenWrt", "openwrt", ""},
+func TestFingerprintCannotIdentifyFirmware(t *testing.T) {
+	for _, name := range []string{
+		"OpenWrt 22.03 (Linux 5.10)",
+		"Synology DiskStation Manager 7.1 (Linux 5.10)",
+		"MikroTik RouterOS 7.12 (Linux 5.10)",
+		"OpenWrt",
 	} {
-		raw := `{"family":"Linux","version":"5.X","accuracy":100,"open_and_closed_tcp":true,"name":"` + tc.name + `"}`
+		raw := `{"family":"Linux","version":"5.X","accuracy":100,"open_and_closed_tcp":true,"name":"` + name + `"}`
 		got := testCatalog(t).DetectedOS(testInput(nmapReport(t, raw)), resolvedAt, 0)
-		assert.Equal(t, new(tc.id), got.ProductID, tc.name)
-		assert.Equal(t, nullable(tc.version), got.Version, tc.name)
+		assert.Nil(t, got.ProductID, name)
+		assert.Nil(t, got.Version, name)
 		assert.Equal(t, "5.X", got.NmapGuess.Version)
 	}
 }
@@ -437,11 +407,45 @@ func TestMobileOSCompatibleTypes(t *testing.T) {
 			in.Host.DeviceType = kind
 			got := testCatalog(t).DetectedOS(in, resolvedAt, 0)
 			switch kind {
-			case devicetype.Phone, devicetype.Tablet, devicetype.TVMedia, devicetype.Unknown:
+			case devicetype.Phone, devicetype.Tablet, devicetype.Unknown:
 				assert.Equal(t, AnswerAccepted, got.State, kind)
 			default:
 				assert.Equal(t, AnswerUnidentified, got.State, kind)
 			}
 		}
+	}
+}
+
+func TestApplicabilityGuardsOnlyGuesses(t *testing.T) {
+	r, _ := testResolver(t)
+	scan := nmapReport(t, `{"family":"Linux","name":"Ubuntu","accuracy":100,"open_and_closed_tcp":true}`)
+	for _, product := range []string{"hp-printers", "airthings-hub", "wiim", "synology-diskstation"} {
+		in := testInput(hardwareReport(product, "device", StrengthDevice), scan)
+		in.Host.DeviceType = devicetype.Server
+		got := r.Resolve(in, resolvedAt).Identity
+		require.Equal(t, AnswerAccepted, got.Hardware.State, product)
+		assert.Equal(t, AnswerUnidentified, got.OS.State, product)
+		assert.Empty(t, got.OS.Suggestions)
+		require.NotNil(t, got.OS.NmapGuess)
+		in.Host.Virtual = true
+		in.Host.DeviceType = devicetype.NAS
+		assert.Equal(t, new("ubuntu"), r.DetectedOS(in, resolvedAt).ProductID)
+	}
+	in := testInput(scan)
+	in.Host.DeviceType = devicetype.NAS
+	assert.Equal(t, AnswerUnidentified, r.DetectedOS(in, resolvedAt).State)
+	in.Reports = append(in.Reports, osReport("ubuntu", "Linux", "smb", time.Hour))
+	a := r.DetectedOS(in, resolvedAt)
+	require.Equal(t, new("ubuntu"), a.ProductID)
+	assert.Equal(t, "smb", a.Evidence.Source)
+}
+
+func TestFingerprintNeverNamesFirmwareOrDevices(t *testing.T) {
+	for _, name := range []string{"Lovebox", "RouterOS", "DSM", "FRITZ!OS", "OPNsense", "webOS", "UniFi OS"} {
+		scan := nmapReport(t, `{"family":"Embedded","name":"`+name+`","accuracy":100,"open_and_closed_tcp":true}`)
+		a := testCatalog(t).DetectedOS(testInput(scan), resolvedAt, 0)
+		assert.Equal(t, AnswerUnidentified, a.State, name)
+		require.NotNil(t, a.NmapGuess)
+		assert.Equal(t, name, a.NmapGuess.Name)
 	}
 }

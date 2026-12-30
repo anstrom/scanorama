@@ -90,9 +90,6 @@ func (c *Catalog) RecognitionPaths(id string, rules []ProductRule) []Recognition
 				paths = append(paths, path("os_name", false, condition("name", exactMatch, name)))
 			}
 		}
-		if c.versionedTarget(contikiFingerprint, Target{}, &Release{}).ProductID == id {
-			paths = append(paths, path("fingerprint", false, condition("name", exactMatch, contikiFingerprint)))
-		}
 	}
 	return paths
 }

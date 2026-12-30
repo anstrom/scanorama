@@ -124,6 +124,10 @@ func TestResolverInputHostFacts(t *testing.T) {
 	for id, facts := range want {
 		got := page.Hosts[id].Host
 		got.Period = 0
+		facts.DeviceType = "unknown"
+		if facts.Address == "192.0.2.7" {
+			facts.DeviceType = "virtual_machine"
+		}
 		assert.Equal(t, facts, got)
 		assert.Empty(t, page.Hosts[id].Reports)
 	}

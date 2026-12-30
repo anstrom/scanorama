@@ -80,6 +80,7 @@ type Answer struct {
 // OSAnswer is the answer about the OS. Stated names the details that the
 // operator gave. The others were observed.
 type OSAnswer struct {
+	Applicability string `json:"-"`
 	// NmapGuess is for the separate evidence field on host details.
 	NmapGuess *ObservedItem `json:"-"`
 	// FingerprintAccepted lets the classifier use the original name and class,

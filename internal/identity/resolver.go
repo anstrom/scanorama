@@ -189,7 +189,7 @@ func (r *Resolver) Resolve(in *ResolverInput, at time.Time) Resolution {
 
 // DetectedOS is the answer about the OS without the operator's pins, but without
 // rejected ones too. The OS can be confirmed only if the answer is accepted and
-// has a family.
+// the requested family or firmware matches.
 func (r *Resolver) DetectedOS(in *ResolverInput, at time.Time) OSAnswer {
 	return r.detected(in, at).OS
 }
@@ -222,15 +222,16 @@ type knowledge struct {
 // view is the input of one host, reduced to what counts at a time.
 type view struct {
 	*Resolver
-	at       time.Time
-	host     HostFacts
-	ports    map[Endpoint]PortState
-	subjects map[subject]*knowledge
-	states   map[string]DecisionState
-	hardware *answered
-	os       *answered
-	guess    *ObservedItem
-	fullOS   bool
+	at            time.Time
+	host          HostFacts
+	ports         map[Endpoint]PortState
+	subjects      map[subject]*knowledge
+	states        map[string]DecisionState
+	hardware      *answered
+	os            *answered
+	guess         *ObservedItem
+	fullOS        bool
+	applicability string
 }
 
 func (r *Resolver) newView(in *ResolverInput, at time.Time) *view {
@@ -244,7 +245,7 @@ func (r *Resolver) newView(in *ResolverInput, at time.Time) *view {
 	}
 	v.addReports(in.Reports)
 	v.addDecisions(in.Decisions)
-	v.filterOSGuesses()
+	reports := v.filterOSGuesses()
 	// A guess checked against a device model must not then determine
 	// whether we trust that same model. Only an independently resolved
 	// OS can corroborate a virtual adapter.
@@ -260,6 +261,17 @@ func (r *Resolver) newView(in *ResolverInput, at time.Time) *view {
 		}
 	}
 	v.resolveHardware()
+	v.applicability = v.osApplicability()
+	if v.applicability == OSEmbedded {
+		k := v.known(subject{kind: productcatalog.OS, scope: HostScope()})
+		if reports != nil {
+			k.reports = reports
+		}
+		k.reports = slices.DeleteFunc(k.reports, func(r *Report) bool {
+			return r.Guess != nil || r.Target == (Target{})
+		})
+		v.os = nil
+	}
 	// Descriptions are for display only. They cannot validate an OS.
 	if !v.host.ClusterAddress && v.hardware.State == AnswerUnidentified {
 		description := in.HardwareDescription

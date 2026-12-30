@@ -194,15 +194,15 @@ func (f *retentionFixture) hostInputs(id uuid.UUID) (snmp, name bool) {
 	for input, got := range map[string]*devicetype.Signals{"classifier": &sig, "preview": &preview} {
 		want := system
 		if input == "classifier" {
-			// A fuzzy match supplies a family only. Rule previews retain the raw evidence.
-			want.OSName, want.OSAccuracy, want.OSDeviceClass = "", 0, ""
+			// Only rule previews retain the NAS fingerprint.
+			want.OSFamily, want.OSName, want.OSAccuracy, want.OSDeviceClass = "", "", 0, ""
 		}
 		assert.Equal(f.t, want, devicetype.Signals{OSFamily: got.OSFamily, OSName: got.OSName,
 			OSAccuracy: got.OSAccuracy, OSDeviceClass: got.OSDeviceClass, OSPortEvidence: got.OSPortEvidence}, input)
 	}
 	host, err := NewHostRepository(f.db).GetHost(f.ctx, id)
 	require.NoError(f.t, err)
-	assert.Equal(f.t, system.OSFamily, value(host.OSFamily), "summary OS")
+	assert.Nil(f.t, host.OSFamily, "no kernel guesses on a NAS")
 	return snmp, name
 }
 

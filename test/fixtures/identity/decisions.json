@@ -3687,7 +3687,7 @@
       "issues": [2162],
       "hosts": [{"id": "nas", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
       "events": [
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "nas", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "host-os", "strength": "observed", "kind": "os", "product_id": "synology-dsm", "label": "DSM", "version": "7.2"},
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "nas", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "inventory-import", "strength": "observed", "kind": "os", "product_id": "synology-dsm", "label": "DSM", "version": "7.2"},
         {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "nas", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "inventory-import", "strength": "observed", "kind": "hardware", "product_id": "synology-diskstation", "label": "DiskStation"},
         {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "nas", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "port-scan", "strength": "observed", "kind": "software", "product_id": "plex", "label": "Plex Media Server", "transport": "tcp", "port": 32400}
       ],
@@ -3719,7 +3719,7 @@
               "version": "7.2",
               "stated": [],
               "scope": {"type": "host"},
-              "evidence": {"state": "fresh", "observed_at": "2026-01-02T12:00:00Z", "source": "host-os"},
+              "evidence": {"state": "fresh", "observed_at": "2026-01-02T12:00:00Z", "source": "inventory-import"},
               "support": "unknown",
               "decision_ids": [],
               "choices": [],
@@ -3872,7 +3872,7 @@
       "issues": [2158, 2162],
       "hosts": [{"id": "nas", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
       "events": [
-        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "nas", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "nmap", "strength": "observed", "kind": "os", "product_id": "synology-dsm", "label": "DSM", "family": "Linux"},
+        {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "nas", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "inventory-import", "strength": "observed", "kind": "os", "product_id": "synology-dsm", "label": "DSM", "family": "Linux"},
         {"at": "2026-01-02T12:00:00Z", "type": "observe", "host": "nas", "observed_at": "2026-01-02T12:00:00Z", "address": "192.0.2.10", "source": "port-scan", "strength": "observed", "kind": "software", "product_id": "plex", "label": "Plex Media Server", "transport": "tcp", "port": 32400},
         {"at": "2026-01-03T12:00:00Z", "type": "decide", "host": "nas", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "label": "DSM", "supersedes": []}},
         {"at": "2026-01-04T12:00:00Z", "type": "decide", "host": "nas", "id": "d2", "decision": {"action": "reject", "kind": "hardware", "scope": {"type": "host"}, "label": "Plex Media Server", "supersedes": []}}
@@ -3905,7 +3905,7 @@
               "version": null,
               "stated": [],
               "scope": {"type": "host"},
-              "evidence": {"state": "fresh", "observed_at": "2026-01-02T12:00:00Z", "source": "nmap"},
+              "evidence": {"state": "fresh", "observed_at": "2026-01-02T12:00:00Z", "source": "inventory-import"},
               "support": "unknown",
               "decision_ids": [],
               "choices": [],

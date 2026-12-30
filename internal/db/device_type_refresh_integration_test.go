@@ -135,8 +135,12 @@ func (f *refreshFixture) sysName(name string, at time.Time) {
 func (f *refreshFixture) detectOS(name string, at time.Time) {
 	f.t.Helper()
 	accuracy := 100
+	var family *string
+	if name != "" {
+		family = new("Windows")
+	}
 	requireHeld(f.t)(f.hosts.UpdateDetectedOS(f.ctx, f.ip, f.retentionFixture.read(at), &Host{
-		ID: f.id, OSName: &name, OSDetectedAt: &at, OSConfidence: &accuracy,
+		ID: f.id, OSFamily: family, OSName: &name, OSDetectedAt: &at, OSConfidence: &accuracy,
 		OSDetails: JSONB(`{"open_and_closed_tcp":true}`),
 	}))
 }
@@ -159,8 +163,10 @@ func TestDeviceTypeRefresh_SoleEvidenceExpires(t *testing.T) {
 		observe func(f *refreshFixture)
 		want    devicetype.Type
 	}{
-		"detected OS": {func(f *refreshFixture) { f.detectOS("pfSense", f.read) }, devicetype.Firewall},
-		"model":       {func(f *refreshFixture) { f.phone(f.read) }, devicetype.Phone},
+		"detected OS": {
+			func(f *refreshFixture) { f.detectOS("Microsoft Windows Server 2019", f.read) }, devicetype.Server,
+		},
+		"model": {func(f *refreshFixture) { f.phone(f.read) }, devicetype.Phone},
 		"service": {func(f *refreshFixture) {
 			snapshot, err := f.hosts.MDNSSnapshot(f.ctx)
 			require.NoError(f.t, err)
@@ -394,7 +400,7 @@ func TestDeviceTypeRefresh_RemovedInputs(t *testing.T) {
 			func(f *refreshFixture) { f.update(UpdateHostInput{Vendor: &none}) },
 		},
 		"OS": {
-			func(f *refreshFixture) { f.detectOS("pfSense", f.read.Add(-time.Minute)) },
+			func(f *refreshFixture) { f.detectOS("Microsoft Windows Server 2019", f.read.Add(-time.Minute)) },
 			func(f *refreshFixture) { f.detectOS("", f.read) },
 		},
 	} {

@@ -173,7 +173,7 @@ func TestCatalogRecognitionConditions(t *testing.T) {
 			{Field: "platform", Operator: "exact", Values: []string{"UFP-UAP-B"}},
 		}})
 	for id, source := range map[string]string{"apple-iphone-6": "snmp", "gitlab": "banner", "avm-fritz-os": "os_name",
-		"wiim-pro": "reported_model", "plejd-gateway": "name", "contiki": "fingerprint"} {
+		"wiim-pro": "reported_model", "plejd-gateway": "name", "contiki": "os_name"} {
 		assert.True(t, slices.ContainsFunc(paths(id), func(p identity.RecognitionPath) bool {
 			return p.Source == source && !p.SuggestionOnly
 		}), id)
