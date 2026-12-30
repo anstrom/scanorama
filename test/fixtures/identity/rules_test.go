@@ -551,9 +551,6 @@ func (l *log) reports(h *hostState, kind string) []*report {
 		if e.Label == "" {
 			r.target = target{family: e.Family}
 		}
-		if e.Strength == "vendor" {
-			r.level = "hint"
-		}
 		key := Event{
 			Source: e.Source, Address: e.Address, Transport: e.Transport, Port: e.Port, VirtualHost: e.VirtualHost,
 		}
@@ -568,7 +565,7 @@ func (l *log) reports(h *hostState, kind string) []*report {
 		}
 	}
 	return slices.DeleteFunc(out, func(r *report) bool {
-		return r.Strength == "vendor" && (r.id == "" || h.held.floating || h.Form != "physical")
+		return r.Source == "mac-vendor" && (r.id == "" || h.held.floating || h.Form != "physical")
 	})
 }
 

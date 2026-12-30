@@ -695,7 +695,7 @@ func (h *resolverHost) addHints(e *HostEvidence, rules ResolverRules) {
 	if product := devices.AdapterProduct(role, e.Adapter.Vendor); product != "" && !e.Adapter.ObservedAt.IsZero() {
 		h.add(&identity.Report{
 			Kind: productcatalog.Hardware, Endpoint: identity.Endpoint{Address: h.Host.Address},
-			Target: identity.Target{ProductID: product}, Source: SourceAdapter, Strength: identity.StrengthVendor,
+			Target: identity.Target{ProductID: product}, Source: SourceAdapter, Strength: identity.StrengthHint,
 			ObservedAt: e.Adapter.ObservedAt,
 		})
 	}
@@ -714,7 +714,9 @@ func (h *resolverHost) addCompany(e *HostEvidence, devices *identity.DeviceRecog
 	}
 	for i, cert := range e.Certificates {
 		if devices.CorporateProduct(role, issuers[i:i+1]) == company {
-			h.add(hardwareAt(&cert.EvidenceEndpoint, identity.Target{ProductID: company}, identity.StrengthCompany))
+			r := hardwareAt(&cert.EvidenceEndpoint, identity.Target{}, identity.StrengthHint)
+			r.IssuerBrand = company
+			h.add(r)
 		}
 	}
 }

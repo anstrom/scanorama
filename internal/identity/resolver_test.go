@@ -199,11 +199,13 @@ func TestOverriddenProductHasNoHints(t *testing.T) {
 		return p, ok
 	}
 	for strength, want := range map[Strength]AnswerState{
-		StrengthHint: AnswerUnidentified, StrengthVendor: AnswerUnidentified,
+		StrengthHint:    AnswerUnidentified,
 		StrengthPrivate: AnswerUnidentified, StrengthObserved: AnswerAccepted,
 	} {
 		in := testInput(hardwareReport(testIPhone6, "source", strength))
-		assert.Equal(t, want, r.Resolve(in, resolvedAt).Identity.Hardware.State, strength)
+		answer := r.Resolve(in, resolvedAt).Identity.Hardware
+		assert.Equal(t, want, answer.State, strength)
+		assert.Equal(t, strength != StrengthHint, answer.Shown != nil)
 	}
 }
 
@@ -218,13 +220,15 @@ func TestOnlyTheNewestReportOfASourceCounts(t *testing.T) {
 	}
 	for name, newest := range map[string]Report{
 		"overridden hint": hardwareReport(testIPhone6, "source", StrengthHint),
-		"unmapped vendor": hardwareReport("", "source", StrengthVendor),
+		"unmapped vendor": hardwareReport("", AdapterSource, StrengthHint),
 	} {
-		earlier := hardwareReport("apple-iphone-13", "source", newest.Strength)
+		earlier := hardwareReport("apple-iphone-13", newest.Source, newest.Strength)
 		earlier.ObservedAt = resolvedAt.Add(-2 * time.Hour)
 		got := r.Resolve(testInput(earlier, newest), resolvedAt).Identity.Hardware
 		assert.Equal(t, AnswerUnidentified, got.State, name)
+		assert.Nil(t, got.Shown, name)
 		got = r.Resolve(testInput(earlier), resolvedAt).Identity.Hardware
+		assert.NotNil(t, got.Shown, name)
 		assert.Equal(t, AnswerUnidentified, got.State, name)
 	}
 }
@@ -415,7 +419,8 @@ func TestVirtualHostReportOpensNoListener(t *testing.T) {
 func TestCompanyIsOnlyAGuess(t *testing.T) {
 	const wiim = "wiim"
 	r, _ := testResolver(t)
-	company := hardwareReport(wiim, "certificate", StrengthCompany)
+	company := hardwareReport("", "certificate", StrengthHint)
+	company.IssuerBrand = wiim
 	alone := r.Resolve(testInput(company), resolvedAt).Identity.Hardware
 	require.Len(t, alone.Suggestions, 1)
 	assert.Equal(t, StrengthHint, alone.Suggestions[0].Source)
@@ -436,7 +441,7 @@ func TestCompanyIsOnlyAGuess(t *testing.T) {
 		p.Overridden = id == wiim
 		return p, ok
 	}
-	assert.Equal(t, AnswerUnidentified, r.Resolve(testInput(company), resolvedAt).Identity.Hardware.State)
+	assert.Nil(t, r.Resolve(testInput(company), resolvedAt).Identity.Hardware.Shown)
 }
 
 func TestReportsThatDoNotCount(t *testing.T) {

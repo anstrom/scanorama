@@ -115,7 +115,7 @@ const (
 	SourceNmapScript  = "nmap-script"
 	SourceCertificate = "certificate"
 	SourcePortScan    = "port-scan"
-	SourceAdapter     = "mac-vendor" // of a hint, not of a read
+	SourceAdapter     = identity.AdapterSource // of a hint, not of a read
 )
 
 // EvidenceEndpoint says where, when and by what one eligible read was made. The

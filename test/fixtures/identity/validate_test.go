@@ -452,7 +452,7 @@ func (l *log) validateReport(e *Event) error {
 	if e.Label == "" && (e.Kind != osKind || e.Strength != "observed" || e.Family == "") {
 		return errors.New("observe needs a label, or the family of an observed OS")
 	}
-	if !oneOf(e.Strength, "observed", "reported", "hint", private, "vendor") ||
+	if !oneOf(e.Strength, "observed", "reported", "hint", private) ||
 		!oneOf(e.Kind, hardware, osKind, software) {
 		return errors.New("observe has a bad strength or kind")
 	}
@@ -465,7 +465,7 @@ func (l *log) validateReport(e *Event) error {
 	if e.Strength == "reported" && (e.Kind != hardware || e.ProductID != "") {
 		return errors.New("only unmapped hardware models can be reported as text")
 	}
-	if e.Strength == "vendor" && e.Kind != hardware {
+	if e.Source == "mac-vendor" && (e.Kind != hardware || e.Strength != "hint") {
 		return errors.New("an adapter vendor can only point to hardware")
 	}
 	return nil

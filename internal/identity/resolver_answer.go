@@ -36,13 +36,17 @@ func (a *answered) software() SoftwareAnswer {
 // answer applies the precedence of the contract: the operator's decision first,
 // then observations that agree, and suggestions from what is left.
 func (v *view) answer(s subject) *answered {
-	// Reuse answers already assessed during fingerprint and guest checks.
+	// Reuse the completed answers when projecting the system and findings.
 	if s.kind == productcatalog.OS && v.os != nil {
 		return v.os
 	}
 	if s.kind == productcatalog.Hardware && v.hardware != nil {
 		return v.hardware
 	}
+	return v.resolveAnswer(s)
+}
+
+func (v *view) resolveAnswer(s subject) *answered {
 	k := v.known(s)
 	a := &answered{
 		Answer: Answer{
@@ -83,7 +87,14 @@ func (v *view) answer(s subject) *answered {
 		return a
 	}
 	v.addObserved(a, k, rejected)
+	if k.canSuggestBrand(a) {
+		v.addObserved(a, &knowledge{reports: k.brands}, rejected)
+	}
 	return a
+}
+
+func (k *knowledge) canSuggestBrand(a *answered) bool {
+	return len(k.brands) > 0 && a.State == AnswerUnidentified && a.SuggestionState == SuggestionsEmpty
 }
 
 // disputed reports whether live answers contradict each other or a rejection.
@@ -179,11 +190,10 @@ func (v *view) acceptChoice(a *answered, k *knowledge) {
 	a.outdated = outdated
 }
 
-// renewsNothing is true for a private rule that matches a catalog product, and for
-// the guess from a company.
+// renewsNothing is true for a private rule that matches a catalog product.
 func (v *view) renewsNothing(r *Report) bool {
 	p := v.Products.product(r.Kind, r.Target)
-	return r.Strength == StrengthCompany || r.Strength == StrengthPrivate && p.Name != "" && !p.Private
+	return r.Strength == StrengthPrivate && p.Name != "" && !p.Private
 }
 
 // observedRelease is what the newest reports of a product say about its release.
@@ -265,10 +275,7 @@ func (v *view) addObserved(a *answered, k *knowledge, rejected []Target) {
 	for _, d := range k.answers {
 		chosen = append(chosen, d.Target)
 	}
-	for _, strength := range []Strength{StrengthObserved, StrengthHint, StrengthPrivate, StrengthCompany} {
-		if strength == StrengthCompany && a.State != AnswerUnidentified {
-			return
-		}
+	for _, strength := range []Strength{StrengthObserved, StrengthHint, StrengthPrivate} {
 		if strength == StrengthObserved && len(chosen) > 0 && k.answers[0].Kind == productcatalog.Hardware {
 			claims, all := v.unsettled(k.reports, strength, nil, rejected)
 			if len(claims) > 1 && slices.ContainsFunc(claims, claims[0].disagrees) {
@@ -301,9 +308,6 @@ func (v *view) addObserved(a *answered, k *knowledge, rejected []Target) {
 }
 
 func (v *view) suggest(a *answered, r *Report, strength Strength, chosen []Target) {
-	if strength == StrengthCompany {
-		strength = StrengthHint
-	}
 	evidence := r.evidence()
 	evidence.State = EvidenceFresh
 	a.Suggestions = append(a.Suggestions, Suggestion{
