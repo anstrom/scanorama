@@ -129,7 +129,7 @@ func (r *IdentityRepository) readResolverInputs(
 // Never expose historical evidence used to date operator decisions.
 func (r *IdentityRepository) readResolverPage(
 	ctx context.Context, tx *sql.Tx, ids []uuid.UUID, at time.Time, rules ResolverRules,
-	facts map[uuid.UUID]probe.Evidence,
+	visit func(uuid.UUID, *HostEvidence),
 ) (page *ResolverPage, err error) {
 	window := newEvidenceWindow(at, r.Policy)
 	page = &ResolverPage{
@@ -161,7 +161,7 @@ func (r *IdentityRepository) readResolverPage(
 			return nil, err
 		}
 	}
-	if err := hosts.readReportsWithFacts(ctx, tx, ids, window, rules, facts); err != nil {
+	if err := hosts.readReportsWithFacts(ctx, tx, ids, window, rules, visit); err != nil {
 		return nil, err
 	}
 	for id, host := range hosts {
@@ -263,7 +263,7 @@ func (hosts resolverHosts) readReports(
 
 func (hosts resolverHosts) readReportsWithFacts(
 	ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow, rules ResolverRules,
-	facts map[uuid.UUID]probe.Evidence,
+	visit func(uuid.UUID, *HostEvidence),
 ) error {
 	if err := hosts.readObserved(ctx, q, ids, window, rules.Catalog); err != nil {
 		return err
@@ -272,9 +272,9 @@ func (hosts resolverHosts) readReportsWithFacts(
 	if err != nil {
 		return err
 	}
-	if facts != nil {
+	if visit != nil {
 		for id, e := range evidence {
-			facts[id] = probeEvidence(e)
+			visit(id, e)
 		}
 	}
 	return hosts.addEvidence(evidence, rules, false)
