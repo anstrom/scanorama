@@ -282,6 +282,7 @@ func (h *HostHandler) identifiedHost(host *db.Host, view identity.HostIdentity) 
 	}
 	resp := h.hostToResponse(&current)
 	resp.Identity = view
+	resp.OSApplicability = a.Applicability
 	if g := a.NmapGuess; g != nil && (g.Name != "" || g.Family != "") {
 		resp.OSDetected = &DetectedOSResponse{
 			Family: g.Family, Name: g.Name, Generation: g.Version, OpenAndClosedTCP: g.OpenAndClosedTCP,

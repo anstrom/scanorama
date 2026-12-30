@@ -98,6 +98,7 @@ func TestHostHandler_SetDeviceType_ClearOverride(t *testing.T) {
 				Return(&db.Host{
 					ID: hostID, IPAddress: db.IPAddr{IP: net.ParseIP("192.168.1.21")},
 					DeviceType: &typ, DeviceTypeSource: &source, DeviceTypeConfidence: &conf,
+					OSFamily: new("Linux"),
 					DeviceTypeEvidence: db.JSONB(`[{"source":"vendor","detail":"Synology Incorporated","points":50},` +
 						`{"source":"os_guess","detail":"Linux 4.4 (91%)","points":20}]`),
 				}, nil)
@@ -114,6 +115,7 @@ func TestHostHandler_SetDeviceType_ClearOverride(t *testing.T) {
 			evidence, ok := raw["device_type_evidence"].([]any)
 			require.True(t, ok, "device_type_evidence must be an array")
 			require.Len(t, evidence, 2)
+			assert.Equal(t, map[string]any{"source": "os_guess", "detail": "Linux", "points": 20.0}, evidence[1])
 			first, ok := evidence[0].(map[string]any)
 			require.True(t, ok)
 			assert.Equal(t, "vendor", first["source"])
@@ -124,9 +126,9 @@ func TestHostHandler_SetDeviceType_ClearOverride(t *testing.T) {
 }
 
 func TestDeviceTypeEvidence_EmptyOrInvalid(t *testing.T) {
-	assert.Nil(t, deviceTypeEvidence(nil))
-	assert.Nil(t, deviceTypeEvidence(db.JSONB(`[]`)))
-	assert.Nil(t, deviceTypeEvidence(db.JSONB(`{"not":"an array"}`)))
+	assert.Nil(t, deviceTypeEvidence(nil, ""))
+	assert.Nil(t, deviceTypeEvidence(db.JSONB(`[]`), ""))
+	assert.Nil(t, deviceTypeEvidence(db.JSONB(`{"not":"an array"}`), ""))
 }
 
 func TestHostHandler_SetDeviceType_BadRequest(t *testing.T) {

@@ -14,6 +14,7 @@ import (
 	"github.com/anstrom/scanorama/internal/api/handlers"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/identity"
 )
 
 // Paging and batch limits.
@@ -236,6 +237,7 @@ func (t *tools) getHost(ctx context.Context, _ *mcp.CallToolRequest, in HostIDIn
 
 // unidentifiedHost is one host in list_unidentified_hosts.
 type unidentifiedHost struct {
+	OSApplicability      string                `json:"os_applicability,omitempty"`
 	PendingMACConflicts  int                   `json:"pending_mac_conflicts,omitempty"`
 	ID                   string                `json:"id"`
 	IPAddress            string                `json:"ip_address"`
@@ -405,7 +407,8 @@ func cloneValues(v url.Values) url.Values {
 
 func compact(h *handlers.HostResponse) unidentifiedHost {
 	u := unidentifiedHost{
-		ID: h.ID, IPAddress: h.IPAddress, IPVacated: h.IPVacated, MACAddress: h.MACAddress,
+		OSApplicability: h.OSApplicability,
+		ID:              h.ID, IPAddress: h.IPAddress, IPVacated: h.IPVacated, MACAddress: h.MACAddress,
 		Vendor: h.Vendor, Status: h.Status,
 		DeviceType: h.DeviceType, DeviceTypeSource: h.DeviceTypeSource,
 		DeviceTypeConfidence: h.DeviceTypeConfidence,
@@ -571,10 +574,15 @@ func (t *tools) networkSummary(ctx context.Context, _ *mcp.CallToolRequest, in N
 			h := &hp.Data[i]
 			byType[h.DeviceType]++
 			family := h.OSFamily
-			if family == "" {
+			if group := h.Identity.OS.InventoryGroup(); group != nil {
+				family = clean(*group)
+			}
+			if family == "" && h.OSApplicability == identity.OSGeneral {
 				family = db.OSFamilyUnknown
 			}
-			byOS[family]++
+			if family != "" {
+				byOS[family]++
+			}
 			byStatus[h.Status]++
 			counted++
 		}

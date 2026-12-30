@@ -1116,7 +1116,7 @@ export interface paths {
          * @description Streams all hosts matching the active filters as a file download.
          *     Columns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,
          *     open_port_count, device_type, notes, display_name, display_name_source,
-         *     device, device_state, device_source, device_suggestion_state, nmap_guess, device_description.
+         *     device, device_state, device_source, device_suggestion_state, device_description.
          *     hostname is the stored hostname; display_name is the host's name as in the host list,
          *     or its IP address, with the source ip, when it has none.
          *     Uses chunked DB reads so large exports do not buffer in memory.
@@ -1917,7 +1917,7 @@ export interface paths {
         get?: never;
         /**
          * Set, confirm or clear a host's OS
-         * @description Set the OS family, name and version by hand. Scans keep a manual OS (they still record
+         * @description Set an OS family or firmware and optional version. Scans keep a manual OS (they still record
          *     nmap's match in os_details), and the device type classifier trusts it. Send
          *     "confirm": true with the detected family, name and version to confirm them instead: scans
          *     keep the OS, and os_source is "confirmed". Send {"automatic": true} to restore the
@@ -3234,7 +3234,7 @@ export interface paths {
          * @description Returns aggregated statistics including host counts by status, OS family and
          *     device type, top open ports, stale host count, average scan duration, average
          *     knowledge score, and the distribution of knowledge scores across four bands.
-         *     Every host is counted by OS family; hosts without one count as "Unknown".
+         *     OS groups include named platforms. Only general hosts without an OS count as "Unknown".
          */
         get: operations["getStatsSummary"];
         put?: never;
@@ -4414,7 +4414,7 @@ export interface components {
         };
         "handlers.DeviceTypeEvidenceResponse": {
             /**
-             * @description Detail is the matched value: an OS match with its accuracy, a hostname,
+             * @description Detail is the matched value: an OS family, a hostname,
              *     a port ("8291/tcp"), a vendor or a keyword found in a banner.
              */
             detail?: string;
@@ -4588,6 +4588,9 @@ export interface components {
              *     {"field":"port_scan_age_days","cmp":"gt","value":"7"} lists them.
              */
             not_port_scanned_7d?: number;
+            /** @description OSGeneral is the denominator for OS coverage. */
+            os_general?: number;
+            os_undetermined?: number;
             /** @description Total is the number of matching hosts. */
             total?: number;
             /**
@@ -4628,7 +4631,7 @@ export interface components {
             build?: string;
             edition?: string;
             /**
-             * @description Family is required for a manual OS selection.
+             * @description Family may be omitted for catalog firmware.
              * @enum {string}
              */
             family?: "Linux" | "Windows" | "macOS" | "iOS" | "Android" | "BSD" | "Embedded" | "Other";
@@ -4850,6 +4853,11 @@ export interface components {
             open_ports?: number;
             /** @description Deprecated: use OSFamily instead. */
             os?: string;
+            /**
+             * @description OSApplicability is absent for a shared Kubernetes address.
+             * @enum {string}
+             */
+            os_applicability?: "general" | "embedded" | "undetermined";
             /**
              * @description OSConfidence is the nmap detection confidence percentage (0–100);
              *     omitted when the OS is set manually or confirmed.
@@ -5514,8 +5522,8 @@ export interface components {
              */
             hosts_by_device_type?: components["schemas"]["handlers.DeviceTypeCount"][];
             /**
-             * @description HostsByOSFamily counts hosts per OS family, largest first. Every host is
-             *     counted: those without a family count as "Unknown".
+             * @description HostsByOSFamily groups hosts by family or named platform. Only general
+             *     hosts without an OS count as "Unknown".
              */
             hosts_by_os_family?: components["schemas"]["handlers.OSFamilyCount"][];
             hosts_by_status?: {
@@ -6066,6 +6074,8 @@ export interface components {
             kind?: string;
             model?: string;
             name?: string;
+            os_applicability?: string;
+            os_platform?: string;
             relations?: components["schemas"]["productcatalog.Relations"];
             source?: components["schemas"]["productcatalog.Source"];
             subtype?: string;
@@ -6174,6 +6184,7 @@ export interface components {
         };
         "services.CatalogProduct": {
             aliases: string[];
+            firmware?: boolean;
             host_filter?: string;
             id: string;
             /** @enum {string} */
@@ -9859,7 +9870,7 @@ export interface operations {
                 device_type_source?: "inferred" | "confirmed" | "manual" | "unclassified";
                 /** @description Only inferred hosts whose device type confidence is at most this value */
                 max_confidence?: number;
-                /** @description Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family */
+                /** @description Filter by OS family or platform. Unknown selects general hosts missing an OS */
                 os?: string;
                 /** @description Filter by shown catalog product ID */
                 product?: string;
@@ -10340,7 +10351,7 @@ export interface operations {
                 device_type_source?: "inferred" | "confirmed" | "manual" | "unclassified";
                 /** @description Only inferred hosts whose device type confidence is at most this value */
                 max_confidence?: number;
-                /** @description Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family */
+                /** @description Filter by OS family or platform. Unknown selects general hosts missing an OS */
                 os?: string;
                 /** @description Filter by shown catalog product ID */
                 product?: string;
@@ -10550,7 +10561,7 @@ export interface operations {
                 format?: "csv" | "json";
                 /** @description Filter by host status */
                 status?: "up" | "down" | "unknown" | "gone";
-                /** @description Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family */
+                /** @description Filter by OS family or platform. Unknown selects general hosts missing an OS */
                 os?: string;
                 /** @description Filter by shown catalog product ID */
                 product?: string;

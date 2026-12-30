@@ -19,7 +19,7 @@ import (
 func osView(host map[string]any) map[string]any {
 	view := map[string]any{"answer": host["identity"].(map[string]any)["os"]}
 	for _, key := range []string{"os", "os_version", "os_family", "os_name", "os_version_detail",
-		"os_source", "os_detected", "os_confidence", "os_reason"} {
+		"os_source", "os_applicability", "os_detected", "os_confidence", "os_reason"} {
 		view[key] = host[key]
 	}
 	return view
@@ -31,7 +31,12 @@ func (a *identityAPI) checkOS(t *testing.T, path, key string, written map[string
 	page := routeObject(t, a.serve(http.MethodGet, "/hosts", key, nil))
 	rows := page["data"].([]any)
 	require.Len(t, rows, 1)
-	assert.Equal(t, detail, osView(rows[0].(map[string]any)))
+	listed := osView(rows[0].(map[string]any))
+	assert.Nil(t, listed["os_detected"])
+	fingerprint := detail["os_detected"]
+	detail["os_detected"] = nil
+	assert.Equal(t, detail, listed)
+	detail["os_detected"] = fingerprint
 	if written != nil {
 		assert.Equal(t, detail, osView(written))
 	}
@@ -148,15 +153,17 @@ func TestHostIdentityNmapGuess(t *testing.T) {
 	snapshot, err := repo.ScanSnapshot(t.Context())
 	require.NoError(t, err)
 	at := time.Now()
-	const raw = "Example appliance (Linux 4.14)"
+	const raw = "Lovebox"
+	a.exec(t, "UPDATE hosts SET vendor='Example', device_type='printer',device_type_source='manual' WHERE id=$1", id)
 	ok, err := repo.UpdateDetectedOS(t.Context(), ip, db.EvidenceRead{Snapshot: snapshot, ObservedAt: at},
-		&db.Host{ID: id, OSDetectedAt: &at, OSFamily: new("Embedded"), OSName: new(raw), OSVersion: new("4.14"),
+		&db.Host{ID: id, OSDetectedAt: &at, OSFamily: new("Linux"), OSName: new(raw), OSVersion: new("4.14"),
 			OSDetails: db.JSONB(`{"open_and_closed_tcp":true,"device_class":"storage misc"}`), OSConfidence: new(100)})
 	require.NoError(t, err)
 	require.True(t, ok)
 	view := a.checkOS(t, "/hosts/"+id.String(), identityTestKey, nil)
-	assert.Equal(t, "Linux", view["os_family"])
-	assert.Equal(t, "Linux", view["os"])
+	assert.Equal(t, "embedded", view["os_applicability"])
+	assert.Nil(t, view["os_family"])
+	assert.Nil(t, view["os"])
 	for _, key := range []string{"os_name", "os_confidence", "os_version", "os_version_detail"} {
 		assert.Nil(t, view[key], key)
 	}
@@ -164,32 +171,50 @@ func TestHostIdentityNmapGuess(t *testing.T) {
 	assert.Equal(t, raw, guess["name"])
 	assert.Equal(t, true, guess["open_and_closed_tcp"])
 	answer := view["answer"].(map[string]any)
-	assert.Equal(t, "Linux", answer["family"])
+	assert.Nil(t, answer["family"])
 	assert.Nil(t, answer["label"])
-	a.exec(t, "UPDATE hosts SET vendor='Example', device_type='printer' WHERE id=$1", id)
+
 	for _, format := range []string{"csv", "json"} {
-		w := a.serve(http.MethodGet, "/hosts/export?os=Linux&format="+format, identityTestKey, nil)
+		w := a.serve(http.MethodGet, "/hosts/export?format="+format, identityTestKey, nil)
 		require.Equal(t, http.StatusOK, w.Code)
 		if format == "csv" {
 			rows, err := csv.NewReader(w.Body).ReadAll()
 			require.NoError(t, err)
 			require.Len(t, rows, 2)
-			require.Len(t, rows[0], 19)
+			require.Len(t, rows[0], 18)
 			assert.Equal(t, "os", rows[0][4])
-			assert.Equal(t, "Linux", rows[1][4])
-			assert.Equal(t, "nmap_guess", rows[0][17])
-			assert.Equal(t, raw, rows[1][17])
+			assert.Empty(t, rows[1][4])
+			assert.NotContains(t, rows[1], raw)
 			assert.Empty(t, rows[1][13])
-			assert.Equal(t, "device_description", rows[0][18])
-			assert.Equal(t, "Example · Printer", rows[1][18])
+			assert.Equal(t, "device_description", rows[0][17])
+			assert.Equal(t, "Example · Printer", rows[1][17])
 			continue
 		}
 		var rows []map[string]any
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &rows))
 		require.Len(t, rows, 1)
-		assert.Equal(t, "Linux", rows[0]["os"])
-		assert.Equal(t, raw, rows[0]["nmap_guess"])
+		assert.Empty(t, rows[0]["os"])
+		assert.NotContains(t, rows[0], "nmap_guess")
 		assert.Equal(t, "", rows[0]["device"])
 		assert.Equal(t, "Example · Printer", rows[0]["device_description"])
+	}
+}
+
+func TestFirmwareAPI(t *testing.T) {
+	a := newIdentityAPI(t).withServer(t, true, t.TempDir())
+	id := a.addHost(t, "192.0.2.83")
+	path := "/hosts/" + id.String()
+	a.exec(t, "UPDATE hosts SET device_type='nas',device_type_source='manual' WHERE id=$1", id)
+	pin := decisionBody("select", "synology-dsm")
+	pin["kind"], pin["version"] = "os", "7.2"
+	post := routeObject(t, a.serve(http.MethodPost, path+"/identity/decisions", identityTestKey, pin))
+	body := map[string]any{"name": "DSM", "version": "7.2"}
+	put := routeObject(t, a.serve(http.MethodPut, path+"/os", identityTestKey, body))
+	get := routeObject(t, a.serve(http.MethodGet, path, identityTestKey, nil))
+	for _, host := range []map[string]any{post, put, get} {
+		assert.Equal(t, "embedded", host["os_applicability"])
+		assert.Equal(t, "DSM", host["os_name"])
+		assert.Equal(t, "7.2", host["os_version_detail"])
+		assert.NotContains(t, host, "os_family")
 	}
 }

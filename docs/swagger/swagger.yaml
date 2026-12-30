@@ -1933,7 +1933,7 @@ definitions:
     properties:
       detail:
         description: |-
-          Detail is the matched value: an OS match with its accuracy, a hostname,
+          Detail is the matched value: an OS family, a hostname,
           a port ("8291/tcp"), a vendor or a keyword found in a banner.
         type: string
       points:
@@ -2256,6 +2256,11 @@ definitions:
           7 days, including those never scanned. The filter
           {"field":"port_scan_age_days","cmp":"gt","value":"7"} lists them.
         type: integer
+      os_general:
+        description: OSGeneral is the denominator for OS coverage.
+        type: integer
+      os_undetermined:
+        type: integer
       total:
         description: Total is the number of matching hosts.
         type: integer
@@ -2368,7 +2373,7 @@ definitions:
       edition:
         type: string
       family:
-        description: Family is required for a manual OS selection.
+        description: Family may be omitted for catalog firmware.
         enum:
         - Linux
         - Windows
@@ -2784,6 +2789,13 @@ definitions:
         type: integer
       os:
         description: 'Deprecated: use OSFamily instead.'
+        type: string
+      os_applicability:
+        description: OSApplicability is absent for a shared Kubernetes address.
+        enum:
+        - general
+        - embedded
+        - undetermined
         type: string
       os_confidence:
         description: |-
@@ -4027,8 +4039,8 @@ definitions:
         type: array
       hosts_by_os_family:
         description: |-
-          HostsByOSFamily counts hosts per OS family, largest first. Every host is
-          counted: those without a family count as "Unknown".
+          HostsByOSFamily groups hosts by family or named platform. Only general
+          hosts without an OS count as "Unknown".
         items:
           $ref: '#/definitions/handlers.OSFamilyCount'
         type: array
@@ -5272,6 +5284,10 @@ definitions:
         type: string
       name:
         type: string
+      os_applicability:
+        type: string
+      os_platform:
+        type: string
       relations:
         $ref: '#/definitions/productcatalog.Relations'
       source:
@@ -5478,6 +5494,8 @@ definitions:
         items:
           type: string
         type: array
+      firmware:
+        type: boolean
       host_filter:
         type: string
       id:
@@ -8594,8 +8612,8 @@ paths:
         minimum: 0
         name: max_confidence
         type: integer
-      - description: Filter by OS family; known names are normalized (FreeBSD matches
-          BSD); Unknown selects hosts with no OS family
+      - description: Filter by OS family or platform. Unknown selects general hosts
+          missing an OS
         in: query
         name: os
         type: string
@@ -9859,7 +9877,7 @@ paths:
       consumes:
       - application/json
       description: |-
-        Set the OS family, name and version by hand. Scans keep a manual OS (they still record
+        Set an OS family or firmware and optional version. Scans keep a manual OS (they still record
         nmap's match in os_details), and the device type classifier trusts it. Send
         "confirm": true with the detected family, name and version to confirm them instead: scans
         keep the OS, and os_source is "confirmed". Send {"automatic": true} to restore the
@@ -10349,8 +10367,8 @@ paths:
         minimum: 0
         name: max_confidence
         type: integer
-      - description: Filter by OS family; known names are normalized (FreeBSD matches
-          BSD); Unknown selects hosts with no OS family
+      - description: Filter by OS family or platform. Unknown selects general hosts
+          missing an OS
         in: query
         name: os
         type: string
@@ -10588,7 +10606,7 @@ paths:
         Streams all hosts matching the active filters as a file download.
         Columns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,
         open_port_count, device_type, notes, display_name, display_name_source,
-        device, device_state, device_source, device_suggestion_state, nmap_guess, device_description.
+        device, device_state, device_source, device_suggestion_state, device_description.
         hostname is the stored hostname; display_name is the host's name as in the host list,
         or its IP address, with the source ip, when it has none.
         Uses chunked DB reads so large exports do not buffer in memory.
@@ -10610,8 +10628,8 @@ paths:
         in: query
         name: status
         type: string
-      - description: Filter by OS family; known names are normalized (FreeBSD matches
-          BSD); Unknown selects hosts with no OS family
+      - description: Filter by OS family or platform. Unknown selects general hosts
+          missing an OS
         in: query
         name: os
         type: string
@@ -14283,7 +14301,7 @@ paths:
         Returns aggregated statistics including host counts by status, OS family and
         device type, top open ports, stale host count, average scan duration, average
         knowledge score, and the distribution of knowledge scores across four bands.
-        Every host is counted by OS family; hosts without one count as "Unknown".
+        OS groups include named platforms. Only general hosts without an OS count as "Unknown".
       operationId: getStatsSummary
       produces:
       - application/json

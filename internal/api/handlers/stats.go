@@ -48,8 +48,8 @@ type KnowledgeScoreDistribution struct {
 // StatsSummaryResponse holds the aggregated statistics summary.
 type StatsSummaryResponse struct {
 	HostsByStatus map[string]int `json:"hosts_by_status"`
-	// HostsByOSFamily counts hosts per OS family, largest first. Every host is
-	// counted: those without a family count as "Unknown".
+	// HostsByOSFamily groups hosts by family or named platform. Only general
+	// hosts without an OS count as "Unknown".
 	HostsByOSFamily            []OSFamilyCount            `json:"hosts_by_os_family"`
 	TopPorts                   []PortCount                `json:"top_ports"`
 	PendingMACConflicts        int                        `json:"pending_mac_conflicts"`
@@ -87,7 +87,7 @@ type PortCount struct {
 //	@Description	Returns aggregated statistics including host counts by status, OS family and
 //	@Description	device type, top open ports, stale host count, average scan duration, average
 //	@Description	knowledge score, and the distribution of knowledge scores across four bands.
-//	@Description	Every host is counted by OS family; hosts without one count as "Unknown".
+//	@Description	OS groups include named platforms. Only general hosts without an OS count as "Unknown".
 //	@Tags			Stats
 //	@Produce		json
 //	@Success		200	{object}	StatsSummaryResponse

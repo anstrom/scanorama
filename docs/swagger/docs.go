@@ -3662,7 +3662,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family",
+                        "description": "Filter by OS family or platform. Unknown selects general hosts missing an OS",
                         "name": "os",
                         "in": "query"
                     },
@@ -4509,7 +4509,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family",
+                        "description": "Filter by OS family or platform. Unknown selects general hosts missing an OS",
                         "name": "os",
                         "in": "query"
                     },
@@ -4823,7 +4823,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Streams all hosts matching the active filters as a file download.\nColumns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,\nopen_port_count, device_type, notes, display_name, display_name_source,\ndevice, device_state, device_source, device_suggestion_state, nmap_guess, device_description.\nhostname is the stored hostname; display_name is the host's name as in the host list,\nor its IP address, with the source ip, when it has none.\nUses chunked DB reads so large exports do not buffer in memory.",
+                "description": "Streams all hosts matching the active filters as a file download.\nColumns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,\nopen_port_count, device_type, notes, display_name, display_name_source,\ndevice, device_state, device_source, device_suggestion_state, device_description.\nhostname is the stored hostname; display_name is the host's name as in the host list,\nor its IP address, with the source ip, when it has none.\nUses chunked DB reads so large exports do not buffer in memory.",
                 "produces": [
                     "text/csv",
                     "application/json"
@@ -4858,7 +4858,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family",
+                        "description": "Filter by OS family or platform. Unknown selects general hosts missing an OS",
                         "name": "os",
                         "in": "query"
                     },
@@ -6701,7 +6701,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Set the OS family, name and version by hand. Scans keep a manual OS (they still record\nnmap's match in os_details), and the device type classifier trusts it. Send\n\"confirm\": true with the detected family, name and version to confirm them instead: scans\nkeep the OS, and os_source is \"confirmed\". Send {\"automatic\": true} to restore the\ncurrent eligible detection, if any. The device type is reclassified.",
+                "description": "Set an OS family or firmware and optional version. Scans keep a manual OS (they still record\nnmap's match in os_details), and the device type classifier trusts it. Send\n\"confirm\": true with the detected family, name and version to confirm them instead: scans\nkeep the OS, and os_source is \"confirmed\". Send {\"automatic\": true} to restore the\ncurrent eligible detection, if any. The device type is reclassified.",
                 "consumes": [
                     "application/json"
                 ],
@@ -11943,7 +11943,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns aggregated statistics including host counts by status, OS family and\ndevice type, top open ports, stale host count, average scan duration, average\nknowledge score, and the distribution of knowledge scores across four bands.\nEvery host is counted by OS family; hosts without one count as \"Unknown\".",
+                "description": "Returns aggregated statistics including host counts by status, OS family and\ndevice type, top open ports, stale host count, average scan duration, average\nknowledge score, and the distribution of knowledge scores across four bands.\nOS groups include named platforms. Only general hosts without an OS count as \"Unknown\".",
                 "produces": [
                     "application/json"
                 ],
@@ -15130,7 +15130,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "detail": {
-                    "description": "Detail is the matched value: an OS match with its accuracy, a hostname,\na port (\"8291/tcp\"), a vendor or a keyword found in a banner.",
+                    "description": "Detail is the matched value: an OS family, a hostname,\na port (\"8291/tcp\"), a vendor or a keyword found in a banner.",
                     "type": "string"
                 },
                 "points": {
@@ -15518,6 +15518,13 @@ const docTemplate = `{
                     "description": "NotPortScanned7d counts the matching hosts not port-scanned in the last\n7 days, including those never scanned. The filter\n{\"field\":\"port_scan_age_days\",\"cmp\":\"gt\",\"value\":\"7\"} lists them.",
                     "type": "integer"
                 },
+                "os_general": {
+                    "description": "OSGeneral is the denominator for OS coverage.",
+                    "type": "integer"
+                },
+                "os_undetermined": {
+                    "type": "integer"
+                },
                 "total": {
                     "description": "Total is the number of matching hosts.",
                     "type": "integer"
@@ -15673,7 +15680,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "family": {
-                    "description": "Family is required for a manual OS selection.",
+                    "description": "Family may be omitted for catalog firmware.",
                     "type": "string",
                     "enum": [
                         "Linux",
@@ -16156,6 +16163,15 @@ const docTemplate = `{
                 "os": {
                     "description": "Deprecated: use OSFamily instead.",
                     "type": "string"
+                },
+                "os_applicability": {
+                    "description": "OSApplicability is absent for a shared Kubernetes address.",
+                    "type": "string",
+                    "enum": [
+                        "general",
+                        "embedded",
+                        "undetermined"
+                    ]
                 },
                 "os_confidence": {
                     "description": "OSConfidence is the nmap detection confidence percentage (0–100);\nomitted when the OS is set manually or confirmed.",
@@ -17797,7 +17813,7 @@ const docTemplate = `{
                     }
                 },
                 "hosts_by_os_family": {
-                    "description": "HostsByOSFamily counts hosts per OS family, largest first. Every host is\ncounted: those without a family count as \"Unknown\".",
+                    "description": "HostsByOSFamily groups hosts by family or named platform. Only general\nhosts without an OS count as \"Unknown\".",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/handlers.OSFamilyCount"
@@ -19521,6 +19537,12 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "os_applicability": {
+                    "type": "string"
+                },
+                "os_platform": {
+                    "type": "string"
+                },
                 "relations": {
                     "$ref": "#/definitions/productcatalog.Relations"
                 },
@@ -19819,6 +19841,9 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "firmware": {
+                    "type": "boolean"
                 },
                 "host_filter": {
                     "type": "string"

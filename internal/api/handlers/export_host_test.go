@@ -374,7 +374,7 @@ func TestExportDeviceAnswers(t *testing.T) {
 	require.NoError(t, json.Unmarshal(download("json").Body.Bytes(), &data))
 	require.Len(t, data, 1)
 	assert.Empty(t, data[0]["os"])
-	assert.Equal(t, "=Example kernel", data[0]["nmap_guess"])
+	assert.NotContains(t, data[0], "nmap_guess")
 	assert.Equal(t, "=Example", data[0]["device"])
 	assert.Equal(t, "suggested", data[0]["device_state"])
 	assert.Equal(t, "dns.reverse", data[0]["device_source"])
@@ -382,8 +382,8 @@ func TestExportDeviceAnswers(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
 	assert.Equal(t, []string{"'=Example", "suggested", "dns.reverse", "available"}, rows[1][13:17])
-	assert.Equal(t, []string{"nmap_guess", "device_description"}, rows[0][17:])
-	assert.Equal(t, "'=Example kernel", rows[1][17])
+	assert.Equal(t, []string{"device_description"}, rows[0][17:])
+	assert.NotContains(t, strings.Join(rows[1], ","), "Example kernel")
 	assert.Empty(t, rows[1][4])
 }
 
@@ -397,7 +397,7 @@ func TestExportUnidentifiedDevice(t *testing.T) {
 	require.NoError(t, json.Unmarshal(encoded, &fields))
 	assert.Equal(t, "", fields["device"])
 	assert.Equal(t, "=Example · Printer", fields["device_description"])
-	assert.Equal(t, []string{"", "unidentified", "", "conflicting", "", "'=Example · Printer"}, row.csv()[13:])
+	assert.Equal(t, []string{"", "unidentified", "", "conflicting", "'=Example · Printer"}, row.csv()[13:])
 }
 
 func TestExportDeviceConflictAlongsideChoice(t *testing.T) {

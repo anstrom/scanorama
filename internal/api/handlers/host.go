@@ -187,6 +187,8 @@ type HostUpdateRequest struct {
 
 // HostResponse represents a host response.
 type HostResponse struct {
+	// OSApplicability is absent for a shared Kubernetes address.
+	OSApplicability string `json:"os_applicability,omitempty" enums:"general,embedded,undetermined"`
 	// LinkedHosts lists other confirmed interface addresses on the detail view only.
 	LinkedHosts *[]HostLink `json:"linked_hosts,omitempty"`
 	// Identity is what the host is: its hardware, OS and software. Every response has it.
@@ -346,7 +348,7 @@ type DetectedOSResponse struct {
 type DeviceTypeEvidenceResponse struct {
 	// Source is the kind of signal.
 	Source string `json:"source" enums:"os_guess,os_report,os_manual,hardware_manual,vendor,mac_prefix,hostname,port,port_category,closed_port,mdns,mdns_model,banner,snmp_sysdescr,snmp_sysobjectid,http_title,cert_issuer,openwrt,structured"` //nolint:lll // swagger enum list
-	// Detail is the matched value: an OS match with its accuracy, a hostname,
+	// Detail is the matched value: an OS family, a hostname,
 	// a port ("8291/tcp"), a vendor or a keyword found in a banner.
 	Detail string `json:"detail"`
 	// Points is the adjusted device type contribution or the hardware signal weight before conflict checks.
@@ -378,7 +380,7 @@ type NameCandidateResponse struct {
 //	@Param	ignore_scanning query bool false "Select paused (true) or active (false) hosts"
 //	@Param	device_type_source query string false "Filter by where the device type came from; unclassified selects hosts never classified" Enums(inferred,confirmed,manual,unclassified)
 //	@Param	max_confidence query int false "Only inferred hosts whose device type confidence is at most this value" minimum(0) maximum(100)
-//	@Param	os query string false "Filter by OS family; known names are normalized (FreeBSD matches BSD); Unknown selects hosts with no OS family"
+//	@Param	os query string false "Filter by OS family or platform. Unknown selects general hosts missing an OS"
 //	@Param	product query string false "Filter by shown catalog product ID"
 //	@Param	network query string false "Filter by IP address or CIDR range"
 //	@Param	exclude_vacated query bool false "Leave out hosts whose last known address another host holds" default(false)
@@ -429,6 +431,7 @@ func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 		}
 		host = summaries.currentHost(host)
 		resp := h.identifiedHost(host, view)
+		resp.OSDetected = nil
 		inputs := services.HostIdentityInputs(host)
 		summaries.apply(&resp, host)
 		setDisplayName(&resp, inputs, filters.NameRankOrder)
@@ -1020,7 +1023,7 @@ func populateDeviceTypeFields(r *HostResponse, host *db.Host) {
 		r.DeviceTypeSource = *host.DeviceTypeSource
 	}
 	r.DeviceTypeConfidence = host.DeviceTypeConfidence
-	evidence := deviceTypeEvidence(host.DeviceTypeEvidence)
+	evidence := deviceTypeEvidence(host.DeviceTypeEvidence, stringValue(host.OSFamily))
 	if r.DeviceTypeSource != db.DeviceTypeSourceManual {
 		r.DeviceTypeEvidence = evidence
 		return
@@ -1035,7 +1038,7 @@ func populateDeviceTypeFields(r *HostResponse, host *db.Host) {
 
 // deviceTypeEvidence decodes the stored evidence JSON. Evidence only
 // explains a type, so unreadable JSON yields nil rather than an error.
-func deviceTypeEvidence(raw db.JSONB) []DeviceTypeEvidenceResponse {
+func deviceTypeEvidence(raw db.JSONB, family string) []DeviceTypeEvidenceResponse {
 	if len(raw) == 0 {
 		return nil
 	}
@@ -1043,9 +1046,15 @@ func deviceTypeEvidence(raw db.JSONB) []DeviceTypeEvidenceResponse {
 	if err := json.Unmarshal(raw, &ev); err != nil || len(ev) == 0 {
 		return nil
 	}
-	out := make([]DeviceTypeEvidenceResponse, len(ev))
-	for i, e := range ev {
-		out[i] = DeviceTypeEvidenceResponse{Source: string(e.Source), Detail: e.Detail, Points: e.Points}
+	out := make([]DeviceTypeEvidenceResponse, 0, len(ev))
+	for _, e := range ev {
+		if e.Source == devicetype.EvidenceOSGuess {
+			e.Detail = ""
+			if name, ok := osfamily.Known(family); ok {
+				e.Detail = name
+			}
+		}
+		out = append(out, DeviceTypeEvidenceResponse{Source: string(e.Source), Detail: e.Detail, Points: e.Points})
 	}
 	return out
 }

@@ -19,6 +19,7 @@ import (
 
 // hostSummary is one host in a list or a write result.
 type hostSummary struct {
+	OSApplicability     string                    `json:"os_applicability,omitempty"`
 	PendingMACConflicts int                       `json:"pending_mac_conflicts,omitempty"`
 	PlatformHints       []devicetype.PlatformHint `json:"platform_hints,omitempty"`
 
@@ -157,9 +158,11 @@ func evidenceViews(entries []handlers.DeviceTypeEvidenceResponse) []evidence {
 	if len(entries) == 0 {
 		return nil
 	}
-	out := make([]evidence, len(entries))
-	for i, e := range entries {
-		out[i] = evidenceView(e)
+	out := make([]evidence, 0, len(entries))
+	for _, e := range entries {
+		if e.Source != string(devicetype.EvidenceOSGuess) {
+			out = append(out, evidenceView(e))
+		}
 	}
 	return out
 }
@@ -190,6 +193,7 @@ func summarize(h *handlers.HostResponse) hostSummary {
 
 func summarizeWithLimit(h *handlers.HostResponse, limit int) hostSummary {
 	s := hostSummary{
+		OSApplicability:      h.OSApplicability,
 		PendingMACConflicts:  h.PendingMACConflicts,
 		ID:                   h.ID,
 		IPAddress:            h.IPAddress,
