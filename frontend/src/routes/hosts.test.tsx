@@ -1111,6 +1111,25 @@ describe("HostsPage", () => {
     expect(screen.getByText("router.local")).toBeInTheDocument();
   });
 
+  it("expands names independently without opening or selecting a host and still allows editing", async () => {
+    const data = mockHosts.slice(0, 2).map((row, i) => ({
+      ...row,
+      other_names: [{ name: `desk${i}.example.test`, sources: ["ptr"] }],
+    }));
+    mockUseHosts.mockReturnValue(makeUseHostsResult({ data: { data } }));
+    render(<HostsPage />);
+    const [first, second] = screen.getAllByRole("button", { name: "Show 1 more name" });
+    await userEvent.click(first);
+    await userEvent.click(second);
+    expect(screen.getByText("desk0.example.test")).toBeVisible();
+    expect(screen.getByText("desk1.example.test")).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { checked: true })).not.toBeInTheDocument();
+    const cell = within(first.closest("td")!);
+    await userEvent.click(cell.getByRole("button", { name: "Edit" }));
+    expect(cell.getByRole("textbox", { name: "Hostname" })).toBeVisible();
+  });
+
   it("entering edit mode on hostname cell does not open the detail panel", async () => {
     render(<HostsPage />);
     const rows = screen.getAllByRole("row");

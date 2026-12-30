@@ -24,6 +24,34 @@ describe("HostnameCell", () => {
     mockUpdateHost.mockResolvedValue({});
   });
 
+  it("has no disclosure without other names", () => {
+    render(<HostnameCell host={host({ display_name: "Desk" })} editable={false} />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("expands read-only names by keyboard and stays open across refreshes", async () => {
+    const row = host({
+      display_name: "Desk",
+      other_names: [
+        { name: "desk.example.test", sources: ["cert", "dns_zone"] },
+        { name: "office.example.test", sources: ["ptr"] },
+      ],
+    });
+    const { rerender } = render(<HostnameCell host={row} editable={false} />);
+    const toggle = screen.getByRole("button", { name: "Show 2 more names" });
+    expect(toggle).toHaveTextContent("+2");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.tab();
+    await userEvent.keyboard("{Enter}");
+    rerender(<HostnameCell host={{ ...row }} editable={false} />);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveAttribute("aria-controls", screen.getByRole("list").id);
+    expect(screen.getByText("desk.example.test")).toHaveTextContent("Cert, DNS Zone");
+    expect(screen.getByText("office.example.test")).toHaveTextContent("PTR");
+    await userEvent.click(screen.getByRole("button", { name: "Hide 2 more names" }));
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+  });
+
   it.each(["cert", "dns_zone", "ptr"] as const)("shows the DNS name when it comes from %s", (source) => {
     render(
       <HostnameCell
