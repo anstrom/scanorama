@@ -1,4 +1,5 @@
 kind: hardware
+os_product: apple-tvos
 id: apple-tv-4k-3
 name: Apple TV 4K (3rd generation)
 vendor: Apple

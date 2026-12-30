@@ -82,6 +82,23 @@ func TestReferenceIntegrity(t *testing.T) {
 	}
 }
 
+func TestHardwareOSProduct(t *testing.T) {
+	system := strings.NewReplacer("hardware", "os", "speaker", "system").Replace(example)
+	_, err := Decode([]byte(system + "os_product: system"))
+	require.Error(t, err)
+	for _, target := range []string{"missing", "speaker", "system"} {
+		_, err := Load(fstest.MapFS{
+			"hardware/speaker.yaml": {Data: []byte(example + "os_product: " + target)},
+			"os/system.yaml":        {Data: []byte(system)},
+		})
+		if target == "system" {
+			require.NoError(t, err)
+		} else {
+			require.ErrorContains(t, err, "existing OS product")
+		}
+	}
+}
+
 func TestParentChain(t *testing.T) {
 	files := fstest.MapFS{}
 	for name, parent := range map[string]string{"speaker": "mini", "mini": "wave", "wave": "mini"} {

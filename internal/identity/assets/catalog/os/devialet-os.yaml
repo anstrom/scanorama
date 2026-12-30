@@ -1,0 +1,8 @@
+kind: os
+os_platform: firmware
+id: devialet-os
+name: Devialet OS
+vendor: Devialet
+source:
+  provider: devialet
+  revision: https://help.devialet.com/hc/en-us/articles/360017268160-The-Devialet-App-User-Guide

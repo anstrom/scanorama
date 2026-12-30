@@ -1,4 +1,5 @@
 kind: hardware
+os_product: unifi-os
 id: ubiquiti-udr7
 name: Dream Router 7
 vendor: Ubiquiti

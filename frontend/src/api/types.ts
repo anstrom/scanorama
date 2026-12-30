@@ -6140,6 +6140,7 @@ export interface components {
             name?: string;
             os_applicability?: string;
             os_platform?: string;
+            os_product?: string;
             relations?: components["schemas"]["productcatalog.Relations"];
             source?: components["schemas"]["productcatalog.Source"];
             subtype?: string;

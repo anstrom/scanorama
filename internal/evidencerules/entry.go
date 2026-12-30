@@ -72,7 +72,7 @@ var (
 		"of up to 120 characters")
 	errPlatforms     = errors.New("platforms needs a product")
 	errProductID     = errors.New("the ID of a local product, platform or generic rule must be the ID of its entry")
-	errProductFields = errors.New("a local product cannot set source or relations")
+	errProductFields = errors.New("a local product cannot set source, relations or os_product")
 	errOverrideBody  = errors.New("an override must define its own local product")
 )
 
@@ -216,7 +216,7 @@ func validModels(product *productcatalog.Product, models []string) bool {
 // source, so a local file cannot claim reviewed metadata, and relations are
 // left out, so it cannot join a bundled family.
 func decodeLocalProduct(fields map[string]any, source Source) (productcatalog.Product, error) {
-	for _, field := range []string{"source", "relations"} {
+	for _, field := range []string{"source", "relations", "os_product"} {
 		if _, ok := fields[field]; ok {
 			return productcatalog.Product{}, errProductFields
 		}

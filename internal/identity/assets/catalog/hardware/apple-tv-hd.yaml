@@ -1,4 +1,5 @@
 kind: hardware
+os_product: apple-tvos
 id: apple-tv-hd
 name: Apple TV HD
 vendor: Apple

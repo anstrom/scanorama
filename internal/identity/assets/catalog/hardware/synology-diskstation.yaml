@@ -1,4 +1,5 @@
 kind: hardware
+os_product: synology-dsm
 os_applicability: embedded
 id: synology-diskstation
 name: DiskStation
