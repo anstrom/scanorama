@@ -732,6 +732,11 @@ func (op *JobControlOperation) ExecuteStop(
 	recordCRUDMetric(op.Metrics, metricName, nil)
 }
 
+// InventoryError handles failures before an inventory route can run.
+func InventoryError(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err error) {
+	handleInternalError(w, r, logger, err, "inventory unavailable")
+}
+
 // handleInternalError keeps the underlying failure in the log and returns only
 // the operation's public message.
 func handleInternalError(

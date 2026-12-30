@@ -198,6 +198,7 @@ func (h *HostHandler) BulkSetHostOS(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
+	db.EndInventory(r.Context())
 	n, err := h.service.BulkSetOS(r.Context(), ids, os)
 	if err != nil {
 		handleDatabaseError(w, r, err, "set OS of", entityTypeHosts, h.logger)

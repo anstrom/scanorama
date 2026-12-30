@@ -688,11 +688,11 @@ func TestApplyKnowledgeFilter(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.filter.ScoreThreshold == 0 && tt.filter.MaxStalenessHours == 0 {
 				// Both zero: guard in resolveHosts prevents the call; verify contract
-				got := (&scanPlan{}).applyKnowledgeFilter(all, tt.filter)
+				got := (&scanPlan{at: now}).applyKnowledgeFilter(all, tt.filter)
 				assert.Empty(t, got, "both-zero filter should return no hosts (caller guards this)")
 				return
 			}
-			got := (&scanPlan{}).applyKnowledgeFilter(all, tt.filter)
+			got := (&scanPlan{at: now}).applyKnowledgeFilter(all, tt.filter)
 			assert.Equal(t, tt.wantCount, len(got))
 			gotIDs := make(map[uuid.UUID]bool, len(got))
 			for _, h := range got {

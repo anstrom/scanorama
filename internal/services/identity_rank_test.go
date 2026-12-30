@@ -143,7 +143,7 @@ func TestSavedRankOrder_AppliesToEveryService(t *testing.T) {
 		listHostsFn: func(context.Context, *db.HostFilters, int, int) ([]*db.Host, int64, error) {
 			return hosts, int64(len(hosts)), nil
 		},
-	}, &mockSearchScanRepo{}, &mockSearchProfileRepo{}, &mockSearchNetworkRepo{}, ranking, discardLogger())
+	}, &mockSearchScanRepo{}, &mockSearchProfileRepo{}, &mockSearchNetworkRepo{}, ranking)
 
 	views := map[string]func(ctx context.Context) (any, error){
 		"address map": func(ctx context.Context) (any, error) { return overview.AddressMap(ctx, time.Now()) },

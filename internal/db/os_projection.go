@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -27,31 +25,6 @@ type projectedOS struct {
 	group *string
 }
 
-type exportOSKey struct{}
-type exportOS struct {
-	devices sync.Map // host ID to the hardware and OS resolved for the export
-	mu      sync.Mutex
-	systems osProjection
-	err     error
-}
-
-// WithExportOS shares a full inventory projection across export pages.
-// Unfiltered pages still resolve only their own IDs.
-func WithExportOS(ctx context.Context) context.Context {
-	return context.WithValue(ctx, exportOSKey{}, &exportOS{})
-}
-
-// TakeExportDevice reuses the resolver pass for the OS column. Release the
-// device when the export consumes it so unfiltered exports hold only a page.
-func TakeExportDevice(ctx context.Context, id uuid.UUID) (identity.HostIdentity, bool) {
-	if export, ok := ctx.Value(exportOSKey{}).(*exportOS); ok {
-		if device, found := export.devices.LoadAndDelete(id); found {
-			return device.(identity.HostIdentity), true
-		}
-	}
-	return identity.HostIdentity{}, false
-}
-
 func (db *DB) operatingSystems(ctx context.Context, window evidenceWindow, selected []uuid.UUID) (osProjection, error) {
 	return db.loadSystems(ctx, window, selected, false)
 }
@@ -59,17 +32,17 @@ func (db *DB) operatingSystems(ctx context.Context, window evidenceWindow, selec
 // Inventory filters and counts need applicability even for hosts with no
 // OS observations. Unfiltered pages still resolve just their own detections.
 func (db *DB) inventorySystems(ctx context.Context, window evidenceWindow, selected []uuid.UUID) (osProjection, error) {
-	if cache, ok := ctx.Value(exportOSKey{}).(*exportOS); ok {
-		cache.mu.Lock()
-		defer cache.mu.Unlock()
-		// An OS filter may already have resolved this page while ordering IDs.
-		if cache.systems != nil || cache.err != nil {
-			return cache.systems, cache.err
-		}
+	if v := db.inventory(ctx); v != nil {
 		if selected == nil {
-			cache.systems, cache.err = db.loadSystems(ctx, window, nil, true)
-			return cache.systems, cache.err
+			if err := v.all(ctx); err != nil {
+				return nil, err
+			}
+			return v.systems, nil
 		}
+		if err := v.resolve(ctx, selected); err != nil {
+			return nil, err
+		}
+		return v.projection(selected), nil
 	}
 	return db.loadSystems(ctx, window, selected, selected == nil)
 }
@@ -107,11 +80,18 @@ var osCandidatesSQL = "SELECT hosts.id FROM hosts WHERE " + osCandidateCondition
 func (db *DB) loadSystems(ctx context.Context, window evidenceWindow, selected []uuid.UUID,
 	inventory bool,
 ) (osProjection, error) {
-	tx, err := db.beginSnapshot(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("begin OS read: %w", err)
+	v := db.inventory(ctx)
+	var tx rowsQueryer
+	if v != nil {
+		tx = v.tx
+	} else {
+		snapshot, err := db.beginSnapshot(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("begin OS read: %w", err)
+		}
+		defer rollbackTx(snapshot)
+		tx = snapshot
 	}
-	defer func() { _ = tx.Rollback() }()
 	query := osCandidatesSQL
 	var args []any
 	if inventory {
@@ -139,6 +119,9 @@ func (db *DB) loadSystems(ctx context.Context, window evidenceWindow, selected [
 	}
 	if len(ids) == 0 {
 		return osProjection{}, nil
+	}
+	if v != nil {
+		return db.inventorySystems(ctx, window, ids)
 	}
 	catalog, err := identity.DefaultCatalog()
 	if err != nil {
@@ -218,7 +201,7 @@ func (db *DB) bindOSFamily(ctx context.Context, query string, params *sqlArgs) (
 	if !needsOS(query) {
 		return query, nil
 	}
-	systems, err := db.inventorySystems(ctx, db.evidenceWindow(time.Now()), nil)
+	systems, err := db.inventorySystems(ctx, db.evidenceWindow(InventoryTime(ctx)), nil)
 	if err != nil {
 		return "", err
 	}

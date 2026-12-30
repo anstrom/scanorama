@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -42,45 +41,26 @@ func (r *HostRepository) hostsForProduct(ctx context.Context, filter string) ([]
 // The unfiltered host list includes gone hosts. Resolve all IDs together,
 // including software and operator decisions, in one inventory snapshot.
 func (r *HostRepository) productHosts(ctx context.Context) (map[string][]uuid.UUID, error) {
-	repo := NewIdentityRepository(r.db)
-	repo.SupportCatalog = r.db.identityCatalog
-	catalog, err := repo.supportCatalog(ctx)
-	if err != nil {
-		return nil, err
-	}
-	tx, err := r.db.beginSnapshot(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("begin product inventory: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	rows, err := tx.QueryContext(ctx, "SELECT id FROM hosts")
-	if err != nil {
-		return nil, sanitizeDBError("list hosts for products", err)
-	}
-	defer closeRows(rows)
-	var ids []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, sanitizeDBError("read host for products", err)
+	v := r.db.inventory(ctx)
+	if v == nil {
+		var err error
+		v, err = NewIdentityRepository(r.db).BeginInventory(ctx)
+		if err != nil {
+			return nil, err
 		}
-		ids = append(ids, id)
+		defer v.Close()
 	}
-	if err := rows.Err(); err != nil {
-		return nil, sanitizeDBError("read hosts for products", err)
+	if v.products != nil {
+		return v.products, nil
 	}
-	products := make(map[string][]uuid.UUID)
-	if len(ids) == 0 {
-		return products, nil
-	}
-	page, err := repo.readResolverInputs(ctx, tx, ids, time.Now(), catalog.Rules)
-	if err != nil {
+	if err := v.all(ctx); err != nil {
 		return nil, fmt.Errorf("identify hosts for products: %w", err)
 	}
-	page.eachResolution(catalog, func(id uuid.UUID, host *identity.Resolution) {
+	v.products = make(map[string][]uuid.UUID)
+	for id, host := range v.hosts {
 		for _, product := range host.Products {
-			products[product] = append(products[product], id)
+			v.products[product] = append(v.products[product], id)
 		}
-	})
-	return products, nil
+	}
+	return v.products, nil
 }

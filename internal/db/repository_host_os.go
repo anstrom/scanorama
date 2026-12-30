@@ -83,7 +83,7 @@ func (r *HostRepository) SetManualOS(ctx context.Context, hostID uuid.UUID, os *
 	if n == 0 {
 		return nil, errors.ErrNotFoundWithID("host", hostID.String())
 	}
-	return r.GetHost(ctx, hostID)
+	return r.hostAfterEdit(ctx, hostID)
 }
 
 // ConfirmOS makes a host's detected OS the user's choice. Later scans keep it, and
@@ -127,7 +127,7 @@ func (r *HostRepository) ConfirmOS(ctx context.Context, hostID uuid.UUID, seen S
 		return nil, sanitizeDBError("commit os confirmation", err)
 	}
 	r.reclassifyAfterEdit(ctx, hostID)
-	return r.GetHost(ctx, hostID)
+	return r.hostAfterEdit(ctx, hostID)
 }
 
 // Reclassification is best effort after the edit has committed.

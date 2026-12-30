@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"sync"
@@ -9,6 +10,7 @@ import (
 	"github.com/gorilla/mux"
 
 	"github.com/anstrom/scanorama/internal/api/handlers"
+	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/evidencerules"
 	"github.com/anstrom/scanorama/internal/services"
 )
@@ -78,7 +80,16 @@ func (s *Server) localRules(evidence services.LocalRuleReader, open openRuleStor
 func (s *Server) setupCatalogRoutes(api *mux.Router, rules ruleAccessor) {
 	h := &handlers.CatalogHandler{AuthEnabled: s.config.API.AuthEnabled, AllowWrites: s.config.API.AllowCatalogWrites}
 	if s.database != nil && s.database.DB != nil {
-		h.Counts = s.deps.hostRepo.ProductCounts
+		h.Counts = func(ctx context.Context, catalog db.SupportCatalog) (map[string]int, error) {
+			repo := s.identityRepository()
+			repo.SupportCatalog = func(context.Context) (db.SupportCatalog, error) { return catalog, nil }
+			read, err := repo.BeginInventory(ctx)
+			if err != nil {
+				return nil, err
+			}
+			defer read.Close()
+			return s.deps.hostRepo.ProductCounts(read.Context(ctx))
+		}
 	}
 	// Do not even supply a local reader to an auth-disabled server.
 	h.Catalog = func() (handlers.CatalogReader, error) { return services.BundledCatalog() }

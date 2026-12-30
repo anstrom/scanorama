@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -53,7 +54,7 @@ func NewOverviewHandler(service OverviewServicer, logger *slog.Logger) *Overview
 //	@Router			/networks/address-map [get]
 //	@ID				getAddressMap
 func (h *OverviewHandler) GetAddressMap(w http.ResponseWriter, r *http.Request) {
-	m, err := h.service.AddressMap(r.Context(), h.now().UTC().Add(-recentHostAge))
+	m, err := h.service.AddressMap(r.Context(), h.readTime(r.Context()).UTC().Add(-recentHostAge))
 	if err != nil {
 		handleDatabaseError(w, r, err, "get", "address map", h.logger)
 		return
@@ -84,7 +85,7 @@ func (h *OverviewHandler) ListHostChanges(w http.ResponseWriter, r *http.Request
 		writeError(w, r, http.StatusBadRequest, fmt.Errorf("limit must be a positive integer"))
 		return
 	}
-	since := h.now().UTC().Add(-recentHostAge)
+	since := h.readTime(r.Context()).UTC().Add(-recentHostAge)
 	if value := r.URL.Query().Get(queryParamSince); value != "" {
 		if since, err = time.Parse(time.RFC3339, value); err != nil {
 			writeError(w, r, http.StatusBadRequest, fmt.Errorf("since must be an RFC 3339 timestamp"))
@@ -98,4 +99,11 @@ func (h *OverviewHandler) ListHostChanges(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, r, http.StatusOK, changes)
+}
+
+func (h *OverviewHandler) readTime(ctx context.Context) time.Time {
+	if db.InventoryFrom(ctx) != nil {
+		return db.InventoryTime(ctx)
+	}
+	return h.now()
 }

@@ -1491,6 +1491,10 @@ const maxNetworkScanTargets = 500
 func (h *NetworkHandler) networkScanTargets(
 	ctx context.Context, cidr string, excludeSlow bool,
 ) (targets []string, hostIDs map[string]uuid.UUID, status int, err error) {
+	if err := db.StartInventory(ctx); err != nil {
+		return nil, nil, http.StatusInternalServerError, err
+	}
+	defer db.EndInventory(ctx)
 	hosts, _, err := h.hostService.ListHosts(ctx, &db.HostFilters{
 		Status:         "up",
 		Network:        cidr,

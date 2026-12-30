@@ -15,6 +15,7 @@ import (
 	"github.com/gorilla/mux"
 
 	"github.com/anstrom/scanorama/internal/auth"
+	"github.com/anstrom/scanorama/internal/db"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/evidencerules"
 	"github.com/anstrom/scanorama/internal/productcatalog"
@@ -22,6 +23,7 @@ import (
 )
 
 type CatalogReader interface {
+	SupportCatalog(context.Context, bool) (db.SupportCatalog, error)
 	List() services.CatalogList
 	Detail(string) (services.CatalogDetail, bool)
 }
@@ -41,7 +43,7 @@ type RuleContributionReporter interface {
 type CatalogHandler struct {
 	AuthEnabled   bool
 	AllowWrites   bool
-	Counts        func(context.Context) (map[string]int, error)
+	Counts        func(context.Context, db.SupportCatalog) (map[string]int, error)
 	Catalog       func() (CatalogReader, error)
 	Rules         func() (LocalRuleServicer, error)
 	Contributions RuleContributionReporter
@@ -127,7 +129,12 @@ func (h *CatalogHandler) ProductCounts(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusServiceUnavailable, errors.New("inventory unavailable"))
 		return
 	}
-	counts, err := h.Counts(r.Context())
+	catalog, err := view.SupportCatalog(r.Context(), !h.AuthEnabled)
+	if err != nil {
+		writeError(w, r, http.StatusServiceUnavailable, errors.New("product catalog unavailable"))
+		return
+	}
+	counts, err := h.Counts(r.Context(), catalog)
 	if err != nil {
 		writeError(w, r, http.StatusServiceUnavailable, errors.New("inventory unavailable"))
 		return

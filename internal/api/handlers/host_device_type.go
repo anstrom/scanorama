@@ -154,6 +154,7 @@ func (h *HostHandler) BulkSetDeviceType(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	db.EndInventory(r.Context())
 	n, err := h.service.BulkSetDeviceType(r.Context(), ids, typ, reason)
 	if err != nil {
 		handleDatabaseError(w, r, err, "set device type of", entityTypeHosts, h.logger)

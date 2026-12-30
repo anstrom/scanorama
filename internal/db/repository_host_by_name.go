@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -79,7 +78,7 @@ func (r *HostRepository) ListHostsByID(ctx context.Context, ids []uuid.UUID) ([]
 	if len(ids) == 0 {
 		return ordered, nil
 	}
-	window := r.db.evidenceWindow(time.Now())
+	window := r.db.evidenceWindow(InventoryTime(ctx))
 	rows, err := r.db.QueryContext(ctx,
 		listHostsBaseQuery("$2", "$3")+" WHERE h.id = ANY($1::uuid[])",
 		pq.Array(ids), window.since, window.until)
@@ -131,7 +130,7 @@ func (r *HostRepository) hostConditions(
 		return "", nil, false, err
 	}
 	current := *filters
-	current.Expr = filters.Expr.within(r.db.evidenceWindow(time.Now()))
+	current.Expr = filters.Expr.within(r.db.evidenceWindow(InventoryTime(ctx)))
 	if err := r.db.bindGaps(ctx, current.Expr, filters.Network); err != nil {
 		return "", nil, false, err
 	}

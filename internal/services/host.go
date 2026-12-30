@@ -106,6 +106,9 @@ func (s *HostService) CreateHost(ctx context.Context, input db.CreateHostInput) 
 
 // GetHost retrieves a single host by its UUID.
 func (s *HostService) GetHost(ctx context.Context, id uuid.UUID) (*db.Host, error) {
+	if err := db.StartInventory(ctx); err != nil {
+		return nil, err
+	}
 	return s.repo.GetHost(ctx, id)
 }
 
@@ -217,6 +220,9 @@ func (s *HostService) BulkSetDeviceType(
 // ListHostIDs returns up to limit hosts matching filters, for bulk actions
 // on every host a list filter selects.
 func (s *HostService) ListHostIDs(ctx context.Context, filters *db.HostFilters, limit int) ([]uuid.UUID, error) {
+	if err := db.StartInventory(ctx); err != nil {
+		return nil, err
+	}
 	filters, err := resolveNameFilter(ctx, s.repo, filters)
 	if err != nil {
 		return nil, err
@@ -275,7 +281,7 @@ func (s *HostService) ReclassifyDeviceType(ctx context.Context, id uuid.UUID) (*
 	if err := s.repo.ReclassifyDeviceType(ctx, id); err != nil {
 		return nil, err
 	}
-	return s.repo.GetHost(ctx, id)
+	return s.GetHost(ctx, id)
 }
 
 // DeleteHost removes a host record by its UUID.

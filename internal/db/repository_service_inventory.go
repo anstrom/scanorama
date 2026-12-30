@@ -442,7 +442,7 @@ func serviceListOrder(f *ServiceListFilters) string {
 func (r *ServiceInventoryRepository) ListServices(
 	ctx context.Context, filters *ServiceListFilters, offset, limit int,
 ) ([]ServiceGroup, int64, error) {
-	cte, args := serviceGroupQuery(filters.ServiceScope, r.db.evidenceWindow(time.Now()))
+	cte, args := serviceGroupQuery(filters.ServiceScope, r.db.evidenceWindow(InventoryTime(ctx)))
 	where := serviceListWhere(filters, args)
 
 	// The query text is assembled from fixed fragments, $N placeholders and
@@ -547,7 +547,7 @@ func sortPortLabels(labels []string) []string {
 func (r *ServiceInventoryRepository) ListServiceHosts(
 	ctx context.Context, filters *ServiceHostFilters, offset, limit int,
 ) ([]ServiceHost, int64, error) {
-	cte, args := serviceObsQuery(filters.ServiceScope, r.db.evidenceWindow(time.Now()))
+	cte, args := serviceObsQuery(filters.ServiceScope, r.db.evidenceWindow(InventoryTime(ctx)))
 	where := "WHERE service = " + args.add(strings.ToLower(filters.Service))
 	if filters.Product != nil {
 		where += " AND product = " + args.add(*filters.Product)
@@ -607,7 +607,7 @@ func (r *ServiceInventoryRepository) GetServiceSummary(
 	ctx context.Context, filters ServiceListFilters,
 ) (*ServiceSummary, error) {
 	scope := filters.ServiceScope
-	window := r.db.evidenceWindow(time.Now())
+	window := r.db.evidenceWindow(InventoryTime(ctx))
 	cte, args := serviceGroupQuery(scope, window)
 	// Each count predicts switching to that signal, regardless of the active one.
 	filters.Attention = ""

@@ -30,12 +30,24 @@ func (r *IdentityRepository) HostPlatform(ctx context.Context, ids []uuid.UUID) 
 	if len(ids) == 0 {
 		return out, nil
 	}
+	if v := r.database.inventory(ctx); v != nil {
+		return r.readPlatform(ctx, v.tx.Tx, ids, out)
+	}
 	tx, err := r.database.beginSnapshot(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("begin host platform read: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	window := newEvidenceWindow(time.Now(), r.Policy)
+	out, err = r.readPlatform(ctx, tx, ids, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, tx.Commit()
+}
+
+func (r *IdentityRepository) readPlatform(ctx context.Context, tx *sql.Tx, ids []uuid.UUID,
+	out map[uuid.UUID]HostPlatform) (map[uuid.UUID]HostPlatform, error) {
+	window := newEvidenceWindow(InventoryTime(ctx), r.Policy)
 	observations, err := readObservations(ctx, tx, ids, window, out)
 	if err != nil {
 		return nil, err
@@ -51,7 +63,7 @@ func (r *IdentityRepository) HostPlatform(ctx context.Context, ids []uuid.UUID) 
 	if err := readHostValues(ctx, tx, ids, window, out); err != nil {
 		return nil, err
 	}
-	return out, tx.Commit()
+	return out, nil
 }
 
 // readHostValues adds what hosts told about themselves without a port.

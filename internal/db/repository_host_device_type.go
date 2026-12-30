@@ -475,7 +475,7 @@ func (r *HostRepository) SetManualDeviceType(
 	if n == 0 {
 		return nil, errors.ErrNotFoundWithID("host", hostID.String())
 	}
-	return r.GetHost(ctx, hostID)
+	return r.hostAfterEdit(ctx, hostID)
 }
 
 // ConfirmDeviceType marks a host's inferred device type as confirmed by a user.
@@ -496,7 +496,7 @@ func (r *HostRepository) ConfirmDeviceType(
 	if n > 0 {
 		r.scoreAfterEdit(ctx, []uuid.UUID{hostID})
 	}
-	host, err := r.GetHost(ctx, hostID)
+	host, err := r.hostAfterEdit(ctx, hostID)
 	if err != nil {
 		return nil, err
 	}

@@ -65,17 +65,15 @@ type identityReplay struct {
 type replayedIdentities struct {
 	*services.HostIdentityService
 	now        time.Time
-	beforeRead func(uuid.UUID)
+	beforeRead func()
 }
 
-func (s *replayedIdentities) Identities(
-	ctx context.Context, ids []uuid.UUID, _ time.Time,
-) (map[uuid.UUID]identity.HostIdentity, error) {
+func (s *replayedIdentities) clock() time.Time {
 	if s.beforeRead != nil {
-		s.beforeRead(ids[0])
+		s.beforeRead()
 		s.beforeRead = nil
 	}
-	return s.HostIdentityService.Identities(ctx, ids, s.now)
+	return s.now
 }
 
 func (s *replayedIdentities) History(
@@ -158,6 +156,12 @@ func (r *identityReplay) newServer(authenticate bool) *Server {
 	require.NoError(r.t, err)
 	server.authenticator.WithOIDCIssuer(replayIssuer)
 	server.hostHandler.WithHostIdentities(r.identity)
+	server.prepareInventory = func() *db.InventoryRead {
+		inputs := db.NewIdentityRepository(r.database)
+		inputs.Policy.SnapshotMaxAge = 365 * 24 * time.Hour
+		inputs.SupportCatalog = r.identity.SupportCatalog
+		return inputs.PrepareInventory(r.identity.clock)
+	}
 	return server
 }
 
@@ -365,12 +369,12 @@ func (r *identityReplay) apply(e *identityfixture.Event) {
 	case "decide":
 		body, err := json.Marshal(e.Decision)
 		require.NoError(r.t, err)
-		r.at(e.At, e.ID)
+		r.at(e.At, e.ID, id)
 		r.call(http.MethodPost, id, "/identity/decisions", r.stored(string(body)), new(any))
 	case "pin_os", "reset_os":
 		body, err := json.Marshal(e.OS)
 		require.NoError(r.t, err)
-		r.at(e.At, e.ID)
+		r.at(e.At, e.ID, id)
 		r.call(http.MethodPut, id, "/os", string(body), new(any))
 	case "retire":
 		r.exec(`UPDATE hosts SET ip_vacated = true WHERE id = $1`, id)
@@ -542,15 +546,15 @@ func (r *identityReplay) title(id uuid.UUID, e *identityfixture.Event, read db.E
 }
 
 // at sets the time of the server. The next decision gets that time and a name.
-func (r *identityReplay) at(now time.Time, name string) {
+func (r *identityReplay) at(now time.Time, name string, host uuid.UUID) {
 	r.identity.now = now
 	r.identity.beforeRead = nil
 	if name == "" {
 		return
 	}
 	// Both OS writes and decision writes return the host. Date the new decision
-	// before the handler resolves that response, whichever route stored it.
-	r.identity.beforeRead = func(host uuid.UUID) {
+	// before the handler opens the response snapshot, whichever route stored it.
+	r.identity.beforeRead = func() {
 		known := slices.Collect(maps.Values(r.ids))
 		// At equal times the server orders by ID. Give independent decisions
 		// the order of their example names. Live rows follow by cascade, but
@@ -625,7 +629,7 @@ func TestStoredExamples(t *testing.T) {
 				for ; next < len(example.Events) && !example.Events[next].At.After(check.At); next++ {
 					x.apply(&example.Events[next])
 				}
-				x.at(check.At, "")
+				x.at(check.At, "", x.hosts[check.Host])
 				var host struct{ Identity json.RawMessage }
 				x.call(http.MethodGet, x.hosts[check.Host], "", "", &host)
 				x.checkIdentity(x.hosts[check.Host], check.Identity, host.Identity, "check %d", j)
@@ -698,7 +702,7 @@ func (r *identityReplay) request(request *identityfixture.Request) {
 	if request.Query != "" {
 		path += "?" + request.Query
 	}
-	r.at(request.Now, request.NewDecisionID)
+	r.at(request.Now, request.NewDecisionID, host)
 	w := r.send(&request.Auth, request.Method, path, r.stored(string(request.Body)))
 	want := request.Response
 	require.Equal(r.t, want.Status, w.Code, w.Body.String())

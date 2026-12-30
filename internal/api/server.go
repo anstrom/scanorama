@@ -127,6 +127,7 @@ type Server struct {
 	websocket        *apihandlers.WebSocketHandler
 	deps             *wiring
 	identities       *services.HostIdentityService
+	prepareInventory func() *db.InventoryRead
 	hostStatusCancel context.CancelFunc
 	// webhooks delivers the activity events to webhook subscribers; its
 	// workers run from Start until stopWorkers.

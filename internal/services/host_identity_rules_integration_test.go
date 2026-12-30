@@ -275,13 +275,18 @@ func TestPublicOSIgnoresPrivateHardwareChoice(t *testing.T) {
 		} else {
 			assert.Equal(t, new("Android"), want)
 		}
-		ctx := db.WithExportOS(ctx)
 		reader := s.db.WithIdentityCatalog(service.SupportCatalog)
+		read, err := db.NewIdentityRepository(reader).BeginInventory(ctx)
+		require.NoError(t, err)
+		t.Cleanup(read.Close)
+		ctx := read.Context(ctx)
 		rows, _, err := db.NewHostRepository(reader).ListHosts(ctx, &db.HostFilters{}, 0, 1)
 		require.NoError(t, err)
 		require.Len(t, rows, 1)
 		assert.Equal(t, want, rows[0].OSFamily)
-		exported, ok := db.TakeExportDevice(ctx, id)
+		views, err := read.Identities(ctx, []uuid.UUID{id})
+		require.NoError(t, err)
+		exported, ok := views[id]
 		require.True(t, ok)
 		assert.Equal(t, want, exported.OS.Family)
 		assert.Equal(t, page[id].Hardware.Label, exported.Hardware.Label)
@@ -296,5 +301,6 @@ func TestPublicOSIgnoresPrivateHardwareChoice(t *testing.T) {
 		matched, err := db.NewHostRepository(reader).ListHostIDs(ctx, &db.HostFilters{OSFamily: family}, 0)
 		require.NoError(t, err)
 		assert.Equal(t, []uuid.UUID{id}, matched)
+		read.Close()
 	}
 }

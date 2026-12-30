@@ -970,7 +970,7 @@ func (r *ScanRepository) projectResults(ctx context.Context, results []*ScanResu
 	if len(ids) == 0 {
 		return nil
 	}
-	systems, err := r.db.operatingSystems(ctx, r.db.evidenceWindow(time.Now()), ids)
+	systems, err := r.db.operatingSystems(ctx, r.db.evidenceWindow(InventoryTime(ctx)), ids)
 	if err != nil {
 		return err
 	}

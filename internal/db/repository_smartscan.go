@@ -43,7 +43,7 @@ func NewSmartScanRepository(db *DB) *SmartScanRepository {
 func (r *SmartScanRepository) SuggestionCounts(
 	ctx context.Context, networkCIDR string,
 ) (SmartScanSuggestionCounts, error) {
-	_, counts, err := r.db.smartGaps(ctx, networkCIDR, r.db.evidenceWindow(time.Now()))
+	_, counts, err := r.db.smartGaps(ctx, networkCIDR, r.db.evidenceWindow(InventoryTime(ctx)))
 	if err != nil {
 		return SmartScanSuggestionCounts{}, fmt.Errorf("failed to query suggestion counts: %w", err)
 	}
@@ -53,7 +53,7 @@ func (r *SmartScanRepository) SuggestionCounts(
 // UpHostsByOSFamily returns the number of hosts that are up per OS family,
 // largest first. Hosts with no OS family are left out.
 func (r *SmartScanRepository) UpHostsByOSFamily(ctx context.Context) ([]OSFamilyCount, error) {
-	window := r.db.evidenceWindow(time.Now())
+	window := r.db.evidenceWindow(InventoryTime(ctx))
 	systems, err := r.db.operatingSystems(ctx, window, nil)
 	if err != nil {
 		return nil, err

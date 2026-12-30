@@ -181,6 +181,9 @@ func (s *HostIdentityService) PreviewHostDecision(
 func (s *HostIdentityService) Identities(
 	ctx context.Context, ids []uuid.UUID, at time.Time,
 ) (map[uuid.UUID]identity.HostIdentity, error) {
+	if read := db.InventoryFrom(ctx); read != nil {
+		return read.Identities(ctx, ids)
+	}
 	catalog, err := s.SupportCatalog(ctx)
 	if err != nil {
 		return nil, err

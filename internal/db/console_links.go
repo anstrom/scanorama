@@ -2,7 +2,6 @@ package db
 
 import (
 	"context"
-	"time"
 
 	"github.com/google/uuid"
 )
@@ -38,7 +37,7 @@ SELECT hosts.id,host(hosts.ip_address) FROM links JOIN hosts USING (id) ORDER BY
 // LinkedHosts returns direct links in either direction. A reported address
 // alone cannot establish a link. Its current owner must corroborate the MAC.
 func (r *IdentityRepository) LinkedHosts(ctx context.Context, id uuid.UUID) ([]LinkedHost, error) {
-	window := newEvidenceWindow(time.Now(), r.Policy)
+	window := newEvidenceWindow(InventoryTime(ctx), r.Policy)
 	rows, err := r.database.QueryContext(ctx, consoleLinksSQL, id, window.since, window.until)
 	if err != nil {
 		return nil, sanitizeDBError("read linked hosts", err)

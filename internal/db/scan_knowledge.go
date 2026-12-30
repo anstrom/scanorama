@@ -115,7 +115,7 @@ func (r *SmartScanRepository) Knowledge(ctx context.Context, ids []uuid.UUID) (m
 	if len(ids) == 0 {
 		return out, nil
 	}
-	hosts, err := r.db.scanHosts(ctx, r.db.evidenceWindow(time.Now()), ids, "")
+	hosts, err := r.db.scanHosts(ctx, r.db.evidenceWindow(InventoryTime(ctx)), ids, "")
 	if err != nil {
 		return nil, err
 	}
@@ -144,11 +144,24 @@ func (s *scanHost) needsPluginEvidence() bool {
 func (db *DB) scanHosts(ctx context.Context, window evidenceWindow, ids []uuid.UUID, network string) (
 	map[uuid.UUID]*scanHost, error,
 ) {
-	tx, err := db.beginSnapshot(ctx)
-	if err != nil {
-		return nil, sanitizeDBError("begin scan planning", err)
+	// Scheduled work has no HTTP scope. Use the same resolver and catalog,
+	// with the evidence time already chosen by the planner.
+	read := db.inventory(ctx)
+	if read == nil {
+		read = NewIdentityRepository(db).PrepareInventory(func() time.Time { return window.until })
+		if err := read.open(ctx); err != nil {
+			return nil, sanitizeDBError("begin scan planning", err)
+		}
+		defer read.Close()
+		ctx = read.Context(ctx)
 	}
-	defer rollbackTx(tx)
+	return read.scanHosts(ctx, window, ids, network)
+}
+
+func (v *InventoryRead) scanHosts(ctx context.Context, window evidenceWindow, ids []uuid.UUID, network string) (
+	map[uuid.UUID]*scanHost, error,
+) {
+	tx := v.tx.Tx
 	args := &sqlArgs{}
 	query := scanKnowledgeSQL(args, window, ids)
 	if network != "" {
@@ -178,7 +191,7 @@ func (db *DB) scanHosts(ctx context.Context, window evidenceWindow, ids []uuid.U
 		return nil, sanitizeDBError("read scan knowledge", err)
 	}
 	if len(resolve) > 0 {
-		if err := db.resolveScanHosts(ctx, tx, window, hosts, resolve, prior); err != nil {
+		if err := v.resolveScanHosts(ctx, hosts, resolve, prior); err != nil {
 			return nil, err
 		}
 	}
@@ -189,43 +202,31 @@ func (db *DB) scanHosts(ctx context.Context, window evidenceWindow, ids []uuid.U
 }
 
 // Read classifier inputs once for the union of OS and plugin candidates.
-func (db *DB) resolveScanHosts(ctx context.Context, tx rowsQueryer, window evidenceWindow,
-	hosts map[uuid.UUID]*scanHost, ids, prior []uuid.UUID,
+func (v *InventoryRead) resolveScanHosts(ctx context.Context, hosts map[uuid.UUID]*scanHost,
+	ids, prior []uuid.UUID,
 ) error {
-	catalog, err := identity.DefaultCatalog()
-	if err != nil {
+	if err := v.resolve(ctx, ids); err != nil {
 		return err
 	}
-	evidence, err := readHostEvidence(ctx, tx, ids, window)
-	if err != nil {
-		return err
-	}
-	systems, err := db.resolveDetections(ctx, tx, catalog, ids, window, detectionOptions{
-		evidence: evidence, includePins: true,
-	})
-	if err != nil {
-		return err
-	}
-	ages := map[uuid.UUID]probe.Evidence{}
 	if len(prior) > 0 {
-		if err := readReplyAges(ctx, tx, prior, window.until, ages); err != nil {
+		if err := readReplyAges(ctx, v.tx, prior, v.at, v.facts); err != nil {
 			return err
 		}
 	}
-	for id := range systems {
-		system := systems[id]
+	for _, id := range ids {
 		h := hosts[id]
-		if e := evidence[id]; e != nil {
-			h.Evidence = probeEvidence(e)
-		}
-		h.Evidence.ModelAnswered = system.facts.ModelAnswered
-		h.Evidence.ReplyAge = ages[id].ReplyAge
-		if h.resolveOS {
-			a := system.facts.OS
-			h.Family, h.Name, h.Accuracy = a.Family, a.Label, a.Accuracy
-		}
+		h.Evidence = v.facts[id]
+		h.apply(v.hosts[id].Established)
 	}
 	return nil
+}
+
+func (s *scanHost) apply(facts identity.Established) {
+	s.Evidence.ModelAnswered = facts.ModelAnswered
+	if s.resolveOS {
+		a := facts.OS
+		s.Family, s.Name, s.Accuracy = a.Family, a.Label, a.Accuracy
+	}
 }
 
 // MatchesScope is shared by schedule selection and its skipped-host count.
