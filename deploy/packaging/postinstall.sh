@@ -40,6 +40,11 @@ if [ -f "${CONF_FILE}" ]; then
   chmod 0640 "${CONF_FILE}"
 fi
 
+if command -v udevadm >/dev/null 2>&1; then
+  udevadm control --reload-rules || true
+fi
+sh /usr/lib/scanorama/apply-conntrack.sh || true
+
 if command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload || true
 fi

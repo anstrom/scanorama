@@ -507,6 +507,59 @@ in `/etc/scanorama/config.yaml` before starting.
 
 ---
 
+### Linux connection tracking
+
+On a server with a stateful firewall, scans share the kernel's connection
+table with the API and other applications. A full table can drop packets
+and make the web interface unreachable. The packages and `deploy/install.sh`
+raise `net.netfilter.nf_conntrack_max` to **at least 1,572,864** at installation,
+before service startup and when udev sees the module load. The helper
+leaves a higher value alone and does nothing if the setting is unavailable.
+It leaves the bucket count and global TCP timeouts alone. Shortening a
+timeout could expire unrelated connections while they are still opening.
+
+With the [default SYN_SENT timeout](https://docs.kernel.org/networking/nf_conntrack-sysctl.html)
+of 120 seconds, 547 distinct unanswered probes per second can fill 65,536
+entries before the first expires. Ten default workers can issue 655,350
+initial probes in one wave of single-host full TCP scans. Smart Scan allows
+one retry per port. Budgeting for every retry to use a distinct connection
+gives 1,310,700 entries, plus about 20% for other traffic. Full TCP has no
+fixed rate cap. [Nmap adapts its rate](https://nmap.org/book/man-performance.html),
+so multiple waves, larger jobs and other applications can exceed this estimate.
+Reduce `scanning.worker_pool_size` if the warning recurs.
+
+Memory is used as entries accumulate. At an [example object size of 320 bytes](https://arthurchiao.art/blog/conntrack-design-and-implementation/),
+a full table would use about 480 MiB before extensions and allocator overhead.
+Check the `nf_conntrack` object size in `/proc/slabinfo` on your kernel.
+Leaving 65,536 buckets also means longer lookups under heavy load. To manage
+the limit yourself, create `/etc/scanorama/disable-conntrack-tuning` before
+installation. The helper checks this file on every invocation.
+
+**Manual installation** from a source checkout or release archive uses the
+same four files. The sysctl drop-in lives in a private directory because
+automatic [sysctl.d](https://man7.org/linux/man-pages/man5/sysctl.d.5.html)
+assignments would overwrite a higher setting. Run these before starting the service.
+
+```sh
+sudo install -D -m 0644 deploy/sysctl.d/40-scanorama.conf /usr/lib/scanorama/sysctl.d/40-scanorama.conf
+sudo install -D -m 0644 deploy/apply-conntrack.sh /usr/lib/scanorama/apply-conntrack.sh
+sudo install -D -m 0644 deploy/scanorama-conntrack.service /usr/lib/systemd/system/scanorama-conntrack.service
+sudo install -D -m 0644 deploy/40-scanorama-conntrack.rules /usr/lib/udev/rules.d/40-scanorama-conntrack.rules
+sudo udevadm control --reload-rules
+sudo sh /usr/lib/scanorama/apply-conntrack.sh
+sudo systemctl daemon-reload
+```
+
+**Containers** should leave kernel tuning to the host administrator. Check
+the limits in the network namespace that tracks traffic and on the host if
+it performs NAT. The container image does not install the helper. Keep
+`/proc/sys` read-only in the container.
+
+**Removal** of the package removes all four files. For a manual or script
+installation, remove the four destination files above and reload udev and
+systemd as shown. Removal leaves the live limit in place to protect existing
+traffic. Your usual system settings apply again after reboot.
+
 ## Using the CLI
 
 The `scanorama` binary doubles as a management CLI. All commands accept `--config` to point at a config file and `--verbose` / `-v` for extra output.

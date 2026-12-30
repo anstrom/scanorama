@@ -1,0 +1,2 @@
+# The sysctl appears only when connection tracking is loaded.
+ACTION=="add", SUBSYSTEM=="module", KERNEL=="nf_conntrack", RUN+="/bin/sh /usr/lib/scanorama/apply-conntrack.sh"
