@@ -111,6 +111,24 @@ func (r *HostRepository) ListHostsByID(ctx context.Context, ids []uuid.UUID) ([]
 	return hosts, nil
 }
 
+var listHostsByIDQuery = func() string {
+	enrichCTEs, enrichJoins := hostPageEnrichment("$2", "$3", true, true)
+	return `WITH host_page AS MATERIALIZED (
+		SELECT id FROM hosts WHERE id = ANY($1::uuid[])
+	),
+	` + enrichCTEs + listHostsSelect(hostListAggSQL{
+		openPorts:        "pp.open_ports",
+		totalPorts:       "COALESCE(pp.total_ports_scanned, 0)",
+		scanCount:        "psc.scan_count",
+		openPortKeys:     "pk.open_port_keys",
+		pendingConflicts: "COALESCE(pc.pending_mac_conflicts, 0)",
+	}) + `
+	FROM host_page page JOIN hosts h ON h.id = page.id` + enrichJoins + `
+	LEFT JOIN LATERAL (
+		SELECT duration_ms, port_count, slow FROM latest_host_scan_timing WHERE host_id = page.id LIMIT 1
+	) timing ON true`
+}()
+
 func (r *HostRepository) listAddressRows(ctx context.Context, ids []uuid.UUID) ([]*Host, error) {
 	ordered := make([]*Host, 0, len(ids))
 	if len(ids) == 0 {
@@ -118,7 +136,7 @@ func (r *HostRepository) listAddressRows(ctx context.Context, ids []uuid.UUID) (
 	}
 	window := r.db.evidenceWindow(InventoryTime(ctx))
 	rows, err := r.db.QueryContext(ctx,
-		listHostsBaseQuery("$2", "$3")+" WHERE h.id = ANY($1::uuid[])",
+		listHostsByIDQuery,
 		pq.Array(ids), window.since, window.until)
 	if err != nil {
 		return nil, sanitizeDBError("list hosts by ID", err)
