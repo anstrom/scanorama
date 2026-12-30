@@ -46,8 +46,8 @@ The [inventory writer](../internal/db/plugin_observations.go) records each
 reply in `identity_observations` with state `collected`. The row retains
 the scan network ID if that network contains the address at collection.
 Later network deletion leaves that provenance intact.
-A host assertion has port zero and an empty transport. A UDP observation
-belongs to a single listener. These records are separate from service
+A host assertion has port zero and an empty transport. A TCP or UDP
+observation belongs to a single listener. These records are separate from service
 banners, product claims and operator decisions.
 
 Immediately before each exchange, the runner captures an ownership snapshot.
