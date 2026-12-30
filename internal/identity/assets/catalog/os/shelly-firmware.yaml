@@ -1,0 +1,8 @@
+kind: os
+os_platform: firmware
+id: shelly-firmware
+name: Shelly firmware
+vendor: Shelly
+source:
+  provider: shelly
+  revision: https://www.shelly.com/blogs/documentation/kbsa-discovering-shelly-devices-via-mdns
