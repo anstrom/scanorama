@@ -93,6 +93,8 @@ type HostFacts struct {
 	Virtual        bool   // it is a virtual machine
 	AdapterVendor  string
 	DeviceType     devicetype.Type // only a confident or operator-set type
+	RoleConfidence int             // classifier score before any OS fingerprint
+	LegacyType     bool            // a stored classification with no signals to re-evaluate
 	OpenPorts      []devicetype.Port
 	HasClosedTCP   bool
 	SharedMAC      bool // another active address has the same adapter
@@ -164,9 +166,13 @@ type PortState struct {
 
 // Resolution is the outcome for one host.
 type Resolution struct {
-	Products    []string
-	Identity    HostIdentity
-	Established Established
+	// The role used before any OS fingerprint could influence classification.
+	independentType       devicetype.Type
+	independentConfidence int
+	hardwareAt, osAt      time.Time
+	Products              []string
+	Identity              HostIdentity
+	Established           Established
 	// States has the state of each decision except revocations. A decision is live
 	// if none of the decisions in the input ends it.
 	States map[string]DecisionState
@@ -239,7 +245,13 @@ func (v *view) result(software []SoftwareAnswer) Resolution {
 	slices.SortStableFunc(software, func(a, b SoftwareAnswer) int {
 		return cmp.Compare(b.priority(), a.priority())
 	})
-	return Resolution{Identity: host, Products: host.membership(v.Products), States: v.states, Established: facts}
+	role := v.host.DeviceType
+	if v.host.LegacyType {
+		role = devicetype.Unknown
+	}
+	return Resolution{independentType: role, independentConfidence: v.host.RoleConfidence,
+		Identity: host, Products: host.membership(v.Products), States: v.states, Established: facts,
+		hardwareAt: v.choiceTime(host.Hardware.DecisionIDs), osAt: v.choiceTime(host.OS.DecisionIDs)}
 }
 
 func (r *Resolver) newView(in *ResolverInput, at time.Time, includePins bool) *view {

@@ -1496,7 +1496,7 @@ func (h *NetworkHandler) networkScanTargets(
 	}
 	defer db.EndInventory(ctx)
 	hosts, _, err := h.hostService.ListHosts(ctx, &db.HostFilters{
-		Status:         "up",
+		AddressesOnly: true, Status: "up",
 		Network:        cidr,
 		ExcludeSlow:    excludeSlow,
 		ExcludeVacated: true,
@@ -1522,7 +1522,7 @@ func (h *NetworkHandler) networkScanTargets(
 // noTargetsReason returns the HTTP status and error for a network scan that
 // found no host to scan in cidr, naming what left none.
 func (h *NetworkHandler) noTargetsReason(ctx context.Context, cidr string, excludeSlow bool) (int, error) {
-	up := db.HostFilters{Status: db.HostStatusUp, Network: cidr}
+	up := db.HostFilters{AddressesOnly: true, Status: db.HostStatusUp, Network: cidr}
 	holding := up
 	holding.ExcludeVacated = true
 	if excludeSlow {

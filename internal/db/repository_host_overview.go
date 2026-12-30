@@ -20,10 +20,12 @@ const (
 
 // AddressHost is the part of a host the address map needs to place it.
 type AddressHost struct {
-	ID        uuid.UUID
-	IPAddress string
-	Status    string
-	FirstSeen time.Time
+	DeviceID    uuid.UUID
+	DeviceFirst time.Time
+	ID          uuid.UUID
+	IPAddress   string
+	Status      string
+	FirstSeen   time.Time
 	// Vacated is true when another host has taken over the address.
 	Vacated bool
 }
@@ -79,7 +81,14 @@ func (r *HostRepository) ListHostIdentities(ctx context.Context, ids []uuid.UUID
 	if len(ids) == 0 {
 		return make([]*Host, 0), nil
 	}
-	return queryHostIdentities(ctx, r.db, "WHERE h.id = ANY($1::uuid[])", pq.Array(ids))
+	hosts, err := queryHostIdentities(ctx, r.db, "WHERE h.id = ANY($1::uuid[])", pq.Array(ids))
+	if v := r.db.inventory(ctx); v != nil {
+		if err := v.devices.loadPage(ctx, r.db, hosts); err != nil {
+			return nil, err
+		}
+		v.devices.apply(hosts)
+	}
+	return hosts, err
 }
 
 // listHostChangesQuery finds each host's change after $1. A host counts once,
@@ -109,19 +118,45 @@ const listHostChangesQuery = `
 			ORDER BY changed_at DESC LIMIT 1
 		) away ON true
 		WHERE h.status = 'up' AND h.first_seen <= $1
-	)
+	)`
+
+// Only count the loss of the last address. A new interface on an existing
+// device is not a new device. Collapse before the window counts and LIMIT.
+func (d deviceSQL) recentChanges() string {
+	if d == "" {
+		return "changes"
+	}
+	return `(SELECT DISTINCT ON (id) id, kind, at, away_since FROM (
+		SELECT ` + d.id("h.id") + ` AS id, c.kind,
+			CASE WHEN c.kind = 'new' THEN ` + d.sort(filterColFirstSeen) + ` ELSE c.at END AS at, c.away_since
+		FROM changes c JOIN hosts h ON h.id = c.id
+		WHERE (c.kind = 'new' AND ` + d.sort(filterColFirstSeen) + ` > $1)
+			OR (c.kind = 'gone' AND ` + d.sort(filterColStatus) + ` = 'gone')
+			OR c.kind = 'returned'
+	) events ORDER BY id, at DESC) recent`
+}
+
+const countChangesSQL = `
 	SELECT id, kind, at, away_since,
 	       COUNT(*) FILTER (WHERE kind = 'new') OVER (),
 	       COUNT(*) FILTER (WHERE kind = 'gone') OVER (),
 	       COUNT(*) FILTER (WHERE kind = 'returned') OVER ()
-	FROM changes
-	ORDER BY at DESC, id
-	LIMIT $2`
+	FROM `
 
 // ListHostChanges returns up to limit of the hosts found, lost or back after
 // since, newest first, and how many there are of each. limit must be positive.
 func (r *HostRepository) ListHostChanges(ctx context.Context, since time.Time, limit int) (*HostChanges, error) {
-	rows, err := r.db.QueryContext(ctx, listHostChangesQuery, since, limit)
+	index, err := r.db.devicesFor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	params := &sqlArgs{values: []any{since, limit}}
+	d, err := index.bind(params)
+	if err != nil {
+		return nil, err
+	}
+	query := listHostChangesQuery + countChangesSQL + d.recentChanges() + " ORDER BY at DESC, id LIMIT $2"
+	rows, err := r.db.QueryContext(ctx, query, params.values...)
 	if err != nil {
 		return nil, sanitizeDBError("list host changes", err)
 	}

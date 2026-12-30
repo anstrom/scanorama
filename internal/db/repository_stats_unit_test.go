@@ -14,7 +14,7 @@ var errStatsQuery = errors.New("query failed")
 
 func TestStatsRepository_HostsByStatus(t *testing.T) {
 	database, mock := newMockDB(t)
-	mock.ExpectQuery("SELECT status, COUNT\\(\\*\\) FROM hosts GROUP BY status").
+	mock.ExpectQuery("SELECT status, COUNT\\(\\*\\) FROM hosts h GROUP BY status").
 		WillReturnRows(sqlmock.NewRows([]string{"status", "count"}).AddRow("up", 10).AddRow("down", 3))
 
 	got, err := NewStatsRepository(database).HostsByStatus(context.Background())
@@ -79,7 +79,7 @@ func TestStatsRepository_TopOpenPorts(t *testing.T) {
 func TestStatsRepository_HostsByDeviceType(t *testing.T) {
 	database, mock := newMockDB(t)
 	mock.ExpectQuery("SELECT COALESCE\\(device_type, 'unknown'\\) AS device_type, " +
-		"COUNT\\(\\*\\) AS cnt FROM hosts\\s+GROUP BY 1 ORDER BY cnt DESC, device_type").
+		"COUNT\\(\\*\\) AS cnt FROM hosts h\\s+GROUP BY 1 ORDER BY cnt DESC, device_type").
 		WillReturnRows(sqlmock.NewRows([]string{"device_type", "cnt"}).AddRow("server", 6).AddRow("unknown", 4))
 
 	got, err := NewStatsRepository(database).HostsByDeviceType(context.Background())

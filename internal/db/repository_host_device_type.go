@@ -600,12 +600,25 @@ func (r *HostRepository) listHostIDs(
 	if filters == nil {
 		filters = &HostFilters{}
 	}
+	index, err := r.db.devicesFor(ctx)
+	if err != nil {
+		return nil, err
+	}
 	whereClause, args, none, err := r.hostListWhere(ctx, filters)
 	if err != nil {
 		return nil, err
 	}
 	if none {
 		return []uuid.UUID{}, nil
+	}
+	if len(index) > 0 && !filters.AddressesOnly {
+		params := &sqlArgs{values: args}
+		d, err := index.bind(params)
+		if err != nil {
+			return nil, err
+		}
+		whereClause = "WHERE " + d.id("h.id") + " IN (SELECT h.id FROM hosts h " + d.selectRows(whereClause) + ")"
+		args = params.values
 	}
 	if extra != "" {
 		whereClause = appendWhere(whereClause, extra)

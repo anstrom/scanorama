@@ -1177,7 +1177,7 @@ func (s *SmartScanService) resolveHosts(
 	result.addScopeSkips(skips)
 
 	// Fetch only up hosts to avoid wasting the query budget on gone/ignored entries.
-	scope := db.HostFilters{Status: db.HostStatusUp, Network: filter.NetworkCIDR}
+	scope := db.HostFilters{AddressesOnly: true, Status: db.HostStatusUp, Network: filter.NetworkCIDR}
 	for _, skip := range skips {
 		scope.ExcludeIDs = append(scope.ExcludeIDs, skip.HostID)
 	}

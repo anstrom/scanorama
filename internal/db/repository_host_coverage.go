@@ -44,10 +44,17 @@ func (r *HostRepository) HostCoverage(ctx context.Context, filters *HostFilters)
 		return out, nil
 	}
 	window, params := r.db.evidenceWindow(InventoryTime(ctx)), &sqlArgs{values: args}
-	ports := portCoverageSQL("SELECT id FROM h", params.add(window.since), params.add(window.until))
+	devices, where, err := r.db.deviceSelection(ctx, params, where)
+	if err != nil {
+		return nil, err
+	}
+	ports := devices.coveragePorts(params.add(window.since), params.add(window.until))
 	selection, err := r.db.bindOSFamily(ctx, `
 		SELECT h.id, h.os_known AS os_known, h.os_applicability AS os_applicability,
-			h.device_type, h.mac_address, h.last_port_scan_at, h.knowledge_score
+			`+devices.sort(filterColDeviceType)+` AS device_type,
+ `+devices.field("h.id", "HasMAC", "boolean", "h.mac_address IS NOT NULL")+` AS has_mac,
+ `+devices.sort("h.last_port_scan_at")+` AS last_port_scan_at,
+ `+devices.sort("h.knowledge_score")+` AS knowledge_score
 		FROM hosts h `+where, params)
 	if err != nil {
 		return nil, err
@@ -61,7 +68,7 @@ func (r *HostRepository) HostCoverage(ctx context.Context, filters *HostFilters)
 			COUNT(*) FILTER (WHERE h.os_applicability = 'general'),
 			COUNT(*) FILTER (WHERE h.os_applicability = 'undetermined'),
 			COUNT(*) FILTER (WHERE `+missingDeviceTypeSQL+`),
-			COUNT(*) FILTER (WHERE `+missingMACSQL+`),
+			COUNT(*) FILTER (WHERE NOT h.has_mac),
 			COUNT(*) FILTER (WHERE `+missingPortsSQL+`),
 			COUNT(*) FILTER (WHERE p.open_ports > p.identified_ports),
 			COUNT(*) FILTER (WHERE `+notPortScannedSQL(strconv.Itoa(PortScanPresetDays))+`),
@@ -80,6 +87,14 @@ func (r *HostRepository) HostCoverage(ctx context.Context, filters *HostFilters)
 		return nil, sanitizeDBError("count host coverage", err)
 	}
 	return out, nil
+}
+
+func (d deviceSQL) coveragePorts(since, until string) string {
+	if d == "" {
+		return portCoverageSQL("SELECT id FROM h", since, until)
+	}
+	return "SELECT " + d.id("host_id") + " AS host_id,SUM(open_ports) AS open_ports," +
+		"SUM(identified_ports) AS identified_ports FROM (" + portCoverageSQL("", since, until) + ") ports GROUP BY 1"
 }
 
 // HostCoverageDetail is what the coverage view shows of one host beyond the
@@ -132,6 +147,14 @@ var hostCoverageDetailsQuery = `
 // particular order.
 func (r *HostRepository) HostCoverageDetails(ctx context.Context, ids []uuid.UUID) ([]HostCoverageDetail, error) {
 	window := r.db.evidenceWindow(InventoryTime(ctx))
+	index, err := r.db.devicesFor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	requested := ids
+	if len(index) > 0 {
+		ids = r.db.inventory(ctx).groups.expand(ids)
+	}
 	rows, err := r.db.QueryContext(ctx, hostCoverageDetailsQuery, pq.Array(ids), window.since, window.until)
 	if err != nil {
 		return nil, sanitizeDBError("read host coverage details", err)
@@ -153,5 +176,8 @@ func (r *HostRepository) HostCoverageDetails(ctx context.Context, ids []uuid.UUI
 	if err := rows.Err(); err != nil {
 		return nil, sanitizeDBError("read host coverage details", err)
 	}
-	return out, nil
+	if len(index) == 0 {
+		return out, nil
+	}
+	return index.coverage(requested, out), nil
 }

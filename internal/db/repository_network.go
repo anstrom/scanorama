@@ -2,9 +2,12 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -62,6 +65,70 @@ func (r *NetworkRepository) InTx(ctx context.Context, fn func(*NetworkTx) error)
 	return nil
 }
 
+// Network counters already include every occupied address. Replace only
+// the grouped contribution, once per (device, network), even for overlapping
+// prefixes. A peer on a different network can make the device online.
+func (db *DB) networkCounts(ctx context.Context, networks []*Network) error {
+	v := db.inventory(ctx)
+	if v == nil || len(networks) == 0 {
+		return nil
+	}
+	groups, err := v.membership(ctx)
+	if err != nil || len(groups) == 0 {
+		return err
+	}
+	var rows []struct {
+		ID     uuid.UUID
+		IP     IPAddr
+		Online bool
+	}
+	err = db.SelectContext(ctx, &rows, `SELECT id,ip_address AS ip,status='up' AS online
+ FROM hosts WHERE id=ANY($1::uuid[])`, pq.Array(slices.Collect(maps.Keys(groups))))
+	if err != nil {
+		return sanitizeDBError("read grouped addresses", err)
+	}
+
+	// Probe the registered prefix lengths only, never scan the host list
+	// again for each network.
+	prefixes := make(map[int]map[netip.Prefix]*Network)
+	for _, n := range networks {
+		bits, _ := n.CIDR.Mask.Size()
+		ip, _ := netip.AddrFromSlice(n.CIDR.IP)
+		if prefixes[bits] == nil {
+			prefixes[bits] = make(map[netip.Prefix]*Network)
+		}
+		prefixes[bits][netip.PrefixFrom(ip.Unmap(), bits)] = n
+	}
+	type membership struct {
+		network *Network
+		device  uuid.UUID
+	}
+	seen := make(map[membership]bool)
+	online := make(map[uuid.UUID]bool)
+	for _, row := range rows {
+		id := groups[row.ID][0]
+		online[id] = online[id] || row.Online
+		ip, _ := netip.AddrFromSlice(row.IP.IP)
+		for bits, nets := range prefixes {
+			prefix, _ := ip.Unmap().Prefix(bits)
+			if n := nets[prefix]; n != nil {
+				n.HostCount--
+				if row.Online {
+					n.ActiveHostCount--
+				}
+				seen[membership{n, id}] = true
+			}
+		}
+	}
+	for m := range seen {
+		m.network.HostCount++
+		if online[m.device] {
+			m.network.ActiveHostCount++
+		}
+	}
+	return nil
+}
+
 // GetNetwork returns the network with the given ID, or a not-found error.
 func (r *NetworkRepository) GetNetwork(ctx context.Context, id uuid.UUID) (*Network, error) {
 	query := `
@@ -82,7 +149,7 @@ func (r *NetworkRepository) GetNetwork(ctx context.Context, id uuid.UUID) (*Netw
 		return nil, fmt.Errorf("failed to get network %s: %w", id, err)
 	}
 
-	return network, nil
+	return network, r.db.networkCounts(ctx, []*Network{network})
 }
 
 // ListExclusions returns the enabled exclusions of one network, or the
@@ -294,9 +361,19 @@ func (r *NetworkRepository) Stats(ctx context.Context) (*NetworkStats, error) {
 	// One statement, so both counts come from the same snapshot and the
 	// active count can never exceed the total while hosts are being written.
 	var totalHosts, activeHosts int
-	err = r.db.QueryRowContext(ctx,
-		`SELECT COUNT(*), COUNT(*) FILTER (WHERE status = 'up') FROM hosts`,
-	).Scan(&totalHosts, &activeHosts)
+	params := &sqlArgs{}
+	d, err := r.db.memberIDs(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	query := "SELECT COUNT(*), COUNT(*) FILTER (WHERE status = 'up') FROM hosts"
+	if d != "" {
+		query = `SELECT COUNT(*), COUNT(*) FILTER (WHERE online) FROM (
+ SELECT bool_or(status='up') AS online FROM hosts
+ GROUP BY COALESCE(($1::jsonb -> id::text ->> 'ID')::uuid,id)
+ ) devices`
+	}
+	err = r.db.QueryRowContext(ctx, query, params.values...).Scan(&totalHosts, &activeHosts)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get host counts: %w", err)
 	}
@@ -581,7 +658,12 @@ func (r *NetworkRepository) ListNetworks(ctx context.Context, filters NetworkFil
 		orderDir = sortOrderDESC
 	}
 	// The unique name breaks ties, so a page boundary never repeats or skips a network.
-	query += " ORDER BY " + orderCol + " " + orderDir + " NULLS LAST, name"
+	sortDevices := orderCol == colHostCount && r.db.inventory(ctx) != nil
+	if sortDevices {
+		query += " ORDER BY name"
+	} else {
+		query += " ORDER BY " + orderCol + " " + orderDir + " NULLS LAST, name"
+	}
 
 	var networks []*Network
 	err := r.db.SelectContext(ctx, &networks, query)
@@ -589,6 +671,18 @@ func (r *NetworkRepository) ListNetworks(ctx context.Context, filters NetworkFil
 		return nil, fmt.Errorf("failed to list networks: %w", err)
 	}
 
+	if err := r.db.networkCounts(ctx, networks); err != nil {
+		return nil, err
+	}
+	if sortDevices {
+		slices.SortStableFunc(networks, func(a, b *Network) int {
+			order := cmp.Compare(a.HostCount, b.HostCount)
+			if orderDir == sortOrderDESC {
+				order = -order
+			}
+			return order
+		})
+	}
 	return networks, nil
 }
 
@@ -614,5 +708,5 @@ func (r *NetworkRepository) SearchNetworks(ctx context.Context, query string, li
 	if networks == nil {
 		networks = []*Network{}
 	}
-	return networks, nil
+	return networks, r.db.networkCounts(ctx, networks)
 }

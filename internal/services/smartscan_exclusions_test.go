@@ -228,7 +228,7 @@ func TestQueueBatch_ScopeSkipsAreDecidedOnce(t *testing.T) {
 			},
 			listHostsFn: func(_ context.Context, f *db.HostFilters, _, limit int) ([]*db.Host, int64, error) {
 				assert.Equal(t, maxBatchHostsQuery, limit)
-				assert.Equal(t, &db.HostFilters{
+				assert.Equal(t, &db.HostFilters{AddressesOnly: true,
 					Status: "up", Network: network, ExcludeIDs: []uuid.UUID{excluded, vacated},
 				}, f)
 				return []*db.Host{eligible}, 1, nil

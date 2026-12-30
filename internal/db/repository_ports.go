@@ -288,7 +288,12 @@ func (r *PortRepository) ListPortHostCounts(ctx context.Context) ([]PortHostCoun
 		GROUP BY port, protocol
 		ORDER BY count DESC, port ASC`
 
-	rows, err := r.db.QueryContext(ctx, query)
+	params := &sqlArgs{}
+	query, err := r.db.distinctDevices(ctx, query, params)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.db.QueryContext(ctx, query, params.values...)
 	if err != nil {
 		return nil, sanitizeDBError("list port host counts", err)
 	}

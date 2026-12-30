@@ -481,7 +481,7 @@ func (s *Server) setupPortRoutes(api *mux.Router) {
 	h := apihandlers.NewPortHandler(db.NewPortRepository(s.database), s.logger, s.metrics)
 	// Fixed-path routes must be registered before /ports/{port} to avoid mux ambiguity.
 	api.HandleFunc("/ports/categories", h.ListPortCategories).Methods("GET")
-	api.HandleFunc("/ports/host-counts", h.ListPortHostCounts).Methods("GET")
+	api.HandleFunc("/ports/host-counts", s.inventory(h.ListPortHostCounts)).Methods("GET")
 	api.HandleFunc("/ports", h.ListPorts).Methods("GET")
 	api.HandleFunc("/ports/{port}", h.GetPort).Methods("GET")
 }

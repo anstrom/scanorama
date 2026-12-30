@@ -378,6 +378,9 @@ type PortInfo struct {
 
 // Host represents a discovered host.
 type Host struct {
+	// Device is present only on grouped inventory views, never on scan inputs.
+	Device               *Device                          `db:"-" json:"-"`
+	NameDecidedAt        time.Time                        `db:"-" json:"-"`
 	PlatformCertificates []devicetype.PlatformCertificate `db:"-" json:"-"`
 	ID                   uuid.UUID                        `db:"id" json:"id"`
 	IPAddress            IPAddr                           `db:"ip_address" json:"ip_address"`
