@@ -7,9 +7,16 @@ import (
 	"strings"
 
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
+	"github.com/anstrom/scanorama/internal/identity"
 )
 
 const source = "ubiquiti.discovery"
+
+// NeedsModel applies to routers whose current model is still unanswered.
+// A known adapter from a different manufacturer rules out this check.
+func NeedsModel(vendor string, answered bool) bool {
+	return !answered && (!identity.KnownVendor(vendor) || identity.VendorMatchesBrand(vendor, "Ubiquiti"))
+}
 
 // Plugin describes a single v1 discovery exchange. Scan scope, port state,
 // socket policy and all I/O belong to the probe engine.
