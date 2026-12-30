@@ -91,7 +91,7 @@ function setupDefaultMocks() {
   mockUseUpdateSmart.mockReturnValue(mutation());
 
   mockUseProfiles.mockReturnValue({
-    data: { data: [{ id: "linux-server", name: "Linux server" }] },
+    data: { data: [{ id: "linux-server", name: "Linux" }] },
     isLoading: false,
   } as unknown as ReturnType<typeof useProfiles>);
 
@@ -252,7 +252,7 @@ describe("ScheduleFormModal — edit mode", () => {
     ["linux-server", "Ports, scan type and timing come from the profile."],
   ])("describes saved profile %s after a failed refetch", (profileID, hint) => {
     mockUseProfiles.mockReturnValue({
-      data: { data: [{ id: "linux-server", name: "Linux server" }] },
+      data: { data: [{ id: "linux-server", name: "Linux" }] },
       isLoading: false,
       isError: true,
     } as unknown as ReturnType<typeof useProfiles>);
@@ -266,7 +266,7 @@ describe("ScheduleFormModal — edit mode", () => {
     const profile = screen.getByLabelText("Profile");
     expect(profile).toHaveValue(profileID);
     expect(profile).toHaveAccessibleDescription(hint);
-    expect(screen.getByRole("option", { name: "Linux server" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Linux" })).toBeInTheDocument();
   });
 
   it("does not call a saved profile missing while the list is loading", () => {

@@ -94,8 +94,8 @@ directly on a Linux host alongside PostgreSQL and `nmap`.
 - **Remote scans and discovery** — `scanorama scan --local` and `scanorama discover --local` run
   nmap on the machine they are started on, such as a laptop in a segment the server cannot reach,
   and send the report to the server; a remote discovery brings the segment's MAC addresses
-- **Profiles & schedules** — cloneable scan profiles and cron-scheduled discovery or scan jobs run
-  by a configurable concurrent worker pool
+- **Profiles & schedules** — cloneable scan profiles include Linux and Windows presets for
+  servers and workstations. A configurable worker pool runs cron-scheduled scans and discovery.
 
 ### Operations, Auth & Integrations
 - **Real-time UI & admin panel** — live WebSocket streams for events, scan progress, and server
