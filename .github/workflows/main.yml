@@ -457,6 +457,9 @@ jobs:
           PGPASSWORD=test_password_123 psql -h localhost -U scanorama_test_user -d scanorama_test -c "SELECT 1;" > /dev/null && echo "✅ Test database is ready"
 
       - name: Run integration tests
+        env:
+          TEST_DB_SUPERUSER: postgres
+          TEST_DB_SUPERUSER_PASSWORD: postgres
         run: |
           set -o pipefail
           # Packages run in parallel like `make test` does locally; the
