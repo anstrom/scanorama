@@ -50,6 +50,21 @@ func TestCatalogOSInventory(t *testing.T) {
 	assert.Empty(t, p.current(id))
 }
 
+func TestSortByShownOS(t *testing.T) {
+	p := newPrecedence(t)
+	a, b := p.host("192.0.2.21"), p.host("192.0.2.22")
+	p.pin(a, &ManualOS{Family: "Linux", Name: "Ubuntu", Version: "24.04"})
+	p.pin(b, &ManualOS{Family: "Linux", Name: "Debian", Version: "12"})
+	for order, want := range map[string]uuid.UUID{"asc": b, "desc": a} {
+		filters := &HostFilters{SortBy: "os_family", SortOrder: order, OSFamily: "Linux"}
+		page, total, err := p.hosts.ListHosts(p.ctx, filters, 0, 1)
+		require.NoError(t, err)
+		require.EqualValues(t, 2, total)
+		require.Len(t, page, 1)
+		assert.Equal(t, want, page[0].ID)
+	}
+}
+
 func TestStoredOSGuesses(t *testing.T) {
 	p := newPrecedence(t)
 	ap := p.host("192.0.2.21")

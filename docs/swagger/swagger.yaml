@@ -10776,6 +10776,7 @@ paths:
         device, device_state, device_source, device_suggestion_state, device_description, addresses,
         host_id, tags, services, device_id,
         device_name, device_role, device_model, device_os. One row for every address of a matching device.
+        os and device_os show the address and device OS names with versions when known.
         hostname is the stored hostname; display_name is the host's name as in the host list,
         or its IP address, with the source ip, when it has none.
         Uses chunked DB reads so large exports do not buffer in memory.
