@@ -231,7 +231,6 @@ func mergeHostChildTables(
 				ON CONFLICT DO NOTHING`,
 		},
 		{name: "merge dns records", query: `UPDATE host_dns_records SET host_id = $1 WHERE host_id = $2`},
-		{name: "merge host history", query: `UPDATE host_history SET host_id = $1 WHERE host_id = $2`},
 		{name: "merge status events", query: `UPDATE host_status_events SET host_id = $1 WHERE host_id = $2`},
 		{name: "merge timeout events", query: `UPDATE host_timeout_events SET host_id = $1 WHERE host_id = $2`},
 		{name: "merge alert rules", query: `UPDATE alert_rules SET host_id = $1 WHERE host_id = $2`},

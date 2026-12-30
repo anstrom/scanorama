@@ -51,9 +51,7 @@ type APIKeyInfo struct {
 	UsageCount int        `json:"usage_count" db:"usage_count"`
 	Notes      string     `json:"notes,omitempty" db:"notes"`
 
-	// Phase 2 ready fields (RBAC support)
-	// Note: Roles are now managed through api_key_roles junction table
-	Permissions map[string]interface{} `json:"permissions,omitempty" db:"permissions"` // Deprecated: use roles instead
+	Permissions map[string]interface{} `json:"permissions,omitempty" db:"permissions"`
 	CreatedBy   *string                `json:"created_by,omitempty" db:"created_by"`
 }
 
@@ -97,7 +95,7 @@ func GenerateAPIKey(name string) (*GeneratedAPIKey, error) {
 		UpdatedAt:   time.Now().UTC(),
 		IsActive:    true,
 		UsageCount:  0,
-		Permissions: make(map[string]interface{}), // Deprecated: roles managed via junction table
+		Permissions: make(map[string]interface{}),
 	}
 
 	return &GeneratedAPIKey{

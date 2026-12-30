@@ -124,7 +124,7 @@ func TestScanOwnershipBatch(t *testing.T) {
 	createScanJobForTest(t, ctx, database, job, "10.48.206.0/28")
 	id := uuid.New()
 	_, err := database.ExecContext(ctx, `INSERT INTO hosts(id,ip_address,status) VALUES
-		($1,$2,'down'),(uuid_generate_v4(),$3,'down'),(uuid_generate_v4(),$4,'down')`, id, stable, moved, mismatched)
+		($1,$2,'down'),(gen_random_uuid(),$3,'down'),(gen_random_uuid(),$4,'down')`, id, stable, moved, mismatched)
 	require.NoError(t, err)
 	_, err = database.ExecContext(ctx, `INSERT INTO hosts(ip_address,status) VALUES ($1,'down')`, vacant)
 	require.NoError(t, err)

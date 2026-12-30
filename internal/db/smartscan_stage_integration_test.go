@@ -33,16 +33,24 @@ func TestSmartScanStageTaken(t *testing.T) {
 			`DELETE FROM scan_jobs WHERE id = ANY($1::uuid[])`, pq.Array(ids))
 	})
 
+	periods := map[string]int64{}
+	nextPeriod := int64(10)
 	key := func(stage string) StageKey {
-		k := StageKey{Address: "192.0.2.1", Stage: stage}
 		switch stage {
-		case "recent-timeout", "older-timeout":
-			k.Stage, k.Variant, k.Period = StageIdentify, VariantFull, 1
-			if stage == "older-timeout" {
-				k.Period++
-			}
+		case "recent-timeout":
+			return StageKey{Address: "192.0.2.1", Stage: StageIdentify, Variant: VariantFull, Period: 1}
+		case "older-timeout":
+			return StageKey{Address: "192.0.2.1", Stage: StageIdentify, Variant: VariantFull, Period: 2}
+		case StageOS:
+			return StageKey{Address: "192.0.2.1", Stage: StageOS, Period: 0}
 		}
-		return k
+		period, ok := periods[stage]
+		if !ok {
+			period = nextPeriod
+			nextPeriod++
+			periods[stage] = period
+		}
+		return StageKey{Address: "192.0.2.1", Stage: StagePorts, Period: period}
 	}
 	type row struct {
 		stage, status, source string

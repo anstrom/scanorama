@@ -53,15 +53,14 @@ func TestMergeHosts_FailureRollsBack(t *testing.T) {
 		f.exec(`INSERT INTO certificates (host_id, port) VALUES ($1, 443), ($1, $2)`, id, own)
 		f.exec(`INSERT INTO port_banners (host_id, port) VALUES ($1, 443), ($1, $2)`, id, own)
 		f.exec(`INSERT INTO host_dns_records (host_id, record_type, value) VALUES ($1, 'PTR', 'x.example')`, id)
-		f.exec(`INSERT INTO host_history (host_id, job_id, event_type) VALUES ($1, $2, 'seen')`, id, job)
 		f.exec(`INSERT INTO host_timeout_events (host_id) VALUES ($1)`, id)
 		f.exec(`INSERT INTO host_status_events (host_id, from_status, to_status) VALUES ($1, 'down', 'up')`, id)
 		f.exec(`INSERT INTO alert_rules (host_id, trigger, channel_url)
 			SELECT $1, (enum_range(NULL::alert_trigger))[1], 'https://example.com/hook'`, id)
 		f.exec(`INSERT INTO retained_port_states (host_id, id, port, protocol, state, scanned_at)
-			VALUES ($1, uuid_generate_v4(), $2, 'tcp', 'open', now())`, id, own)
+			VALUES ($1, gen_random_uuid(), $2, 'tcp', 'open', now())`, id, own)
 		f.exec(`INSERT INTO retained_host_history (host_id, first_job_id, first_scanned_at)
-			VALUES ($1, uuid_generate_v4(), now())`, id)
+			VALUES ($1, gen_random_uuid(), now())`, id)
 		f.exec(`INSERT INTO host_known_macs (host_id, mac_address)
 			SELECT id, mac_address FROM hosts WHERE id = $1`, id)
 		f.exec(`INSERT INTO host_mac_conflicts (host_id, reported_mac) VALUES ($1, '02:00:00:00:00:c1')`, id)
@@ -108,7 +107,6 @@ func TestMergeHosts_FailureRollsBack(t *testing.T) {
 		{"scan timings", "UPDATE", "host_scan_timings", ""},
 		{"groups", "INSERT", "host_group_members", ""},
 		{"DNS records", "UPDATE", "host_dns_records", ""},
-		{"history", "UPDATE", "host_history", ""},
 		{"status events", "UPDATE", "host_status_events", ""},
 		{"timeouts", "UPDATE", "host_timeout_events", ""},
 		{"alert rules", "UPDATE", "alert_rules", ""},
