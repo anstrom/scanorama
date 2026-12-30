@@ -10,6 +10,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/anstrom/scanorama/internal/identity"
+	"github.com/anstrom/scanorama/internal/productrules"
 )
 
 // Walk the source keys independently of the presentation code. A new kind
@@ -80,6 +81,7 @@ func checkDeviceSources(t *testing.T, device map[string]yaml.Node, has func(stri
 		case "identifiers":
 			var family struct{ Models []struct{ Product string } }
 			require.NoError(t, node.Decode(&family))
+			has(device["device_id"].Value, "identifier")
 			for _, model := range family.Models {
 				has(model.Product, "identifier")
 			}
@@ -119,13 +121,7 @@ func TestCatalogRecognitionConditions(t *testing.T) {
 				require.NotEmpty(t, c.Values)
 			}
 		}
-		for j := range d.StructuredRules {
-			rule := &d.StructuredRules[j]
-			assert.Contains(t, d.Recognition, identity.RecognitionPath{Source: "report",
-				Scope: rule.Scope, Signal: rule.Signal,
-				Conditions: []identity.RecognitionCondition{{
-					Field: rule.Field, Operator: "exact", Values: []string{rule.Exact}}}})
-		}
+		checkStructuredPaths(t, &d)
 		for _, rule := range d.Rules {
 			assert.Contains(t, d.Recognition, identity.RecognitionPath{Source: "evidence", SuggestionOnly: true,
 				Conditions: []identity.RecognitionCondition{{
@@ -138,6 +134,35 @@ func TestCatalogRecognitionConditions(t *testing.T) {
 		require.True(t, ok)
 		return d.Recognition
 	}
+	for id, code := range map[string]string{
+		"apple-mac": "MacBookAir99,1", "apple-ipad": "iPad99,1", "apple-watch": "Watch99,1",
+	} {
+		family := paths(id)
+		i := slices.IndexFunc(family, func(p identity.RecognitionPath) bool { return p.Source == "identifier" })
+		require.NotEqual(t, -1, i, id)
+		hint := family[i]
+		assert.True(t, hint.SuggestionOnly, id)
+		assert.Equal(t, "mdns.device", hint.Signal, id)
+		require.Len(t, hint.Conditions, 1)
+		match := hint.Conditions[0]
+		assert.Equal(t, "model", match.Field)
+		assert.Equal(t, "regex", match.Operator)
+		require.Len(t, match.Values, 1)
+		assert.Regexp(t, match.Values[0], code)
+		assert.NotRegexp(t, match.Values[0], code+" extra")
+	}
+	assert.Contains(t, paths("google-chromecast"), identity.RecognitionPath{Source: "reply", Signal: "mdns.service",
+		Conditions: []identity.RecognitionCondition{
+			{Field: "model", Operator: "exact", Values: []string{"Chromecast Ultra"}},
+			{Field: "type", Operator: "exact", Values: []string{"_googlecast._tcp"}},
+		}})
+	assert.Contains(t, paths("espressif-esp8266"), identity.RecognitionPath{Source: "name", SuggestionOnly: true,
+		Conditions: []identity.RecognitionCondition{
+			{Field: "network_name", Operator: "regex", Values: []string{"^esp_(?P<mac>[0-9a-f]{6})$"}},
+			{Field: "adapter_vendor", Operator: "exact",
+				Values: []string{"Espressif Inc.", "Espressif Systems (Singapore) Pte. Ltd"}},
+			{Field: "mac", Operator: "suffix_capture", Values: []string{"mac"}},
+		}})
 	assert.Contains(t, paths("apple-iphone-6"), identity.RecognitionPath{Source: "identifier", Signal: "mdns.device",
 		Conditions: []identity.RecognitionCondition{{
 			Field: "model", Operator: "exact", Values: []string{"iPhone7,2"}}}})
@@ -152,5 +177,22 @@ func TestCatalogRecognitionConditions(t *testing.T) {
 		assert.True(t, slices.ContainsFunc(paths(id), func(p identity.RecognitionPath) bool {
 			return p.Source == source && !p.SuggestionOnly
 		}), id)
+	}
+}
+
+func checkStructuredPaths(t *testing.T, d *CatalogDetail) {
+	t.Helper()
+	for j := range d.StructuredRules {
+		rule := &d.StructuredRules[j]
+		want := identity.RecognitionPath{Source: "report", Scope: rule.Scope, Signal: rule.Signal,
+			Conditions: []identity.RecognitionCondition{{
+				Field: rule.Field, Operator: "exact", Values: []string{rule.Exact}}}}
+		if rule.Signal == "mdns-service" {
+			require.Equal(t, "listener", rule.Scope)
+			require.Contains(t, productrules.Builtin().MDNS, rule.Exact)
+			want.Conditions = append(want.Conditions, identity.RecognitionCondition{
+				Field: "port_state", Operator: "exact", Values: []string{"open"}})
+		}
+		assert.Contains(t, d.Recognition, want, d.Product.ID)
 	}
 }

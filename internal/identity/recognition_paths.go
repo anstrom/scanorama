@@ -61,6 +61,10 @@ func (c *Catalog) RecognitionPaths(id string, rules []ProductRule) []Recognition
 		match := condition(rule.Field, exactMatch, rule.Exact)
 		report := path("report", false, match)
 		report.Scope, report.Signal = rule.Scope, rule.Signal
+		if rule.Signal == signalMDNSService {
+			// An announcement is eligible only on an independently confirmed listener.
+			report.Conditions = append(report.Conditions, condition("port_state", exactMatch, "open"))
+		}
 		paths = append(paths, report)
 		if rule.Signal == hardwareSignal && p.Model != "" {
 			paths = append(paths, path("snmp", false, condition("description", exactMatch, rule.Exact)),
@@ -109,8 +113,13 @@ func (r *DeviceRecognition) RecognitionPaths(id string) []RecognitionPath {
 		paths = append(paths, reply)
 	}
 	for _, family := range r.families {
-		// Unknown codes are reported as free text by ReplyTarget, even
-		// when the family pattern matches. Only mapped codes name a product.
+		// ReportedFamily suggests the family alongside an unmapped code.
+		// Exact codes below identify individual models instead.
+		if family.deviceID == id {
+			hint := path("identifier", true, condition(family.field, "regex", family.pattern.String()))
+			hint.Signal = family.source
+			paths = append(paths, hint)
+		}
 		var codes []string
 		for _, model := range family.models {
 			if r.HardwareID(model.ModelMatch) == id {

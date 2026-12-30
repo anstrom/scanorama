@@ -14,11 +14,12 @@ import (
 )
 
 const (
-	scopeHost     = "host"
-	scopeRoute    = "route"
-	scopeListener = "listener"
-	scopeEndpoint = "endpoint"
-	signalService = "service"
+	scopeHost         = "host"
+	scopeRoute        = "route"
+	scopeListener     = "listener"
+	scopeEndpoint     = "endpoint"
+	signalService     = "service"
+	signalMDNSService = "mdns-service"
 )
 
 var recognitionID = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
@@ -84,7 +85,7 @@ func (r *recognitionRule) targetKind() productcatalog.Kind {
 			return productcatalog.Software
 		}
 	case scopeEndpoint, scopeListener, scopeRoute:
-		if r.Scope == scopeListener && r.Signal == "mdns-service" {
+		if r.Scope == scopeListener && r.Signal == signalMDNSService {
 			return productcatalog.Software
 		}
 		switch r.Signal {
