@@ -31,7 +31,7 @@ func (f *retentionFixture) reply(id uuid.UUID, ip string) probe.Observation {
 	require.True(f.t, ok)
 	return probe.Observation{
 		HostID: id, Source: "test.echo", Snapshot: snapshot,
-		Target: probe.Target{Endpoint: netip.AddrPortFrom(netip.MustParseAddr(ip), pluginTestPort),
+		Target: probe.Target{Protocol: "udp", Endpoint: netip.AddrPortFrom(netip.MustParseAddr(ip), pluginTestPort),
 			State: probe.OpenOrFiltered},
 		ObservedAt: time.Now().UTC().Truncate(time.Microsecond),
 		Facts:      []capability.StoredFact{{Source: "http.title", ParserRef: output.ParserRef, Value: "Lab"}},
@@ -214,6 +214,7 @@ func TestPluginObservationHostAndEndpointIsolation(t *testing.T) {
 	host := f.reply(id, ip)
 	host.Target.Endpoint = netip.AddrPortFrom(host.Target.Endpoint.Addr(), 0)
 	host.Target.State = probe.Ineligible
+	host.Target.Protocol = ""
 	f.storeReply(host, true)
 	require.Len(t, f.currentReplies(id)[id], 2)
 	f.exec(`INSERT INTO port_scans(job_id,host_id,port,protocol,state,scanned_at)

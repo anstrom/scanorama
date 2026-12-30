@@ -28,13 +28,13 @@ func WithProbes(engine *probe.Engine, run ScanJobExecutor) ScanJobExecutor {
 }
 
 // Skip network policy queries when no stored host covered a plugin endpoint.
-func hasProbeCandidates(hosts []Host, ports []uint16) bool {
+func hasProbeCandidates(hosts []Host, ports []probe.Endpoint) bool {
 	for i := range hosts {
 		if hosts[i].Status != db.HostStatusUp {
 			continue
 		}
 		for _, port := range ports {
-			if hosts[i].probeUDPState(port) != probe.Ineligible {
+			if hosts[i].probePortState(port) != probe.Ineligible {
 				return true
 			}
 		}
@@ -118,7 +118,7 @@ func pluginHosts(cfg *ScanConfig, stored []*db.Host, observations []Host) []prob
 			continue
 		}
 		hosts = append(hosts, probe.Host{
-			ID: h.ID, Address: ip, MAC: mac, UDPState: obs.probeUDPState, NetworkID: networkID,
+			ID: h.ID, Address: ip, MAC: mac, PortState: obs.probePortState, NetworkID: networkID,
 		})
 	}
 	return hosts
@@ -167,15 +167,15 @@ func probeScope(targets []string) func(netip.Addr, string) bool {
 
 // Check explicit observations first. Nmap may summarize large ranges in
 // extraports, where filtered alone still does not authorize a follow-up.
-func (h *Host) probeUDPState(port uint16) probe.State {
+func (h *Host) probePortState(port probe.Endpoint) probe.State {
 	for i := range h.Ports {
 		p := &h.Ports[i]
-		if p.Protocol == scanTypeUDP && p.Number == port {
+		if p.Protocol == port.Protocol && p.Number == port.Port {
 			return probeState(p.State, p.openOrFiltered)
 		}
 	}
 	for _, f := range h.folded {
-		if f.contains(scanTypeUDP, int(port)) {
+		if f.contains(port.Protocol, int(port.Port)) {
 			return probeState(f.State, f.openOrFiltered)
 		}
 	}

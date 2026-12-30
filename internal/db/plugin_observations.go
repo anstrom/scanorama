@@ -35,17 +35,14 @@ func (r *IdentityRepository) WriteObservation(ctx context.Context, o probe.Obser
 	defer func() { _ = tx.Rollback() }()
 	addr := o.Target.Endpoint.Addr().String()
 	// Pass NULL as the seen MAC. The target's MAC is from inventory or
-	// nmap, not proof that the UDP reply came from that device. The lock
+	// nmap, not proof that the reply came from that device. The lock
 	// and pre-exchange snapshot also reject A -> B -> A during collection.
 	owner, origin, held, err := lockEvidenceOwner(ctx, tx, o.HostID, addr,
 		EvidenceRead{Snapshot: o.Snapshot, ObservedAt: o.ObservedAt})
 	if err != nil || !held {
 		return false, err
 	}
-	transport := ""
-	if o.Target.Endpoint.Port() != 0 {
-		transport = "udp"
-	}
+	transport := o.Target.Protocol
 	var observation uuid.UUID
 	err = tx.QueryRowContext(ctx, `INSERT INTO identity_observations
 		(host_id,address,observed_at,port,transport,state,source,evidence,network_scope,observed_mac,probe_state,period)
@@ -126,7 +123,7 @@ func readObservations(ctx context.Context, q rowsQueryer, ids []uuid.UUID, windo
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := q.QueryContext(ctx, `SELECT host_id,host(address),port,source,network_scope,
+	rows, err := q.QueryContext(ctx, `SELECT host_id,host(address),port,transport,source,network_scope,
 		observed_at,evidence,coalesce(observed_mac::text,''),probe_state FROM (`+currentPluginSQL+`) current
 		ORDER BY host_id,source,network_scope,transport,port`,
 		pq.Array(ids), window.since, window.until)
@@ -139,7 +136,7 @@ func readObservations(ctx context.Context, q rowsQueryer, ids []uuid.UUID, windo
 		var addr string
 		var port uint16
 		var data []byte
-		if err = rows.Scan(&o.HostID, &addr, &port, &o.Source, &o.NetworkID, &o.ObservedAt,
+		if err = rows.Scan(&o.HostID, &addr, &port, &o.Target.Protocol, &o.Source, &o.NetworkID, &o.ObservedAt,
 			&data, &o.Target.MAC, &o.Target.State); err != nil {
 			return nil, sanitizeDBError("scan plugin observation", err)
 		}

@@ -732,9 +732,7 @@ func replyEndpoint(o *probe.Observation) *EvidenceEndpoint {
 	e := &EvidenceEndpoint{
 		Source: o.Source, Address: at.Addr().String(), Port: int(at.Port()), ObservedAt: o.ObservedAt,
 	}
-	if e.Port != 0 {
-		e.Transport = ProtocolUDP
-	}
+	e.Transport = o.Target.Protocol
 	return e
 }
 

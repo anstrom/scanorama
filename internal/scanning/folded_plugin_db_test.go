@@ -57,8 +57,9 @@ func TestStoreFoldedPluginClosure(t *testing.T) {
 	require.True(t, ok)
 	reply := probe.Observation{
 		HostID: id, Source: "prior", ObservedAt: time.Now().Add(-time.Minute), Snapshot: snapshot,
-		Target: probe.Target{Endpoint: netip.MustParseAddrPort(address + ":57001"), State: probe.OpenOrFiltered},
-		Facts:  []capability.StoredFact{{Source: "http.title", ParserRef: output.ParserRef, Value: "Lab"}},
+		Target: probe.Target{Protocol: "udp", Endpoint: netip.MustParseAddrPort(address + ":57001"),
+			State: probe.OpenOrFiltered},
+		Facts: []capability.StoredFact{{Source: "http.title", ParserRef: output.ParserRef, Value: "Lab"}},
 	}
 	changed, err := repo.WriteObservation(ctx, reply)
 	require.NoError(t, err)

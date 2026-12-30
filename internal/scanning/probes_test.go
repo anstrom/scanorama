@@ -39,7 +39,8 @@ func TestProbeUDPState(t *testing.T) {
 		5: probe.OpenOrFiltered, 6: probe.Ineligible, 7: probe.OpenOrFiltered, 8: probe.Ineligible,
 		9: probe.Ineligible, 10: probe.Open, 11: probe.Ineligible, 12: probe.Ineligible,
 	} {
-		assert.Equal(t, want, result.Hosts[0].probeUDPState(port), "port %d", port)
+		ep := probe.Endpoint{Protocol: "udp", Port: port}
+		assert.Equal(t, want, result.Hosts[0].probePortState(ep), "port %d", port)
 	}
 }
 
@@ -142,8 +143,8 @@ func TestLocalPluginRunner(t *testing.T) {
 
 func TestProbeCandidatesRequireLiveCoveredHost(t *testing.T) {
 	hosts := []Host{{Status: db.HostStatusUp, Ports: []Port{{Protocol: "udp", Number: 5678, State: portStateOpen}}}}
-	assert.False(t, hasProbeCandidates(hosts, []uint16{1234}))
-	assert.True(t, hasProbeCandidates(hosts, []uint16{5678}))
+	assert.False(t, hasProbeCandidates(hosts, []probe.Endpoint{{Protocol: "tcp", Port: 5678}}))
+	assert.True(t, hasProbeCandidates(hosts, []probe.Endpoint{{Protocol: "udp", Port: 5678}}))
 	hosts[0].Status = db.HostStatusDown
-	assert.False(t, hasProbeCandidates(hosts, []uint16{5678}))
+	assert.False(t, hasProbeCandidates(hosts, []probe.Endpoint{{Protocol: "udp", Port: 5678}}))
 }
