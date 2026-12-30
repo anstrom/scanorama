@@ -5,13 +5,20 @@ import (
 	"io"
 	"strings"
 
+	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/identity"
 )
 
 // Keep endpoint order and review states exactly as the server resolved them.
-func displayIdentity(out io.Writer, id *identity.HostIdentity) {
-	displayAnswer(out, "Hardware", &id.Hardware, "")
-	displayAnswer(out, "OS", &id.OS.Answer, releaseDetails(id.OS.Family, id.OS.Version, nil, nil))
+func displayIdentity(out io.Writer, host *hostRecord) {
+	id := &host.Identity
+	address := db.Host{KubernetesRole: host.KubernetesRole}
+	if !address.IsClusterAddress() {
+		displayAnswer(out, "Hardware", &id.Hardware, "")
+		if host.OSApplicability != identity.OSEmbedded || id.OS.State != identity.AnswerUnidentified {
+			displayAnswer(out, "OS", &id.OS.Answer, releaseDetails(id.OS.Family, id.OS.Version, nil, nil))
+		}
+	}
 	for i := range id.Software {
 		s := &id.Software[i]
 		displayAnswer(out, "Software", &s.Answer, releaseDetails(nil, s.Version, s.Edition, s.Build))
