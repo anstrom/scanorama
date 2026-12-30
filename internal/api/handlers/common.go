@@ -749,8 +749,7 @@ func handleInternalError(
 	writeError(w, r, http.StatusInternalServerError, stderrors.New(message))
 }
 
-// logRequestFailure reports whether the client canceled. Streaming exports
-// can only log a read failure once the response has started.
+// logRequestFailure reports whether the client canceled.
 func logRequestFailure(ctx context.Context, logger *slog.Logger, err error, message string, attrs ...any) bool {
 	attrs = append(attrs, "request_id", getRequestIDFromContext(ctx), "error", err)
 	if clientCanceled(ctx, err) {

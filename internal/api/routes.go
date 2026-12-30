@@ -305,7 +305,7 @@ func (s *Server) setupScanRoutes(api *mux.Router, h *apihandlers.ScanHandler) {
 	// Fixed-path routes must be registered before /scans/{id} to avoid mux ambiguity.
 	api.HandleFunc("/scans/diff", s.inventory(h.GetScanDiff)).Methods("GET")
 	api.HandleFunc("/scans/activity", h.GetScanActivity).Methods("GET")
-	api.HandleFunc("/scans/export", h.ExportScans).Methods("GET")
+	api.HandleFunc("/scans/export", s.inventoryExport(h.ExportScans)).Methods("GET")
 	api.HandleFunc("/scans/import", h.ImportScan).Methods("POST")
 	api.HandleFunc("/scans/import/snapshot", h.GetScanImportSnapshot).Methods("GET")
 	api.HandleFunc("/scans", h.ListScans).Methods("GET")
@@ -334,7 +334,7 @@ func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler, lo
 	s.setupCatalogRoutes(api, localRules)
 	s.setupOverviewRoutes(api)
 	// Fixed-path routes must be registered before /hosts/{id} to avoid mux ambiguity.
-	api.HandleFunc("/hosts/export", s.inventory(h.ExportHosts)).Methods("GET")
+	api.HandleFunc("/hosts/export", s.inventoryExport(h.ExportHosts)).Methods("GET")
 	api.HandleFunc("/smart-scan/trigger-filtered", s.deferredInventory(h.TriggerFilteredSmartScan)).Methods("POST")
 	api.HandleFunc("/hosts/coverage", s.inventory(h.GetHostCoverage)).Methods("GET")
 	api.HandleFunc("/hosts/coverage/details", s.inventory(h.GetHostCoverageDetails)).Methods("GET")
@@ -526,7 +526,7 @@ func (s *Server) setupServiceRoutes(api *mux.Router) {
 	h := apihandlers.NewServiceInventoryHandler(db.NewServiceInventoryRepository(s.database), s.logger).
 		WithHostNames(s.deps.hostNames)
 	api.HandleFunc("/services/summary", s.inventory(h.GetServiceSummary)).Methods("GET")
-	api.HandleFunc("/services/export", h.ExportServices).Methods("GET")
+	api.HandleFunc("/services/export", s.inventoryExport(h.ExportServices)).Methods("GET")
 	api.HandleFunc("/services/hosts", s.inventory(h.ListServiceHosts)).Methods("GET")
 	api.HandleFunc("/services", s.inventory(h.ListServices)).Methods("GET")
 }

@@ -35,7 +35,8 @@ func TestInventoryResponseReleasesConnection(t *testing.T) {
 	server, _, mock := catalogRouteServer(t, false, false)
 	at := time.Now().UTC()
 	mock.ExpectBegin()
-	mock.ExpectQuery("SELECT transaction_timestamp").WillReturnRows(sqlmock.NewRows([]string{"now"}).AddRow(at))
+	mock.ExpectQuery("SELECT transaction_timestamp").
+		WillReturnRows(sqlmock.NewRows([]string{"now"}).AddRow(at))
 	mock.ExpectRollback()
 	w := &inventorySink{ResponseRecorder: httptest.NewRecorder(), beforeWrite: func() {
 		require.NoError(t, mock.ExpectationsWereMet(), "release the transaction before sending headers")
@@ -82,4 +83,30 @@ func TestCanceledInventoryOpen(t *testing.T) {
 	})(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/hosts", http.NoBody))
 	assert.Equal(t, 499, w.Code)
 	assert.Empty(t, w.Body.String())
+}
+
+func TestExportBudget(t *testing.T) {
+	for _, configured := range []time.Duration{10 * time.Second, 5 * time.Minute} {
+		server, _, mock := catalogRouteServer(t, false, false)
+		server.config.API.WriteTimeout = configured
+		mock.ExpectBegin()
+		mock.ExpectQuery("SELECT transaction_timestamp").
+			WillReturnRows(sqlmock.NewRows([]string{"now"}).AddRow(time.Now()))
+		mock.ExpectRollback()
+		sink := &inventorySink{ResponseRecorder: httptest.NewRecorder()}
+		start := time.Now()
+		called := false
+		server.inventoryExport(func(_ http.ResponseWriter, r *http.Request) {
+			called = true
+			require.NotNil(t, db.InventoryFrom(r.Context()))
+			deadline, ok := r.Context().Deadline()
+			require.True(t, ok)
+			assert.Equal(t, sink.deadline, deadline)
+			budget := max(configured, 2*time.Minute)
+			assert.False(t, deadline.Before(start.Add(budget)))
+			assert.False(t, deadline.After(time.Now().Add(budget)))
+		})(sink, httptest.NewRequest(http.MethodGet, "/hosts/export", http.NoBody))
+		assert.True(t, called)
+		require.NoError(t, mock.ExpectationsWereMet())
+	}
 }

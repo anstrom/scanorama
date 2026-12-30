@@ -4,11 +4,8 @@
 package handlers
 
 import (
-	"context"
-	"encoding/csv"
-	"encoding/json"
-	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -63,76 +60,17 @@ func (h *ServiceInventoryHandler) ExportServices(w http.ResponseWriter, r *http.
 	// The export pages through every group and never reads the total.
 	filters.SkipTotal = true
 
-	if format == exportFormatCSV {
-		h.exportServicesCSV(w, r.Context(), filters)
-	} else {
-		h.exportServicesJSON(w, r.Context(), filters)
+	table := exportTable[db.ServiceGroup, serviceExportRow]{
+		header: []string{
+			"service", "product", "version", "category", "ports",
+			"host_count", "port_count", "first_seen", "last_seen", "signals",
+		},
+		rows: exportPageRows(func(offset int) ([]db.ServiceGroup, int64, error) {
+			return h.store.ListServices(r.Context(), filters, offset, exportPageSize)
+		}),
+		csv: serviceToCSVRow, json: serviceToExportJSON,
 	}
-}
-
-// exportServicesCSV streams service groups as CSV, paging through the DB in chunks.
-func (h *ServiceInventoryHandler) exportServicesCSV(
-	w http.ResponseWriter, ctx context.Context, filters *db.ServiceListFilters,
-) {
-	cw := csv.NewWriter(w)
-	header := []string{
-		"service", "product", "version", "category", "ports",
-		"host_count", "port_count", "first_seen", "last_seen", "signals",
-	}
-	if err := cw.Write(header); err != nil {
-		return
-	}
-
-	h.eachServiceChunk(ctx, filters, func(groups []db.ServiceGroup) bool {
-		for i := range groups {
-			if err := cw.Write(serviceToCSVRow(&groups[i])); err != nil {
-				return false
-			}
-		}
-		cw.Flush()
-		return true
-	})
-	cw.Flush()
-}
-
-// exportServicesJSON streams service groups as a JSON array, paging through the DB in chunks.
-func (h *ServiceInventoryHandler) exportServicesJSON(
-	w http.ResponseWriter, ctx context.Context, filters *db.ServiceListFilters,
-) {
-	enc := json.NewEncoder(w)
-	_, _ = fmt.Fprint(w, "[")
-	first := true
-	h.eachServiceChunk(ctx, filters, func(groups []db.ServiceGroup) bool {
-		for i := range groups {
-			if !first {
-				_, _ = fmt.Fprint(w, ",")
-			}
-			first = false
-			if err := enc.Encode(serviceToExportJSON(&groups[i])); err != nil {
-				return false
-			}
-		}
-		return true
-	})
-	_, _ = fmt.Fprint(w, "]")
-}
-
-// eachServiceChunk reads the matching service groups exportPageSize at a time
-// and passes each chunk to emit until the groups run out, a read fails or
-// emit returns false.
-func (h *ServiceInventoryHandler) eachServiceChunk(
-	ctx context.Context, filters *db.ServiceListFilters, emit func([]db.ServiceGroup) bool,
-) {
-	for offset := 0; ; offset += exportPageSize {
-		groups, _, err := h.store.ListServices(ctx, filters, offset, exportPageSize)
-		if err != nil {
-			logRequestFailure(ctx, h.logger, err, "export services read error", "offset", offset)
-			return
-		}
-		if len(groups) == 0 || !emit(groups) || len(groups) < exportPageSize {
-			return
-		}
-	}
+	table.download(w, r, h.logger, format, os.CreateTemp)
 }
 
 // serviceExportRow is the JSON shape for a single exported service group.
@@ -156,7 +94,7 @@ func exportTime(t *time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
-func serviceToExportJSON(g *db.ServiceGroup) serviceExportRow {
+func serviceToExportJSON(g db.ServiceGroup) serviceExportRow {
 	row := serviceExportRow{
 		Service:   g.Service,
 		Product:   g.Product,
@@ -181,7 +119,7 @@ func serviceToExportJSON(g *db.ServiceGroup) serviceExportRow {
 // serviceToCSVRow formats one group. Service, product and version come from
 // service detection and banners, so they can be attacker-controlled and are
 // neutralized for spreadsheets.
-func serviceToCSVRow(g *db.ServiceGroup) []string {
+func serviceToCSVRow(g db.ServiceGroup) []string {
 	return []string{
 		csvSafe(g.Service),
 		csvSafe(g.Product),

@@ -4,10 +4,7 @@ package handlers
 
 import (
 	"context"
-	"encoding/csv"
-	"encoding/json"
 	"fmt"
-	"io"
 	"iter"
 	"net/http"
 	"os"
@@ -23,7 +20,6 @@ import (
 )
 
 const (
-	exportWriteTimeout  = 2 * time.Minute
 	exportPageSize      = 1000
 	exportFormatCSV     = "csv"
 	exportFormatJSON    = "json"
@@ -76,8 +72,6 @@ func (h *HostHandler) ExportHosts(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	// Include the database read and encoding in the bounded download budget.
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(exportWriteTimeout))
 	filters := h.getHostFilters(r)
 	filters.NameRankOrder = h.ranking.Order(r.Context())
 	if filters.Expr != nil {
@@ -93,42 +87,22 @@ func (h *HostHandler) ExportHosts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.downloadExport(w, r, filters, format, os.CreateTemp)
+	h.exportTable(r.Context(), filters).download(w, r, h.logger, format, os.CreateTemp)
 }
 
-// Finish the private spool before sending any status or data. A slow
-// client must never pin a snapshot or an inventory-sized buffer.
-func (h *HostHandler) downloadExport(w http.ResponseWriter, r *http.Request, filters *db.HostFilters,
-	format string, create func(string, string) (*os.File, error)) {
-	file, err := create("", "scanorama-export-*")
-	if err == nil {
-		// Unlink immediately where possible, including on a canceled request.
-		unlinked := os.Remove(file.Name()) == nil
-		defer func() {
-			_ = file.Close()
-			if !unlinked {
-				_ = os.Remove(file.Name())
-			}
-		}()
-		rows := h.exportRows(r.Context(), filters)
-		if format == exportFormatCSV {
-			err = exportHostsCSV(file, rows)
-		} else {
-			err = exportHostsJSON(file, rows)
-		}
-		if err == nil {
-			_, err = file.Seek(0, io.SeekStart)
-		}
+func (h *HostHandler) exportTable(
+	ctx context.Context, filters *db.HostFilters,
+) exportTable[*hostExportRow, *hostExportRow] {
+	header := []string{
+		"ip", exportColHostname, "mac", "vendor", "os",
+		responseKeyStatus, "first_seen", "last_seen", "open_port_count", deviceTypeKey, "notes",
+		// Scripts read columns by position: only ever add at the end.
+		"display_name", "display_name_source", "device", "device_state", "device_source", "device_suggestion_state",
+		"device_description",
 	}
-	db.EndInventory(r.Context())
-	if err != nil {
-		w.Header().Del("Content-Disposition")
-		w.Header().Del("Content-Type")
-		handleInternalError(w, r, h.logger, err, "export hosts")
-		return
-	}
-	if _, err := io.Copy(w, file); err != nil {
-		panic(http.ErrAbortHandler)
+	return exportTable[*hostExportRow, *hostExportRow]{
+		header: header, rows: h.exportRows(ctx, filters), csv: (*hostExportRow).csv,
+		json: func(row *hostExportRow) *hostExportRow { return row },
 	}
 }
 
@@ -201,57 +175,6 @@ func (h *HostHandler) exportPagesByName(ctx context.Context, filters *db.HostFil
 			}
 		}
 	}
-}
-
-// exportHostsCSV streams hosts in CSV format, paging through the DB in chunks.
-func exportHostsCSV(w io.Writer, rows iter.Seq2[*hostExportRow, error]) error {
-	cw := csv.NewWriter(w)
-
-	// Write header row.
-	header := []string{
-		"ip", exportColHostname, "mac", "vendor", "os",
-		responseKeyStatus, "first_seen", "last_seen", "open_port_count", deviceTypeKey, "notes",
-		// Scripts read columns by position: only ever add at the end.
-		"display_name", "display_name_source", "device", "device_state", "device_source", "device_suggestion_state",
-		"device_description",
-	}
-	if err := cw.Write(header); err != nil {
-		return err
-	}
-	for row, err := range rows {
-		if err != nil {
-			return err
-		}
-		if err := cw.Write(row.csv()); err != nil {
-			return err
-		}
-	}
-	cw.Flush()
-	return cw.Error()
-}
-
-func exportHostsJSON(w io.Writer, rows iter.Seq2[*hostExportRow, error]) error {
-	enc := json.NewEncoder(w)
-	if _, err := io.WriteString(w, "["); err != nil {
-		return err
-	}
-	first := true
-	for row, err := range rows {
-		if err != nil {
-			return err
-		}
-		if !first {
-			if _, err := io.WriteString(w, ","); err != nil {
-				return err
-			}
-		}
-		first = false
-		if err := enc.Encode(row); err != nil {
-			return err
-		}
-	}
-	_, err := io.WriteString(w, "]")
-	return err
 }
 
 // Use the same batched resolver as the list, including the OS grouping.

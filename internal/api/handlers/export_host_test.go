@@ -530,7 +530,7 @@ func TestExportSpoolFailures(t *testing.T) {
 				store.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, exportPageSize).
 					Return(nil, int64(0), nil)
 			}
-			h.downloadExport(w, req, &db.HostFilters{}, failure, create)
+			h.exportTable(req.Context(), &db.HostFilters{}).download(w, req, h.logger, failure, create)
 			assert.Equal(t, http.StatusInternalServerError, w.Code)
 			assert.Empty(t, w.Header().Get("Content-Disposition"))
 			assert.True(t, json.Valid(w.Body.Bytes()))
@@ -540,13 +540,7 @@ func TestExportSpoolFailures(t *testing.T) {
 
 type exportSink struct {
 	http.ResponseWriter
-	deadline time.Time
-	onWrite  func()
-}
-
-func (w *exportSink) SetWriteDeadline(at time.Time) error {
-	w.deadline = at
-	return nil
+	onWrite func()
 }
 
 func (w *exportSink) Write(data []byte) (int, error) {
@@ -574,9 +568,6 @@ func TestExportReleasesReadBeforeCopy(t *testing.T) {
 	}}
 	store.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, exportPageSize).
 		Return(nil, int64(0), nil)
-	start := time.Now()
 	h.ExportHosts(sink, httptest.NewRequestWithContext(ctx, http.MethodGet, "/hosts/export?format=json", nil))
 	assert.Equal(t, "[]", out.Body.String())
-	assert.True(t, sink.deadline.After(start.Add(10*time.Second)))
-	assert.False(t, sink.deadline.After(time.Now().Add(exportWriteTimeout)))
 }
