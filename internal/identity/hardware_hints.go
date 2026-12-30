@@ -66,7 +66,8 @@ var (
 	identifierRun   = regexp.MustCompile(`(?i)[a-f0-9]{12}`)
 )
 
-func validReportedModel(model string) bool {
+// ValidReportedModel screens model text before storage and again before display.
+func ValidReportedModel(model string) bool {
 	if !validLabel(model) || !modelText.MatchString(model) ||
 		identifierLabel.MatchString(strings.ReplaceAll(model, "_", " ")) {
 		return false

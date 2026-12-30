@@ -135,6 +135,8 @@ type Report struct {
 	Release Release
 	// ReportedModel is the original model behind a reviewed product, for comparing claims only.
 	ReportedModel string
+	// ReportedFamily is the catalog family matched by this same structured reply.
+	ReportedFamily string
 	// PackageSource is where the software was packaged, "" for its own vendor.
 	PackageSource string
 	Source        string

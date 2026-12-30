@@ -491,3 +491,36 @@ func TestApplianceNames(t *testing.T) {
 		})
 	}
 }
+
+func TestReportedModelRefinesObservedFamily(t *testing.T) {
+	rules := defaultRules(t)
+	now := time.Now().UTC()
+	resolver := (&ResolverPage{At: now}).Resolver(rules.Catalog.ProductInfo)
+	h := &resolverHost{}
+	h.Host.Address = "192.0.2.42"
+	e := &HostEvidence{}
+	e.Type = "printer"
+	e.MDNS = ObservedName{Name: "HPIABC123", ObservedAt: now}
+	e.Adapter = AdapterSighting{Vendor: "HP", ObservedAt: now}
+	h.addName(e, rules.Devices)
+	family := resolver.Resolve(&h.ResolverInput, now).Identity.Hardware
+	require.Equal(t, identity.AnswerAccepted, family.State)
+	require.Equal(t, new("hp-printers"), family.ProductID)
+	o := probe.Observation{Source: "hp.printer", ObservedAt: now,
+		Target: probe.Target{Endpoint: netip.MustParseAddrPort("192.0.2.42:631"), Protocol: "tcp"},
+		Facts: []capability.StoredFact{{Source: "hp.printer.model", ParserRef: "hp.printer.ipp.v1",
+			Value: "HP LaserJet Example"}}}
+	h.addReply(&o, "HP", rules)
+	got := resolver.Resolve(&h.ResolverInput, now).Identity.Hardware
+	require.Equal(t, identity.AnswerReported, got.State)
+	assert.Equal(t, new("HP LaserJet Example"), got.Label)
+	assert.True(t, probeModelAnswered(got, rules.Catalog))
+
+	// The collector can also establish a direct printer with a third-party adapter.
+	other := &resolverHost{}
+	other.Host.Address = h.Host.Address
+	other.addReply(&o, "Example Networks", rules)
+	reported := resolver.Resolve(&other.ResolverInput, now).Identity.Hardware
+	require.Equal(t, identity.AnswerReported, reported.State)
+	assert.Equal(t, got.Label, reported.Label)
+}

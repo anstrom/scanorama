@@ -60,7 +60,7 @@ func ApplianceName(name, vendor, mac string) (Appliance, bool) {
 			return a, a.MatchedMAC || mieleVendor.MatchString(vendor)
 		}
 	} else if parts := homeModel.FindStringSubmatch(rest); parts != nil {
-		if !validReportedModel(parts[1]) {
+		if !ValidReportedModel(parts[1]) {
 			return a, false
 		}
 		a.Model = strings.ToUpper(parts[1])

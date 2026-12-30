@@ -636,16 +636,11 @@ func (h *resolverHost) addReply(o *probe.Observation, vendor string, rules Resol
 			report.ReportedModel = devicetype.MDNSModelName(reply.Fields["model"])
 		}
 	}
-	h.add(report)
 	if report.Strength == identity.StrengthReported {
-		h.addReportedFamily(o, reply, service, vendor, rules.Devices)
+		report.ReportedFamily = rules.Devices.ReportedFamily(reply, vendor)
 	}
-}
-
-func (h *resolverHost) addReportedFamily(o *probe.Observation, reply structured.Reply, service, vendor string,
-	devices *identity.DeviceRecognition,
-) {
-	if id := devices.ReportedFamily(reply, vendor); id != "" {
+	h.add(report)
+	if id := report.ReportedFamily; id != "" {
 		hint := hardwareAt(replyEndpoint(o), identity.Target{ProductID: id}, identity.StrengthHint)
 		hint.Service = service
 		h.add(hint)

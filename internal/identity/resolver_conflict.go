@@ -19,7 +19,7 @@ func (v *view) markConflict(
 	for _, r := range claims {
 		key := nameOf(r.Target, r.Release)
 		if counts[key] != 0 || slices.ContainsFunc(chosen, func(t Target) bool { return t.key() == key.Target }) ||
-			r.Strength == StrengthReported && !validReportedModel(r.Target.Label) {
+			r.Strength == StrengthReported && !ValidReportedModel(r.Target.Label) {
 			continue
 		}
 		counts[key] = v.sourceCount(r, all)
@@ -89,7 +89,7 @@ func (v *view) commonFamily(tied []*Report, rejected []Target) *Report {
 // distinct products even when one name is a whole-word prefix of the other.
 func (v *view) extendsName(model, base *Report) bool {
 	if base.Kind != productcatalog.Hardware ||
-		base.Strength == StrengthReported && !validReportedModel(base.Target.Label) {
+		base.Strength == StrengthReported && !ValidReportedModel(base.Target.Label) {
 		return false
 	}
 	specific := v.Products.product(model.Kind, model.Target)
