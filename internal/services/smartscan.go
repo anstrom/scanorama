@@ -667,63 +667,55 @@ func detectServices(stage string, opts *db.ScanRunOptions) *db.ScanRunOptions {
 	return opts
 }
 
-// QueueSmartScan evaluates a single host and queues the recommended scan.
-// Returns the created scan UUID and an error. If the stage is "skip" a nil
-// UUID is returned with no error, unless the host may not be scanned at all
-// which returns a conflict error carrying the reason.
-func (s *SmartScanService) QueueSmartScan(ctx context.Context, hostID uuid.UUID) (uuid.UUID, error) {
-	host, err := s.hostRepo.GetHost(ctx, hostID)
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("failed to load host: %w", err)
-	}
-	if err := scanning.ValidateTargetFamilies(host.IPAddress.String()); err != nil {
-		return uuid.Nil, err
-	}
-
-	stage, err := s.EvaluateHost(ctx, host)
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("failed to evaluate host: %w", err)
-	}
-	if stage.Stage == stageSkip {
-		switch stage.Reason {
-		case reasonHostIgnored, reasonHostExcluded, reasonHostVacated:
-			return uuid.Nil, apierrors.NewScanError(apierrors.CodeConflict, stage.Reason)
-		}
-		return uuid.Nil, nil
-	}
-
-	return s.queueBatchStage(ctx, host, stage, db.ScanSourceAPI, s.inFlightFn)
+// QueueSmartScan returns the reason from the very decision that skipped
+// the job. Repeating the preview could give a different answer.
+func (s *SmartScanService) QueueSmartScan(ctx context.Context, hostID uuid.UUID) (uuid.UUID, string, error) {
+	return s.queueHost(ctx, hostID, "")
 }
 
-// QueueIdentityEnrichment queues an identity_enrichment scan for a host
-// unconditionally — bypassing EvaluateHost's usability check. Used by the
-// "Refresh identity now" button in the Identity tab; the user has asked
-// explicitly, so the fact that the host may already have a usable name is
-// irrelevant. Returns the created scan UUID, or a conflict error when the
-// host may not be scanned.
+// QueueIdentityEnrichment bypasses the name check for "Refresh identity now".
 func (s *SmartScanService) QueueIdentityEnrichment(ctx context.Context, hostID uuid.UUID) (uuid.UUID, error) {
+	id, reason, err := s.queueHost(ctx, hostID, stageIdentityEnrichment)
+	if reason != "" && err == nil {
+		return uuid.Nil, apierrors.NewScanError(apierrors.CodeConflict, reason)
+	}
+	return id, err
+}
+
+func (s *SmartScanService) queueHost(
+	ctx context.Context, hostID uuid.UUID, requested string,
+) (uuid.UUID, string, error) {
 	host, err := s.hostRepo.GetHost(ctx, hostID)
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("failed to load host: %w", err)
+		return uuid.Nil, "", fmt.Errorf("failed to load host: %w", err)
 	}
 	if err := scanning.ValidateTargetFamilies(host.IPAddress.String()); err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, "", err
 	}
 	excluded, err := s.loadExclusions(ctx, []*db.Host{host})
 	if err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, "", err
 	}
 	plan, err := s.plan(ctx, []*db.Host{host})
 	if err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, "", err
 	}
-	stage := plan.evaluate(ctx, host, excluded,
-		db.ScanRequest{Intent: db.IntentExplicit, Stage: stageIdentityEnrichment})
+	stage := plan.evaluate(ctx, host, excluded, db.ScanRequest{Intent: db.IntentExplicit, Stage: requested})
 	if stage.Stage == stageSkip {
-		return uuid.Nil, apierrors.NewScanError(apierrors.CodeConflict, stage.Reason)
+		switch stage.Reason {
+		case reasonHostIgnored, reasonHostExcluded, reasonHostVacated:
+			return uuid.Nil, "", apierrors.NewScanError(apierrors.CodeConflict, stage.Reason)
+		}
+		return uuid.Nil, stage.Reason, nil
 	}
-	stage.runOptions.ExplicitIdentityRefresh = true
-	return s.queueBatchStage(ctx, host, stage, db.ScanSourceAPI, s.inFlightFn)
+	if requested == stageIdentityEnrichment {
+		stage.runOptions.ExplicitIdentityRefresh = true
+	}
+	id, err := s.queueBatchStage(ctx, host, stage, db.ScanSourceAPI, s.inFlightFn)
+	if err == nil && id == uuid.Nil {
+		return id, reasonStageInFlight, nil
+	}
+	return id, "", err
 }
 
 // ValidateScanHosts checks the full selection before the first job is queued.

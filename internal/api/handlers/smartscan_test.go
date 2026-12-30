@@ -25,6 +25,7 @@ type mockSmartScanServicer struct {
 	getSuggestionsFn            func(ctx context.Context, networkCIDR string) (*services.SuggestionSummary, error)
 	getProfileRecommendationsFn func(ctx context.Context) ([]services.ProfileRecommendation, error)
 	evaluateHostByIDFn          func(ctx context.Context, id uuid.UUID) (*services.ScanStage, error)
+	skipReason                  string
 	queueSmartScanFn            func(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	queueIdentityEnrichmentFn   func(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	queueBatchFn                func(ctx context.Context, f services.BatchFilter) (*services.BatchResult, error)
@@ -49,8 +50,9 @@ func (m *mockSmartScanServicer) EvaluateHostByID(ctx context.Context, id uuid.UU
 	return m.evaluateHostByIDFn(ctx, id)
 }
 
-func (m *mockSmartScanServicer) QueueSmartScan(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
-	return m.queueSmartScanFn(ctx, id)
+func (m *mockSmartScanServicer) QueueSmartScan(ctx context.Context, id uuid.UUID) (uuid.UUID, string, error) {
+	scan, err := m.queueSmartScanFn(ctx, id)
+	return scan, m.skipReason, err
 }
 
 func (m *mockSmartScanServicer) QueueIdentityEnrichment(
@@ -250,9 +252,10 @@ func TestSmartScan_TriggerHost_NoOS_Returns202WithScanID(t *testing.T) {
 	assert.Equal(t, scanID.String(), resp.ScanID)
 }
 
-func TestSmartScan_TriggerHost_WellKnown_Returns200NotQueued(t *testing.T) {
+func TestSmartScan_TriggerHost_SkipReason(t *testing.T) {
 	hostID := uuid.New()
 	svc := &mockSmartScanServicer{
+		skipReason: "tried recently on 2026-12-10 12:00 UTC",
 		queueSmartScanFn: func(_ context.Context, _ uuid.UUID) (uuid.UUID, error) {
 			return uuid.Nil, nil // nil UUID → no scan needed
 		},
@@ -265,6 +268,7 @@ func TestSmartScan_TriggerHost_WellKnown_Returns200NotQueued(t *testing.T) {
 	var resp triggerHostResponse
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
 	assert.False(t, resp.Queued)
+	assert.Equal(t, "tried recently on 2026-12-10 12:00 UTC", resp.Message)
 	assert.Empty(t, resp.ScanID)
 }
 

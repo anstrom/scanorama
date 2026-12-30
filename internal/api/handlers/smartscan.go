@@ -23,7 +23,7 @@ type smartScanServicer interface {
 	GetSuggestions(ctx context.Context, networkCIDR string) (*services.SuggestionSummary, error)
 	GetProfileRecommendations(ctx context.Context) ([]services.ProfileRecommendation, error)
 	EvaluateHostByID(ctx context.Context, hostID uuid.UUID) (*services.ScanStage, error)
-	QueueSmartScan(ctx context.Context, hostID uuid.UUID) (uuid.UUID, error)
+	QueueSmartScan(ctx context.Context, hostID uuid.UUID) (uuid.UUID, string, error)
 	QueueIdentityEnrichment(ctx context.Context, hostID uuid.UUID) (uuid.UUID, error)
 	QueueBatch(ctx context.Context, filter services.BatchFilter) (*services.BatchResult, error)
 }
@@ -133,7 +133,7 @@ func (h *SmartScanHandler) TriggerHost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	scanID, err := h.service.QueueSmartScan(r.Context(), hostID)
+	scanID, reason, err := h.service.QueueSmartScan(r.Context(), hostID)
 	if err != nil {
 		if errors.IsCode(err, errors.CodeValidation) {
 			writeError(w, r, http.StatusBadRequest, err)
@@ -154,7 +154,7 @@ func (h *SmartScanHandler) TriggerHost(w http.ResponseWriter, r *http.Request) {
 	resp := triggerHostResponse{HostID: hostID.String()}
 	if scanID == uuid.Nil {
 		resp.Queued = false
-		resp.Message = "no scan needed — host knowledge is sufficient"
+		resp.Message = reason
 		writeJSON(w, r, http.StatusOK, resp)
 		return
 	}
@@ -171,7 +171,7 @@ type triggerHostResponse struct {
 }
 
 // RefreshIdentity handles POST /api/v1/smart-scan/hosts/{id}/refresh-identity.
-// It unconditionally queues an identity_enrichment scan for the host —
+// It requests an identity_enrichment scan for the host —
 // bypassing the usual "does the host need this?" evaluation because the
 // user asked explicitly via the Identity tab's "Refresh identity now" button.
 //
@@ -179,7 +179,7 @@ type triggerHostResponse struct {
 //	@Description	Queues an identity_enrichment scan for a host, probing mDNS/SNMP/DNS/TLS surfaces so post-scan
 //	@Description	enrichment can fill in name signals. Runs even when the host already has a usable name.
 //	@Description	Returns 409 when the host is gone, ignored or covered by a network exclusion, or when
-//	@Description	another host has taken over its address.
+//	@Description	another host has taken its address. Also returns 409 if identity enrichment is queued or running.
 //	@Tags	Smart Scan
 //	@Produce	json
 //	@Param	id path string true "Host UUID" format(uuid)

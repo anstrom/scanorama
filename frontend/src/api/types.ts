@@ -3086,7 +3086,7 @@ export interface paths {
          * @description Queues an identity_enrichment scan for a host, probing mDNS/SNMP/DNS/TLS surfaces so post-scan
          *     enrichment can fill in name signals. Runs even when the host already has a usable name.
          *     Returns 409 when the host is gone, ignored or covered by a network exclusion, or when
-         *     another host has taken over its address.
+         *     another host has taken its address. Also returns 409 if identity enrichment is queued or running.
          */
         post: operations["refreshHostIdentity"];
         delete?: never;
