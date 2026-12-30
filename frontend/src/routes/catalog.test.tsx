@@ -268,6 +268,69 @@ it("links local products without putting their IDs in browser history", async ()
   expect(screen.getByRole("dialog")).toHaveTextContent("See Local rules");
 });
 
+it.each([
+  {
+    name: "Home Assistant", kind: "software", suggestion: false,
+    message: "Announces _home-assistant._tcp and a scan confirms the advertised port is open",
+    path: { source: "report", signal: "mdns-service", scope: "listener", conditions: [
+      { field: "name", operator: "exact", values: ["_home-assistant._tcp"] },
+      { field: "port_state", operator: "exact", values: ["open"] },
+    ] },
+  },
+  {
+    name: "iPad", kind: "hardware", suggestion: true,
+    message: "Reports a model code in this family with no exact catalog match",
+    path: { source: "identifier", signal: "mdns.device", conditions: [
+      { field: "model", operator: "regex", values: [String.raw`\A(?:iPad[1-9][0-9]*,[1-9][0-9]*)\z`] },
+    ] },
+  },
+  {
+    name: "ESP8266", kind: "hardware", suggestion: true,
+    message: "Network name is esp_ followed by the last six digits of the MAC address and network adapter maker is Espressif Inc.",
+    path: { source: "name", conditions: [
+      { field: "network_name", operator: "regex", values: ["^esp_(?P<mac>[0-9a-f]{6})$"] },
+      { field: "adapter_vendor", operator: "exact", values: ["Espressif Inc."] },
+      { field: "mac", operator: "suffix_capture", values: ["mac"] },
+    ] },
+  },
+  {
+    name: "Chromecast", kind: "hardware", suggestion: false,
+    message: "Reports model Chromecast Ultra and announces _googlecast._tcp",
+    path: { source: "reply", signal: "mdns.service", conditions: [
+      { field: "model", operator: "exact", values: ["Chromecast Ultra"] },
+      { field: "type", operator: "exact", values: ["_googlecast._tcp"] },
+    ] },
+  },
+])("explains the $name recognition conditions", async ({ name, kind, suggestion, message, path }) => {
+  const product = { ...details[0].product, id: "sample", name, kind };
+  catalog.mockReturnValue({ data: { ...list, products: [product] } });
+  detail.mockReturnValue({ data: { ...details[0], product, recognition: [{ ...path, suggestion_only: suggestion }] } });
+  await renderPage();
+  await userEvent.click(screen.getByRole("button", { name }));
+  const drawer = screen.getByRole("dialog");
+  expect(drawer).toHaveTextContent(message);
+  expect(drawer.textContent?.includes("suggestion only")).toBe(suggestion);
+  expect(drawer).not.toHaveTextContent(/OS name|cannot recognize|\?P<mac>|\[1-9\]/);
+});
+
+it("summarizes SNMP product ID lists once and preserves other evidence", async () => {
+  const product = { ...details[0].product, id: "sample-switch", name: "Sample Switch" };
+  catalog.mockReturnValue({ data: { ...list, products: [product] } });
+  detail.mockReturnValue({ data: { ...details[0], product, recognition: [
+    ...Array.from({ length: 6 }, (_, i) => ({ source: "evidence", suggestion_only: true,
+      conditions: [{ field: "snmp_oid", operator: "regex", values: [`^1[.]3[.]6[.](?:${i}|1234)$`] }],
+    })),
+    { source: "evidence", suggestion_only: true,
+      conditions: [{ field: "snmp_text", operator: "prefix", values: ["Sample Switch"] }] },
+  ] } });
+  await renderPage();
+  await userEvent.click(screen.getByRole("button", { name: "Sample Switch" }));
+  const drawer = screen.getByRole("dialog");
+  expect(within(drawer).getByText("SNMP product ID belongs to this family")).toBeVisible();
+  expect(within(drawer).getByText("SNMP description starts with Sample Switch")).toBeVisible();
+  expect(drawer).not.toHaveTextContent(/1234|Show \d+ more/);
+});
+
 it("keeps requirements together, translates patterns and collapses long lists", async () => {
   detail.mockReturnValue({ data: { ...details[0], recognition: [
     { source: "reply", signal: "mdns.service", conditions: [
