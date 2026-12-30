@@ -123,3 +123,33 @@ func TestRefreshConcurrentJob(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, uuid.Nil, id)
 }
+
+func TestRefreshWaitsOnlyForRequiredScans(t *testing.T) {
+	inv := newStoredInventory(t)
+	ctx := t.Context()
+	const ip = "192.0.2.9"
+	host := inv.host(ip)
+	store := db.NewRefreshRepository(inv.db)
+	add := func(source, stage string) uuid.UUID {
+		job := uuid.New()
+		inv.exec(`INSERT INTO scan_jobs(id,source,status,queued_at,execution_details)
+			VALUES($1,$2,'pending',now(),
+			jsonb_build_object('name',$3::text,'scan_targets',jsonb_build_array($4::text)))`,
+			job, source, smartScanName(ip, stage), ip)
+		return job
+	}
+	for _, stage := range []string{stageFullTCP, stageTimingSample} {
+		add(db.ScanSourceAuto, stage)
+		covered, err := store.StageCovered(ctx, smartScanName(ip, stage), time.Now())
+		require.NoError(t, err)
+		assert.True(t, covered)
+	}
+	want := []uuid.UUID{
+		add(db.ScanSourceAPI, stageFullTCP),
+		add(db.ScanSourceScheduled, stageFullTCP),
+		add(db.ScanSourceAuto, stagePortExpansion),
+	}
+	jobs, err := store.Jobs(ctx, []uuid.UUID{host})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, want, jobs)
+}
