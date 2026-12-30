@@ -48,15 +48,19 @@ func (r *RefreshRepository) Hosts(ctx context.Context, networks []uuid.UUID) ([]
 	return ids, nil
 }
 
-// Jobs returns active scans of the batch from any producer, including
-// manual subnet scans. The target predicate is shared with host history.
+// Jobs waits for active scans, including manual full scans. Only automatic
+// full TCP follow-ups and their timing samples are optional. StageCovered
+// still sees every job when checking for a duplicate under the host lock.
 func (r *RefreshRepository) Jobs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
 	var jobs []uuid.UUID
 	err := r.db.SelectContext(ctx, &jobs, `
 		SELECT sj.id FROM scan_jobs sj LEFT JOIN networks n ON n.id=sj.network_id
-		WHERE (`+activeStageSQL+`) AND EXISTS (
+		WHERE (`+activeStageSQL+`)
+		AND NOT (sj.source IS NOT DISTINCT FROM $2
+			AND COALESCE(sj.execution_details->>'name', '') ~ '^Smart Scan: .* \[(full_tcp|timing_sample)\]$')
+		AND EXISTS (
 			SELECT 1 FROM hosts h WHERE h.id=ANY($1::uuid[]) AND `+scanTargetsHostSQL+`
-		)`, pq.Array(ids))
+		)`, pq.Array(ids), ScanSourceAuto)
 	if err != nil {
 		return nil, sanitizeDBError("list refresh jobs", err)
 	}
