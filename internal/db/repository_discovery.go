@@ -162,9 +162,9 @@ func (r *DiscoveryRepository) CreateDiscoveryJob(
 		return nil, fmt.Errorf("networks are required and must be a string array")
 	}
 
-	method := input.Method
-	if method == "" {
-		method = DiscoveryMethodTCP
+	method, err := DiscoveryJobMethod(input.Method)
+	if err != nil {
+		return nil, err
 	}
 
 	network := input.Networks[0]
@@ -239,15 +239,9 @@ func (r *DiscoveryRepository) GetDiscoveryJob(ctx context.Context, id uuid.UUID)
 func (r *DiscoveryRepository) UpdateDiscoveryJob(
 	ctx context.Context, id uuid.UUID, input UpdateDiscoveryJobInput,
 ) (*DiscoveryJob, error) {
-	// Check existence first.
-	var exists bool
-	if err := r.db.QueryRowContext(ctx,
-		"SELECT EXISTS(SELECT 1 FROM discovery_jobs WHERE id = $1)", id,
-	).Scan(&exists); err != nil {
-		return nil, sanitizeDBError("check discovery job existence", err)
-	}
-	if !exists {
-		return nil, errors.ErrNotFoundWithID("discovery job", id.String())
+	const existsQuery = "SELECT EXISTS(SELECT 1 FROM discovery_jobs WHERE id = $1)"
+	if err := requireRow(ctx, r.db, existsQuery, "discovery job", id); err != nil {
+		return nil, err
 	}
 
 	// Build dynamic SET clause from non-nil pointer fields.
@@ -256,8 +250,12 @@ func (r *DiscoveryRepository) UpdateDiscoveryJob(
 	argIndex := 1
 
 	if input.Method != nil {
+		method, err := DiscoveryJobMethod(*input.Method)
+		if err != nil {
+			return nil, err
+		}
 		setParts = append(setParts, fmt.Sprintf("method = $%d", argIndex))
-		args = append(args, *input.Method)
+		args = append(args, method)
 		argIndex++
 	}
 	if input.Status != nil {
@@ -300,8 +298,7 @@ func (r *DiscoveryRepository) UpdateDiscoveryJob(
 	var queryBuilder strings.Builder
 	queryBuilder.WriteString("UPDATE discovery_jobs SET ")
 	queryBuilder.WriteString(strings.Join(setParts, ", "))
-	queryBuilder.WriteString(" WHERE id = $")
-	queryBuilder.WriteString(strconv.Itoa(argIndex))
+	queryBuilder.WriteString(" WHERE id = $" + strconv.Itoa(argIndex))
 	queryBuilder.WriteString(input.statusGuard())
 	queryBuilder.WriteString(" RETURNING " + discoveryJobColumns)
 

@@ -167,7 +167,10 @@ func (e *Engine) SetTimeout(timeout time.Duration) {
 
 // Discover performs network discovery on the specified network.
 func (e *Engine) Discover(ctx context.Context, config *Config) (*db.DiscoveryJob, error) {
-	config = withCanonicalMethod(config)
+	config, err := withCanonicalMethod(config)
+	if err != nil {
+		return nil, err
+	}
 
 	// Determine target network
 	var network string
@@ -240,7 +243,10 @@ type RunSummary struct {
 // how the run went. Callers create the job and are responsible for updating its
 // status and counts in the DB.
 func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config, runID uuid.UUID) (RunSummary, error) {
-	cfg = withCanonicalMethod(cfg)
+	cfg, err := withCanonicalMethod(cfg)
+	if err != nil {
+		return RunSummary{}, err
+	}
 
 	network := cfg.Network
 	if network == "" && len(cfg.Networks) > 0 {
@@ -424,15 +430,15 @@ func goneSkipReason(ctx context.Context, method string, result sweep) string {
 	return ""
 }
 
-// withCanonicalMethod returns a copy of cfg whose Method is the canonical name,
-// so an alias such as tcp_connect probes and is recorded as tcp. An unknown
-// method is left as is.
-func withCanonicalMethod(cfg *Config) *Config {
-	c := *cfg
-	if method, ok := db.NormalizeDiscoveryMethod(c.Method); ok {
-		c.Method = method
+// withCanonicalMethod resolves the method before the job or its hosts are stored.
+func withCanonicalMethod(cfg *Config) (*Config, error) {
+	method, err := db.DiscoveryJobMethod(cfg.Method)
+	if err != nil {
+		return nil, err
 	}
-	return &c
+	c := *cfg
+	c.Method = method
+	return &c, nil
 }
 
 // validateNetworkSize checks if the network is within acceptable size limits.

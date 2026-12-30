@@ -768,6 +768,19 @@ func NormalizeDiscoveryMethod(method string) (canonical string, ok bool) {
 	return "", false
 }
 
+// DiscoveryJobMethod resolves a new job's method after any network default
+// has been applied. Historical observations must never inherit this default.
+func DiscoveryJobMethod(method string) (string, error) {
+	if method == "" {
+		return DiscoveryMethodTCP, nil
+	}
+	canonical, ok := NormalizeDiscoveryMethod(method)
+	if !ok {
+		return "", fmt.Errorf("invalid discovery method %q: expected ping, tcp, arp, icmp or dns", method)
+	}
+	return canonical, nil
+}
+
 // ScanTiming constants.
 const (
 	ScanTimingParanoid   = "paranoid"

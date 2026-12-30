@@ -81,6 +81,12 @@ func TestSchemaCleanupUpgrade(t *testing.T) {
 		discID, startedAt)
 	require.NoError(t, err)
 
+	unspecifiedID := uuid.New()
+	_, err = database.ExecContext(ctx, `
+		INSERT INTO discovery_jobs (id, network, method, status)
+		VALUES ($1, '192.0.2.0/24', '', 'failed')`, unspecifiedID)
+	require.NoError(t, err)
+
 	scanPendingID := uuid.New()
 	scanCompletedID := uuid.New()
 	scanFailedID := uuid.New()
@@ -161,6 +167,9 @@ func TestSchemaCleanupUpgrade(t *testing.T) {
 	assert.Equal(t, DiscoveryJobStatusPending, discStatus)
 	assert.Equal(t, DiscoveryMethodTCP, discMethod)
 	assert.True(t, discCreatedAt.Equal(startedAt))
+	require.NoError(t, database.GetContext(ctx, &discMethod,
+		`SELECT method FROM discovery_jobs WHERE id = $1`, unspecifiedID))
+	assert.Empty(t, discMethod, "an unspecified historical probe must stay unspecified")
 
 	for id, wantStatus := range map[uuid.UUID]string{
 		scanPendingID:   ScanJobStatusPending,
