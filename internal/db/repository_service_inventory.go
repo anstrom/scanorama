@@ -181,6 +181,7 @@ func NewServiceInventoryRepository(db *DB) *ServiceInventoryRepository {
 
 // bannerProductSQL splits b.version for both the service inventory and host
 // identity. Only the inventory falls back to the service for a bare number.
+// OFFSET 0 keeps PostgreSQL from repeating the regex for each use of parts.
 const bannerProductSQL = `
 		LEFT JOIN LATERAL (
 			SELECT REGEXP_REPLACE(BTRIM(b.version), '^[0-9]{3}[- ]+\(?', '') AS text,
@@ -191,6 +192,7 @@ const bannerProductSQL = `
 				bv.text,
 				'^((?:[^/_ ]|[/_ ](?!v?[0-9]))+)[/_ ]v?([0-9][^ ,;()]*)'
 			) AS parts
+			OFFSET 0
 		) v ON true
 		LEFT JOIN LATERAL (
 			SELECT CASE
