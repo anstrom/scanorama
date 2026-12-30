@@ -1,4 +1,4 @@
-package identity
+package services
 
 import (
 	"slices"
@@ -7,8 +7,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/productcatalog"
-	"github.com/anstrom/scanorama/internal/productrules"
 )
 
 // These products need evidence beyond what a current observation can distinguish.
@@ -40,20 +40,22 @@ var withoutRecognition = map[string]string{
 }
 
 func TestCatalogRecognitionPaths(t *testing.T) {
-	c, err := DefaultCatalog()
+	view, err := BundledCatalog()
 	require.NoError(t, err)
-	hints := bundledHintIDs(t)
-	text := bundledTextTargets(t)
+	list := view.List()
 	seen := make(map[string]bool)
 	total := make(map[productcatalog.Kind]int)
 	covered := make(map[productcatalog.Kind]int)
-	for i := range c.products {
-		p := &c.products[i]
+	for i := range list.Products {
+		p := &list.Products[i]
 		total[p.Kind]++
 		seen[p.ID] = true
-		path := slices.Contains(hints, p.ID) || slices.Contains(text, p.ID) || c.hasStructuredPath(p)
+		detail, ok := view.Detail(p.ID)
+		require.True(t, ok, p.ID)
 		reason, listed := withoutRecognition[p.ID]
-		if path {
+		if len(detail.Recognition) > 0 {
+			require.True(t, slices.ContainsFunc(detail.Recognition, independentPath),
+				"%s has no path the resolver can use independently", p.ID)
 			covered[p.Kind]++
 			if listed {
 				t.Errorf("%s has a path, remove its exception", p.ID)
@@ -72,21 +74,11 @@ func TestCatalogRecognitionPaths(t *testing.T) {
 	}
 }
 
-func (c *Catalog) hasStructuredPath(p *productcatalog.Product) bool {
-	// Detected OS names also go through the unambiguous name/alias fallback.
-	if p.Kind == productcatalog.OS {
-		for _, name := range append([]string{p.Name}, p.Aliases...) {
-			if c.OSTarget(name).ProductID == p.ID {
-				return true
-			}
-		}
-	}
-	// Software is resolved per endpoint. A host-only claim is discarded.
-	return slices.ContainsFunc(c.ProductRules(p.ID), func(rule ProductRule) bool {
-		if rule.Signal == "mdns-service" {
-			_, browsed := productrules.Builtin().MDNS[rule.Exact]
-			return browsed
-		}
-		return p.Kind != productcatalog.Software || rule.Scope != scopeHost
-	})
+// A host software claim lacks an endpoint. A hint derived from the OS
+// guess cannot corroborate that same guess in the resolver.
+func independentPath(p identity.RecognitionPath) bool {
+	return (p.Signal != "software" || p.Scope != "host") &&
+		!slices.ContainsFunc(p.Conditions, func(c identity.RecognitionCondition) bool {
+			return c.Field == "os_text"
+		})
 }

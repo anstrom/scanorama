@@ -172,7 +172,7 @@ SNMP model label on only some firmware versions. Both the label and the
 signal must match. A role score or a catalog alias for a hardware family
 does not by itself identify a product.
 
-The [coverage test](../internal/identity/catalog_coverage_test.go) lists
+The [coverage test](../internal/services/catalog_coverage_test.go) lists
 the products that still need independent evidence and explains each gap.
 
 ## Which evidence counts

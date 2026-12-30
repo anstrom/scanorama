@@ -165,7 +165,7 @@ func TestCatalogProductsDetached(t *testing.T) {
 func TestBundledRecognitionCoverage(t *testing.T) {
 	c, err := DefaultCatalog()
 	require.NoError(t, err)
-	// TestCatalogRecognitionPaths checks all products, including the
+	// services.TestCatalogRecognitionPaths checks all products, including the
 	// historical ports and entries with no structured name rule.
 	manual := manualPorts(t)
 	products := c.Products()
@@ -236,67 +236,4 @@ func checkContribution(t *testing.T, id string) {
 	}
 	require.Positive(t, positives, "%s has no example that suggests it", id)
 	require.Positive(t, counterexamples, "%s has no counterexample", id)
-}
-
-// Bundled text rules can also suggest hardware, e.g. from an mDNS service.
-// The evidence rule tests evaluate the positive and negative fixtures.
-func bundledTextTargets(t *testing.T) []string {
-	t.Helper()
-	paths, err := filepath.Glob("../evidencerules/rules/*.yaml")
-	require.NoError(t, err)
-	ids := make([]string, 0, len(paths))
-	for _, path := range paths {
-		data, err := os.ReadFile(path)
-		require.NoError(t, err)
-		var rule struct {
-			Target string
-			Rules  []struct{ Signal string }
-		}
-		require.NoError(t, yaml.Unmarshal(data, &rule))
-		for _, match := range rule.Rules {
-			// addReports drops hints derived from the OS guess itself.
-			if match.Signal != "os_text" {
-				ids = append(ids, rule.Target)
-				break
-			}
-		}
-	}
-	return ids
-}
-
-// Check actual recognition references independently of manual picker membership.
-func bundledHintIDs(t *testing.T) []string {
-	t.Helper()
-	var doc struct {
-		Devices      []deviceRule
-		Names        []nameHint `yaml:"name_hints"`
-		Corporations []Corporation
-	}
-	require.NoError(t, yaml.Unmarshal(deviceHintYAML, &doc))
-	var ids []string
-	for _, company := range doc.Corporations {
-		if company.Suggest != "" {
-			ids = append(ids, company.Suggest)
-		}
-	}
-	for i := range doc.Names {
-		ids = append(ids, doc.Names[i].Product)
-	}
-	for i := range doc.Devices {
-		d := &doc.Devices[i]
-		ids = append(ids, d.ModelHints...)
-		for _, b := range d.BrandHints {
-			ids = append(ids, b.Product)
-		}
-		for j := range d.StructuredHints {
-			ids = append(ids, d.StructuredHints[j].Product)
-		}
-		if d.Identifiers != nil {
-			ids = append(ids, d.DeviceID)
-			for _, m := range d.Identifiers.Models {
-				ids = append(ids, m.Product)
-			}
-		}
-	}
-	return ids
 }
