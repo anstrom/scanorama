@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -57,16 +58,18 @@ func TestDeviceIdentificationUpgradeKeepsJobSnapshots(t *testing.T) {
 	// Only change job state in PostgreSQL. No worker runs.
 	scans := NewScanRepository(database)
 	options := &ScanRunOptions{Timing: before.Timing, ServiceDetection: true, Scripts: before.Scripts}
-	input := CreateScanInput{
-		Name: "Example inventory", Targets: []string{"192.0.2.17"}, ProfileID: &before.ID,
-		ScanType: before.ScanType, Ports: before.Ports, RunOptions: options,
-	}
-	running, err := scans.CreateScan(ctx, input)
+	// Seed the old job format before installing the new schema.
+	details, err := json.Marshal(map[string]any{
+		"name": "Example inventory", "scan_targets": []string{"192.0.2.17"},
+		"scan_type": before.ScanType, "ports": before.Ports, detailsRunOptions: options,
+	})
 	require.NoError(t, err)
-	require.NoError(t, scans.StartScan(ctx, running.ID))
-	pending, err := scans.CreateScan(ctx, input)
+	running, pending := uuid.New(), uuid.New()
+	_, err = database.ExecContext(ctx, `INSERT INTO scan_jobs
+		(id, profile_id, status, execution_details, queued_at, started_at) VALUES
+		($1, $3, 'running', $4, now(), now()), ($2, $3, 'pending', $4, now(), NULL)`,
+		running, pending, before.ID, string(details))
 	require.NoError(t, err)
-	require.NoError(t, scans.QueueScan(ctx, pending.ID))
 
 	require.NoError(t, NewMigrator(database.DB).Up(ctx))
 	after, err := profiles.GetProfile(ctx, before.ID)
@@ -75,8 +78,8 @@ func TestDeviceIdentificationUpgradeKeepsJobSnapshots(t *testing.T) {
 	assert.JSONEq(t, `{"os_detection":false,"service_detection":true,"max_rate_pps":10}`, string(after.Options))
 	assert.Equal(t, before.UpdatedAt, after.UpdatedAt)
 	assert.Contains(t, after.Ports, "10250", "migration 003 ran in the same upgrade")
-	for job, status := range map[*Scan]string{running: ScanJobStatusRunning, pending: ScanJobStatusPending} {
-		got, getErr := scans.GetScan(ctx, job.ID)
+	for job, status := range map[uuid.UUID]string{running: ScanJobStatusRunning, pending: ScanJobStatusPending} {
+		got, getErr := scans.GetScan(ctx, job)
 		require.NoError(t, getErr)
 		assert.Equal(t, options, got.RunOptions)
 		assert.Equal(t, before.Ports, got.Ports)

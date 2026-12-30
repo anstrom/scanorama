@@ -436,10 +436,14 @@ func createScanJob(ctx context.Context, tx *sql.Tx, jobID uuid.UUID, networkID *
 		networkIDArg = *networkID
 	}
 
+	key := input.Smart
 	_, err = tx.ExecContext(ctx, `
-		INSERT INTO scan_jobs (id, network_id, profile_id, status, created_at, execution_details, source)
-		VALUES ($1, $2, $3, 'pending', $4, $5, $6)
-	`, jobID, networkIDArg, input.ProfileID, now, string(execDetailsJSON), input.Source)
+		INSERT INTO scan_jobs (id, network_id, profile_id, status, created_at, execution_details, source,
+			smart_stage, stage_variant, stage_address, address_period)
+		VALUES ($1, $2, $3, 'pending', $4, $5, $6, NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, '')::inet,
+			CASE WHEN $7 <> '' THEN $10::bigint END)
+	`, jobID, networkIDArg, input.ProfileID, now, string(execDetailsJSON), input.Source,
+		key.Stage, key.Variant, key.Address, key.Period)
 	if err != nil {
 		return sanitizeDBError("create scan job", err)
 	}

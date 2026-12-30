@@ -847,13 +847,13 @@ func TestCreateScan_Unit(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectExec(`INSERT INTO scan_jobs`).
 			WithArgs(sqlmock.AnyArg(), networkID, nil, sqlmock.AnyArg(),
-				scanTargetsArg{want: []string{"10.9.0.5"}}, nil).
+				scanTargetsArg{want: []string{"192.0.2.5"}}, nil, "", "", "", 0).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectCommit()
 
 		_, err := NewScanRepository(db).CreateScan(context.Background(), CreateScanInput{
 			Name:      "Network scan",
-			Targets:   []string{"10.9.0.5"},
+			Targets:   []string{"192.0.2.5"},
 			ScanType:  "connect",
 			NetworkID: &networkID,
 		})
@@ -869,7 +869,7 @@ func TestCreateScan_Unit(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectExec(`INSERT INTO scan_jobs`).
 			WithArgs(sqlmock.AnyArg(), nil, sqlmock.AnyArg(), sqlmock.AnyArg(),
-				execDetailsName{name: "Range Scan"}, sqlmock.AnyArg()).
+				execDetailsName{name: "Range Scan"}, sqlmock.AnyArg(), "", "", "", 0).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectCommit()
 
@@ -931,14 +931,14 @@ func TestCreateScan_Unit(t *testing.T) {
 		// The targets are stored in execution_details; network_id is NULL.
 		mock.ExpectExec(`INSERT INTO scan_jobs`).
 			WithArgs(sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(),
-				scanTargetsArg{want: []string{"192.168.1.0/24"}}, nil).
+				scanTargetsArg{want: []string{"192.0.2.0/24"}}, nil, "", "", "", 0).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectCommit()
 
 		scan, err := NewScanRepository(db).CreateScan(context.Background(), CreateScanInput{
 			Name:        "New Scan",
 			Description: "my desc",
-			Targets:     []string{"192.168.1.0/24"},
+			Targets:     []string{"192.0.2.0/24"},
 			ScanType:    "syn",
 			Ports:       "22,443",
 		})
@@ -947,7 +947,7 @@ func TestCreateScan_Unit(t *testing.T) {
 		assert.Equal(t, "my desc", scan.Description)
 		assert.Equal(t, "syn", scan.ScanType)
 		assert.Equal(t, "22,443", scan.Ports)
-		assert.Equal(t, []string{"192.168.1.0/24"}, scan.Targets)
+		assert.Equal(t, []string{"192.0.2.0/24"}, scan.Targets)
 		assert.Equal(t, "pending", scan.Status)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
@@ -1015,7 +1015,7 @@ func TestCreateScan_Unit(t *testing.T) {
 		// No SELECT or INSERT into networks — networkID is provided by the caller.
 		mock.ExpectExec(`INSERT INTO scan_jobs`).
 			WithArgs(sqlmock.AnyArg(), netID, sqlmock.AnyArg(), sqlmock.AnyArg(),
-				execDetailsName{name: "Network Scan", description: "ten hosts"}, sqlmock.AnyArg()).
+				execDetailsName{name: "Network Scan", description: "ten hosts"}, sqlmock.AnyArg(), "", "", "", 0).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectCommit()
 
