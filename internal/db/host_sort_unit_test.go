@@ -14,7 +14,7 @@ func TestHostPageOrder_ScoreAndLastPortScan(t *testing.T) {
 		{"last_port_scan", "asc", "h.last_port_scan_at", " ASC NULLS FIRST, h.id"},
 		{"last_port_scan", "desc", "h.last_port_scan_at", " DESC NULLS LAST, h.id"},
 	} {
-		column, _ := hostPageSort(tt.sortBy)
+		_, column, _ := hostPageSort(tt.sortBy, "")
 		assert.Equal(t, tt.column, column)
 		assert.Equal(t, " ORDER BY sort_value"+tt.suffix, hostPageOrder(tt.sortBy, tt.order))
 	}

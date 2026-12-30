@@ -17,7 +17,7 @@ func (db *DB) listDevices(
 	}
 	// For the default page, only the address-to-device map is needed
 	// before LIMIT. Keep the usual page query and resolver batch.
-	column, _ := hostPageSort(filters.SortBy)
+	_, column, _ := hostPageSort(filters.SortBy, "")
 	if where == "" && column == filterColLastSeen {
 		d, err := db.memberIDs(ctx, params)
 		if d != "" {

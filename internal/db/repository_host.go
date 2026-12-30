@@ -821,9 +821,19 @@ const listHostScanCountSQL = `(SELECT COUNT(DISTINCT sj.id) FILTER (WHERE sj.sta
 
 const listHostTimingJoin = " LEFT JOIN latest_host_scan_timing timing ON timing.host_id = h.id"
 
-// listHostsSelect loads the fields shared by the two list queries. since and
-// until are the evidence window placeholders.
-func listHostsSelect(since, until, openPorts, scanCount string) string {
+// hostListAggSQL supplies the aggregate column expressions in listHostsSelect.
+// listHostPageSQL and listAddressRows compute them in batched CTEs over the
+// selected page; listHostsBaseQuery keeps the correlated form for reference tests.
+type hostListAggSQL struct {
+	openPorts        string
+	totalPorts       string
+	scanCount        string
+	openPortKeys     string
+	pendingConflicts string
+}
+
+// listHostsSelect loads the fields shared by the list queries.
+func listHostsSelect(agg hostListAggSQL) string {
 	return `
 		SELECT
 			h.id,
@@ -853,9 +863,9 @@ func listHostsSelect(since, until, openPorts, scanCount string) string {
 			h.tags,
 			h.knowledge_score,
 			h.last_port_scan_at, h.last_port_scan_ports,
-			` + openPorts + ` AS open_ports,
-			(SELECT COUNT(*) FROM ` + currentPortScans + ` cps WHERE cps.host_id = h.id) AS total_ports_scanned,
-			` + scanCount + ` AS scan_count,
+			` + agg.openPorts + ` AS open_ports,
+			` + agg.totalPorts + ` AS total_ports_scanned,
+			` + agg.scanCount + ` AS scan_count,
 			h.mdns_name, h.mdns_model, h.mdns_osxvers,
 			h.custom_name,
 			h.hostname_source,
@@ -865,63 +875,142 @@ func listHostsSelect(since, until, openPorts, scanCount string) string {
 			h.device_type_confidence,
 			h.hardware_override,
 			` + sharedMACSQL + ` AS shared_mac,
-			` + openPortKeysSQL(since, until) + ` AS open_port_keys,
+			` + agg.openPortKeys + ` AS open_port_keys,
 			h.os_source,
 			timing.duration_ms AS scan_duration_ms, timing.port_count, COALESCE(timing.slow, false),
 			h.vip_origin, h.kubernetes_role,
-			(SELECT COUNT(*) FROM host_mac_conflicts c WHERE c.host_id = h.id) AS pending_mac_conflicts
+			` + agg.pendingConflicts + ` AS pending_mac_conflicts
 	`
 }
 
 func listHostsBaseQuery(since, until string) string {
-	return listHostsSelect(since, until, listHostOpenPortsSQL, listHostScanCountSQL) +
-		" FROM hosts h" + listHostTimingJoin
+	return listHostsSelect(hostListAggSQL{
+		openPorts:        listHostOpenPortsSQL,
+		totalPorts:       `(SELECT COUNT(*) FROM ` + currentPortScans + ` cps WHERE cps.host_id = h.id)`,
+		scanCount:        listHostScanCountSQL,
+		openPortKeys:     openPortKeysSQL(since, until),
+		pendingConflicts: `(SELECT COUNT(*) FROM host_mac_conflicts c WHERE c.host_id = h.id)`,
+	}) + " FROM hosts h" + listHostTimingJoin
 }
 
-// hostPageSort selects the sort key from the allowlist. Filters that need other
-// tables use subqueries and need no joins in the outer host query.
-func hostPageSort(sortBy string) (column, join string) {
+// hostPageEnrichment builds CTEs that aggregate ports, scans, open-port keys,
+// and MAC conflicts once for every host in host_page instead of per row.
+func hostPageEnrichment(since, until string, includeOpenPorts, includeScanCount bool) (ctes, joins string) {
+	openExpr := ""
+	if includeOpenPorts {
+		openExpr = ", COUNT(*) FILTER (WHERE state = 'open') AS open_ports"
+	}
+	parts := []string{
+		`page_ports AS (
+			SELECT host_id, COUNT(*) AS total_ports_scanned` + openExpr + `
+			FROM ` + selectedPortsSQL("SELECT id FROM host_page") + ` cps
+			GROUP BY host_id
+		)`,
+		`page_open_keys AS (
+			SELECT cp.host_id,
+			       array_agg(cp.port::text || '/' || cp.transport ORDER BY cp.port, cp.transport) AS open_port_keys
+			FROM current_ports cp
+			WHERE cp.host_id IN (SELECT id FROM host_page) AND cp.state = 'open'
+			  AND cp.observed_at > ` + since + ` AND cp.observed_at <= ` + until + `
+			GROUP BY cp.host_id
+		)`,
+		`page_conflicts AS (
+			SELECT c.host_id, COUNT(*) AS pending_mac_conflicts
+			FROM host_mac_conflicts c
+			WHERE c.host_id IN (SELECT id FROM host_page)
+			GROUP BY c.host_id
+		)`,
+	}
+	joins = `
+	LEFT JOIN page_ports pp ON pp.host_id = h.id
+	LEFT JOIN page_open_keys pk ON pk.host_id = h.id
+	LEFT JOIN page_conflicts pc ON pc.host_id = h.id`
+	if includeScanCount {
+		parts = append(parts, `page_scans AS (
+			SELECT ps.host_id,
+			       COUNT(DISTINCT sj.id) FILTER (WHERE sj.status = 'completed') AS scan_count
+			FROM port_observations ps
+			LEFT JOIN scan_jobs sj ON sj.id = ps.job_id
+			WHERE ps.host_id IN (SELECT id FROM host_page)
+			GROUP BY ps.host_id
+		)`)
+		joins += "\n\tLEFT JOIN page_scans psc ON psc.host_id = h.id"
+	}
+	return strings.Join(parts, ",\n\t"), joins
+}
+
+// hostPageSort selects the sort key from the allowlist. Aggregate sorts
+// pre-aggregate once in a CTE instead of running a correlated subquery per host.
+func hostPageSort(sortBy string, devices deviceSQL) (cte, column, join string) {
 	switch sortBy {
 	case sortColOpenPorts:
-		return listHostOpenPortsSQL, ""
+		cte = `sort_open_ports AS (
+			SELECT host_id, COUNT(*) FILTER (WHERE state = 'open') AS open_ports
+			FROM ` + currentPortScans + ` cps
+			GROUP BY host_id
+		)`
+		return cte, devices.field("h.id", "Open", "bigint", "sp.open_ports"),
+			" LEFT JOIN sort_open_ports sp ON sp.host_id = h.id"
 	case filterFieldScanCount:
-		return listHostScanCountSQL, ""
+		cte = `sort_scan_counts AS (
+			SELECT ps.host_id, COUNT(DISTINCT sj.id) FILTER (WHERE sj.status = 'completed') AS scan_count
+			FROM port_observations ps
+			LEFT JOIN scan_jobs sj ON sj.id = ps.job_id
+			GROUP BY ps.host_id
+		)`
+		return cte, devices.field("h.id", "Scans", "bigint", "sc.scan_count"),
+			" LEFT JOIN sort_scan_counts sc ON sc.host_id = h.id"
 	case sortColScanDuration, sortColScanRate:
-		return validHostSortColumns[sortBy], listHostTimingJoin
+		return "", devices.sort(validHostSortColumns[sortBy]), listHostTimingJoin
 	default:
 		column, ok := validHostSortColumns[sortBy]
 		if !ok {
 			column = filterColLastSeen
 		}
-		return column, ""
+		return "", devices.sort(column), ""
 	}
 }
 
 // listHostPageSQL applies pagination to the IDs and the sort key before loading
 // the host rows. The final sort preserves the page order through the joins.
 func listHostPageSQL(where, sortBy, sortOrder, since, until, limit, offset, family string, devices deviceSQL) string {
-	column, join := hostPageSort(sortBy)
-	column = devices.sort(column)
+	sortCTE, column, join := hostPageSort(sortBy, devices)
 	if sortBy == filterFieldOSFamily {
 		column = family
 	}
 	order := hostPageOrder(sortBy, sortOrder)
-	openPorts, scanCount := listHostOpenPortsSQL, listHostScanCountSQL
+	agg := hostListAggSQL{
+		openPorts:        "pp.open_ports",
+		totalPorts:       "COALESCE(pp.total_ports_scanned, 0)",
+		scanCount:        "psc.scan_count",
+		openPortKeys:     "pk.open_port_keys",
+		pendingConflicts: "COALESCE(pc.pending_mac_conflicts, 0)",
+	}
+	needOpenPorts, needScanCount := true, true
 	switch sortBy {
 	case sortColOpenPorts:
-		openPorts = "page.sort_value"
+		agg.openPorts = "page.sort_value"
+		needOpenPorts = false
 	case filterFieldScanCount:
-		scanCount = "page.sort_value"
+		agg.scanCount = "page.sort_value"
+		needScanCount = false
 	}
 	page := "SELECT h.id, " + column + " AS sort_value FROM hosts h" + join + " " + where
 	if devices != "" && where == devices.representatives() {
 		page = "SELECT h.id, MAX(h.last_seen) AS sort_value FROM (SELECT " + devices.id("h.id") +
 			" AS id,h.last_seen FROM hosts h) h GROUP BY h.id"
 	}
-	return "WITH host_page AS MATERIALIZED (" + page + order +
-		" LIMIT " + limit + " OFFSET " + offset + `
-	)` + listHostsSelect(since, until, openPorts, scanCount) + `
-	FROM host_page page JOIN hosts h ON h.id = page.id
+	const pageCTECapacity = 3
+	ctes := make([]string, 0, pageCTECapacity)
+	if sortCTE != "" {
+		ctes = append(ctes, sortCTE)
+	}
+	ctes = append(ctes, "host_page AS MATERIALIZED ("+page+order+
+		" LIMIT "+limit+" OFFSET "+offset+"\n\t)")
+	enrichCTEs, enrichJoins := hostPageEnrichment(since, until, needOpenPorts, needScanCount)
+	ctes = append(ctes, enrichCTEs)
+	return "WITH " + strings.Join(ctes, ",\n\t") + listHostsSelect(agg) + `
+	FROM host_page page JOIN hosts h ON h.id = page.id` + enrichJoins + `
 	LEFT JOIN LATERAL (
 		SELECT duration_ms, port_count, slow FROM latest_host_scan_timing WHERE host_id = page.id LIMIT 1
 	) timing ON true` + order
