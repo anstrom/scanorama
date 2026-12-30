@@ -13,6 +13,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/identity"
+	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
 func TestStoredOSGuesses(t *testing.T) {
@@ -433,6 +434,41 @@ func TestInferredOSApplicability(t *testing.T) {
 	p.exec(`UPDATE hosts SET device_type_confidence=90, device_type_evidence=
 		'[{"source":"os_guess","points":90,"detail":"Lovebox"}]' WHERE id=$1`, id)
 	assert.Equal(t, "undetermined", p.resolve(id).Identity.OS.Applicability)
+}
+
+func TestKnowledgeScoreAfterManualEdits(t *testing.T) {
+	p := newPrecedence(t)
+	id, other := p.host("192.0.2.90"), p.host("192.0.2.91")
+	p.exec("UPDATE hosts SET last_seen=now()")
+	host, err := p.hosts.SetManualDeviceType(p.ctx, id, new(devicetype.Printer), "")
+	require.NoError(t, err)
+	assert.Equal(t, 25, host.KnowledgeScore)
+	host, err = p.hosts.UpdateHost(p.ctx, id, UpdateHostInput{HardwareOverride: new("virtual")})
+	require.NoError(t, err)
+	assert.Equal(t, 20, host.KnowledgeScore)
+	host, err = p.hosts.UpdateHost(p.ctx, id, UpdateHostInput{HardwareOverride: new("")})
+	require.NoError(t, err)
+	assert.Equal(t, 25, host.KnowledgeScore)
+	_, err = p.hosts.BulkSetDeviceType(p.ctx, []uuid.UUID{id, other}, new(devicetype.Server), "")
+	require.NoError(t, err)
+	score := func(id uuid.UUID) int { return p.count("SELECT knowledge_score FROM hosts WHERE id=$1", id) }
+	assert.Equal(t, 20, score(id))
+	assert.Equal(t, 20, score(other))
+
+	decisions := NewDecisionRepository(p.db)
+	decide := func(d identity.OperatorDecision) string {
+		t.Helper()
+		checked, err := identity.CheckDecision(d, testIdentityCatalog(t).ProductInfo)
+		require.NoError(t, err)
+		stored, err := decisions.Decide(p.ctx, id, checked)
+		require.NoError(t, err)
+		return stored.ID
+	}
+	chosen := decide(identity.OperatorDecision{Action: identity.ActionSelect, Kind: productcatalog.Hardware,
+		Scope: identity.HostScope(), Target: identity.Target{ProductID: "wiim-pro"}})
+	assert.Equal(t, 25, score(id))
+	decide(identity.OperatorDecision{Action: identity.ActionRevoke, Supersedes: []string{chosen}})
+	assert.Equal(t, 20, score(id))
 }
 
 func TestKnowledgeScoreWithoutOSQuestion(t *testing.T) {

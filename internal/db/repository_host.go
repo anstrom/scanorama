@@ -2269,16 +2269,31 @@ func knowledgeWeights(a identity.EstablishedOS) (osPoints, factWeight int) {
 // RecalculateKnowledgeScore scores open ports, named services, freshness,
 // enrichment and, where applicable, the OS.
 func (r *HostRepository) RecalculateKnowledgeScore(ctx context.Context, hostID uuid.UUID) error {
-	systems, err := r.db.loadSystems(ctx, r.db.evidenceWindow(time.Now()), []uuid.UUID{hostID}, true)
+	return r.recalculateScores(ctx, []uuid.UUID{hostID})
+}
+
+// A committed edit still stands if refreshing the derived score fails.
+func (r *HostRepository) scoreAfterEdit(ctx context.Context, ids []uuid.UUID) {
+	if err := r.recalculateScores(ctx, ids); err != nil {
+		slog.WarnContext(ctx, "knowledge score refresh after edit failed", "hosts", len(ids), "error", err)
+	}
+}
+
+// Resolve a bulk edit at one time and update the affected hosts together.
+func (r *HostRepository) recalculateScores(ctx context.Context, ids []uuid.UUID) error {
+	systems, err := r.db.loadSystems(ctx, r.db.evidenceWindow(time.Now()), ids, true)
 	if err != nil {
 		return err
 	}
-	osPoints, factWeight := knowledgeWeights(systems[hostID].EstablishedOS)
-	// hostHasOpenPortSQL is fixed text; the host ID is bound as $1.
+	osPoints, factWeight := make([]int, len(ids)), make([]int, len(ids))
+	for i, id := range ids {
+		osPoints[i], factWeight[i] = knowledgeWeights(systems[id].EstablishedOS)
+	}
+	// hostHasOpenPortSQL is fixed text. IDs and weights are bound parameters.
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	query := `
 		UPDATE hosts h
-		SET knowledge_score = $2::int + $3::int * (
+		SET knowledge_score = weights.os_points + weights.fact_weight * (
 			CASE WHEN ` + hostHasOpenPortSQL + ` THEN 1 ELSE 0 END +
 			CASE WHEN EXISTS(
 				SELECT 1 FROM port_banners pb
@@ -2290,9 +2305,10 @@ func (r *HostRepository) RecalculateKnowledgeScore(ctx context.Context, hostID u
 				EXISTS(SELECT 1 FROM host_snmp_data sd WHERE sd.host_id = h.id)
 			) THEN 1 ELSE 0 END
 		)
-		WHERE h.id = $1
+		FROM unnest($1::uuid[], $2::int[], $3::int[]) AS weights(id, os_points, fact_weight)
+		WHERE h.id = weights.id
 	`
-	_, err = r.db.ExecContext(ctx, query, hostID, osPoints, factWeight)
+	_, err = r.db.ExecContext(ctx, query, pq.Array(ids), pq.Array(osPoints), pq.Array(factWeight))
 	if err != nil {
 		return sanitizeDBError("recalculate knowledge score", err)
 	}
