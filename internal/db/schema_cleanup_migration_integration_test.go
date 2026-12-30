@@ -273,6 +273,9 @@ func TestSchemaCleanupNonSuperuserOwner(t *testing.T) {
 	ctx := t.Context()
 	cfg := *testDBConfig()
 
+	// CI's test user is no superuser, so CI names one here.
+	cfg.Username = dbEnvOrDefault("TEST_DB_SUPERUSER", cfg.Username)
+	cfg.Password = dbEnvOrDefault("TEST_DB_SUPERUSER_PASSWORD", cfg.Password)
 	adminCfg := cfg
 	adminCfg.Database = "postgres"
 	adminDB, err := Connect(ctx, &adminCfg)
@@ -283,7 +286,7 @@ func TestSchemaCleanupNonSuperuserOwner(t *testing.T) {
 	require.NoError(t, adminDB.GetContext(ctx, &isSuper,
 		`SELECT rolsuper FROM pg_roles WHERE rolname = current_user`))
 	if !isSuper {
-		t.Skip("requires superuser test role to create a non-superuser owner role")
+		t.Skip("requires a superuser: set TEST_DB_SUPERUSER and TEST_DB_SUPERUSER_PASSWORD")
 	}
 
 	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
