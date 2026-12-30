@@ -91,6 +91,7 @@ func hostIDSchema(p map[string]*jsonschema.Schema) {
 }
 
 func (t *tools) addWriteTools(s *mcp.Server) {
+	t.addDeviceTools(s)
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "set_device_type",
 		Description: "Set a host's device type by hand, with the reason, or pass automatic to hand the host " +

@@ -249,7 +249,7 @@ func TestListTools_DefaultIsReadOnly(t *testing.T) {
 
 func TestListTools_FlagsAddWriteAndScanTools(t *testing.T) {
 	writeTools := []string{"set_device_type", "set_os", "set_custom_name", "add_tags", "remove_tags",
-		"set_notes", "append_notes", "reclassify", "decide_host_identity"}
+		"set_notes", "append_notes", "reclassify", "decide_host_identity", "join_hosts", "separate_host"}
 
 	cases := []struct {
 		name      string
@@ -928,6 +928,8 @@ func updatedHost(extra map[string]any) func() any {
 
 func TestWriteTools_RefuseWhenAuthIsDisabled(t *testing.T) {
 	calls := map[string]map[string]any{
+		"join_hosts":    {"host_ids": []any{testHostID, testHostID}},
+		"separate_host": {"host_id": testHostID},
 		"decide_host_identity": {"host_id": testHostID, "decision": map[string]any{
 			"action": "unknown", "kind": "hardware", "scope": map[string]any{"type": "host"}, "supersedes": []string{},
 		}},

@@ -93,6 +93,7 @@ in future automatic scans again.`,
 
 func init() {
 	rootCmd.AddCommand(hostsCmd)
+	hostsCmd.AddCommand(hostsJoinCmd, hostsSeparateCmd)
 	hostsCmd.AddCommand(hostsIgnoreCmd)
 	hostsCmd.AddCommand(hostsUnignoreCmd)
 
@@ -161,7 +162,8 @@ type HostFilters struct {
 
 // hostRecord is the part of a host the hosts commands read from the API.
 type hostRecord struct {
-	UnrecognizedMDNSTypes []string `json:"unrecognized_mdns_types"`
+	Addresses             []hostAddress `json:"addresses"`
+	UnrecognizedMDNSTypes []string      `json:"unrecognized_mdns_types"`
 
 	PlatformHints   []devicetype.PlatformHint `json:"platform_hints"`
 	MDNSServices    []db.MDNSService          `json:"mdns_services"`
@@ -338,8 +340,13 @@ func displayHosts(out io.Writer, hosts []hostRecord, now time.Time) {
 		}
 		statusCounts[host.Status]++
 		outf(out, "%-15s %-8s %-14s %-12s %-8s %-8d %-8s %s\n",
-			host.IP, host.Status, printable(host.DeviceType), lastSeen, host.DiscoveryMethod,
+			host.addressList(), host.Status, printable(host.DeviceType), lastSeen, host.DiscoveryMethod,
 			host.OpenPorts, ignored, host.ID)
+		for _, a := range host.Addresses {
+			if a.ID != host.ID {
+				outf(out, "  %s  %s  %s\n", a.IP, a.Status, a.ID)
+			}
+		}
 		displayPendingMAC(out, host)
 		displayIdentity(out, host)
 	}
@@ -397,6 +404,11 @@ func findHostByIP(client *APIClient, ip string) (*hostRecord, error) {
 		return nil, err
 	}
 	for i := range items {
+		for _, a := range items[i].Addresses {
+			if a.IP == ip {
+				return &hostRecord{ID: a.ID, IP: a.IP, Status: a.Status}, nil
+			}
+		}
 		if items[i].IP == ip {
 			return &items[i], nil
 		}
@@ -467,7 +479,7 @@ func displayHostMDNS(out io.Writer, hosts []hostRecord) {
 			continue
 		}
 		count++
-		outf(out, "%s  %s  role=%s\n", host.IP, host.Status, printable(host.DeviceType))
+		outf(out, "%s  %s  role=%s\n", host.addressList(), host.Status, printable(host.DeviceType))
 		displayPendingMAC(out, host)
 		displayAnswer(out, "Hardware", &host.Identity.Hardware, "")
 		for _, s := range host.MDNSServices {
