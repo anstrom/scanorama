@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"strconv"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -44,7 +43,7 @@ func (r *HostRepository) HostCoverage(ctx context.Context, filters *HostFilters)
 	if none {
 		return out, nil
 	}
-	window, params := r.db.evidenceWindow(time.Now()), &sqlArgs{values: args}
+	window, params := r.db.evidenceWindow(InventoryTime(ctx)), &sqlArgs{values: args}
 	ports := portCoverageSQL("SELECT id FROM h", params.add(window.since), params.add(window.until))
 	selection, err := r.db.bindOSFamily(ctx, `
 		SELECT h.id, h.os_known AS os_known, h.os_applicability AS os_applicability,
@@ -132,7 +131,7 @@ var hostCoverageDetailsQuery = `
 // HostCoverageDetails returns the details of the hosts in ids that exist, in no
 // particular order.
 func (r *HostRepository) HostCoverageDetails(ctx context.Context, ids []uuid.UUID) ([]HostCoverageDetail, error) {
-	window := r.db.evidenceWindow(time.Now())
+	window := r.db.evidenceWindow(InventoryTime(ctx))
 	rows, err := r.db.QueryContext(ctx, hostCoverageDetailsQuery, pq.Array(ids), window.since, window.until)
 	if err != nil {
 		return nil, sanitizeDBError("read host coverage details", err)

@@ -163,9 +163,6 @@ func (db *DB) resolveDetections(ctx context.Context, tx rowsQueryer, catalog *id
 			h.Decisions = slices.DeleteFunc(h.Decisions, active.Hidden)
 		}
 		device := active.Products.Device(&h.ResolverInput, window.until, duration, opts.includePins)
-		if export, ok := ctx.Value(exportOSKey{}).(*exportOS); ok {
-			export.devices.Store(id, device.Identity)
-		}
 		answer := device.Identity.OS
 		out[id] = detectedSystem{
 			facts:  device.Established,

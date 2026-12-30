@@ -4,15 +4,17 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -362,8 +364,8 @@ func TestExportDeviceAnswers(t *testing.T) {
 			Suggestions: []identity.Suggestion{{
 				Label: "=Example", Evidence: identity.AnswerEvidence{Source: "dns.reverse"},
 			}}}
-		os := identity.OSAnswer{Answer: identity.Answer{State: identity.AnswerUnidentified}, NmapGuess: guess}
-		return map[uuid.UUID]identity.HostIdentity{host.ID: {Hardware: a, OS: os}}, nil
+		system := identity.OSAnswer{Answer: identity.Answer{State: identity.AnswerUnidentified}, NmapGuess: guess}
+		return map[uuid.UUID]identity.HostIdentity{host.ID: {Hardware: a, OS: system}}, nil
 	}})
 	download := func(format string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
@@ -445,20 +447,12 @@ func TestExportHostFailure(t *testing.T) {
 						return map[uuid.UUID]identity.HostIdentity{host.ID: {}}, nil
 					}
 					h.WithHostIdentities(mockHostIdentities{resolve: resolve})
-					server := httptest.NewServer(http.HandlerFunc(h.ExportHosts))
-					defer server.Close()
-					resp, err := server.Client().Get(server.URL + "/hosts/export?format=" + format)
-					require.NoError(t, err)
-					defer func() { _ = resp.Body.Close() }()
-					body, err := io.ReadAll(resp.Body)
-					if failAt == 0 {
-						require.NoError(t, err)
-						assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
-						assert.Empty(t, resp.Header.Get("Content-Disposition"))
-						return
-					}
-					assert.ErrorIs(t, err, io.ErrUnexpectedEOF)
-					assert.Contains(t, string(body), "192.0.2.1")
+					w := httptest.NewRecorder()
+					h.ExportHosts(w, httptest.NewRequest(http.MethodGet, "/hosts/export?format="+format, nil))
+					assert.Equal(t, http.StatusInternalServerError, w.Code)
+					assert.Empty(t, w.Header().Get("Content-Disposition"))
+					assert.NotContains(t, w.Body.String(), "192.0.2.1")
+					assert.True(t, json.Valid(w.Body.Bytes()))
 				})
 			}
 		}
@@ -513,4 +507,76 @@ func TestHostAndExportUseLeadingSuggestions(t *testing.T) {
 	require.Len(t, rows, 2)
 	assert.Equal(t, "Linux", rows[1][4])
 	assert.Equal(t, []string{"WiiM Pro", "unidentified", "source-0", "conflicting"}, rows[1][13:17])
+}
+
+func TestExportSpoolFailures(t *testing.T) {
+	for _, failure := range []string{"create", "csv", "json"} {
+		t.Run(failure, func(t *testing.T) {
+			h, store, ctrl := newHostHandlerWithMock(t)
+			defer ctrl.Finish()
+			w := httptest.NewRecorder()
+			w.Header().Set("Content-Disposition", "attachment")
+			req := httptest.NewRequest(http.MethodGet, "/hosts/export", nil)
+			create := func(string, string) (*os.File, error) {
+				if failure == "create" {
+					return nil, os.ErrPermission
+				}
+				file, err := os.CreateTemp(t.TempDir(), "test")
+				require.NoError(t, err)
+				require.NoError(t, file.Close())
+				return os.Open(file.Name()) // read-only, so even the CSV flush fails
+			}
+			if failure == "csv" {
+				store.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, exportPageSize).
+					Return(nil, int64(0), nil)
+			}
+			h.downloadExport(w, req, &db.HostFilters{}, failure, create)
+			assert.Equal(t, http.StatusInternalServerError, w.Code)
+			assert.Empty(t, w.Header().Get("Content-Disposition"))
+			assert.True(t, json.Valid(w.Body.Bytes()))
+		})
+	}
+}
+
+type exportSink struct {
+	http.ResponseWriter
+	deadline time.Time
+	onWrite  func()
+}
+
+func (w *exportSink) SetWriteDeadline(at time.Time) error {
+	w.deadline = at
+	return nil
+}
+
+func (w *exportSink) Write(data []byte) (int, error) {
+	w.onWrite()
+	return w.ResponseWriter.Write(data)
+}
+
+func TestExportReleasesReadBeforeCopy(t *testing.T) {
+	h, store, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	pool, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = pool.Close() }()
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT transaction_timestamp").WillReturnRows(sqlmock.NewRows([]string{"now"}).AddRow(time.Now()))
+	mock.ExpectRollback()
+	read, err := db.NewIdentityRepository(&db.DB{DB: sqlx.NewDb(pool, "sqlmock")}).BeginInventory(t.Context())
+	require.NoError(t, err)
+	defer read.Close()
+	ctx := read.Context(t.Context())
+	out := httptest.NewRecorder()
+	sink := &exportSink{ResponseWriter: out, onWrite: func() {
+		require.Nil(t, db.InventoryFrom(ctx))
+		require.NoError(t, mock.ExpectationsWereMet())
+	}}
+	store.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, exportPageSize).
+		Return(nil, int64(0), nil)
+	start := time.Now()
+	h.ExportHosts(sink, httptest.NewRequestWithContext(ctx, http.MethodGet, "/hosts/export?format=json", nil))
+	assert.Equal(t, "[]", out.Body.String())
+	assert.True(t, sink.deadline.After(start.Add(10*time.Second)))
+	assert.False(t, sink.deadline.After(time.Now().Add(exportWriteTimeout)))
 }

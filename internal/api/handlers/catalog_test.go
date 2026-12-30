@@ -20,6 +20,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/api/middleware"
 	"github.com/anstrom/scanorama/internal/auth"
+	"github.com/anstrom/scanorama/internal/db"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/evidencerules"
 	"github.com/anstrom/scanorama/internal/identity"
@@ -31,6 +32,9 @@ type catalogStub struct {
 	detail func(string) (services.CatalogDetail, bool)
 }
 
+func (s catalogStub) SupportCatalog(context.Context, bool) (db.SupportCatalog, error) {
+	return db.SupportCatalog{}, nil
+}
 func (s catalogStub) List() services.CatalogList                      { return s.list() }
 func (s catalogStub) Detail(id string) (services.CatalogDetail, bool) { return s.detail(id) }
 
@@ -297,15 +301,15 @@ func TestCatalogProductCounts(t *testing.T) {
 	router := mockCatalogRouter(h)
 	get := func() *httptest.ResponseRecorder { return catalogCall(router, "/counts", "", "") }
 	assert.Equal(t, http.StatusServiceUnavailable, get().Code)
-	h.Counts = func(context.Context) (map[string]int, error) { return nil, errors.New("failure") }
+	h.Counts = func(context.Context, db.SupportCatalog) (map[string]int, error) { return nil, errors.New("failure") }
 	assert.Equal(t, http.StatusServiceUnavailable, get().Code)
-	h.Counts = func(context.Context) (map[string]int, error) {
+	h.Counts = func(context.Context, db.SupportCatalog) (map[string]int, error) {
 		return map[string]int{"example": 2, "local-private": 3}, nil
 	}
 	rec := get()
 	assert.Equal(t, map[string]any{"example": float64(2)}, catalogJSON(t, rec))
 	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
-	h.Counts = func(context.Context) (map[string]int, error) { return nil, nil }
+	h.Counts = func(context.Context, db.SupportCatalog) (map[string]int, error) { return nil, nil }
 	assert.Empty(t, catalogJSON(t, get()))
 	h.AuthEnabled = true
 	rec = httptest.NewRecorder()

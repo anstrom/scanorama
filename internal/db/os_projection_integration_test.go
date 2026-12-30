@@ -140,7 +140,10 @@ func TestOSMatcherAndExport(t *testing.T) {
 			Target: identity.Target{ProductID: "debian"}, Release: identity.Release{Family: "Linux"}}}, nil
 	}
 	reader := p.db.WithIdentityCatalog(func(context.Context) (SupportCatalog, error) { return catalog, nil })
-	ctx := WithExportOS(p.ctx)
+	read, err := NewIdentityRepository(reader).BeginInventory(p.ctx)
+	require.NoError(t, err)
+	defer read.Close()
+	ctx := read.Context(p.ctx)
 	for range 2 {
 		page, _, err := NewHostRepository(reader).ListHosts(ctx, &HostFilters{OSFamily: "Linux"}, 0, 1)
 		require.NoError(t, err)
@@ -153,7 +156,9 @@ func TestOSMatcherAndExport(t *testing.T) {
 	require.Len(t, byID, 1)
 	assert.Equal(t, new("Ubuntu"), byID[0].OSName)
 	assert.Equal(t, 1, calls)
-	device, ok := TakeExportDevice(ctx, id)
+	resolved, err := read.Identities(ctx, []uuid.UUID{id})
+	require.NoError(t, err)
+	device, ok := resolved[id]
 	require.True(t, ok)
 	assert.Equal(t, new("Ubuntu"), device.OS.Label)
 	require.Len(t, device.OS.Suggestions, 1)
@@ -161,8 +166,13 @@ func TestOSMatcherAndExport(t *testing.T) {
 	require.NotNil(t, device.OS.NmapGuess)
 	assert.Equal(t, "Ubuntu", device.OS.NmapGuess.Name)
 	assert.Equal(t, p.resolve(id).Identity.Hardware.State, device.Hardware.State)
-	_, ok = TakeExportDevice(p.ctx, id)
-	assert.False(t, ok, "another request has no cached decision")
+	read.Close()
+	next, err := NewIdentityRepository(reader).BeginInventory(p.ctx)
+	require.NoError(t, err)
+	defer next.Close()
+	_, err = next.Identities(next.Context(p.ctx), []uuid.UUID{id})
+	require.NoError(t, err)
+	assert.Equal(t, 2, calls, "a new request must run the matcher again")
 }
 
 func TestUncachedOSReportsAcrossReaders(t *testing.T) {
@@ -345,13 +355,18 @@ func TestSuggestedFamilyInInventoryOnly(t *testing.T) {
 	require.Len(t, a.Suggestions, 2)
 	assert.Equal(t, "Linux", a.Suggestions[0].Label)
 	assert.Nil(t, a.Family)
-	ctx := WithExportOS(p.ctx)
+	read, err := p.identity.BeginInventory(p.ctx)
+	require.NoError(t, err)
+	defer read.Close()
+	ctx := read.Context(p.ctx)
 	page, total, err := p.hosts.ListHosts(ctx, &HostFilters{SortBy: "os_family", SortOrder: "asc"}, 0, 1)
 	require.NoError(t, err)
 	require.EqualValues(t, 2, total)
 	require.Len(t, page, 1)
 	assert.Equal(t, id, page[0].ID)
-	view, ok := TakeExportDevice(ctx, id)
+	resolved, err := read.Identities(ctx, []uuid.UUID{id})
+	require.NoError(t, err)
+	view, ok := resolved[id]
 	require.True(t, ok)
 	assert.Equal(t, a.Suggestions, view.OS.Suggestions)
 	assert.Equal(t, new("Linux"), view.OS.DisplayFamily())
@@ -568,4 +583,53 @@ func TestEmbeddedPluginEvidenceWithFingerprint(t *testing.T) {
 	decision := DecideScan(ScanRequest{Stage: StageIdentify, Now: time.Now()}, host, knowledge[printer], nil, false)
 	assert.Equal(t, StageIdentify, decision.Stage)
 	assert.Equal(t, "hp.printer", decision.Variant)
+}
+
+// A commit after membership selection must not change the page, names,
+// aggregate, or answer, even for a host that has left the inventory.
+func TestInventoryReadConcurrentChange(t *testing.T) {
+	p := newPrecedence(t)
+	id := p.host("192.0.2.80")
+	p.detect(id, detection{"Linux", "Ubuntu", "", hoursAgo(1)})
+	loaded := 0
+	p.identity.SupportCatalog = func(ctx context.Context) (SupportCatalog, error) {
+		loaded++
+		return NewIdentityRepository(p.db).supportCatalog(ctx)
+	}
+	read, err := p.identity.BeginInventory(p.ctx)
+	require.NoError(t, err)
+	defer read.Close()
+	ctx := read.Context(p.ctx)
+	counts, err := p.hosts.ProductCounts(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, counts["ubuntu"])
+
+	// The writer uses a second connection and commits before any page read.
+	p.exec("DELETE FROM hosts WHERE id=$1", id)
+	f := &HostFilters{Product: "ubuntu", OSFamily: "Linux", SortBy: "os_family"}
+	page, total, err := p.hosts.ListHosts(ctx, f, 0, 1)
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	assert.EqualValues(t, counts["ubuntu"], total)
+	assert.Equal(t, id, page[0].ID)
+	names, err := p.hosts.ListHostNames(ctx, f)
+	require.NoError(t, err)
+	require.Len(t, names, 1)
+	assert.Equal(t, id, names[0].ID)
+	coverage, err := p.hosts.HostCoverage(ctx, f)
+	require.NoError(t, err)
+	assert.Equal(t, counts["ubuntu"], coverage.Total)
+	answers, err := read.Identities(ctx, []uuid.UUID{id})
+	require.NoError(t, err)
+	assert.Equal(t, new("ubuntu"), answers[id].OS.ProductID)
+	assert.Equal(t, 1, loaded)
+	read.Close()
+
+	next, err := p.identity.BeginInventory(p.ctx)
+	require.NoError(t, err)
+	defer next.Close()
+	page, total, err = p.hosts.ListHosts(next.Context(p.ctx), f, 0, 1)
+	require.NoError(t, err)
+	assert.Empty(t, page)
+	assert.Zero(t, total)
 }

@@ -126,7 +126,7 @@ func (s *Server) setupRoutes() {
 	}
 
 	searchHandler := apihandlers.NewSearchHandler(
-		services.NewSearchService(d.hostRepo, d.scanRepo, d.profileRepo, d.networkSvc, d.ranking, s.logger),
+		services.NewSearchService(d.hostRepo, d.scanRepo, d.profileRepo, d.networkSvc, d.ranking),
 		s.logger,
 		s.metrics,
 	)
@@ -144,7 +144,7 @@ func (s *Server) setupRoutes() {
 	s.setupPortRoutes(api)
 	s.setupCertificateRoutes(api, certHandler)
 	s.setupServiceRoutes(api)
-	api.HandleFunc("/search", searchHandler.Search).Methods("GET")
+	api.HandleFunc("/search", s.inventory(searchHandler.Search)).Methods("GET")
 
 	api.HandleFunc("/admin/logs", handlerManager.GetLogs).Methods("GET")
 	api.HandleFunc("/admin/status", s.adminStatusHandler).Methods("GET")
@@ -209,6 +209,7 @@ func (s *Server) newScanHandler() *apihandlers.ScanHandler {
 // repositories and the background device type reclassifier.
 func (s *Server) newHostHandler(localRules ruleAccessor) *apihandlers.HostHandler {
 	s.identities = s.hostIdentityService(localRules)
+	s.prepareInventory = func() *db.InventoryRead { return s.identityRepository().PrepareInventory(nil) }
 	h := apihandlers.NewHostHandler(s.deps.hostSvc, s.logger, s.metrics).
 		WithHostIdentities(s.identities).
 		WithBannerRepository(s.deps.bannerRepo).
@@ -291,18 +292,18 @@ func (s *Server) setupSmartScanRoutes(
 	api.HandleFunc("/refresh", refresh.Stop).Methods("DELETE")
 
 	h := apihandlers.NewSmartScanHandler(smartScanSvc, s.logger)
-	api.HandleFunc("/smart-scan/suggestions", h.GetSuggestions).Methods("GET")
-	api.HandleFunc("/smart-scan/profile-recommendations", h.GetProfileRecommendations).Methods("GET")
-	api.HandleFunc("/smart-scan/hosts/{id}/stage", h.EvaluateHost).Methods("GET")
-	api.HandleFunc("/smart-scan/hosts/{id}/trigger", h.TriggerHost).Methods("POST")
-	api.HandleFunc("/smart-scan/hosts/{id}/refresh-identity", h.RefreshIdentity).Methods("POST")
-	api.HandleFunc("/smart-scan/trigger-batch", h.TriggerBatch).Methods("POST")
+	api.HandleFunc("/smart-scan/suggestions", s.inventory(h.GetSuggestions)).Methods("GET")
+	api.HandleFunc("/smart-scan/profile-recommendations", s.inventory(h.GetProfileRecommendations)).Methods("GET")
+	api.HandleFunc("/smart-scan/hosts/{id}/stage", s.inventory(h.EvaluateHost)).Methods("GET")
+	api.HandleFunc("/smart-scan/hosts/{id}/trigger", s.deferredInventory(h.TriggerHost)).Methods("POST")
+	api.HandleFunc("/smart-scan/hosts/{id}/refresh-identity", s.deferredInventory(h.RefreshIdentity)).Methods("POST")
+	api.HandleFunc("/smart-scan/trigger-batch", s.deferredInventory(h.TriggerBatch)).Methods("POST")
 }
 
 // setupScanRoutes registers scan CRUD and action endpoints.
 func (s *Server) setupScanRoutes(api *mux.Router, h *apihandlers.ScanHandler) {
 	// Fixed-path routes must be registered before /scans/{id} to avoid mux ambiguity.
-	api.HandleFunc("/scans/diff", h.GetScanDiff).Methods("GET")
+	api.HandleFunc("/scans/diff", s.inventory(h.GetScanDiff)).Methods("GET")
 	api.HandleFunc("/scans/activity", h.GetScanActivity).Methods("GET")
 	api.HandleFunc("/scans/export", h.ExportScans).Methods("GET")
 	api.HandleFunc("/scans/import", h.ImportScan).Methods("POST")
@@ -312,7 +313,7 @@ func (s *Server) setupScanRoutes(api *mux.Router, h *apihandlers.ScanHandler) {
 	api.HandleFunc("/scans/"+uuidID, h.GetScan).Methods("GET")
 	api.HandleFunc("/scans/"+uuidID, h.UpdateScan).Methods("PUT")
 	api.HandleFunc("/scans/"+uuidID, h.DeleteScan).Methods("DELETE")
-	api.HandleFunc("/scans/"+uuidID+"/results", h.GetScanResults).Methods("GET")
+	api.HandleFunc("/scans/"+uuidID+"/results", s.inventory(h.GetScanResults)).Methods("GET")
 	api.HandleFunc("/scans/"+uuidID+"/start", h.StartScan).Methods("POST")
 	api.HandleFunc("/scans/"+uuidID+"/stop", h.StopScan).Methods("POST")
 }
@@ -321,8 +322,8 @@ func (s *Server) setupScanRoutes(api *mux.Router, h *apihandlers.ScanHandler) {
 func (s *Server) setupOverviewRoutes(api *mux.Router) {
 	h := apihandlers.NewOverviewHandler(
 		services.NewOverviewService(s.deps.hostRepo, db.NewNetworkRepository(s.database), s.deps.ranking), s.logger)
-	api.HandleFunc("/networks/address-map", h.GetAddressMap).Methods("GET")
-	api.HandleFunc("/hosts/changes", h.ListHostChanges).Methods("GET")
+	api.HandleFunc("/networks/address-map", s.inventory(h.GetAddressMap)).Methods("GET")
+	api.HandleFunc("/hosts/changes", s.inventory(h.ListHostChanges)).Methods("GET")
 }
 
 // setupHostRoutes registers host CRUD endpoints.
@@ -333,23 +334,23 @@ func (s *Server) setupHostRoutes(api *mux.Router, h *apihandlers.HostHandler, lo
 	s.setupCatalogRoutes(api, localRules)
 	s.setupOverviewRoutes(api)
 	// Fixed-path routes must be registered before /hosts/{id} to avoid mux ambiguity.
-	api.HandleFunc("/hosts/export", h.ExportHosts).Methods("GET")
-	api.HandleFunc("/smart-scan/trigger-filtered", h.TriggerFilteredSmartScan).Methods("POST")
-	api.HandleFunc("/hosts/coverage", h.GetHostCoverage).Methods("GET")
-	api.HandleFunc("/hosts/coverage/details", h.GetHostCoverageDetails).Methods("GET")
-	api.HandleFunc("/hosts", h.ListHosts).Methods("GET")
-	api.HandleFunc("/hosts", h.CreateHost).Methods("POST")
+	api.HandleFunc("/hosts/export", s.inventory(h.ExportHosts)).Methods("GET")
+	api.HandleFunc("/smart-scan/trigger-filtered", s.deferredInventory(h.TriggerFilteredSmartScan)).Methods("POST")
+	api.HandleFunc("/hosts/coverage", s.inventory(h.GetHostCoverage)).Methods("GET")
+	api.HandleFunc("/hosts/coverage/details", s.inventory(h.GetHostCoverageDetails)).Methods("GET")
+	api.HandleFunc("/hosts", s.inventory(h.ListHosts)).Methods("GET")
+	api.HandleFunc("/hosts", s.deferredInventory(h.CreateHost)).Methods("POST")
 	api.HandleFunc("/hosts", h.BulkDeleteHosts).Methods("DELETE")
-	api.HandleFunc("/hosts/"+uuidID, h.GetHost).Methods("GET")
-	api.HandleFunc("/hosts/"+uuidID, h.UpdateHost).Methods("PUT")
+	api.HandleFunc("/hosts/"+uuidID, s.inventory(h.GetHost)).Methods("GET")
+	api.HandleFunc("/hosts/"+uuidID, s.deferredInventory(h.UpdateHost)).Methods("PUT")
 	api.HandleFunc("/hosts/"+uuidID, h.DeleteHost).Methods("DELETE")
 	const decisions = "/hosts/" + uuidID + "/identity/decisions"
 	api.HandleFunc(decisions, h.ListHostDecisions).Methods(httpMethodGET)
-	api.HandleFunc(decisions, h.DecideHostIdentity).Methods(httpMethodPOST)
-	api.HandleFunc("/hosts/"+uuidID+"/notes", h.AppendHostNotes).Methods("POST")
-	api.HandleFunc("/hosts/"+uuidID+"/custom-name", h.UpdateCustomName).Methods("PATCH")
-	api.HandleFunc("/hosts/"+uuidID+"/scans", h.GetHostScans).Methods("GET")
-	api.HandleFunc("/hosts/"+uuidID+"/networks", h.GetHostNetworks).Methods("GET")
+	api.HandleFunc(decisions, s.deferredInventory(h.DecideHostIdentity)).Methods(httpMethodPOST)
+	api.HandleFunc("/hosts/"+uuidID+"/notes", s.deferredInventory(h.AppendHostNotes)).Methods("POST")
+	api.HandleFunc("/hosts/"+uuidID+"/custom-name", s.deferredInventory(h.UpdateCustomName)).Methods("PATCH")
+	api.HandleFunc("/hosts/"+uuidID+"/scans", s.inventory(h.GetHostScans)).Methods("GET")
+	api.HandleFunc("/hosts/"+uuidID+"/networks", s.inventory(h.GetHostNetworks)).Methods("GET")
 	api.HandleFunc("/hosts/"+uuidID+"/ip-history", h.GetHostIPHistory).Methods("GET")
 	api.HandleFunc("/hosts/"+uuidID+"/mac-conflicts", h.GetHostMACConflicts).Methods("GET")
 	api.HandleFunc("/hosts/"+uuidID+"/mac-conflicts/{mac}/resolve", h.ResolveHostMACConflict).Methods("POST")
@@ -419,7 +420,7 @@ func (s *Server) setupNetworkRoutes(api *mux.Router, h *apihandlers.NetworkHandl
 	api.HandleFunc("/networks/"+uuidID+"/exclusions", h.CreateNetworkExclusion).Methods("POST")
 	api.HandleFunc("/networks/"+uuidID+"/discover", h.StartNetworkDiscovery).Methods("POST")
 	api.HandleFunc("/networks/"+uuidID+"/discovery", h.ListNetworkDiscoveryJobs).Methods("GET")
-	api.HandleFunc("/networks/"+uuidID+"/scan", h.StartNetworkScan).Methods("POST")
+	api.HandleFunc("/networks/"+uuidID+"/scan", s.deferredInventory(h.StartNetworkScan)).Methods("POST")
 	api.HandleFunc("/exclusions", h.ListGlobalExclusions).Methods("GET")
 	api.HandleFunc("/exclusions/applicable", h.GetApplicableExclusions).Methods("GET")
 	api.HandleFunc("/exclusions", h.CreateGlobalExclusion).Methods("POST")
@@ -444,12 +445,13 @@ func (s *Server) setupDNSZoneRoutes(api *mux.Router) {
 // setupHostDeviceTypeRoutes registers the device type and OS override
 // endpoints and device type reclassification.
 func (s *Server) setupHostDeviceTypeRoutes(api *mux.Router, h *apihandlers.HostHandler) {
-	api.HandleFunc("/hosts/bulk/device-type", h.BulkSetDeviceType).Methods("POST")
-	api.HandleFunc("/hosts/device-type/reclassify", h.ReclassifyAllDeviceTypes).Methods("POST")
-	api.HandleFunc("/hosts/"+uuidID+"/device-type", h.SetDeviceType).Methods("PUT")
-	api.HandleFunc("/hosts/"+uuidID+"/device-type/reclassify", h.ReclassifyDeviceType).Methods("POST")
-	api.HandleFunc("/hosts/bulk/os", h.BulkSetHostOS).Methods("POST")
-	api.HandleFunc("/hosts/"+uuidID+"/os", h.SetHostOS).Methods("PUT")
+	api.HandleFunc("/hosts/bulk/device-type", s.deferredInventory(h.BulkSetDeviceType)).Methods("POST")
+	api.HandleFunc("/hosts/device-type/reclassify", s.inventory(h.ReclassifyAllDeviceTypes)).Methods("POST")
+	api.HandleFunc("/hosts/"+uuidID+"/device-type", s.deferredInventory(h.SetDeviceType)).Methods("PUT")
+	api.HandleFunc("/hosts/"+uuidID+"/device-type/reclassify", s.deferredInventory(h.ReclassifyDeviceType)).
+		Methods("POST")
+	api.HandleFunc("/hosts/bulk/os", s.deferredInventory(h.BulkSetHostOS)).Methods("POST")
+	api.HandleFunc("/hosts/"+uuidID+"/os", s.deferredInventory(h.SetHostOS)).Methods("PUT")
 }
 
 // setupTagRoutes registers tag management endpoints.
@@ -457,9 +459,9 @@ func (s *Server) setupTagRoutes(api *mux.Router, h *apihandlers.HostHandler) {
 	api.HandleFunc("/tags", h.ListTags).Methods("GET")
 	// Bulk tag endpoint must be registered BEFORE the {id} pattern to avoid mux ambiguity.
 	api.HandleFunc("/hosts/bulk/tags", h.BulkUpdateTags).Methods("POST")
-	api.HandleFunc("/hosts/"+uuidID+"/tags", h.ReplaceHostTags).Methods("PUT")
-	api.HandleFunc("/hosts/"+uuidID+"/tags", h.AddHostTags).Methods("POST")
-	api.HandleFunc("/hosts/"+uuidID+"/tags", h.DeleteHostTags).Methods("DELETE")
+	api.HandleFunc("/hosts/"+uuidID+"/tags", s.deferredInventory(h.ReplaceHostTags)).Methods("PUT")
+	api.HandleFunc("/hosts/"+uuidID+"/tags", s.deferredInventory(h.AddHostTags)).Methods("POST")
+	api.HandleFunc("/hosts/"+uuidID+"/tags", s.deferredInventory(h.DeleteHostTags)).Methods("DELETE")
 }
 
 // setupGroupRoutes registers host group CRUD and membership endpoints.
@@ -469,7 +471,7 @@ func (s *Server) setupGroupRoutes(api *mux.Router, h *apihandlers.GroupHandler) 
 	api.HandleFunc("/groups/{id}", h.GetGroup).Methods("GET")
 	api.HandleFunc("/groups/{id}", h.UpdateGroup).Methods("PUT")
 	api.HandleFunc("/groups/{id}", h.DeleteGroup).Methods("DELETE")
-	api.HandleFunc("/groups/{id}/hosts", h.ListGroupMembers).Methods("GET")
+	api.HandleFunc("/groups/{id}/hosts", s.inventory(h.ListGroupMembers)).Methods("GET")
 	api.HandleFunc("/groups/{id}/hosts", h.AddGroupMembers).Methods("POST")
 	api.HandleFunc("/groups/{id}/hosts", h.RemoveGroupMembers).Methods("DELETE")
 }
@@ -523,10 +525,10 @@ func (s *Server) setupWebhookRoutes(api *mux.Router, h *apihandlers.WebhookHandl
 func (s *Server) setupServiceRoutes(api *mux.Router) {
 	h := apihandlers.NewServiceInventoryHandler(db.NewServiceInventoryRepository(s.database), s.logger).
 		WithHostNames(s.deps.hostNames)
-	api.HandleFunc("/services/summary", h.GetServiceSummary).Methods("GET")
+	api.HandleFunc("/services/summary", s.inventory(h.GetServiceSummary)).Methods("GET")
 	api.HandleFunc("/services/export", h.ExportServices).Methods("GET")
-	api.HandleFunc("/services/hosts", h.ListServiceHosts).Methods("GET")
-	api.HandleFunc("/services", h.ListServices).Methods("GET")
+	api.HandleFunc("/services/hosts", s.inventory(h.ListServiceHosts)).Methods("GET")
+	api.HandleFunc("/services", s.inventory(h.ListServices)).Methods("GET")
 }
 
 // setupCertificateRoutes registers TLS certificate endpoints.
@@ -538,7 +540,7 @@ func (s *Server) setupCertificateRoutes(api *mux.Router, h *apihandlers.Certific
 func (s *Server) setupStatsSettingsRoutes(api *mux.Router) {
 	statsHandler := apihandlers.NewStatsHandler(db.NewStatsRepository(s.database), s.logger)
 	settingsHandler := apihandlers.NewSettingsHandler(db.NewSettingsRepository(s.database), s.logger)
-	api.HandleFunc("/stats/summary", statsHandler.GetStatsSummary).Methods("GET")
+	api.HandleFunc("/stats/summary", s.inventory(statsHandler.GetStatsSummary)).Methods("GET")
 	api.HandleFunc("/admin/settings", settingsHandler.GetSettings).Methods("GET")
 	api.HandleFunc("/admin/settings", settingsHandler.UpdateSettings).Methods("PUT")
 }

@@ -7,15 +7,14 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"io"
 	"iter"
-	"maps"
 	"net/http"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
@@ -24,6 +23,7 @@ import (
 )
 
 const (
+	exportWriteTimeout  = 2 * time.Minute
 	exportPageSize      = 1000
 	exportFormatCSV     = "csv"
 	exportFormatJSON    = "json"
@@ -76,7 +76,8 @@ func (h *HostHandler) ExportHosts(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	r = r.WithContext(db.WithExportOS(r.Context()))
+	// Include the database read and encoding in the bounded download budget.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(exportWriteTimeout))
 	filters := h.getHostFilters(r)
 	filters.NameRankOrder = h.ranking.Order(r.Context())
 	if filters.Expr != nil {
@@ -92,35 +93,42 @@ func (h *HostHandler) ExportHosts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.streamHostExport(w, r, filters, format)
+	h.downloadExport(w, r, filters, format, os.CreateTemp)
 }
 
-// Wait for the first resolved row before writing even the CSV header.
-// After the download starts, a failed page must break the stream so a
-// client cannot mistake a partial inventory for a complete one.
-func (h *HostHandler) streamHostExport(w http.ResponseWriter, r *http.Request, filters *db.HostFilters, format string) {
-	next, stop := iter.Pull2(h.exportRows(r.Context(), filters))
-	defer stop()
-	row, err, ok := next()
+// Finish the private spool before sending any status or data. A slow
+// client must never pin a snapshot or an inventory-sized buffer.
+func (h *HostHandler) downloadExport(w http.ResponseWriter, r *http.Request, filters *db.HostFilters,
+	format string, create func(string, string) (*os.File, error)) {
+	file, err := create("", "scanorama-export-*")
+	if err == nil {
+		// Unlink immediately where possible, including on a canceled request.
+		unlinked := os.Remove(file.Name()) == nil
+		defer func() {
+			_ = file.Close()
+			if !unlinked {
+				_ = os.Remove(file.Name())
+			}
+		}()
+		rows := h.exportRows(r.Context(), filters)
+		if format == exportFormatCSV {
+			err = exportHostsCSV(file, rows)
+		} else {
+			err = exportHostsJSON(file, rows)
+		}
+		if err == nil {
+			_, err = file.Seek(0, io.SeekStart)
+		}
+	}
+	db.EndInventory(r.Context())
 	if err != nil {
 		w.Header().Del("Content-Disposition")
 		w.Header().Del("Content-Type")
-		h.identityError(w, r, err)
+		handleInternalError(w, r, h.logger, err, "export hosts")
 		return
 	}
-	rows := func(yield func(*hostExportRow) bool) {
-		for ok && yield(row) {
-			row, err, ok = next()
-			if err != nil {
-				logRequestFailure(r.Context(), h.logger, err, "export hosts")
-				panic(http.ErrAbortHandler)
-			}
-		}
-	}
-	if format == exportFormatCSV {
-		exportHostsCSV(w, rows)
-	} else {
-		exportHostsJSON(w, rows)
+	if _, err := io.Copy(w, file); err != nil {
+		panic(http.ErrAbortHandler)
 	}
 }
 
@@ -196,7 +204,7 @@ func (h *HostHandler) exportPagesByName(ctx context.Context, filters *db.HostFil
 }
 
 // exportHostsCSV streams hosts in CSV format, paging through the DB in chunks.
-func exportHostsCSV(w http.ResponseWriter, rows iter.Seq[*hostExportRow]) {
+func exportHostsCSV(w io.Writer, rows iter.Seq2[*hostExportRow, error]) error {
 	cw := csv.NewWriter(w)
 
 	// Write header row.
@@ -208,38 +216,45 @@ func exportHostsCSV(w http.ResponseWriter, rows iter.Seq[*hostExportRow]) {
 		"device_description",
 	}
 	if err := cw.Write(header); err != nil {
-		return
+		return err
 	}
-
-	for row := range rows {
+	for row, err := range rows {
+		if err != nil {
+			return err
+		}
 		if err := cw.Write(row.csv()); err != nil {
-			return
+			return err
 		}
 	}
 	cw.Flush()
+	return cw.Error()
 }
 
-// exportHostsJSON streams hosts as a JSON array, paging through the DB in chunks.
-func exportHostsJSON(w http.ResponseWriter, rows iter.Seq[*hostExportRow]) {
+func exportHostsJSON(w io.Writer, rows iter.Seq2[*hostExportRow, error]) error {
 	enc := json.NewEncoder(w)
-	_, _ = fmt.Fprint(w, "[")
-
+	if _, err := io.WriteString(w, "["); err != nil {
+		return err
+	}
 	first := true
-	for row := range rows {
+	for row, err := range rows {
+		if err != nil {
+			return err
+		}
 		if !first {
-			_, _ = fmt.Fprint(w, ",")
+			if _, err := io.WriteString(w, ","); err != nil {
+				return err
+			}
 		}
 		first = false
 		if err := enc.Encode(row); err != nil {
-			return
+			return err
 		}
 	}
-
-	_, _ = fmt.Fprint(w, "]")
+	_, err := io.WriteString(w, "]")
+	return err
 }
 
-// Use the same batched resolver as the list. Hosts deleted between reads
-// have no identity and are skipped, just as they are in the list.
+// Use the same batched resolver as the list, including the OS grouping.
 func (h *HostHandler) exportRows(ctx context.Context, filters *db.HostFilters) iter.Seq2[*hostExportRow, error] {
 	return func(yield func(*hostExportRow, error) bool) {
 		for hosts, err := range h.exportPages(ctx, filters) {
@@ -247,7 +262,7 @@ func (h *HostHandler) exportRows(ctx context.Context, filters *db.HostFilters) i
 				yield(nil, err)
 				return
 			}
-			found, err := h.exportDevices(ctx, hosts)
+			found, err := h.resolveHosts(ctx, hosts)
 			if err != nil {
 				yield(nil, err)
 				return
@@ -264,32 +279,11 @@ func (h *HostHandler) exportRows(ctx context.Context, filters *db.HostFilters) i
 					return
 				}
 			}
+			if read := db.InventoryFrom(ctx); read != nil {
+				read.FinishExportPage()
+			}
 		}
 	}
-}
-
-// Hosts without an OS observation or decision still need
-// their device answer from the batched identity reader.
-func (h *HostHandler) exportDevices(
-	ctx context.Context, hosts []*db.Host,
-) (map[uuid.UUID]identity.HostIdentity, error) {
-	found := make(map[uuid.UUID]identity.HostIdentity, len(hosts))
-	var remaining []*db.Host
-	for _, host := range hosts {
-		if device, ok := db.TakeExportDevice(ctx, host.ID); ok {
-			found[host.ID] = device
-		} else {
-			remaining = append(remaining, host)
-		}
-	}
-	if len(remaining) != 0 {
-		other, err := h.resolveHosts(ctx, remaining)
-		if err != nil {
-			return nil, err
-		}
-		maps.Copy(found, other)
-	}
-	return found, nil
 }
 
 // hostExportRow is the JSON shape for a single exported host.

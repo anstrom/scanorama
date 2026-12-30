@@ -5,7 +5,6 @@ package services
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"net/url"
 	"strings"
 	"unicode/utf8"
@@ -56,7 +55,6 @@ type SearchService struct {
 	profiles searchProfileRepo
 	networks searchNetworkRepo
 	ranking  *IdentityRanking
-	logger   *slog.Logger
 }
 
 // NewSearchService constructs a SearchService wired to the given repositories;
@@ -67,7 +65,6 @@ func NewSearchService(
 	profiles searchProfileRepo,
 	networks searchNetworkRepo,
 	ranking *IdentityRanking,
-	logger *slog.Logger,
 ) *SearchService {
 	return &SearchService{
 		hosts:    hosts,
@@ -75,7 +72,6 @@ func NewSearchService(
 		profiles: profiles,
 		networks: networks,
 		ranking:  ranking,
-		logger:   logger.With("service", "search"),
 	}
 }
 
@@ -101,47 +97,23 @@ func (s *SearchService) Search(ctx context.Context, q string, limit int) (*db.Se
 		limit = searchMaxLimit
 	}
 
-	out := &db.SearchResults{
-		Results: map[string][]db.SearchResult{
-			searchTypeHost:    make([]db.SearchResult, 0),
-			searchTypeNetwork: make([]db.SearchResult, 0),
-			searchTypeScan:    make([]db.SearchResult, 0),
-			searchTypeProfile: make([]db.SearchResult, 0),
-		},
-	}
-
-	hosts, err := s.searchHosts(ctx, q, limit)
-	if err != nil {
-		s.logger.Warn("host search failed", "error", err)
-	} else {
-		out.Results[searchTypeHost] = hosts
-	}
-
-	networks, err := s.searchNetworks(ctx, q, limit)
-	if err != nil {
-		s.logger.Warn("network search failed", "error", err)
-	} else {
-		out.Results[searchTypeNetwork] = networks
-	}
-
-	scans, err := s.searchScans(ctx, q, limit)
-	if err != nil {
-		s.logger.Warn("scan search failed", "error", err)
-	} else {
-		out.Results[searchTypeScan] = scans
-	}
-
-	profiles, err := s.searchProfiles(ctx, q, limit)
-	if err != nil {
-		s.logger.Warn("profile search failed", "error", err)
-	} else {
-		out.Results[searchTypeProfile] = profiles
-	}
-
-	for _, results := range out.Results {
+	// One failed statement aborts the shared transaction. Do not present
+	// missing sections as successful searches with zero matches.
+	out := &db.SearchResults{Results: make(map[string][]db.SearchResult)}
+	for _, section := range []struct {
+		name string
+		find func(context.Context, string, int) ([]db.SearchResult, error)
+	}{
+		{searchTypeHost, s.searchHosts}, {searchTypeNetwork, s.searchNetworks},
+		{searchTypeScan, s.searchScans}, {searchTypeProfile, s.searchProfiles},
+	} {
+		results, err := section.find(ctx, q, limit)
+		if err != nil {
+			return nil, err
+		}
+		out.Results[section.name] = results
 		out.Total += len(results)
 	}
-
 	return out, nil
 }
 

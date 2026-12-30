@@ -84,6 +84,9 @@ func (db *DB) bindGaps(ctx context.Context, expr *FilterExpr, network string) er
 		}
 		if e.Field == filterFieldSmartGap {
 			if gaps == nil {
+				if v := db.inventory(ctx); v != nil {
+					v.gapFilter = true
+				}
 				gaps, _, err = db.smartGaps(ctx, network, *e.window)
 			}
 			e.gapIDs = append([]uuid.UUID{}, gaps[e.Value]...)

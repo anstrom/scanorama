@@ -4,7 +4,6 @@ package services
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"net"
 	"testing"
 
@@ -77,8 +76,7 @@ func newTestSearchService(
 	profiles searchProfileRepo,
 	networks searchNetworkRepo,
 ) *SearchService {
-	logger := slog.Default()
-	return NewSearchService(hosts, scans, profiles, networks, nil, logger)
+	return NewSearchService(hosts, scans, profiles, networks, nil)
 }
 
 func defaultMocks() (
@@ -260,7 +258,7 @@ func TestSearchService_LimitCapped(t *testing.T) {
 	assert.Equal(t, searchMaxLimit, gotLimit)
 }
 
-func TestSearchService_HostRepoError_DoesNotFailOtherSections(t *testing.T) {
+func TestSearchService_HostRepoErrorFailsSearch(t *testing.T) {
 	hostRepo := &mockSearchHostRepo{
 		listHostsFn: func(_ context.Context, _ *db.HostFilters, _, _ int) ([]*db.Host, int64, error) {
 			return nil, 0, fmt.Errorf("db error")
@@ -271,9 +269,8 @@ func TestSearchService_HostRepoError_DoesNotFailOtherSections(t *testing.T) {
 
 	results, err := svc.Search(context.Background(), "test", 10)
 
-	// Search should succeed overall — individual failures are logged, not surfaced.
-	require.NoError(t, err)
-	assert.NotNil(t, results)
+	require.ErrorContains(t, err, "search hosts")
+	assert.Nil(t, results)
 }
 
 // The UI has no page per item: a link opens the list page with the item's ID in

@@ -265,7 +265,7 @@ func (h *HostHandler) resolveHosts(ctx context.Context, hosts []*db.Host) (map[u
 	for i, host := range hosts {
 		ids[i] = host.ID
 	}
-	return h.identities.Identities(ctx, ids, time.Now())
+	return h.identities.Identities(ctx, ids, db.InventoryTime(ctx))
 }
 
 // Only an established family can supply context for platform hints.

@@ -193,8 +193,11 @@ independent of the OS fingerprint.
 
 Resolving a batch of detections takes nine statements for host facts,
 decisions, observations, classifier inputs and certificates. Smart Scan
-also opens a snapshot, selects hosts and closes the snapshot. With the
-two planner queries, this takes 14 statements at both inventory sizes.
+shares the inventory resolver. Each standalone call takes 15 statements
+including the transaction, planner reads, support schedule and decision
+ports. A batch with operator selections adds seven historical evidence
+reads. The two calls together take 37 statements at 150 hosts and 44 at
+1,200 because the larger suggestion set also includes selections.
 Device type refresh shares the six evidence queries with the OS resolver.
 It adds only the three reads for host facts, decisions and observations.
 An unchanged batch costs 11 statements including the transaction, up from
@@ -223,4 +226,4 @@ The HTTP request uses the full resolver for membership, OS grouping and
 planning. In this fixture that includes the support schedule, the ports of
 decisions, and seven historical evidence queries for operator selections.
 The planner reads reply ages only for hosts with earlier plugin replies.
-The standalone planner checks above still use their narrower read.
+The standalone planner checks above use the same resolver.

@@ -197,6 +197,7 @@ const (
 
 // A plan holds one read of the evidence for the entire selection.
 type scanPlan struct {
+	at time.Time
 	*SmartScanService
 	knowledge map[uuid.UUID]db.ScanKnowledge
 }
@@ -362,7 +363,7 @@ func (s *SmartScanService) GetSuggestions(ctx context.Context, networkCIDR strin
 			Action:      stageSkip,
 		},
 		TotalHosts:  total,
-		GeneratedAt: time.Now(),
+		GeneratedAt: db.InventoryTime(ctx),
 	}, nil
 }
 
@@ -474,7 +475,10 @@ func (s *SmartScanService) EvaluateHost(ctx context.Context, host *db.Host) (*Sc
 
 func (s *scanPlan) decide(host *db.Host, excluded db.ExclusionList, req db.ScanRequest) db.ScanDecision {
 	k := s.knowledge[host.ID]
-	req.Now = time.Now()
+	req.Now = s.at
+	if req.Now.IsZero() {
+		req.Now = time.Now()
+	}
 	return db.DecideScan(req, host, k, k.History, excluded.Contains(host.IPAddress.IP))
 }
 
@@ -500,7 +504,8 @@ func (s *scanPlan) evaluate(
 		stage = s.identificationFor(ctx, d.Variant)
 	case stageRefresh:
 		stage = s.stageRefresh(ctx, host)
-		stage.Reason = fmt.Sprintf("last seen %s ago — refreshing scan", time.Since(host.LastSeen).Round(time.Hour))
+		age := s.at.Sub(host.LastSeen).Round(time.Hour)
+		stage.Reason = fmt.Sprintf("last seen %s ago — refreshing scan", age)
 	case stageFullTCP:
 		stage = s.stageFullTCP(ctx)
 	case stageTimingSample:
@@ -695,6 +700,9 @@ func (s *SmartScanService) QueueIdentityEnrichment(ctx context.Context, hostID u
 func (s *SmartScanService) queueHost(
 	ctx context.Context, hostID uuid.UUID, requested string,
 ) (uuid.UUID, string, error) {
+	if err := db.StartInventory(ctx); err != nil {
+		return uuid.Nil, "", err
+	}
 	host, err := s.hostRepo.GetHost(ctx, hostID)
 	if err != nil {
 		return uuid.Nil, "", fmt.Errorf("failed to load host: %w", err)
@@ -721,6 +729,7 @@ func (s *SmartScanService) queueHost(
 	if requested == stageIdentityEnrichment {
 		stage.runOptions.ExplicitIdentityRefresh = true
 	}
+	db.EndInventory(ctx)
 	id, err := s.queueBatchStage(ctx, host, stage, db.ScanSourceAPI, s.inFlightFn)
 	if err == nil && id == uuid.Nil {
 		return id, reasonStageInFlight, nil
@@ -781,6 +790,9 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 	if filter.Selected && len(filter.HostIDs) == 0 {
 		return result, nil
 	}
+	if err := db.StartInventory(ctx); err != nil {
+		return nil, err
+	}
 	plan, hosts, err := s.batchTargets(ctx, filter, result)
 	if err != nil {
 		return nil, err
@@ -790,6 +802,8 @@ func (s *SmartScanService) QueueBatch(ctx context.Context, filter BatchFilter) (
 		return nil, err
 	}
 
+	// Eligibility is fixed. In-flight checks and writes must see current jobs.
+	db.EndInventory(ctx)
 	for _, host := range hosts {
 		if result.Queued >= limit {
 			break
@@ -1104,7 +1118,7 @@ func (s *SmartScanService) loadKnowledge(
 }
 
 func (s *SmartScanService) plan(ctx context.Context, hosts []*db.Host) (*scanPlan, error) {
-	plan := &scanPlan{SmartScanService: s}
+	plan := &scanPlan{SmartScanService: s, at: db.InventoryTime(ctx)}
 	if len(hosts) == 0 {
 		return plan, nil
 	}
@@ -1156,7 +1170,7 @@ func (s *SmartScanService) resolveHosts(
 		ScheduledScan: filter.Source == db.ScanSourceScheduled,
 		FillGaps:      filter.FillGaps,
 		ExcludeSlow:   filter.ExcludeSlow,
-	}, filter.ScoreThreshold, batchCutoff(filter))
+	}, filter.ScoreThreshold, batchCutoff(filter, db.InventoryTime(ctx)))
 	if err != nil {
 		return nil, err
 	}
@@ -1188,18 +1202,18 @@ func (s *scanPlan) filterByOSFamily(hosts []*db.Host, family string) []*db.Host 
 	return out
 }
 
-func batchCutoff(filter BatchFilter) *time.Time {
+func batchCutoff(filter BatchFilter, at time.Time) *time.Time {
 	if filter.MaxStalenessHours <= 0 {
 		return nil
 	}
-	cutoff := time.Now().Add(-time.Duration(filter.MaxStalenessHours) * time.Hour)
+	cutoff := at.Add(-time.Duration(filter.MaxStalenessHours) * time.Hour)
 	return &cutoff
 }
 
 // A stale host or a score below threshold qualifies. The default schedule also
 // takes hosts with a high score that lack a current OS or a certain device type.
 func (s *scanPlan) applyKnowledgeFilter(hosts []*db.Host, filter BatchFilter) []*db.Host {
-	cutoff := batchCutoff(filter)
+	cutoff := batchCutoff(filter, s.at)
 	out := make([]*db.Host, 0, len(hosts))
 	for _, h := range hosts {
 		if s.knowledge[h.ID].MatchesScope(h, filter.ScoreThreshold, cutoff, filter.FillGaps) {

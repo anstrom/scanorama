@@ -1,6 +1,9 @@
 package services
 
 import (
+	"context"
+
+	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/evidencerules"
 	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/lifecycle"
@@ -70,6 +73,16 @@ func newCatalogView(c *evidencerules.Catalog, revision string) (*CatalogView, er
 		return nil, err
 	}
 	return &CatalogView{revision: revision, catalog: c, structured: structured, devices: devices}, nil
+}
+
+// SupportCatalog binds membership and visibility to the revision being listed.
+func (v *CatalogView) SupportCatalog(ctx context.Context, public bool) (db.SupportCatalog, error) {
+	c, err := identityCatalog(ctx, v.catalog)
+	if err != nil {
+		return db.SupportCatalog{}, err
+	}
+	c.PublicOnly = public
+	return db.SupportCatalog{Rules: c.Rules, Products: c.Products, Hidden: c.hidden}, nil
 }
 
 func (v *CatalogView) List() CatalogList {

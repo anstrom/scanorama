@@ -933,7 +933,7 @@ func (r *HostRepository) ListHosts(
 		return make([]*Host, 0), 0, nil
 	}
 
-	window, params := r.db.evidenceWindow(time.Now()), &sqlArgs{values: args}
+	window, params := r.db.evidenceWindow(InventoryTime(ctx)), &sqlArgs{values: args}
 	var systems osProjection
 	family := filterColOSFamily
 	filterOS := needsOS(whereClause)
@@ -1056,7 +1056,7 @@ func (r *HostRepository) CreateHost(ctx context.Context, input CreateHostInput) 
 	if pin != nil {
 		r.reclassifyAfterEdit(ctx, hostID)
 	}
-	return r.GetHost(ctx, hostID)
+	return r.hostAfterEdit(ctx, hostID)
 }
 
 // insertHost stores a new host together with the decision for its OS, if there is one.
@@ -1267,7 +1267,7 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 	host := &Host{}
 	var vars hostScanVars
 
-	window := r.db.evidenceWindow(time.Now())
+	window := r.db.evidenceWindow(InventoryTime(ctx))
 	err := r.db.QueryRowContext(ctx, query, id, window.since, window.until).Scan(
 		&host.ID,
 		&vars.ipAddress,
@@ -1395,7 +1395,7 @@ func (r *HostRepository) UpdateHost(ctx context.Context, id uuid.UUID, input Upd
 	if pin != nil || input.HardwareOverride != nil || input.IsVIP != nil {
 		r.reclassifyAfterEdit(ctx, id)
 	}
-	return r.GetHost(ctx, id)
+	return r.hostAfterEdit(ctx, id)
 }
 
 func updateVIPConflicts(ctx context.Context, tx *sql.Tx, id uuid.UUID, vip *bool, wasVIP bool) error {
@@ -1499,7 +1499,7 @@ func (r *HostRepository) AppendNotes(ctx context.Context, id uuid.UUID, text str
 	if err != nil {
 		return nil, fmt.Errorf("append host notes: rows affected: %w", err)
 	}
-	host, err := r.GetHost(ctx, id)
+	host, err := r.hostAfterEdit(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -1596,7 +1596,7 @@ func (r *HostRepository) UpdateCustomName(ctx context.Context, id uuid.UUID, nam
 		return nil, errors.ErrNotFoundWithID("host", id.String())
 	}
 
-	return r.GetHost(ctx, id)
+	return r.hostAfterEdit(ctx, id)
 }
 
 // DeleteHost deletes a host by ID.
@@ -2359,4 +2359,11 @@ func (r *HostRepository) CurrentHostAddresses(ctx context.Context, ids []uuid.UU
 		addresses[row.ID] = row.IP.IP
 	}
 	return addresses, nil
+}
+
+func (r *HostRepository) hostAfterEdit(ctx context.Context, id uuid.UUID) (*Host, error) {
+	if err := StartInventory(ctx); err != nil {
+		return nil, err
+	}
+	return r.GetHost(ctx, id)
 }

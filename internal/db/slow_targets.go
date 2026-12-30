@@ -103,7 +103,7 @@ func (r *HostRepository) BatchSkips(
 	if len(ids) == 0 {
 		return skips, nil
 	}
-	hosts, err := r.db.scanHosts(ctx, r.db.evidenceWindow(time.Now()), ids, "")
+	hosts, err := r.db.scanHosts(ctx, r.db.evidenceWindow(InventoryTime(ctx)), ids, "")
 	if err != nil {
 		return nil, err
 	}
