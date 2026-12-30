@@ -1193,7 +1193,7 @@ describe("HostsPage", () => {
     });
 
     it("shows one notification for a skipped host while keeping the panel and button focus", async () => {
-      const stage: ScanStage = { stage: "skip", reason: "host knowledge is sufficient" };
+      const stage: ScanStage = { stage: "skip", reason: "tried recently on 2026-12-10 12:00 UTC" };
       const request = deferred<{ data: ScanStage; isSuccess: boolean }>();
       const refetch = vi.fn().mockReturnValue(request.promise);
       const trigger = vi.fn();
@@ -1215,7 +1215,7 @@ describe("HostsPage", () => {
 
       await act(async () => request.resolve({ data: stage, isSuccess: true }));
 
-      expect(mockToastSuccess).toHaveBeenCalledExactlyOnceWith("No scan needed — host knowledge is sufficient.");
+      expect(mockToastSuccess).toHaveBeenCalledExactlyOnceWith("No scan needed — tried recently on 2026-12-10 12:00 UTC.");
       expect(panel).toBeInTheDocument();
       expect(button).toHaveFocus();
       expect(button).toHaveAttribute("aria-busy", "false");
@@ -1358,7 +1358,7 @@ describe("HostsPage", () => {
 
     it("opens no scan panel when the smart scan was not needed", async () => {
       mockUseTriggerSmartScan.mockReturnValue({
-        mutateAsync: vi.fn().mockResolvedValue({ queued: false }),
+        mutateAsync: vi.fn().mockResolvedValue({ queued: false, message: "scan already queued or running" }),
         isPending: false,
       } as unknown as ReturnType<typeof useTriggerSmartScan>);
       mockSmartScanStage({
@@ -1376,6 +1376,7 @@ describe("HostsPage", () => {
         screen.getByRole("button", { name: /run smart scan/i }),
       );
 
+      expect(mockToastSuccess).toHaveBeenCalledWith("No scan needed — scan already queued or running.");
       expect(screen.queryByTestId("host-scan-panel")).not.toBeInTheDocument();
     });
 

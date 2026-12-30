@@ -236,7 +236,7 @@ export function HostDetailPanel({
       const result = await triggerSmartScan(h.id ?? "");
       smartScan.closePreview();
       if (!result.queued) {
-        toast.success("No scan needed — host knowledge is sufficient.");
+        toast.success(result.message ? `No scan needed — ${result.message}.` : "No scan needed.");
       } else {
         toast.success("Smart Scan queued.");
         if (result.scan_id) onScanStarted?.(result.scan_id);
