@@ -235,8 +235,8 @@ scanorama scan --live-hosts
 # Filter live hosts by OS family
 scanorama scan --live-hosts --os-family windows
 
-# Use a saved scan profile
-scanorama scan --targets 192.168.1.1 --profile linux-server
+# Use the built-in Linux profile
+scanorama scan --targets 192.0.2.10 --profile linux-server
 
 # Scan types
 scanorama scan --targets 192.168.1.1 --type connect       # TCP connect (default, no raw sockets)
@@ -402,6 +402,14 @@ The API returns 400 for unknown fields in JSON request bodies.
   `last_duration` in nanoseconds.
 - **Profiles** — Omit `tags` and `default` on create and update. In responses, `default` means
   the profile is built in. Read `scripts` for the list of scripts. The older `tags` key repeats it.
+  Use `linux-server` and `windows-server` for the built-in Linux and Windows profiles. Both cover
+  servers and workstations. In v1.0, the unmodified built-in workstation profiles and the Linux
+  Standard and IoT / Embedded templates are retired. Existing scan schedules switch to Linux
+  for `linux-workstation` and `template-linux-standard`, Windows for `windows-workstation`,
+  and Device identification for `template-iot-embedded`. If the replacement is missing,
+  the schedule uses automatic profile selection. Schedules moved from the two templates check
+  more ports, UDP included, and need raw-socket rights for nmap. Historical scan jobs retain their configuration
+  and results. The profile ID is cleared when its profile is deleted.
   Only `template` belongs inside `timing`. Send `max_retries`, `host_timeout` and `scan_delay` at
   the top level. The API rejects other nested timing fields, including RTT limits and `max_scan_delay`.
   Requests and responses use duration strings for both fields. Clients that read nanosecond counts

@@ -40,9 +40,9 @@ func IdentificationPorts() []Port {
 // the page titles served there are classifier signals (HTTPTitles).
 var httpTitlePorts = []int{80, 443, 8080, 8443}
 
-// clusterPorts have no port rule either. Cilium's health port tells a
-// Kubernetes node from the floating address it answers for.
-var clusterPorts = []int{4240}
+// clusterPorts supplies Kubernetes inventory evidence outside the classifier's
+// rules: etcd peer, Cilium health and Hubble peer, and Talos trustd.
+var clusterPorts = []int{2380, 4240, 4244, 50001}
 
 // IdentificationPortSpec returns the ports an identification scan probes as
 // an nmap port list, "T:22,80,...,U:53,161,...": IdentificationPorts plus

@@ -221,7 +221,7 @@ func TestKubernetesSingleNodeCorrection(t *testing.T) {
 
 func TestClusterHealthPortScanned(t *testing.T) {
 	f := newMigratedRetentionFixture(t)
-	assert.Equal(t, 7, f.count(`SELECT count(*) FROM scan_profiles
+	assert.Equal(t, 5, f.count(`SELECT count(*) FROM scan_profiles
 		WHERE built_in AND ports ~ '^T:[0-9,-]*,4240,.*,U:'`))
 }
 

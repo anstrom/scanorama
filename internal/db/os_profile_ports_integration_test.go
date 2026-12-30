@@ -54,7 +54,7 @@ func TestOSProfilesCoverGeneric(t *testing.T) {
 	generic := ports("generic")
 
 	for _, id := range []string{
-		"linux-server", "linux-workstation", "windows-server", "windows-workstation", "macos",
+		"linux-server", "windows-server", "macos",
 	} {
 		t.Run(id, func(t *testing.T) {
 			got := ports(id)
