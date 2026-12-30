@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/oui"
 	"github.com/anstrom/scanorama/internal/profiles"
 )
@@ -55,9 +56,7 @@ func TestSmartScanOSPlanning(t *testing.T) {
 	s.exec(`UPDATE hosts SET ip_vacated=true WHERE id=$1`, vacated)
 	s.exec(`INSERT INTO host_mac_conflicts(host_id,reported_mac) VALUES($1,$2)`, conflict, storedOtherMAC)
 	recent := host("192.0.2.9", 35)
-	s.exec(`INSERT INTO scan_jobs(id,status,created_at,started_at,completed_at,execution_details)
-		VALUES(gen_random_uuid(),'completed',now(),now(),now(),jsonb_build_object('name',$1::text))`,
-		smartScanName("192.0.2.9", stageOSDetection))
+	s.completedStage("192.0.2.9", stageOSDetection)
 
 	for id, want := range map[uuid.UUID]string{
 		manual: stagePortExpansion, confirmed: stagePortExpansion, current: stagePortExpansion,
@@ -149,9 +148,7 @@ func TestScheduledSmartScanIdentifiesKnownHosts(t *testing.T) {
 			SELECT id,ip_address,mac_address,address_period(ip_address),'host-os','',
 				'[{"signal":"os","family":"Linux","name":"Test OS","accuracy":93}]', now() FROM hosts WHERE id=$1`, id)
 		for _, stage := range []string{stagePortExpansion, stageServiceScan} {
-			s.exec(`INSERT INTO scan_jobs(id,status,created_at,started_at,completed_at,execution_details)
-				VALUES(gen_random_uuid(),'completed',now(),now(),now(),jsonb_build_object('name',$1::text))`,
-				smartScanName(ip, stage))
+			s.completedStage(ip, stage)
 		}
 		return id
 	}
@@ -164,9 +161,7 @@ func TestScheduledSmartScanIdentifiesKnownHosts(t *testing.T) {
 	router := host("192.0.2.7", "device_type='router', device_type_source='inferred', device_type_confidence=95")
 	host("192.0.2.8", "device_type='router', device_type_source='manual', device_type_confidence=95")
 	host("192.0.2.9", "device_type='router', device_type_confidence=95, exclude_scheduled_scans=true")
-	s.exec(`INSERT INTO scan_jobs(id,status,created_at,started_at,completed_at,execution_details)
-		VALUES(gen_random_uuid(),'completed',now(),now(),now(),jsonb_build_object('name',$1::text))`,
-		smartScanName("192.0.2.6", stageDeviceIdentification))
+	s.completedStage("192.0.2.6", stageDeviceIdentification)
 	queue := func(fillGaps bool) (map[uuid.UUID]string, *BatchResult) {
 		t.Helper()
 		queued := make(map[uuid.UUID]string)
@@ -235,8 +230,7 @@ func TestRouterIdentificationScope(t *testing.T) {
 			require.NoError(t, err)
 			filter := BatchFilter{FillGaps: true, ScoreThreshold: 80, Stage: stageDeviceIdentification}
 			assert.Equal(t, tc.want != "", len(plan.applyKnowledgeFilter(hosts, filter)) == 1, "Go batch")
-			stage, err := plan.evaluateBatchHost(ctx, h, nil, filter)
-			require.NoError(t, err)
+			stage := plan.evaluateBatchHost(ctx, h, nil, filter)
 			assert.Equal(t, tc.want, stage.ScanType, "direct stage")
 			skips, err := s.hosts.BatchSkips(ctx, db.HostFilters{
 				Network: ip, ScheduledScan: true, FillGaps: true,
@@ -305,4 +299,12 @@ func TestSmartScanPortEvidence(t *testing.T) {
 	s.exec(`UPDATE port_banners SET origin.observed_at=$1`, at)
 	s.port(id, "closed", time.Now())
 	check(false, false)
+}
+
+func (s *storedInventory) completedStage(ip, stage string) {
+	s.exec(`INSERT INTO scan_jobs(status,created_at,started_at,completed_at,smart_stage,stage_variant,
+		stage_address,address_period,execution_details)
+		VALUES('completed',now(),now(),now(),$2,CASE WHEN $2='device_identification' THEN 'full' END,
+			$1::inet,address_period($1::inet),jsonb_build_object('ports',$3::text))`,
+		ip, stage, devicetype.IdentificationPortSpec())
 }

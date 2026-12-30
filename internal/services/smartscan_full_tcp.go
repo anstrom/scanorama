@@ -29,9 +29,6 @@ const (
 	fullTCPMaxFilteredPercent = 50
 	fullTCPPercentScale       = 100
 	fullTCPTimingTimeout      = 3 * time.Second
-
-	reasonNoTimingSample    = "no completed scan timing sample yet"
-	reasonSmallTimingSample = "latest scan timing sample has too few ports"
 )
 
 // fragileFullTCPDeviceTypes lists embedded/appliance device types that should
@@ -50,20 +47,16 @@ var fragileFullTCPDeviceTypes = map[devicetype.Type]bool{
 // maybeAutoQueueFullTCP queues a full TCP scan for an eligible host. A host that
 // lacks a usable timing sample gets a plain port scan first, once per cooldown:
 // OS and service detection give none, so it would otherwise never qualify.
-func (s *SmartScanService) maybeAutoQueueFullTCP(
+func (s *scanPlan) maybeAutoQueueFullTCP(
 	ctx context.Context, host *db.Host, excluded db.ExclusionList,
 ) {
 	if !s.readBoolSetting(ctx, SettingAutoFullTCP, false) {
 		return
 	}
-	stage := s.evaluateFullTCP(ctx, host, excluded)
-	if stage.Reason == reasonNoTimingSample || stage.Reason == reasonSmallTimingSample {
-		stage = timingSampleStage()
-	} else if stage.Stage != stageFullTCP {
-		return
+	stage := s.evaluateFullTCP(ctx, host, excluded, db.ScanRequest{Intent: db.IntentAuto})
+	if stage.Stage != stageSkip {
+		s.autoQueueStageWithWindow(ctx, host, stage, s.fullTCPCooldown(ctx))
 	}
-	cooldown := s.fullTCPCooldown(ctx)
-	s.autoQueueStageWithWindow(ctx, host, stage, cooldown)
 }
 
 // timingSampleStage returns a small port scan with fixed settings. A profile
@@ -80,25 +73,25 @@ func timingSampleStage() *ScanStage {
 // evaluateFullTCP checks whether host is eligible for a conditional 1-65535
 // TCP scan: up, not excluded/ignored, not a fragile embedded device, with a
 // fast non-filtered timing sample and no recent full_tcp scan within cooldown.
-func (s *SmartScanService) evaluateFullTCP(
-	ctx context.Context, host *db.Host, excluded db.ExclusionList,
+func (s *scanPlan) evaluateFullTCP(
+	ctx context.Context, host *db.Host, excluded db.ExclusionList, req db.ScanRequest,
 ) *ScanStage {
-	if reason := skipReason(host, excluded); reason != "" {
-		return &ScanStage{Stage: stageSkip, Reason: reason}
-	}
-	if host.Status != db.HostStatusUp {
-		return &ScanStage{Stage: stageSkip, Reason: "host is not up"}
+	auto := req.Intent == db.IntentAuto
+	req.Stage, req.RequireUp = stageFullTCP, true
+	if !auto && req.Intent != db.IntentScheduled {
+		req.Intent = db.IntentFullTCP
 	}
 	if isFragileForFullTCP(host) {
-		return &ScanStage{Stage: stageSkip, Reason: "fragile device class skipped for automatic full TCP"}
+		req.FullTCPBlock = "fragile device class skipped for automatic full TCP"
+	} else {
+		req.FullTCPBlock = s.checkFullTCPTiming(ctx, host)
 	}
-	if reason := s.checkFullTCPTiming(ctx, host); reason != "" {
-		return &ScanStage{Stage: stageSkip, Reason: reason}
+	req.Window = s.fullTCPCooldown(ctx)
+	stage := s.evaluate(ctx, host, excluded, req)
+	if stage.Stage != stageSkip && !auto && s.stageTakenWithin(ctx, stage.key(host.IPAddress.String()), req.Window) {
+		return &ScanStage{Stage: stageSkip, Reason: "full TCP scan ran recently"}
 	}
-	if s.stageTakenWithin(ctx, host.IPAddress.String(), stageFullTCP, s.fullTCPCooldown(ctx)) {
-		return &ScanStage{Stage: stageSkip, Reason: "full TCP scan already queued or ran within cooldown"}
-	}
-	return s.stageFullTCP(ctx)
+	return stage
 }
 
 func (s *SmartScanService) checkFullTCPTiming(ctx context.Context, host *db.Host) string {
@@ -114,7 +107,7 @@ func (s *SmartScanService) checkFullTCPTiming(ctx context.Context, host *db.Host
 		return "failed to load host scan timing"
 	}
 	if !timing.HasTiming {
-		return reasonNoTimingSample
+		return db.ReasonNoTimingSample
 	}
 	if timing.Slow || host.SlowScan {
 		return "host is flagged slow"
@@ -123,13 +116,13 @@ func (s *SmartScanService) checkFullTCPTiming(ctx context.Context, host *db.Host
 	minPorts := min(s.readIntSetting(ctx, SettingFullTCPMinSamplePorts, DefaultFullTCPMinSamplePorts),
 		MaxFullTCPMinSamplePorts)
 	if timing.PortCount < minPorts {
-		return reasonSmallTimingSample
+		return db.ReasonSmallTimingSample
 	}
 
 	maxMs := s.readIntSetting(ctx, SettingFullTCPMaxMsPerPort, DefaultFullTCPMaxMsPerPort)
 	if timing.MsPerPort > float64(maxMs) {
 		if timing.DurationMs <= timingResolutionMs {
-			return reasonSmallTimingSample // over the limit only because nmap rounds
+			return db.ReasonSmallTimingSample // over the limit only because nmap rounds
 		}
 		return "latest scan timing exceeds full TCP ms/port threshold"
 	}

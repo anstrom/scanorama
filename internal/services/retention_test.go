@@ -158,7 +158,7 @@ func TestRetentionPurge_Limits(t *testing.T) {
 // A purged scan must stay on record while its stage may not run again, or every
 // cleanup would queue the stage anew.
 func TestRetentionKeepsSmartScanRecordsLongEnough(t *testing.T) {
-	assert.GreaterOrEqual(t, db.SmartScanRecordDays*hoursPerDay*time.Hour, identificationRetryInterval)
+	assert.GreaterOrEqual(t, db.SmartScanRecordDays*hoursPerDay*time.Hour, db.IdentificationRetryInterval)
 	assert.GreaterOrEqual(t, 24*time.Hour, (&SmartScanService{}).effectiveAutoWindow(),
 		"DeleteEmptiedJobs keeps every scan for a day")
 }

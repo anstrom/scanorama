@@ -136,6 +136,7 @@ func TestQueueIdentityEnrichment_RefusesExcludedHost(t *testing.T) {
 		},
 	}
 	svc := withExclusions(&SmartScanService{
+		knowledgeFn: testKnowledge(false, false),
 		hostRepo: &mockSmartHostRepo{
 			getHostFn: func(context.Context, uuid.UUID) (*db.Host, error) { return host, nil },
 		},

@@ -142,18 +142,7 @@ func testKnowledge(ports, services bool) func(context.Context, []*db.Host) (map[
 
 func newTestService(hasOpenPorts, hasServices bool) *SmartScanService {
 	svc := &SmartScanService{logger: discardLogger()}
-	svc.knowledgeFn = func(ctx context.Context, hosts []*db.Host) (map[uuid.UUID]db.ScanKnowledge, error) {
-		knowledge, err := testKnowledge(hasOpenPorts, hasServices)(ctx, hosts)
-		for _, host := range hosts {
-			k := knowledge[host.ID]
-			if k.OSDue {
-				k.OSTaken = svc.stageTriedRecently(ctx, host, stageOSDetection)
-				k.OSInFlight = svc.stageInFlight(ctx, host, stageOSDetection)
-				knowledge[host.ID] = k
-			}
-		}
-		return knowledge, err
-	}
+	svc.knowledgeFn = testKnowledge(hasOpenPorts, hasServices)
 	return svc
 }
 
@@ -242,7 +231,7 @@ func TestEvaluateHost_AmbiguousOSFingerprint(t *testing.T) {
 	host := hostUp("10.0.0.2")
 	host.OSFamily = strPtr("")
 	host.OSName = strPtr("Apple macOS 10.13 or iOS 11.0")
-	require.False(t, testPlan(t, newTestService(false, false), []*db.Host{host}).needsDeviceIdentification(host))
+	require.False(t, (db.ScanKnowledge{}).Identification(host) != "")
 
 	for _, tt := range []struct {
 		ports, services bool
@@ -514,8 +503,8 @@ func TestEvaluateHost_IdentitySkippedWhenHostIsDown(t *testing.T) {
 
 	stage, err := svc.EvaluateHost(context.Background(), host)
 	require.NoError(t, err)
-	assert.Equal(t, "port_expansion", stage.Stage,
-		"identity_enrichment requires status=up; port_expansion still considers OS+no-ports")
+	assert.Equal(t, stageSkip, stage.Stage)
+	assert.Equal(t, db.ReasonDown, stage.Reason)
 }
 
 func TestHasUsableHostName(t *testing.T) {
@@ -571,7 +560,7 @@ func TestHasUsableHostName(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, hasUsableHostName(tc.host))
+			assert.Equal(t, tc.want, db.HasUsableHostName(tc.host))
 		})
 	}
 }
@@ -935,21 +924,24 @@ func TestGetSuggestions_PassesNetworkCIDRFilter(t *testing.T) {
 	for _, cidr := range []string{"", "192.168.1.0/24"} {
 		t.Run("cidr="+cidr, func(t *testing.T) {
 			database, mock := newSmartScanMockDB(t)
-			mock.ExpectQuery(`WHERE NULLIF\(\$1::text, ''\) IS NULL OR h.ip_address <<=`).
-				WithArgs(cidr, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
-					sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), false).
-				WillReturnRows(sqlmock.NewRows(
-					[]string{"no_os_info", "no_ports", "no_services", "stale", "well_known", "total"},
-				).AddRow(1, 2, 3, 4, 5, 15))
-
+			mock.ExpectBegin()
+			rows := sqlmock.NewRows([]string{"id"})
+			if cidr == "" {
+				mock.ExpectQuery("FROM hosts").WithArgs(sqlmock.AnyArg(),
+					sqlmock.AnyArg(), sqlmock.AnyArg()).WillReturnRows(rows)
+			} else {
+				mock.ExpectQuery("WHERE hosts.ip_address <<=").WithArgs(
+					sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), cidr).WillReturnRows(rows)
+			}
+			mock.ExpectRollback()
 			svc := &SmartScanService{
 				database:  database,
 				smartRepo: db.NewSmartScanRepository(database),
 			}
 			got, err := svc.GetSuggestions(context.Background(), cidr)
 			require.NoError(t, err)
-			assert.Equal(t, 1, got.NoOSInfo.Count)
-			assert.Equal(t, 15, got.TotalHosts)
+			assert.Zero(t, got.NoOSInfo.Count)
+			assert.Zero(t, got.TotalHosts)
 			assert.NoError(t, mock.ExpectationsWereMet())
 		})
 	}
@@ -1139,10 +1131,10 @@ func TestGetProfileRecommendations_CountsOnlyQueueableHosts(t *testing.T) {
 		k := facts[scanned.ID]
 		k.HasOpenPorts = true
 		facts[scanned.ID] = k
+		k = facts[inFlight.ID]
+		k.History = db.StageHistory{{Stage: stagePortExpansion, Active: true}}
+		facts[inFlight.ID] = k
 		return facts, err
-	}
-	svc.inFlightFn = func(_ context.Context, name string) (bool, error) {
-		return name == smartScanName(inFlight.IPAddress.String(), stagePortExpansion), nil
 	}
 	svc.exclusionsFn = func(context.Context, []string) (db.ExclusionList, error) {
 		return db.ExclusionList{excludedNet}, nil
@@ -1351,7 +1343,7 @@ func TestGetProfileRecommendations_NamesCustomProfileForItsFamily(t *testing.T) 
 		},
 	}
 
-	svc.inFlightFn = func(context.Context, string) (bool, error) { return false, nil }
+	svc.inFlightFn = func(context.Context, db.StageKey) (bool, error) { return false, nil }
 	svc.exclusionsFn = func(context.Context, []string) (db.ExclusionList, error) { return nil, nil }
 	rows := sqlmock.NewRows([]string{
 		"id", "name", "description", "os_family", "os_pattern", "ports", "scan_type", "timing",
@@ -1435,7 +1427,7 @@ func TestSmartScanRejectsIPv6BeforeCreatingAnyJob(t *testing.T) {
 func TestRejectedOSDoesNotBlockPortExpansion(t *testing.T) {
 	h := &db.Host{ID: uuid.New(), Status: "up", CustomName: new("example")}
 	plan := scanPlan{knowledge: map[uuid.UUID]db.ScanKnowledge{h.ID: {OSDue: false}}}
-	assert.Equal(t, stagePortExpansion, plan.nextGapStage(t.Context(), h, false))
+	assert.Equal(t, stagePortExpansion, plan.decide(h, nil, db.ScanRequest{}).Stage)
 	svc := &SmartScanService{}
 	assert.NotContains(t, svc.stageWithProfile(t.Context(), h, stagePortExpansion).Reason, "OS known")
 }

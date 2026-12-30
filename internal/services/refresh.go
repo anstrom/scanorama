@@ -77,8 +77,8 @@ func NewRefreshService(database *db.DB, smart *SmartScanService,
 		networks: NewNetworkService(database), store: store,
 		discover: discover, plan: smart.refreshPlan, logger: smart.logger,
 		queue: func(ctx context.Context, step refreshStep, since time.Time) (uuid.UUID, error) {
-			check := func(ctx context.Context, name string) (bool, error) {
-				return store.StageCovered(ctx, name, since)
+			check := func(ctx context.Context, key db.StageKey) (bool, error) {
+				return store.StageCovered(ctx, key, since)
 			}
 			return smart.queueBatchStage(ctx, step.host, step.stage, db.ScanSourceAPI, check)
 		},

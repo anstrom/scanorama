@@ -151,7 +151,7 @@ func TestEvaluateFullTCP_EligibilityRules(t *testing.T) {
 			timing:     fastTiming(),
 			taken:      []string{stageFullTCP},
 			wantStage:  stageSkip,
-			wantSubstr: "cooldown",
+			wantSubstr: "recently",
 		},
 	}
 
@@ -161,9 +161,10 @@ func TestEvaluateFullTCP_EligibilityRules(t *testing.T) {
 			svc.fullTCPTimingFn = func(context.Context, uuid.UUID) (db.HostFullTCPTiming, error) {
 				return tt.timing, tt.timingErr
 			}
-			svc.stageTakenFn = takenStages(tt.taken...)
+			setHistory(svc, tt.taken...)
 
-			stage := svc.evaluateFullTCP(context.Background(), tt.host(), nil)
+			h := tt.host()
+			stage := testPlan(t, svc, []*db.Host{h}).evaluateFullTCP(t.Context(), h, nil, db.ScanRequest{})
 			assert.Equal(t, tt.wantStage, stage.Stage, stage.Reason)
 			if tt.wantSubstr != "" {
 				assert.Contains(t, stage.Reason, tt.wantSubstr)
@@ -184,9 +185,9 @@ func TestReEvaluateHosts_AutoFullTCPFollowUp(t *testing.T) {
 			ints:  map[string]int{SettingFullTCPCooldownDays: 30},
 		}
 		var checkedSince time.Time
-		svc.stageTakenFn = func(ctx context.Context, name string, since time.Time) (bool, error) {
+		svc.stageTakenFn = func(ctx context.Context, key db.StageKey, since time.Time) (bool, error) {
 			checkedSince = since
-			return jobs.taken(ctx, name, since)
+			return jobs.taken(ctx, key, since)
 		}
 		svc.fullTCPTimingFn = func(context.Context, uuid.UUID) (db.HostFullTCPTiming, error) {
 			return fastTiming(), nil
@@ -210,9 +211,9 @@ func TestReEvaluateHosts_AutoFullTCPFollowUp(t *testing.T) {
 			svc := newDedupeSvc(t, jobs, h)
 			h.KnowledgeScore = 100
 			var checkedSince time.Time
-			svc.stageTakenFn = func(ctx context.Context, name string, since time.Time) (bool, error) {
+			svc.stageTakenFn = func(ctx context.Context, key db.StageKey, since time.Time) (bool, error) {
 				checkedSince = since
-				return jobs.taken(ctx, name, since)
+				return jobs.taken(ctx, key, since)
 			}
 			var created db.CreateScanInput
 			svc.scanRepo = &mockSmartScanRepo{
@@ -221,7 +222,7 @@ func TestReEvaluateHosts_AutoFullTCPFollowUp(t *testing.T) {
 					return jobs.createScan(ctx, in)
 				},
 			}
-			svc.inFlightFn = func(context.Context, string) (bool, error) { return false, nil }
+			svc.inFlightFn = func(context.Context, db.StageKey) (bool, error) { return false, nil }
 			svc.knowledgeFn = testKnowledge(true, true)
 			settings := &fakeSettingsReader{
 				bools: map[string]bool{SettingAutoFullTCP: false},
@@ -246,10 +247,10 @@ func TestReEvaluateHosts_AutoFullTCPFollowUp(t *testing.T) {
 	})
 
 	t.Run("low-score host with already-tried gap stage falls through to full_tcp", func(t *testing.T) {
-		h := hostUp("10.20.1.3") // no OS -> recommends os_detection
-		jobs := &fakeScanJobs{names: []string{"Smart Scan: 10.20.1.3 [os_detection]"}}
+		h := hostUp("192.0.2.3") // no OS -> recommends os_detection
+		jobs := withPriorStage("192.0.2.3", stageOSDetection)
 		svc := newDedupeSvc(t, jobs, h)
-		svc.inFlightFn = func(context.Context, string) (bool, error) { return false, nil }
+		svc.inFlightFn = func(context.Context, db.StageKey) (bool, error) { return false, nil }
 		svc.settingsRepo = &fakeSettingsReader{
 			bools: map[string]bool{SettingAutoFullTCP: true},
 		}
@@ -258,15 +259,15 @@ func TestReEvaluateHosts_AutoFullTCPFollowUp(t *testing.T) {
 		}
 
 		svc.ReEvaluateHosts(nil, []uuid.UUID{h.ID})
-		assert.Contains(t, jobs.queued(), "Smart Scan: 10.20.1.3 [full_tcp]")
+		assert.Contains(t, jobs.queued(), "Smart Scan: 192.0.2.3 [full_tcp]")
 	})
 
 	t.Run("low-score host with in-flight gap stage waits before full_tcp", func(t *testing.T) {
-		h := hostUp("10.20.1.4")
-		jobs := &fakeScanJobs{names: []string{"Smart Scan: 10.20.1.4 [os_detection]"}}
+		h := hostUp("192.0.2.4")
+		jobs := withPriorStage("192.0.2.4", stageOSDetection)
 		svc := newDedupeSvc(t, jobs, h)
-		svc.inFlightFn = func(_ context.Context, name string) (bool, error) {
-			return name == "Smart Scan: 10.20.1.4 [os_detection]", nil
+		svc.inFlightFn = func(_ context.Context, key db.StageKey) (bool, error) {
+			return key.Stage == stageOSDetection, nil
 		}
 		svc.settingsRepo = &fakeSettingsReader{
 			bools: map[string]bool{SettingAutoFullTCP: true},
@@ -276,7 +277,7 @@ func TestReEvaluateHosts_AutoFullTCPFollowUp(t *testing.T) {
 		}
 
 		svc.ReEvaluateHosts(nil, []uuid.UUID{h.ID})
-		assert.NotContains(t, jobs.queued(), "Smart Scan: 10.20.1.4 [full_tcp]")
+		assert.NotContains(t, jobs.queued(), "Smart Scan: 192.0.2.4 [full_tcp]")
 	})
 
 	t.Run("skips full_tcp when auto_full_tcp is disabled", func(t *testing.T) {
