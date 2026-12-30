@@ -58,13 +58,59 @@ func (v *view) osApplicability() string {
 	return OSUndetermined
 }
 
+// Phase E only. This is a property of the accepted hardware, never an
+// observation that can corroborate a choice, renew support or establish form.
+func (v *view) catalogOS() {
+	h, a := v.hardware, v.os
+	if a.State != AnswerUnidentified || h.ProductID == nil || h.Evidence == nil ||
+		!v.host.PhysicalCandidate() || v.applicability == "" || v.host.DeviceType == devicetype.VirtualMachine {
+		return
+	}
+	// Unresolved direct reports still outrank the hardware specification.
+	k := v.known(osSubject)
+	for _, r := range k.reports {
+		if r.Strength == StrengthObserved && v.eligible(k, r) {
+			return
+		}
+	}
+	target := v.hardwareSystem(*h.ProductID)
+	os := v.Products.product(productcatalog.OS, target)
+	if os.Name == "" || os.Private || os.Overridden || slices.ContainsFunc(k.rejections,
+		func(d *OperatorDecision) bool { return d.Target.key() == target }) {
+		return
+	}
+	a.State, a.Source = AnswerAccepted, nullable(SourceCatalog)
+	a.ProductID, a.Label = nullable(target.ProductID), nullable(os.Name)
+	a.Evidence = &AnswerEvidence{
+		Source: string(SourceCatalog), State: h.Evidence.State, ObservedAt: h.Evidence.ObservedAt,
+	}
+	if os.OSPlatform != productcatalog.Firmware {
+		a.release.Family = os.OSPlatform
+	}
+	a.Suggestions, a.SuggestionState = []Suggestion{}, SuggestionsEmpty
+}
+
+func (v *view) hardwareSystem(id string) Target {
+	for id != "" {
+		p := v.Products.product(productcatalog.Hardware, Target{ProductID: id})
+		if p.Private || p.Overridden {
+			break
+		}
+		if p.OSProduct != "" {
+			return Target{ProductID: p.OSProduct}
+		}
+		id = p.Parent
+	}
+	return Target{}
+}
+
 func (v *view) system() OSAnswer {
 	answer := v.answer(subject{kind: productcatalog.OS, scope: HostScope()}).os()
 	if v.applicability == "" {
 		return answer
 	}
 	answer.Applicability = v.applicability
-	answer.hostReported = answer.State == AnswerAccepted && v.hostReports(answer)
+	answer.hostReported = answer.State == AnswerAccepted && *answer.Source != SourceCatalog && v.hostReports(answer)
 	if scan := v.fingerprint; scan != nil && v.fresh(scan.ObservedAt) {
 		answer.NmapGuess = scan.Guess
 		answer.FingerprintAccepted = v.fullOS && answer.State == AnswerAccepted &&

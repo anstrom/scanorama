@@ -98,6 +98,8 @@ func (m DeviceMember) answer(os bool) preference {
 	switch {
 	case a.Source != nil && *a.Source == SourceOperator:
 		p.rank, p.at = operatorRank, at
+	case os && a.Source != nil && *a.Source == SourceCatalog:
+		p.rank = reportedRank
 	case a.State == AnswerAccepted:
 		p.rank = acceptedRank
 	case !os && a.State == AnswerReported:
@@ -160,6 +162,11 @@ func (r *Resolver) Device(members []DeviceMember) DeviceView {
 		}
 	}
 	if len(members) > 0 && members[out.Hardware].Result != nil {
+		// A catalog answer belongs to the displayed hardware. A different
+		// member may have a stale model or a superseded hardware decision.
+		if src := members[out.OS].Result.Identity.OS.Source; src != nil && *src == SourceCatalog {
+			out.OS = out.Hardware
+		}
 		hw := members[out.Hardware].Result.Identity
 		facts := HostFacts{DeviceType: independentDeviceType(members, out.Role),
 			Virtual: hw.Form.Hardware == devicetype.Virtual}

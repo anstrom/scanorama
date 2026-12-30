@@ -51,12 +51,14 @@ func (db *DB) inventorySystems(ctx context.Context, window evidenceWindow, selec
 	return v.projection(selected), nil
 }
 
-// Neither an imported report nor a standalone SMB observation needs a
-// fingerprint or a cached OS on hosts. Include Talos API certificates even
-// without a scan fingerprint. The resolver checks eligibility and names.
+// Include sources that can identify the hardware even without a fingerprint.
+// The resolver checks ownership, eligibility and the catalog mapping.
 var hasOSObservation = `EXISTS (SELECT 1 FROM identity_observations o
-		WHERE o.host_id = hosts.id AND o.state IN ('', 'open')
-		AND (o.source = 'host-os' OR o.evidence @> '[{"signal":"os"}]'))
+		WHERE o.host_id = hosts.id AND (o.state = 'collected' OR
+			(o.state IN ('', 'open') AND (o.source = 'host-os' OR o.evidence @> '[{"signal":"os"}]'
+				OR o.evidence @> '[{"signal":"hardware"}]'))))
+	OR EXISTS (SELECT 1 FROM host_snmp_data sd WHERE sd.host_id = hosts.id)
+	OR EXISTS (SELECT 1 FROM adapter_sightings a WHERE a.host_id = hosts.id)
 	OR EXISTS (SELECT 1 FROM certificates cert
 		WHERE cert.host_id = hosts.id AND cert.port = ANY(ARRAY[` + osCertificatePorts() + `]::int[]))`
 
@@ -75,7 +77,7 @@ func osCertificatePorts() string {
 // pin is then insufficient for automatic use.
 var osCandidateCondition = `(hosts.kubernetes_role IN ('cluster_address','service_address') OR
 			hosts.id IN (SELECT d.host_id FROM identity_decisions d
-				JOIN identity_live_decisions l ON l.decision_id=d.id WHERE d.kind='os') OR
+				JOIN identity_live_decisions l ON l.decision_id=d.id WHERE d.kind IN ('os','hardware')) OR
 			(NOT COALESCE(hosts.os_source IN ('manual', 'confirmed'), false)
 			AND (hosts.os_method IN ('nmap', 'smb') OR ` + hasOSObservation + `)))`
 

@@ -5899,7 +5899,7 @@ export interface components {
             scope: components["schemas"]["identity.Scope"];
             shown: components["schemas"]["identity.Shown"] | null;
             /** @enum {string|null} */
-            source: "operator" | "observed" | null;
+            source: "operator" | "observed" | "catalog" | null;
             /** @enum {string} */
             state: "accepted" | "reported" | "disputed" | "unknown" | "unidentified";
             /** @enum {string} */
@@ -5978,7 +5978,7 @@ export interface components {
             scope: components["schemas"]["identity.Scope"];
             shown: components["schemas"]["identity.Shown"] | null;
             /** @enum {string|null} */
-            source: "operator" | "observed" | null;
+            source: "operator" | "observed" | "catalog" | null;
             /** @enum {string} */
             state: "accepted" | "reported" | "disputed" | "unknown" | "unidentified";
             stated: string[];
@@ -6058,7 +6058,7 @@ export interface components {
             scope: components["schemas"]["identity.Scope"];
             shown: components["schemas"]["identity.Shown"] | null;
             /** @enum {string|null} */
-            source: "operator" | "observed" | null;
+            source: "operator" | "observed" | "catalog" | null;
             /** @enum {string} */
             state: "accepted" | "reported" | "disputed" | "unknown" | "unidentified";
             stated: string[];
