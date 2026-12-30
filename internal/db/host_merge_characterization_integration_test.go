@@ -27,7 +27,7 @@ var mergedColumns = map[string]string{
 	"id": fromTarget, "discovery_method": fromTarget, "knowledge_score": fromTarget,
 	"ip_address": fromAddress, "ip_vacated": fromAddress, "status": fromAddress, "is_vip": fromAddress,
 	"vip_origin": fromAddress, "kubernetes_role": fromAddress, "kubernetes_group": fromAddress,
-	"kubernetes_seen_at": fromAddress, "vip_reason": fromAddress,
+	"kubernetes_seen_at": fromAddress, "kubernetes_platform": fromAddress, "vip_reason": fromAddress,
 	"timeout_count": fromAddress, "last_timeout_at": fromAddress,
 	"status_changed_at": fromStatus, "previous_status": fromStatus,
 	"mac_address": fromAddress, "mac_source": fromAddress, "vendor": fromAddress,

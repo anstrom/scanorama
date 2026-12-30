@@ -119,7 +119,8 @@ type HostCoverageDetail struct {
 // serviceObsCTE). selected is a query for the IDs of the hosts, empty for all of them, and
 // since and until are the placeholders of the evidenceWindow.
 func portCoverageSQL(selected, since, until string) string {
-	identified := `(kubernetes_service(hosts.kubernetes_role, cps.protocol, cps.port) IS NOT NULL
+	cluster := kubernetesService("hosts", "cps.protocol", "cps.port", recognizedService("hosts", "cps"))
+	identified := `(` + cluster + ` IS NOT NULL
 			OR (cps.identifies AND COALESCE(BTRIM(cps.service_product), '') <> '')
 			OR (NOT COALESCE(pb.service_guessed, FALSE) AND COALESCE(BTRIM(pb.service), '') <> '')
 			OR ` + snmpAnswersSQL("cps", since, until) + `)`
