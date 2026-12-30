@@ -19,7 +19,7 @@ func TestHostIgnoreScanningFilter(t *testing.T) {
 	_, err := database.ExecContext(ctx, `
 		INSERT INTO hosts (id, ip_address, ignore_scanning, exclude_scheduled_scans) VALUES
 			($1, '192.0.2.1', true, false), ($2, '192.0.2.2', false, true),
-			($3, '192.0.2.3', true, true), ($4, '192.0.2.4', NULL, false)`, a, b, c, d)
+			($3, '192.0.2.3', true, true), ($4, '192.0.2.4', DEFAULT, false)`, a, b, c, d)
 	require.NoError(t, err)
 
 	for paused, want := range map[bool][]uuid.UUID{true: {a, c}, false: {b, d}} {

@@ -94,7 +94,7 @@ func TestListExpiringCertificatesWithHosts_Expired(t *testing.T) {
 	cases := []struct {
 		name       string
 		ip         string
-		hostStatus string // empty means NULL
+		hostStatus string // empty uses the column default ('unknown')
 		expiresIn  time.Duration
 		scans      []portScan // oldest first
 		listed     bool
@@ -121,8 +121,14 @@ func TestListExpiringCertificatesWithHosts_Expired(t *testing.T) {
 	for _, c := range cases {
 		id := uuid.New()
 		ids[c.name] = id.String()
-		_, err := database.ExecContext(ctx,
-			`INSERT INTO hosts (id, ip_address, status) VALUES ($1, $2, NULLIF($3, ''))`, id, c.ip, c.hostStatus)
+		var err error
+		if c.hostStatus == "" {
+			_, err = database.ExecContext(ctx,
+				`INSERT INTO hosts (id, ip_address) VALUES ($1, $2)`, id, c.ip)
+		} else {
+			_, err = database.ExecContext(ctx,
+				`INSERT INTO hosts (id, ip_address, status) VALUES ($1, $2, $3)`, id, c.ip, c.hostStatus)
+		}
 		require.NoError(t, err, c.name)
 		t.Cleanup(func() {
 			_, _ = database.ExecContext(context.Background(), `DELETE FROM hosts WHERE id = $1`, id)

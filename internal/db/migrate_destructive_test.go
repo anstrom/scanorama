@@ -14,6 +14,13 @@ import (
 // Guard every incremental migration, starting with 002. Only the baseline
 // runs exclusively on empty databases.
 func TestNewMigrationsKeepData(t *testing.T) {
+	// Pre-v1.0 schema cleanup (#2329) intentionally drops four unused tables
+	// (services, api_key_roles, roles, host_history). Pin the exact list so no
+	// other destructive statement can slip into 015 or any other migration.
+	allowedDestructive := map[string][]string{
+		"015_schema_cleanup.sql": {"DROP TABLE", "DROP TABLE", "DROP TABLE", "DROP TABLE"},
+	}
+
 	m := NewMigrator(nil)
 	files, err := m.getMigrationFiles()
 	require.NoError(t, err)
@@ -23,7 +30,7 @@ func TestNewMigrationsKeepData(t *testing.T) {
 		}
 		content, err := fs.ReadFile(m.files, file)
 		require.NoError(t, err)
-		assert.Emptyf(t, destructiveChanges(string(content)),
+		assert.Equalf(t, allowedDestructive[file], destructiveChanges(string(content)),
 			"%s discards data (a temporary table can use ON COMMIT DROP)", file)
 	}
 }

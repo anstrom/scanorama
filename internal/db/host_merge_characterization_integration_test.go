@@ -409,7 +409,7 @@ func TestMergeHosts_AddressOutcome(t *testing.T) {
 // Every row about either record stays, unchanged but for the host it is about.
 func TestMergeHosts_PreservesHistory(t *testing.T) {
 	f := newMergeFixture(t)
-	tables := []string{"host_history", "host_status_events", "host_timeout_events", "host_dns_records",
+	tables := []string{"host_status_events", "host_timeout_events", "host_dns_records",
 		"alert_rules", "identity_observations", "port_scans", "host_scan_timings"}
 	rows := func(t *testing.T, table string, ids ...uuid.UUID) []string {
 		t.Helper()
@@ -425,14 +425,13 @@ func TestMergeHosts_PreservesHistory(t *testing.T) {
 			f.mergeDirections(t, "", "", func(t *testing.T, m mergePair) {
 				target, source := m.target, m.source
 				f.set(target, role)
-				group := f.texts(t, `INSERT INTO host_groups (name) VALUES ('merge ' || uuid_generate_v4())
+				group := f.texts(t, `INSERT INTO host_groups (name) VALUES ('merge ' || gen_random_uuid())
 					RETURNING id::text`)[0]
 				f.exec(`DELETE FROM host_status_events`)
 				for i, id := range []uuid.UUID{target, source} {
 					job := f.job("completed", i+2, "merge")
 					f.port(job, id, 443, "open", "1")
 					f.timing(job, id, 1000+i, 100)
-					f.exec(`INSERT INTO host_history (host_id, job_id, event_type) VALUES ($1, $2, 'seen')`, id, job)
 					f.exec(`INSERT INTO host_status_events (host_id, from_status, to_status, changed_at)
 						VALUES ($1, 'down', 'up', now() - interval '3 days')`, id)
 					f.exec(`INSERT INTO host_timeout_events (host_id, recorded_at)
@@ -456,7 +455,7 @@ func TestMergeHosts_PreservesHistory(t *testing.T) {
 					assert.Subset(t, rows(t, table, target), before[table], table)
 					assert.Empty(t, rows(t, table, source), table)
 				}
-				for _, table := range []string{"host_history", "host_timeout_events", "host_dns_records",
+				for _, table := range []string{"host_timeout_events", "host_dns_records",
 					"alert_rules", "port_scans", "host_scan_timings"} {
 					assert.Len(t, rows(t, table, target), 2, table)
 				}
