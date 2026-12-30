@@ -72,7 +72,7 @@ func TestDetectedOS(t *testing.T) {
 		"family alone": {[]Report{scan("freebsd", "", "")}, nil, AnswerAccepted, OS{Family: "BSD"}},
 		"sources conflict": {
 			reports: []Report{scan("Linux", "Ubuntu", ""), at(-1, "inventory-import", "", "Debian", "")},
-			state:   AnswerSuggested},
+			state:   AnswerUnidentified},
 		"sources agree": {
 			[]Report{scan("Linux", "Ubuntu", ""), at(-5, "inventory-import", "", "Ubuntu Linux", "24.04")}, nil,
 			AnswerAccepted, OS{"Linux", "Ubuntu", "24.04"}},

@@ -356,7 +356,8 @@ func TestExportDeviceAnswers(t *testing.T) {
 		ids []uuid.UUID,
 	) (map[uuid.UUID]identity.HostIdentity, error) {
 		assert.Equal(t, []uuid.UUID{host.ID}, ids)
-		a := identity.Answer{State: identity.AnswerSuggested, SuggestionState: identity.SuggestionsAvailable,
+		a := identity.Answer{State: identity.AnswerUnidentified, SuggestionState: identity.SuggestionsAvailable,
+			Shown: &identity.Shown{Label: "=Example", Source: "dns.reverse"},
 			Suggestions: []identity.Suggestion{{
 				Label: "=Example", Evidence: identity.AnswerEvidence{Source: "dns.reverse"},
 			}}}
@@ -376,12 +377,12 @@ func TestExportDeviceAnswers(t *testing.T) {
 	assert.Empty(t, data[0]["os"])
 	assert.NotContains(t, data[0], "nmap_guess")
 	assert.Equal(t, "=Example", data[0]["device"])
-	assert.Equal(t, "suggested", data[0]["device_state"])
+	assert.Equal(t, "unidentified", data[0]["device_state"])
 	assert.Equal(t, "dns.reverse", data[0]["device_source"])
 	rows, err := csv.NewReader(download("csv").Body).ReadAll()
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
-	assert.Equal(t, []string{"'=Example", "suggested", "dns.reverse", "available"}, rows[1][13:17])
+	assert.Equal(t, []string{"'=Example", "unidentified", "dns.reverse", "available"}, rows[1][13:17])
 	assert.Equal(t, []string{"device_description"}, rows[0][17:])
 	assert.NotContains(t, strings.Join(rows[1], ","), "Example kernel")
 	assert.Empty(t, rows[1][4])
@@ -404,6 +405,7 @@ func TestExportDeviceConflictAlongsideChoice(t *testing.T) {
 	label, source := "Lab model", identity.SourceOperator
 	row := hostExportRow{}
 	row.setDevice(&identity.Answer{State: identity.AnswerAccepted, Label: &label, Source: &source,
+		Shown:           &identity.Shown{Label: label, Source: string(source)},
 		SuggestionState: identity.SuggestionsConflicting})
 	encoded, err := json.Marshal(row)
 	require.NoError(t, err)
@@ -510,5 +512,5 @@ func TestHostAndExportUseLeadingSuggestions(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
 	assert.Equal(t, "Linux", rows[1][4])
-	assert.Equal(t, []string{"WiiM Pro", "suggested", "source-0", "conflicting"}, rows[1][13:17])
+	assert.Equal(t, []string{"WiiM Pro", "unidentified", "source-0", "conflicting"}, rows[1][13:17])
 }

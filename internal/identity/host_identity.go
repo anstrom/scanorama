@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/anstrom/scanorama/internal/devicetype"
@@ -25,7 +24,6 @@ type AnswerState string
 
 const (
 	AnswerAccepted     AnswerState = "accepted"
-	AnswerSuggested    AnswerState = "suggested"
 	AnswerReported     AnswerState = "reported" // device model outside the catalog
 	AnswerDisputed     AnswerState = "disputed"
 	AnswerUnknown      AnswerState = "unknown"
@@ -65,8 +63,9 @@ const (
 // ProductID. Label names a product or reported model. Description gives the
 // maker and type of unidentified hardware when known. A suggestion always stays in Suggestions.
 type Answer struct {
-	State           AnswerState     `json:"state" validate:"required" enums:"accepted,suggested,reported,disputed,unknown,unidentified"` //nolint:lll // Swagger enum
-	Source          *AnswerSource   `json:"source" validate:"required" extensions:"x-nullable" enums:"operator,observed"`                //nolint:lll // Swagger enum
+	Shown           *Shown          `json:"shown" validate:"required" extensions:"x-nullable"`
+	State           AnswerState     `json:"state" validate:"required" enums:"accepted,reported,disputed,unknown,unidentified"` //nolint:lll // Swagger enum
+	Source          *AnswerSource   `json:"source" validate:"required" extensions:"x-nullable" enums:"operator,observed"`      //nolint:lll // Swagger enum
 	ProductID       *string         `json:"product_id" validate:"required" extensions:"x-nullable"`
 	Label           *string         `json:"label" validate:"required" extensions:"x-nullable"`
 	Description     *string         `json:"description,omitempty"`
@@ -89,26 +88,18 @@ type OSAnswer struct {
 	// FingerprintAccepted lets the classifier use the original name and class,
 	// even when the inventory has no label for the release.
 	FingerprintAccepted bool `json:"-"`
-	suggestedFamily     *string
 	Answer
 	Family  *string  `json:"family" validate:"required" extensions:"x-nullable"`
 	Version *string  `json:"version" validate:"required" extensions:"x-nullable"`
 	Stated  []string `json:"stated" validate:"required"`
 }
 
-// HasOS counts accepted answers and older stored families. A displayed
-// suggestion alone cannot establish OS knowledge.
-func (a OSAnswer) HasOS() bool {
-	return a.State == AnswerAccepted || a.Family != nil && *a.Family != ""
-}
-
-// DisplayFamily is for inventory grouping only. Family stays empty for
-// suggestions so classification and OS confirmation cannot consume a guess.
+// DisplayFamily is for inventory grouping only.
 func (a OSAnswer) DisplayFamily() *string {
-	if a.State == AnswerSuggested {
-		return a.suggestedFamily
+	if a.Shown == nil {
+		return nil
 	}
-	return a.Family
+	return a.Shown.Family
 }
 
 // InventoryGroup keeps a named platform searchable without assigning it
@@ -117,11 +108,11 @@ func (a OSAnswer) InventoryGroup() *string {
 	if family := a.DisplayFamily(); family != nil && *family != "" {
 		return family
 	}
-	if !a.HasOS() {
+	if a.Shown == nil {
 		return nil
 	}
-	if a.ProductID != nil && a.Label != nil {
-		return a.Label
+	if target := a.Shown.Target; target != nil && target.ProductID != nil {
+		return target.Label
 	}
 	// Keep uncataloged device text out of group labels.
 	return new(osfamily.Other)
@@ -171,6 +162,7 @@ type Choice struct {
 // Suggestion is a target that the evidence points to and nobody accepted. Refines
 // marks a model of the accepted family.
 type Suggestion struct {
+	Family    *string        `json:"family,omitempty"`
 	ProductID *string        `json:"product_id" validate:"required" extensions:"x-nullable"`
 	Label     string         `json:"label" validate:"required"`
 	Source    Strength       `json:"source" validate:"required" enums:"observed,hint,private"`
@@ -193,38 +185,18 @@ func nullable[T ~string](value T) *T {
 	return &value
 }
 
-// displayProduct follows bestGuess in the host UI. A named choice without
-// a catalog ID still wins over earlier choices, as does a free-text answer.
-func (a *Answer) displayProduct() *string {
-	switch a.State {
-	case AnswerAccepted, AnswerReported:
-		return a.ProductID
-	case AnswerDisputed:
-		for _, choice := range slices.Backward(a.Choices) {
-			if choice.Label != nil && strings.TrimSpace(*choice.Label) != "" ||
-				choice.Family != nil && *choice.Family != "" {
-				return choice.ProductID
-			}
-		}
-	case AnswerSuggested, AnswerUnidentified:
-		if len(a.Suggestions) > 0 {
-			return a.Suggestions[0].ProductID
-		}
-	}
-	return nil
-}
-
-// DisplayProducts returns a host's shown products once each, even when
-// several endpoints run the same software. No parent is implied.
-func (h *HostIdentity) DisplayProducts(lookup ProductLookup) []string {
+// membership includes each shown catalog product once, even across endpoints.
+// A saved ID can outlive a local product or change kind.
+func (h *HostIdentity) membership(lookup ProductLookup) []string {
 	ids := make([]string, 0)
 	add := func(kind productcatalog.Kind, a *Answer) {
-		id := a.displayProduct()
+		if a.Shown == nil || a.Shown.Target == nil {
+			return
+		}
+		id := a.Shown.Target.ProductID
 		if id == nil || slices.Contains(ids, *id) {
 			return
 		}
-		// An old decision can still show a missing local product's ID,
-		// even when the ID now belongs to a product of a different kind.
 		if p, ok := lookup(*id); ok && p.Kind == kind {
 			ids = append(ids, *id)
 		}

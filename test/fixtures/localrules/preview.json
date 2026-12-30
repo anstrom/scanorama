@@ -17,6 +17,7 @@
     "before": {
       "identity": {
         "hardware": {
+          "shown": null,
           "state": "unidentified",
           "source": null,
           "product_id": null,
@@ -33,6 +34,7 @@
           "rejected": []
         },
         "os": {
+          "shown": null,
           "state": "unidentified",
           "source": null,
           "product_id": null,
@@ -61,7 +63,17 @@
     "after": {
       "identity": {
         "hardware": {
-          "state": "suggested",
+          "shown": {
+            "state": "suggested",
+            "source": "private",
+            "label": "Sample local-r9",
+            "target": {
+              "product_id": "local-r9",
+              "label": "Sample local-r9"
+            },
+            "observed_at": "2026-01-02T12:00:00Z"
+          },
+          "state": "unidentified",
           "source": null,
           "product_id": null,
           "label": null,
@@ -89,6 +101,7 @@
           "rejected": []
         },
         "os": {
+          "shown": null,
           "state": "unidentified",
           "source": null,
           "product_id": null,

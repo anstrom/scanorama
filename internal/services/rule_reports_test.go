@@ -171,7 +171,7 @@ func TestBundledOSHint(t *testing.T) {
 			}
 			for _, reports := range [][]identity.Report{nil, scan(false)} {
 				got := resolve(reports)
-				assert.Equal(t, identity.AnswerSuggested, got.State)
+				assert.Equal(t, identity.AnswerUnidentified, got.State)
 				assert.Nil(t, got.ProductID)
 				assert.Nil(t, got.Label)
 				assert.Nil(t, got.Family)

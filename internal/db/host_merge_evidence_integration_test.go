@@ -294,7 +294,7 @@ func TestMergeHosts_AdapterAtKeptAddress(t *testing.T) {
 					require.NotNil(t, got.Evidence)
 					assert.Equal(t, &seen, got.Evidence.AdapterObservedAt)
 				} else {
-					assert.Equal(t, identity.AnswerSuggested, got.State)
+					assert.Equal(t, identity.AnswerUnidentified, got.State)
 					assert.Equal(t, []string{"roborock"}, suggested(&got))
 					assert.Equal(t, identity.SupportNotAssessed, got.Support)
 				}

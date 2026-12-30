@@ -257,7 +257,7 @@ func TestUniFiConsoleAnswer(t *testing.T) {
 		}
 	}
 	shared := answer("UDR7", true, true)
-	require.Equal(t, identity.AnswerSuggested, shared.State)
+	require.Equal(t, identity.AnswerUnidentified, shared.State)
 	require.Nil(t, shared.ProductID)
 	require.Len(t, shared.Suggestions, 1)
 	require.Equal(t, "ubiquiti-udr7", *shared.Suggestions[0].ProductID)
@@ -325,8 +325,8 @@ func TestIndependentDeviceNames(t *testing.T) {
 		h.addName(e, rules.Devices)
 		return resolver.Resolve(&h.ResolverInput, now).Identity.Hardware
 	}
-	assert.Equal(t, identity.AnswerSuggested, answer(first, time.Time{}).State)
-	assert.Equal(t, identity.AnswerSuggested, answer(first, now.Add(-31*24*time.Hour)).State)
+	assert.Equal(t, identity.AnswerUnidentified, answer(first, time.Time{}).State)
+	assert.Equal(t, identity.AnswerUnidentified, answer(first, now.Add(-31*24*time.Hour)).State)
 	a := answer(first, now)
 	require.Equal(t, identity.AnswerAccepted, a.State)
 	assert.Equal(t, "mdns.name", a.Evidence.Source)
@@ -346,15 +346,15 @@ func TestEnphaseGatewayNames(t *testing.T) {
 	const product = "enphase-iq-gateway"
 	for _, tc := range []struct {
 		name, vendor string
-		want         identity.AnswerState
+		want         string
 	}{
-		{"Envoy.local", "Enphase Energy", identity.AnswerAccepted},
-		{"envoy-2.local", "Enphase Energy", identity.AnswerSuggested},
-		{"envoy-20.local", "Enphase", identity.AnswerSuggested},
-		{"envoy-2", "Example Networks", identity.AnswerUnidentified},
-		{"envoy", "", identity.AnswerUnidentified},
-		{"envoy", "Example Networks", identity.AnswerUnidentified},
-		{"envoy-proxy", "Enphase Energy", identity.AnswerUnidentified},
+		{"Envoy.local", "Enphase Energy", "accepted"},
+		{"envoy-2.local", "Enphase Energy", "suggested"},
+		{"envoy-20.local", "Enphase", "suggested"},
+		{"envoy-2", "Example Networks", ""},
+		{"envoy", "", ""},
+		{"envoy", "Example Networks", ""},
+		{"envoy-proxy", "Enphase Energy", ""},
 	} {
 		h := &resolverHost{}
 		h.Host.Address = "192.0.2.42"
@@ -366,12 +366,17 @@ func TestEnphaseGatewayNames(t *testing.T) {
 		}
 		h.addName(e, rules.Devices)
 		a := resolver.Resolve(&h.ResolverInput, now).Identity.Hardware
-		require.Equal(t, tc.want, a.State, tc)
+		if tc.want == "" {
+			require.Nil(t, a.Shown)
+			continue
+		}
+		require.NotNil(t, a.Shown)
+		require.Equal(t, tc.want, a.Shown.State, tc)
 		switch tc.want {
-		case identity.AnswerAccepted:
+		case "accepted":
 			assert.Equal(t, product, *a.ProductID)
 			assert.Equal(t, &now, a.Evidence.AdapterObservedAt)
-		case identity.AnswerSuggested:
+		case "suggested":
 			require.Len(t, a.Suggestions, 1)
 			assert.Equal(t, product, *a.Suggestions[0].ProductID)
 		}
@@ -441,7 +446,7 @@ func TestGatewayNames(t *testing.T) {
 				assert.Equal(t, &tc.want, a.ProductID)
 				assert.Equal(t, &now, a.Evidence.AdapterObservedAt)
 			default:
-				require.Equal(t, identity.AnswerSuggested, a.State)
+				require.Equal(t, identity.AnswerUnidentified, a.State)
 				require.Len(t, a.Suggestions, 1)
 				assert.Equal(t, &tc.want, a.Suggestions[0].ProductID)
 			}
@@ -499,7 +504,12 @@ func TestApplianceNames(t *testing.T) {
 				}
 				h.addName(e, rules.Devices)
 				a := resolver.Resolve(&h.ResolverInput, now).Identity.Hardware
-				require.Equal(t, tc.state, string(a.State), source)
+				if tc.state == "unidentified" {
+					require.Nil(t, a.Shown)
+				} else {
+					require.NotNil(t, a.Shown)
+					require.Equal(t, tc.state, a.Shown.State, source)
+				}
 				assert.Nil(t, a.ProductID)
 				assert.Equal(t, identity.SupportNotAssessed, a.Support)
 				switch tc.state {

@@ -340,7 +340,7 @@ func TestSuggestedFamilyInInventoryOnly(t *testing.T) {
 			('source-c','Windows',interval '1 minute')
 		) AS evidence(source,family,age) WHERE id=$1`, id)
 	a := p.resolve(id).Identity.OS
-	require.Equal(t, identity.AnswerSuggested, a.State)
+	require.Equal(t, identity.AnswerUnidentified, a.State)
 	require.Len(t, a.Suggestions, 2)
 	assert.Equal(t, "Linux", a.Suggestions[0].Label)
 	assert.Nil(t, a.Family)

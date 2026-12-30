@@ -92,7 +92,7 @@ func TestHostModelDecisions(t *testing.T) {
 		{"select", "devialet-phantom-i-108-db", "", "accepted"},
 		{"select", "", "Unlisted speaker", "accepted"},
 		{"unknown", "", "", "unknown"},
-		{"revoke", "", "", "suggested"},
+		{"revoke", "", "", "unidentified"},
 	} {
 		body := decisionBody(tc.action, tc.product, live...)
 		if tc.label != "" {
@@ -246,7 +246,7 @@ func TestHostProductInferredFromStoredNames(t *testing.T) {
 			assert.ElementsMatch(t, tc.want, suggestionIDs(answer))
 			if len(tc.want) > 1 {
 				assert.Equal(t, tc.want[0], suggestionIDs(answer)[0])
-				assert.Equal(t, "suggested", answer["state"])
+				assert.Equal(t, "unidentified", answer["state"])
 			}
 			if tc.accepted != "" {
 				assert.Equal(t, "accepted", answer["state"])
@@ -605,9 +605,9 @@ func TestDeviceAnswerAppliance(t *testing.T) {
 	id := a.addHost(t, ip)
 	a.exec(t, `UPDATE hosts SET vendor='BSH Hausgerate',mac_address='02:00:5e:00:53:42' WHERE id=$1`, id)
 	a.observeMDNSInfo(t, id, ip, db.MDNSInfo{Name: "GAGGENAU-GT42-02005E005343.local"})
-	assert.Equal(t, "suggested", a.checkHardware(t, id)["state"])
+	assert.Equal(t, "unidentified", a.checkHardware(t, id)["state"])
 	a.addPort(t, id, "open", "", "", time.Now())
-	assert.Equal(t, "suggested", a.checkHardware(t, id)["state"])
+	assert.Equal(t, "unidentified", a.checkHardware(t, id)["state"])
 	a.discoverAdapter(t, ip, "02:00:5e:00:53:42", "BSH Hausgerate")
 	got := a.checkHardware(t, id)
 	assert.Equal(t, "Gaggenau GT42", got["label"])
@@ -634,7 +634,7 @@ func TestDeviceAnswerHiddenConflict(t *testing.T) {
 		a.observeMDNSInfo(t, id, ip, db.MDNSInfo{Conflict: []string{"iPhone15,4", model}})
 		got := a.checkHardware(t, id)
 		assert.Equal(t, "conflicting", got["suggestion_state"], model)
-		assert.Equal(t, "suggested", got["state"])
+		assert.Equal(t, "unidentified", got["state"])
 		assert.Equal(t, []string{"apple-iphone-15"}, suggestionIDs(got))
 		assert.Nil(t, got["product_id"])
 		assert.Equal(t, "not-assessed", got["support"])
@@ -716,7 +716,7 @@ func TestImportedSweepAdapter(t *testing.T) {
 					assert.True(t, seen.Equal(started.Add(time.Minute)))
 				}
 			default:
-				assert.Equal(t, "suggested", got["state"])
+				assert.Equal(t, "unidentified", got["state"])
 			}
 		})
 	}
@@ -788,7 +788,7 @@ func TestAmbiguousSwitchName(t *testing.T) {
 	a.exec(t, `INSERT INTO dns_cache(direction,lookup_key,resolved_value,resolved_at)
         VALUES ('reverse',$1,'USW-Flex-47.example',clock_timestamp())`, ip)
 	answer := a.checkHardware(t, id)
-	assert.Equal(t, "suggested", answer["state"])
+	assert.Equal(t, "unidentified", answer["state"])
 	assert.Nil(t, answer["product_id"])
 	assert.Equal(t, []string{"ubiquiti-usw-flex"}, suggestionIDs(answer))
 	assert.Equal(t, "not-assessed", answer["support"])
@@ -811,7 +811,7 @@ func TestReceiverModelConflict(t *testing.T) {
 	require.NoError(t, err)
 	a.exec(t, "UPDATE hosts SET vendor='Example Audio', device_type='tv_media' WHERE id=$1", id)
 	answer := a.checkHardware(t, id)
-	assert.Equal(t, "suggested", answer["state"])
+	assert.Equal(t, "unidentified", answer["state"])
 	assert.Nil(t, answer["label"])
 	assert.Equal(t, "conflicting", answer["suggestion_state"])
 	assert.Nil(t, answer["product_id"])

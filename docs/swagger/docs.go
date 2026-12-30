@@ -18624,6 +18624,7 @@ const docTemplate = `{
                 "product_id",
                 "rejected",
                 "scope",
+                "shown",
                 "source",
                 "state",
                 "suggestion_state",
@@ -18671,6 +18672,14 @@ const docTemplate = `{
                 "scope": {
                     "$ref": "#/definitions/identity.Scope"
                 },
+                "shown": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/identity.Shown"
+                        }
+                    ],
+                    "x-nullable": true
+                },
                 "source": {
                     "type": "string",
                     "enum": [
@@ -18683,7 +18692,6 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "accepted",
-                        "suggested",
                         "reported",
                         "disputed",
                         "unknown",
@@ -18932,6 +18940,7 @@ const docTemplate = `{
                 "product_id",
                 "rejected",
                 "scope",
+                "shown",
                 "source",
                 "state",
                 "stated",
@@ -18985,6 +18994,14 @@ const docTemplate = `{
                 "scope": {
                     "$ref": "#/definitions/identity.Scope"
                 },
+                "shown": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/identity.Shown"
+                        }
+                    ],
+                    "x-nullable": true
+                },
                 "source": {
                     "type": "string",
                     "enum": [
@@ -18997,7 +19014,6 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "accepted",
-                        "suggested",
                         "reported",
                         "disputed",
                         "unknown",
@@ -19199,6 +19215,64 @@ const docTemplate = `{
                 }
             }
         },
+        "identity.Shown": {
+            "type": "object",
+            "required": [
+                "label",
+                "source",
+                "state",
+                "target"
+            ],
+            "properties": {
+                "family": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "observed_at": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string",
+                    "enum": [
+                        "accepted",
+                        "reported",
+                        "disputed",
+                        "suggested",
+                        "description"
+                    ]
+                },
+                "target": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/identity.ShownTarget"
+                        }
+                    ],
+                    "x-nullable": true
+                }
+            }
+        },
+        "identity.ShownTarget": {
+            "type": "object",
+            "required": [
+                "label",
+                "product_id"
+            ],
+            "properties": {
+                "label": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "product_id": {
+                    "type": "string",
+                    "x-nullable": true
+                }
+            }
+        },
         "identity.SoftwareAnswer": {
             "type": "object",
             "required": [
@@ -19211,6 +19285,7 @@ const docTemplate = `{
                 "product_id",
                 "rejected",
                 "scope",
+                "shown",
                 "source",
                 "state",
                 "stated",
@@ -19268,6 +19343,14 @@ const docTemplate = `{
                 "scope": {
                     "$ref": "#/definitions/identity.Scope"
                 },
+                "shown": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/identity.Shown"
+                        }
+                    ],
+                    "x-nullable": true
+                },
                 "source": {
                     "type": "string",
                     "enum": [
@@ -19280,7 +19363,6 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "accepted",
-                        "suggested",
                         "reported",
                         "disputed",
                         "unknown",
@@ -19359,6 +19441,9 @@ const docTemplate = `{
             "properties": {
                 "evidence": {
                     "$ref": "#/definitions/identity.AnswerEvidence"
+                },
+                "family": {
+                    "type": "string"
                 },
                 "label": {
                     "type": "string"

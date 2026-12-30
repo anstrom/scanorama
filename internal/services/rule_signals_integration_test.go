@@ -130,7 +130,7 @@ func TestStoredHostSignals(t *testing.T) {
 	identities, err := service.Identities(t.Context(), ids, time.Now())
 	require.NoError(t, err)
 	hardware := identities[id].Hardware
-	assert.Equal(t, identity.AnswerSuggested, hardware.State)
+	assert.Equal(t, identity.AnswerUnidentified, hardware.State)
 	require.Len(t, hardware.Suggestions, 1)
 	assert.Equal(t, sensorRule.ID, *hardware.Suggestions[0].ProductID)
 

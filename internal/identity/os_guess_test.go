@@ -85,6 +85,42 @@ func TestNmapPortsAndAccuracy(t *testing.T) {
 	}
 }
 
+func TestStaleFingerprintSupportingOSChoice(t *testing.T) {
+	r, _ := testResolver(t)
+	scan := nmapReport(t, `{"family":"Linux","accuracy":100,"open_and_closed_tcp":true}`)
+	scan.ObservedAt = resolvedAt.Add(-200 * 24 * time.Hour)
+	pin := selection("pin", "", 300*24*time.Hour)
+	pin.Kind, pin.Release.Family = scan.Kind, "Linux"
+	for _, tc := range []struct {
+		name     string
+		accuracy int
+		ports    bool
+		source   string
+		at       time.Time
+	}{
+		{"poor match", 50, false, string(SourceOperator), pin.DecidedAt},
+		{"missing ports", 100, false, string(SourceOperator), pin.DecidedAt},
+		{"usable match", 100, true, NmapSource, scan.ObservedAt},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scan.Guess.Accuracy, scan.Guess.OpenAndClosedTCP = tc.accuracy, &tc.ports
+			in := testInput(scan)
+			in.Decisions = []OperatorDecision{pin}
+			got := r.Resolve(in, resolvedAt).Identity.OS
+			require.Equal(t, AnswerAccepted, got.State)
+			require.NotNil(t, got.Evidence)
+			assert.Equal(t, EvidenceStale, got.Evidence.State)
+			assert.Equal(t, tc.source, got.Evidence.Source)
+			assert.Equal(t, tc.at, got.Evidence.ObservedAt)
+			require.NotNil(t, got.Shown)
+			assert.Equal(t, string(SourceOperator), got.Shown.Source)
+			assert.Equal(t, &tc.at, got.Shown.ObservedAt)
+			assert.Nil(t, got.NmapGuess)
+			assert.False(t, got.FingerprintAccepted)
+		})
+	}
+}
+
 func TestNmapEvidencePrecedence(t *testing.T) {
 	scan := nmapReport(t, `{"family":"Linux","name":"Ubuntu","accuracy":100,"open_and_closed_tcp":true}`)
 	r, _ := testResolver(t)
@@ -398,7 +434,7 @@ func TestMobileGuessCannotSettleGuestHardware(t *testing.T) {
 			} else {
 				require.Equal(t, new("Linux"), got.OS.Family)
 			}
-			assert.Equal(t, AnswerSuggested, got.Hardware.State)
+			assert.Equal(t, AnswerUnidentified, got.Hardware.State)
 			if reason == "expired" {
 				assert.Nil(t, got.OS.NmapGuess)
 			}
@@ -474,5 +510,6 @@ func TestFingerprintNeverNamesFirmwareOrDevices(t *testing.T) {
 
 func TestInventoryGroupDoesNotUseUncatalogedText(t *testing.T) {
 	a := OSAnswer{Answer: Answer{State: AnswerAccepted, Label: new("Example OS")}}
+	a.show(nil, nil, "")
 	assert.Equal(t, new("Other"), a.InventoryGroup())
 }

@@ -212,9 +212,26 @@ type Identity struct {
 	Software []SoftwareAnswer `json:"software"`
 }
 
+type Shown struct {
+	State      string       `json:"state"`
+	Source     string       `json:"source"`
+	Label      string       `json:"label"`
+	Target     *ShownTarget `json:"target"`
+	Family     *string      `json:"family,omitempty"`
+	ObservedAt *time.Time   `json:"observed_at,omitempty"`
+}
+
+// ShownTarget keeps the decision target separate from a versioned label.
+// A maker description cannot be selected or rejected.
+type ShownTarget struct {
+	ProductID *string `json:"product_id"`
+	Label     *string `json:"label"`
+}
+
 // Answer is what is known about one subject. A reported model has a label
 // and evidence without an accepted product. Suggestions stay separate.
 type Answer struct {
+	Shown           *Shown       `json:"shown"`
 	State           string       `json:"state"`
 	Source          *string      `json:"source"`
 	ProductID       *string      `json:"product_id"`
@@ -270,6 +287,7 @@ type Choice struct {
 
 // Suggestion is a target the evidence points to and nobody accepted.
 type Suggestion struct {
+	Family    *string  `json:"family,omitempty"`
 	ProductID *string  `json:"product_id"`
 	Label     string   `json:"label"`
 	Source    string   `json:"source"`

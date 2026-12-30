@@ -259,7 +259,7 @@ func (h *HostHandler) exportRows(ctx context.Context, filters *db.HostFilters) i
 				}
 				row := hostToExportRow(host, filters.NameRankOrder)
 				row.setDevice(&id.Hardware)
-				if id.OS.State == identity.AnswerAccepted || id.OS.State == identity.AnswerSuggested ||
+				if id.OS.Shown != nil ||
 					id.OS.NmapGuess != nil || host.OSMethod != nil {
 					row.OS = stringValue(id.OS.InventoryGroup())
 				}
@@ -319,21 +319,17 @@ type hostExportRow struct {
 func (row *hostExportRow) setDevice(a *identity.Answer) {
 	row.DeviceState = string(a.State)
 	row.DeviceSuggestionState = string(a.SuggestionState)
-	row.Device = stringValue(a.Label)
 	row.DeviceDescription = stringValue(a.Description)
-	if a.Source != nil {
-		row.DeviceSource = string(*a.Source)
+	if a.Shown == nil {
+		return
 	}
+	row.Device, row.DeviceSource = a.Shown.Label, a.Shown.Source
 	if a.Evidence != nil && row.DeviceSource != string(identity.SourceOperator) {
-		row.DeviceSource = a.Evidence.Source
 		if app := a.Evidence.Appliance; app != nil && app.MatchedMAC {
 			row.DeviceSource += " + mac-address"
 		} else if a.Evidence.AdapterObservedAt != nil {
 			row.DeviceSource += " + " + db.SourceAdapter
 		}
-	}
-	if a.State == identity.AnswerSuggested && len(a.Suggestions) > 0 {
-		row.Device, row.DeviceSource = a.Suggestions[0].Label, a.Suggestions[0].Evidence.Source
 	}
 }
 

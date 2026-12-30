@@ -166,6 +166,7 @@ type PortState struct {
 
 // Resolution is the outcome for one host.
 type Resolution struct {
+	Products    []string
 	Identity    HostIdentity
 	Established Established
 	// States has the state of each decision except revocations. A decision is live
@@ -190,7 +191,7 @@ func (r *Resolver) Resolve(in *ResolverInput, at time.Time) Resolution {
 // rejected ones too. The OS can be confirmed only if the answer is accepted and
 // the requested family or firmware matches.
 func (r *Resolver) DetectedOS(in *ResolverInput, at time.Time) OSAnswer {
-	return r.newView(in, at, false).system()
+	return r.newView(in, at, false).result(nil).Identity.OS
 }
 
 // subject is a question that has one answer. target is set for software only,
@@ -210,7 +211,8 @@ type knowledge struct {
 
 // view is the input of one host, reduced to what counts at a time.
 type view struct {
-	role *devicetype.Result
+	maker string
+	role  *devicetype.Result
 	*Resolver
 	at            time.Time
 	host          HostFacts
@@ -227,13 +229,18 @@ type view struct {
 
 func (v *view) result(software []SoftwareAnswer) Resolution {
 	os := v.system()
-	return Resolution{
-		Identity: HostIdentity{Form: v.form, Hardware: v.hardware.Answer, OS: os, Software: software},
-		States:   v.states,
-		Established: Established{
-			Role: v.role, OS: os.establishedOS(), ModelAnswered: v.Products.modelAnswered(&v.hardware.Answer),
-		},
+	facts := Established{Role: v.role, OS: os.establishedOS(),
+		ModelAnswered: v.Products.modelAnswered(&v.hardware.Answer)}
+	host := HostIdentity{Form: v.form, Hardware: v.hardware.Answer, OS: os, Software: software}
+	host.Hardware.show(nil, nil, v.maker)
+	host.OS.show(os.Family, os.Version, "")
+	for i := range software {
+		software[i].show(nil, nil, "")
 	}
+	slices.SortStableFunc(software, func(a, b SoftwareAnswer) int {
+		return cmp.Compare(b.priority(), a.priority())
+	})
+	return Resolution{Identity: host, Products: host.membership(v.Products), States: v.states, Established: facts}
 }
 
 func (r *Resolver) newView(in *ResolverInput, at time.Time, includePins bool) *view {
@@ -311,9 +318,10 @@ func (v *view) resolveHardware(in *ResolverInput) {
 	k.reports = slices.DeleteFunc(k.reports, func(r *Report) bool { return !v.weigh(r) })
 	v.hardware = v.answer(s)
 	v.applicability = v.osApplicability()
-	if !v.host.ClusterAddress && v.hardware.State == AnswerUnidentified {
+	if !v.host.ClusterAddress && v.hardware.State == AnswerUnidentified && len(v.hardware.Suggestions) == 0 {
 		description := in.HardwareDescription
 		if v.host.PhysicalCandidate() && in.HardwareMaker != "" {
+			v.maker = strings.TrimSpace(in.HardwareMaker)
 			description = strings.TrimSuffix(in.HardwareMaker+" · "+description, " · ")
 		}
 		v.hardware.Description = nullable(description)

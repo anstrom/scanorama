@@ -195,7 +195,7 @@ func (f *retentionFixture) hostInputs(id uuid.UUID) (snmp, name bool) {
 		want := system
 		if input == "classifier" {
 			// Only rule previews retain the NAS fingerprint.
-			want.OSFamily, want.OSName, want.OSAccuracy, want.OSDeviceClass = "", "", 0, ""
+			want = devicetype.Signals{}
 		}
 		assert.Equal(f.t, want, devicetype.Signals{OSFamily: got.OSFamily, OSName: got.OSName,
 			OSAccuracy: got.OSAccuracy, OSDeviceClass: got.OSDeviceClass, OSPortEvidence: got.OSPortEvidence}, input)

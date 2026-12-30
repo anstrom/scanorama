@@ -597,13 +597,16 @@ func (r *identityReplay) checkIdentity(id uuid.UUID, want identityfixture.Identi
 	// The replay supplies a printer role and adapter companies for hint rules.
 	// Unidentified hosts still show a description if every claim was unsafe.
 	hw := &want.Hardware
-	if hw.State == "unidentified" {
+	if hw.State == "unidentified" && len(hw.Suggestions) == 0 {
 		var description string
 		require.NoError(r.t, r.database.QueryRowContext(r.t.Context(), `
 			SELECT CASE WHEN is_vip OR ip_vacated OR hardware_override = 'virtual' OR vendor IS NULL
 			    THEN '' ELSE vendor || ' · ' END || initcap(device_type)
 			FROM hosts WHERE id=$1`, id).Scan(&description))
 		hw.Description = &description
+		if maker, _, ok := strings.Cut(description, " · "); ok {
+			hw.Shown = &identityfixture.Shown{State: "description", Source: "adapter", Label: maker}
+		}
 	}
 	assert.JSONEq(r.t, r.expected(want), r.named(got), msg...)
 }

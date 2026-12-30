@@ -264,14 +264,14 @@ func TestStoredRuleEvidence(t *testing.T) {
 			assert.Equal(t, want, s.signals(id))
 
 			got := s.identity(id, ip)
-			state := func(signal string) identity.AnswerState {
+			state := func(signal string) identity.SuggestionState {
 				if slices.Contains(want, signal) {
-					return identity.AnswerSuggested
+					return identity.SuggestionsAvailable
 				}
-				return identity.AnswerUnidentified
+				return identity.SuggestionsEmpty
 			}
-			assert.Equal(t, state("banner-grab http_title"), got.Hardware.State)
-			assert.Equal(t, state("mdns.service mdns_service"), got.OS.State)
+			assert.Equal(t, state("banner-grab http_title"), got.Hardware.SuggestionState)
+			assert.Equal(t, state("mdns.service mdns_service"), got.OS.SuggestionState)
 			software := 0
 			if slices.Contains(want, "banner-grab service_banner") {
 				software = 1
@@ -376,7 +376,7 @@ rules: [{signal: http_title, operator: exact, pattern: Other player}]`}
 	assert.ElementsMatch(t, want, got, "shared text of the platform and the port report nothing")
 
 	hardware := s.identity(id, ip).Hardware
-	assert.Equal(t, identity.AnswerSuggested, hardware.State)
+	assert.Equal(t, identity.AnswerUnidentified, hardware.State)
 	s.saved(db.NewBannerRepository(s.db).UpsertNSEPortData(t.Context(), ip,
 		s.banner(id, at.Add(time.Minute), "", "Other player")))
 	assert.Equal(t, identity.SuggestionsConflicting, s.identity(id, ip).Hardware.SuggestionState)
@@ -509,13 +509,13 @@ rules: [{signal: http_title, operator: exact, pattern: %s}]`, id, id, title)}
 	s := newStoredInventory(t).withRules(rule("local-short", short), rule("local-long", short+"y"))
 	for i, tc := range []struct {
 		title string
-		want  identity.AnswerState
-	}{{short, identity.AnswerSuggested}, {short + "yz", identity.AnswerUnidentified}} {
+		want  identity.SuggestionState
+	}{{short, identity.SuggestionsAvailable}, {short + "yz", identity.SuggestionsEmpty}} {
 		ip := fmt.Sprintf("192.0.2.%d", 10+i)
 		id := s.host(ip)
 		s.saved(db.NewBannerRepository(s.db).UpsertPortBanner(t.Context(), ip,
 			s.banner(id, time.Now().Add(-time.Hour), "", tc.title)))
-		assert.Equal(t, tc.want, s.identity(id, ip).Hardware.State)
+		assert.Equal(t, tc.want, s.identity(id, ip).Hardware.SuggestionState)
 	}
 }
 

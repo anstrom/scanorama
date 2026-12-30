@@ -310,10 +310,10 @@ func checkHardware(t *testing.T, h *Host, a *identity.Answer) {
 	default:
 		require.Nil(t, a.ProductID)
 		require.Nil(t, a.Source)
-		state := identity.AnswerUnidentified
 		switch {
 		case hint != "":
-			state = identity.AnswerSuggested
+			require.NotNil(t, a.Shown)
+			require.Equal(t, hint, value(a.Shown.Target.ProductID))
 		case h.Vendor != "" || h.DeviceType != "":
 			require.Nil(t, a.Label)
 			require.NotEmpty(t, value(a.Description))
@@ -322,7 +322,7 @@ func checkHardware(t *testing.T, h *Host, a *identity.Answer) {
 			}
 		}
 		require.Equal(t, identity.SupportNotAssessed, a.Support)
-		require.Equal(t, state, a.State)
+		require.Equal(t, identity.AnswerUnidentified, a.State)
 	}
 	if h.Review.Answer != "" {
 		require.Equal(t, identity.SourceOperator, value(a.Source))

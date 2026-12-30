@@ -71,7 +71,7 @@ func TestFindingRequiresCurrentEvidence(t *testing.T) {
 	now := reportTime
 	first := reconcile(nil, []findingInput{a}, now)
 	for _, mutate := range []func(*findingInput){
-		func(c *findingInput) { c.State = AnswerSuggested },
+		func(c *findingInput) { c.State = AnswerUnidentified },
 		func(c *findingInput) { c.Reason = "stale" },
 		func(c *findingInput) { c.State = AnswerDisputed },
 		func(c *findingInput) { c.State = AnswerUnidentified },

@@ -3,7 +3,17 @@
     "revision": "sample-revision",
     "identity": {
       "hardware": {
-        "state": "suggested",
+        "shown": {
+          "state": "suggested",
+          "source": "certificate",
+          "label": "WiiM Pro",
+          "target": {
+            "product_id": "wiim-pro",
+            "label": "WiiM Pro"
+          },
+          "observed_at": "2026-01-02T12:00:00Z"
+        },
+        "state": "unidentified",
         "source": null,
         "product_id": null,
         "label": null,
@@ -31,6 +41,7 @@
         "rejected": []
       },
       "os": {
+        "shown": null,
         "state": "unidentified",
         "source": null,
         "product_id": null,
@@ -114,6 +125,7 @@
     "revision": "sample-revision",
     "identity": {
       "hardware": {
+        "shown": null,
         "state": "unidentified",
         "source": null,
         "product_id": null,
@@ -130,7 +142,17 @@
         "rejected": []
       },
       "os": {
-        "state": "suggested",
+        "shown": {
+          "state": "suggested",
+          "source": "private",
+          "label": "Site NAS image",
+          "target": {
+            "product_id": "local-nas-os",
+            "label": "Site NAS image"
+          },
+          "observed_at": "2026-01-02T12:00:00Z"
+        },
+        "state": "unidentified",
         "source": null,
         "product_id": null,
         "label": null,
@@ -162,7 +184,17 @@
       },
       "software": [
         {
-          "state": "suggested",
+          "shown": {
+            "state": "suggested",
+            "source": "private",
+            "label": "Sample Wiki",
+            "target": {
+              "product_id": "local-wiki",
+              "label": "Sample Wiki"
+            },
+            "observed_at": "2026-01-02T12:00:00Z"
+          },
+          "state": "unidentified",
           "source": null,
           "product_id": null,
           "label": null,
@@ -198,7 +230,17 @@
           "stated": []
         },
         {
-          "state": "suggested",
+          "shown": {
+            "state": "suggested",
+            "source": "private",
+            "label": "Sample Wiki",
+            "target": {
+              "product_id": "local-wiki",
+              "label": "Sample Wiki"
+            },
+            "observed_at": "2026-01-02T12:00:00Z"
+          },
+          "state": "unidentified",
           "source": null,
           "product_id": null,
           "label": null,
@@ -353,7 +395,17 @@
     "revision": "sample-revision",
     "identity": {
       "hardware": {
-        "state": "suggested",
+        "shown": {
+          "state": "suggested",
+          "source": "private",
+          "label": "Lab sensor",
+          "target": {
+            "product_id": "local-lab-sensor",
+            "label": "Lab sensor"
+          },
+          "observed_at": "2026-01-02T12:05:00Z"
+        },
+        "state": "unidentified",
         "source": null,
         "product_id": null,
         "label": null,
@@ -392,6 +444,7 @@
         "rejected": []
       },
       "os": {
+        "shown": null,
         "state": "unidentified",
         "source": null,
         "product_id": null,
@@ -507,7 +560,17 @@
     "revision": "sample-revision",
     "identity": {
       "hardware": {
-        "state": "suggested",
+        "shown": {
+          "state": "suggested",
+          "source": "private",
+          "label": "iPhone 6",
+          "target": {
+            "product_id": "apple-iphone-6",
+            "label": "iPhone 6"
+          },
+          "observed_at": "2026-01-02T12:00:00Z"
+        },
+        "state": "unidentified",
         "source": null,
         "product_id": null,
         "label": null,
@@ -535,6 +598,7 @@
         "rejected": []
       },
       "os": {
+        "shown": null,
         "state": "unidentified",
         "source": null,
         "product_id": null,
@@ -590,6 +654,7 @@
     "revision": "sample-revision",
     "identity": {
       "hardware": {
+        "shown": null,
         "state": "unidentified",
         "source": null,
         "product_id": null,
@@ -606,6 +671,7 @@
         "rejected": []
       },
       "os": {
+        "shown": null,
         "state": "unidentified",
         "source": null,
         "product_id": null,
@@ -728,6 +794,7 @@
     "revision": "sample-revision",
     "identity": {
       "hardware": {
+        "shown": null,
         "state": "unidentified",
         "source": null,
         "product_id": null,
@@ -744,6 +811,7 @@
         "rejected": []
       },
       "os": {
+        "shown": null,
         "state": "unidentified",
         "source": null,
         "product_id": null,
@@ -774,6 +842,7 @@
     "revision": "sample-revision",
     "identity": {
       "hardware": {
+        "shown": null,
         "state": "unidentified",
         "source": null,
         "product_id": null,
@@ -790,6 +859,7 @@
         "rejected": []
       },
       "os": {
+        "shown": null,
         "state": "unidentified",
         "source": null,
         "product_id": null,
