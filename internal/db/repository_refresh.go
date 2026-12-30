@@ -76,8 +76,8 @@ func (r *RefreshRepository) StageCovered(ctx context.Context, key StageKey, sinc
 	err := r.db.GetContext(ctx, &covered, `
 		SELECT EXISTS (
 			SELECT 1 FROM scan_jobs sj WHERE `+sameStageSQL+`
-				AND (`+activeStageSQL+` OR sj.completed_at >= $4)
-		)`, key.Address, key.Period, key.Stage, since)
+				AND (`+activeStageSQL+` OR (COALESCE(sj.stage_variant,'')=$4 AND sj.completed_at >= $5))
+		)`, key.Address, key.Period, key.Stage, key.Variant, since)
 	if err != nil {
 		return false, sanitizeDBError("check refresh stage", err)
 	}

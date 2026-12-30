@@ -166,7 +166,7 @@ func (r *SmartScanRepository) SmartScanStageTaken(ctx context.Context, key Stage
 		if err := rows.Scan(&key.Address, &key.Period, &a.Stage, &a.Variant, &a.Ports, &a.At, &a.Active); err != nil {
 			return false, fmt.Errorf("read smart scan stage: %w", err)
 		}
-		if a.Active || key.Stage != StageIdentify || a.covers(key.Variant) {
+		if a.Active || key.Stage != StageIdentify || a.Variant == key.Variant && a.covers(key.Variant) {
 			return true, nil
 		}
 	}

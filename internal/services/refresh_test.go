@@ -139,7 +139,7 @@ func TestRefreshBoundsIdentificationAcrossVariants(t *testing.T) {
 	s, f := testRefresh(t)
 	s.plan = func(_ context.Context, ids []uuid.UUID) ([]refreshStep, error) {
 		steps := refreshSteps(ids, stageDeviceIdentification)
-		steps[0].stage.variant = db.VariantUniFi
+		steps[0].stage.variant = "ubiquiti.discovery"
 		if len(f.history) > 0 {
 			steps[0].stage.variant = db.VariantFull
 		}
@@ -147,7 +147,7 @@ func TestRefreshBoundsIdentificationAcrossVariants(t *testing.T) {
 	}
 	_, err := s.Start(t.Context(), nil)
 	require.NoError(t, err)
-	assert.Equal(t, 1, finishRefresh(t, s).ScansQueued)
+	assert.Equal(t, 2, finishRefresh(t, s).ScansQueued)
 }
 
 func TestRefreshIgnoresHostDeletedAfterPlanning(t *testing.T) {

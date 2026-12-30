@@ -59,7 +59,7 @@ func (s *RefreshService) joinScans(ctx context.Context, ids []uuid.UUID) error {
 }
 
 // Each pass drops hosts without a new stage. The only way back into the
-// next pass is to consume a previously untried (host, stage), even on failure.
+// next pass is to consume a previously untried (host, stage, variant), even on failure.
 // A new pass always reloads the evidence after the previous jobs settle.
 func (s *RefreshService) scanBatch(ctx context.Context, ids []uuid.UUID, since time.Time) error {
 	tried := make(map[refreshAttempt]bool)
@@ -81,8 +81,6 @@ func (s *RefreshService) scanBatch(ctx context.Context, ids []uuid.UUID, since t
 				return ctx.Err()
 			}
 			key := refreshAttempt{step.host.ID, step.stage.key(step.host.IPAddress.String())}
-			// Both identification variants consume the same stage in this run.
-			key.Variant = ""
 			if tried[key] {
 				continue
 			}
