@@ -8,6 +8,9 @@ today when the last scan was yesterday? Scanorama should answer all three
 questions from saved evidence. It should also explain what it cannot tell,
 such as whether the proxy and application run on the same machine.
 
+The binding rules are in [Architecture rules](ARCHITECTURE_RULES.md). This page gives
+the background and examples.
+
 ## Decision
 
 Keep one portable product catalog with exactly three kinds. A recognition
@@ -57,7 +60,7 @@ reviewed Go mappings for the first lifecycle provider.
 | --- | --- | --- |
 | Product | Zero or one parent and any number of descriptive links | The catalog loads independently. |
 | Rule | One or more outputs, each referencing one product | Only a rule knows what it recognizes. |
-| Observation | One host, optionally one listener or route, zero or more evidence items | Never pool signals across observations. |
+| Observation | One host, optionally one listener or route, zero or more evidence items | A rule reads one observation. See [E4](ARCHITECTURE_RULES.md#evidence) for corroboration. |
 | Recognition run | One observation, zero or more claims | Publish its whole result together. |
 | Decision | One subject, product and field, with a basis observation | Preserve the original automatic result. |
 | Assessment | One accepted claim and either one evaluation or an unknown reason | Several claims may share release data. |

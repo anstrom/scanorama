@@ -41,6 +41,16 @@ needs the user's approval:
   same call.
 - Pass these rules on in briefs to subagents and other threads: their approval prompts reach the user too.
 
+## Architecture Rules
+
+[docs/ARCHITECTURE_RULES.md](docs/ARCHITECTURE_RULES.md) is binding for all work on collection,
+recognition, inventory and the views built on them:
+
+- Read it before designing or writing such a change, and name it in briefs to subagents and other threads.
+- Reviews check every change against it. A violation is a blocker, cited by rule number.
+- Never bend or edit a rule to fit a change. Stop and ask the user; a rule changes only in its own PR.
+- Its "Known exceptions" table covers existing code only. Remove an entry in the PR that closes its issue.
+
 ## Branch Workflow
 
 Always branch off `main`. Never commit directly to `main` (branch protection enforced).

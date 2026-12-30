@@ -183,6 +183,9 @@ format is `[]` and not `null`.
 
 ## Pull requests
 
+Changes to collection, recognition, inventory and their views must follow the
+[architecture rules](docs/ARCHITECTURE_RULES.md). Reviews check them by number, and a violation blocks the merge.
+
 - The body links its issue with `Closes #NNN`, `Fixes #NNN` or `Mentions #NNN`.
 - A test plan lists only what CI cannot check. Anything that can be automated gets a test instead.
 - Update the title and body when the branch changes significantly.
