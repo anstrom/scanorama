@@ -21,7 +21,8 @@ func TestListHosts_OSFamilyUnknown(t *testing.T) {
 	for ip, fam := range ips {
 		_, _ = database.ExecContext(ctx, `DELETE FROM hosts WHERE ip_address = $1::inet`, ip)
 		_, err := database.ExecContext(ctx,
-			`INSERT INTO hosts (ip_address, os_family) VALUES ($1, $2)`, ip, fam)
+			`INSERT INTO hosts (ip_address, os_family, device_type,device_type_source)
+            VALUES ($1, $2,'server','manual')`, ip, fam)
 		require.NoError(t, err)
 	}
 	t.Cleanup(func() {

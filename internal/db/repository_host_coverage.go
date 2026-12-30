@@ -16,6 +16,8 @@ type HostCoverage struct {
 	Total             int
 	MissingName       int // set by the service: names are resolved in Go
 	MissingOS         int
+	OSGeneral         int
+	OSUndetermined    int
 	MissingDeviceType int
 	MissingMAC        int
 	MissingPorts      int // never port-scanned
@@ -45,7 +47,8 @@ func (r *HostRepository) HostCoverage(ctx context.Context, filters *HostFilters)
 	window, params := r.db.evidenceWindow(time.Now()), &sqlArgs{values: args}
 	ports := portCoverageSQL("SELECT id FROM h", params.add(window.since), params.add(window.until))
 	selection, err := r.db.bindOSFamily(ctx, `
-		SELECT h.id, h.os_family AS os_family, h.device_type, h.mac_address, h.last_port_scan_at, h.knowledge_score
+		SELECT h.id, h.os_known AS os_known, h.os_applicability AS os_applicability,
+			h.device_type, h.mac_address, h.last_port_scan_at, h.knowledge_score
 		FROM hosts h `+where, params)
 	if err != nil {
 		return nil, err
@@ -56,6 +59,8 @@ func (r *HostRepository) HostCoverage(ctx context.Context, filters *HostFilters)
 		WITH h AS MATERIALIZED ( `+selection+` )
 		SELECT COUNT(*),
 			COUNT(*) FILTER (WHERE `+missingOSSQL+`),
+			COUNT(*) FILTER (WHERE h.os_applicability = 'general'),
+			COUNT(*) FILTER (WHERE h.os_applicability = 'undetermined'),
 			COUNT(*) FILTER (WHERE `+missingDeviceTypeSQL+`),
 			COUNT(*) FILTER (WHERE `+missingMACSQL+`),
 			COUNT(*) FILTER (WHERE `+missingPortsSQL+`),
@@ -68,7 +73,8 @@ func (r *HostRepository) HostCoverage(ctx context.Context, filters *HostFilters)
 			COUNT(*) FILTER (WHERE h.knowledge_score >= 50 AND h.knowledge_score < 75),
 			COUNT(*) FILTER (WHERE h.knowledge_score >= 75)
 		FROM h LEFT JOIN (`+ports+`) p ON p.host_id = h.id`, params.values...)
-	if err := row.Scan(&out.Total, &out.MissingOS, &out.MissingDeviceType, &out.MissingMAC,
+	if err := row.Scan(&out.Total, &out.MissingOS, &out.OSGeneral, &out.OSUndetermined,
+		&out.MissingDeviceType, &out.MissingMAC,
 		&out.MissingPorts, &out.MissingServices, &out.NotPortScannedRecently, &out.WithOpenPorts,
 		&out.Score.Average, &out.Score.Band0to25, &out.Score.Band25to50,
 		&out.Score.Band50to75, &out.Score.Band75to100); err != nil {

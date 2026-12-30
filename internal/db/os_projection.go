@@ -48,6 +48,12 @@ func TakeExportDevice(ctx context.Context, id uuid.UUID) (identity.HostIdentity,
 }
 
 func (db *DB) operatingSystems(ctx context.Context, window evidenceWindow, selected []uuid.UUID) (osProjection, error) {
+	return db.loadSystems(ctx, window, selected, false)
+}
+
+// Inventory filters and counts need applicability even for hosts with no
+// OS observations. Unfiltered pages still resolve just their own detections.
+func (db *DB) inventorySystems(ctx context.Context, window evidenceWindow, selected []uuid.UUID) (osProjection, error) {
 	if cache, ok := ctx.Value(exportOSKey{}).(*exportOS); ok {
 		cache.mu.Lock()
 		defer cache.mu.Unlock()
@@ -56,11 +62,11 @@ func (db *DB) operatingSystems(ctx context.Context, window evidenceWindow, selec
 			return cache.systems, cache.err
 		}
 		if selected == nil {
-			cache.systems, cache.err = db.loadSystems(ctx, window, nil)
+			cache.systems, cache.err = db.loadSystems(ctx, window, nil, true)
 			return cache.systems, cache.err
 		}
 	}
-	return db.loadSystems(ctx, window, selected)
+	return db.loadSystems(ctx, window, selected, selected == nil)
 }
 
 // Neither an imported report nor a standalone SMB observation needs a
@@ -89,7 +95,9 @@ var osCandidateCondition = `(hosts.kubernetes_role IN ('cluster_address','servic
 
 var osCandidatesSQL = "SELECT hosts.id FROM hosts WHERE " + osCandidateCondition
 
-func (db *DB) loadSystems(ctx context.Context, window evidenceWindow, selected []uuid.UUID) (osProjection, error) {
+func (db *DB) loadSystems(ctx context.Context, window evidenceWindow, selected []uuid.UUID,
+	inventory bool,
+) (osProjection, error) {
 	tx, err := db.beginSnapshot(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("begin OS read: %w", err)
@@ -97,6 +105,12 @@ func (db *DB) loadSystems(ctx context.Context, window evidenceWindow, selected [
 	defer func() { _ = tx.Rollback() }()
 	query := osCandidatesSQL
 	var args []any
+	if inventory {
+		// A legacy family with no detection source may predate observations.
+		// Never fall back to a cached fingerprint, even after it expires.
+		query = `SELECT hosts.id, CASE WHEN os_method IS NULL AND os_detected_at IS NULL
+			AND NOT (` + hasOSObservation + `) THEN NULLIF(os_family,'') END FROM hosts WHERE TRUE`
+	}
 	if selected != nil {
 		query += " AND hosts.id = ANY($1::uuid[])"
 		args = append(args, pq.Array(selected))
@@ -107,10 +121,19 @@ func (db *DB) loadSystems(ctx context.Context, window evidenceWindow, selected [
 	}
 	defer closeRows(rows)
 	var ids []uuid.UUID
+	legacy := make(map[uuid.UUID]*string)
 	for rows.Next() {
 		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var family *string
+		fields := []any{&id}
+		if inventory {
+			fields = append(fields, &family)
+		}
+		if err := rows.Scan(fields...); err != nil {
 			return nil, fmt.Errorf("read OS host: %w", err)
+		}
+		if family != nil {
+			legacy[id] = family
 		}
 		ids = append(ids, id)
 	}
@@ -124,34 +147,34 @@ func (db *DB) loadSystems(ctx context.Context, window evidenceWindow, selected [
 	if err != nil {
 		return nil, err
 	}
-	systems, err := db.resolveDetections(ctx, tx, catalog, ids, window, nil)
+	systems, err := db.resolveDetections(ctx, tx, catalog, ids, window, detectionOptions{includePins: inventory})
 	if err != nil {
 		return nil, err
 	}
+	return projectAnswers(systems, legacy), nil
+}
+
+func projectAnswers(systems map[uuid.UUID]detectedSystem, legacy map[uuid.UUID]*string) osProjection {
 	out := make(osProjection, len(systems))
 	for id := range systems {
-		out[id] = systems[id].answer
+		a := systems[id].answer
+		if a.State == identity.AnswerUnidentified && a.Applicability != "" {
+			a.Family = legacy[id]
+		}
+		out[id] = a
 	}
-	return out, nil
+	return out
 }
 
 // familySQL binds the answer by host ID. A present key with a null value
 // means the family is unknown, even if the scanner cached a family.
 func (systems osProjection) familySQL(params *sqlArgs, id, fallback string) (string, error) {
-	return systems.bindFamilies(params, id, fallback, func(a identity.OSAnswer) *string { return a.Family })
-}
-
-// Inventory views can group by a suggested family. Knowledge scores and
-// automated scans use familySQL so a guess cannot become evidence.
-func (systems osProjection) bindFamilies(
-	params *sqlArgs, id, fallback string, family func(identity.OSAnswer) *string,
-) (string, error) {
 	if len(systems) == 0 {
 		return fallback, nil
 	}
 	families := make(map[uuid.UUID]*string, len(systems))
 	for id := range systems {
-		families[id] = family(systems[id])
+		families[id] = systems[id].Family
 	}
 	data, err := json.Marshal(families)
 	if err != nil {
@@ -162,21 +185,55 @@ func (systems osProjection) bindFamilies(
 	return "(CASE WHEN " + arg + " ? " + key + " THEN " + arg + " ->> " + key + " ELSE " + fallback + " END)", nil
 }
 
-// bindOSFamily replaces only the fixed column expression emitted by the
-// filter builder. User values stay in parameters.
+// These are fixed expressions from the filter builder. Only the resolver
+// supplies values, bound as parameters before filtering, counting or paging.
+const (
+	applicabilityColumn = "h.os_applicability"
+	osKnownColumn       = "h.os_known"
+)
+
+func needsOS(query string) bool {
+	return strings.Contains(query, filterColOSFamily) || strings.Contains(query, applicabilityColumn) ||
+		strings.Contains(query, osKnownColumn)
+}
+
+// Bind the group and coverage fields together so a count and a sorted
+// page share one parameter, even when the filter uses only applicability.
+func (systems osProjection) bindInventory(query string, params *sqlArgs) (bound, family string, err error) {
+	type group struct {
+		Name    *string
+		Applies string
+		Known   bool
+	}
+	entry := "'{}'::jsonb"
+	if len(systems) != 0 {
+		groups := make(map[uuid.UUID]group, len(systems))
+		for id := range systems {
+			a := systems[id]
+			groups[id] = group{a.InventoryGroup(), a.Applicability, a.HasOS()}
+		}
+		data, err := json.Marshal(groups)
+		if err != nil {
+			return "", "", fmt.Errorf("encode inventory OS groups: %w", err)
+		}
+		entry = params.add(string(data)) + "::jsonb -> h.id::text"
+	}
+	family = "(" + entry + " ->> 'Name')"
+	bound = strings.ReplaceAll(query, filterColOSFamily, family)
+	bound = strings.ReplaceAll(bound, osKnownColumn, "("+entry+" ->> 'Known')::boolean")
+	return strings.ReplaceAll(bound, applicabilityColumn, "("+entry+" ->> 'Applies')"), family, nil
+}
+
 func (db *DB) bindOSFamily(ctx context.Context, query string, params *sqlArgs) (string, error) {
-	if !strings.Contains(query, filterColOSFamily) {
+	if !needsOS(query) {
 		return query, nil
 	}
-	systems, err := db.operatingSystems(ctx, db.evidenceWindow(time.Now()), nil)
+	systems, err := db.inventorySystems(ctx, db.evidenceWindow(time.Now()), nil)
 	if err != nil {
 		return "", err
 	}
-	column, err := systems.bindFamilies(params, "h.id", filterColOSFamily, identity.OSAnswer.DisplayFamily)
-	if err != nil {
-		return "", err
-	}
-	return strings.ReplaceAll(query, filterColOSFamily, column), nil
+	query, _, err = systems.bindInventory(query, params)
+	return query, err
 }
 
 // apply replaces all release fields together. A scan's confidence does
@@ -198,7 +255,7 @@ func (db *DB) projectPage(ctx context.Context, hosts []*Host, window evidenceWin
 		for i, host := range hosts {
 			ids[i] = host.ID
 		}
-		resolved, err := db.operatingSystems(ctx, window, ids)
+		resolved, err := db.inventorySystems(ctx, window, ids)
 		if err != nil {
 			return err
 		}

@@ -579,7 +579,7 @@ func TestOSProjectionScale(t *testing.T) {
 		got, err := stats.HostsByOSFamily(ctx)
 		t.Log("family counts", n, time.Since(start))
 		require.NoError(t, err)
-		require.Len(t, got, 4)
+		require.Len(t, got, 3, "undetermined hosts without a usable OS have no group")
 		filters := &db.HostFilters{OSFamily: "Linux", SortBy: "os_family", SortOrder: "asc"}
 		start = time.Now()
 		page, total, err := hosts.ListHosts(ctx, filters, 50, 50)

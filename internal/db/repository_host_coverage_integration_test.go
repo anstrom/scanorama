@@ -53,7 +53,7 @@ func TestHostCoverage_CountsMatchTheirFilters(t *testing.T) {
 		expr        FilterExpr
 		count, want int
 	}{
-		{"os", FilterExpr{Field: "missing", Cmp: "is", Value: "os"}, c.MissingOS, 3},
+		{"os", FilterExpr{Field: "missing", Cmp: "is", Value: "os"}, c.MissingOS, 0},
 		{"device type", FilterExpr{Field: "missing", Cmp: "is", Value: "device_type"}, c.MissingDeviceType, 3},
 		{"mac", FilterExpr{Field: "missing", Cmp: "is", Value: "mac"}, c.MissingMAC, 3},
 		{"has mac", FilterExpr{Field: "missing", Cmp: "is_not", Value: "mac"}, c.Total - c.MissingMAC, 4},

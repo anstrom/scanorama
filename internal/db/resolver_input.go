@@ -276,10 +276,12 @@ func (hosts resolverHosts) readReportsWithFacts(
 			facts[id] = probeEvidence(e)
 		}
 	}
-	return hosts.addEvidence(evidence, rules)
+	return hosts.addEvidence(evidence, rules, false)
 }
 
-func (hosts resolverHosts) addEvidence(evidence map[uuid.UUID]*HostEvidence, rules ResolverRules) error {
+func (hosts resolverHosts) addEvidence(evidence map[uuid.UUID]*HostEvidence, rules ResolverRules,
+	classifying bool,
+) error {
 	for id, stored := range evidence {
 		host := hosts[id]
 		if host == nil {
@@ -292,7 +294,7 @@ func (hosts resolverHosts) addEvidence(evidence map[uuid.UUID]*HostEvidence, rul
 		// Resolve the host independently of the guess under consideration.
 		// A saved inferred type may itself have come from this fingerprint.
 		host.Host.ClusterAddress = found.KubernetesRole == clusterAddress || found.KubernetesRole == serviceAddress
-		host.Host.DeviceType = found.osDeviceType()
+		host.Host.DeviceType = found.osDeviceType(classifying)
 		if !found.Detection.ObservedAt.IsZero() {
 			found.prepareOSContext()
 			found.Type = host.Host.DeviceType
@@ -487,10 +489,11 @@ func (e *HostEvidence) prepareOSContext() {
 
 // An OS pin may be about to be cleared. It cannot determine whether
 // its replacement applies to this host.
-func (e *HostEvidence) osDeviceType() devicetype.Type {
+func (e *HostEvidence) osDeviceType(classifying bool) devicetype.Type {
 	// Older classifications may have a confidence but no stored signals.
-	// When signals exist, re-evaluate them without any OS contribution.
-	if devicetype.UserDecided(e.Source) || e.confidence.Int64 >= devicetype.Threshold && len(e.evidence) == 0 {
+	// Never let the previous result participate in its own refresh.
+	legacy := !classifying && len(e.evidence) == 0 && e.confidence.Int64 >= devicetype.Threshold
+	if devicetype.UserDecided(e.Source) || legacy {
 		return e.Type
 	}
 	independent := e.Signals

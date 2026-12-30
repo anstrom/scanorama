@@ -91,7 +91,12 @@ func storeHosts(t *testing.T, ctx context.Context, database *db.DB, hosts []*Hos
 	}}
 	for _, h := range hosts {
 		var typeSource, confidence, detected, scanned, hostname, hostnameSource any
-		if h.DeviceType != "" {
+		role := h.DeviceType
+		if role == "" {
+			// Pin unknown so incidental services cannot turn an untyped fixture
+			// into a computer or appliance as the recognition rules evolve.
+			role, typeSource = "unknown", "manual"
+		} else {
 			typeSource, confidence = "inferred", 70
 			// Certificate hints in the logical inventory depend on this
 			// role. An inferred role could come from the OS under review.
@@ -116,7 +121,7 @@ func storeHosts(t *testing.T, ctx context.Context, database *db.DB, hosts []*Hos
 			mdns = h.MDNS + ".local"
 		}
 		c.add(h.ID, h.IP, h.Status, now.Add(-60*day), now.Add(-time.Duration(h.SeenMinutesAgo)*time.Minute),
-			h.Score, optional(h.MAC), optional(h.Vendor), optional(h.DeviceType), typeSource, confidence,
+			h.Score, optional(h.MAC), optional(h.Vendor), role, typeSource, confidence,
 			optional(h.OSFamily), optional(h.OSName), detected, optional(h.Custom), hostname, hostnameSource,
 			optional(mdns), scanned)
 	}

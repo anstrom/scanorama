@@ -76,9 +76,8 @@ func (r *StatsRepository) HostsByStatus(ctx context.Context) (map[string]int, er
 	return out, nil
 }
 
-// HostsByOSFamily returns the number of hosts in each OS family, largest
-// first. Hosts without one count as OSFamilyUnknown, as the os filter of the
-// host list matches them.
+// HostsByOSFamily counts the groups used by the OS filter, largest first.
+// Named platforms stand alone. Only general hosts can count as missing.
 func (r *StatsRepository) HostsByOSFamily(ctx context.Context) ([]OSFamilyCount, error) {
 	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
 	defer cancel()
@@ -91,7 +90,7 @@ func (r *StatsRepository) HostsByOSFamily(ctx context.Context) ([]OSFamilyCount,
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT `+column+` AS family, COUNT(*) AS cnt FROM hosts h
-		GROUP BY 1 ORDER BY cnt DESC, family`, params.values...)
+		GROUP BY 1 HAVING `+column+` IS NOT NULL ORDER BY cnt DESC, family`, params.values...)
 	if err != nil {
 		return nil, fmt.Errorf("count hosts by OS family: %w", err)
 	}

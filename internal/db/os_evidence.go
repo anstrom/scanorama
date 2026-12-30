@@ -115,11 +115,19 @@ type detectedSystem struct {
 func (r *HostRepository) detectedSystems(ctx context.Context, tx *sqlx.Tx, catalog *identity.Catalog,
 	ids []uuid.UUID,
 ) (map[uuid.UUID]detectedSystem, error) {
-	return r.db.resolveDetections(ctx, tx, catalog, ids, r.db.evidenceWindow(time.Now()), nil)
+	return r.db.resolveDetections(ctx, tx, catalog, ids, r.db.evidenceWindow(time.Now()), detectionOptions{})
+}
+
+// Both scan planning and classification reuse current evidence. Only a
+// classifier refresh must ignore its own previous inferred role.
+type detectionOptions struct {
+	evidence    map[uuid.UUID]*HostEvidence
+	classifying bool
+	includePins bool
 }
 
 func (db *DB) resolveDetections(ctx context.Context, tx rowsQueryer, catalog *identity.Catalog,
-	ids []uuid.UUID, window evidenceWindow, evidence map[uuid.UUID]*HostEvidence,
+	ids []uuid.UUID, window evidenceWindow, opts detectionOptions,
 ) (map[uuid.UUID]detectedSystem, error) {
 	devices, err := identity.DefaultDeviceRecognition()
 	if err != nil {
@@ -140,21 +148,22 @@ func (db *DB) resolveDetections(ctx context.Context, tx rowsQueryer, catalog *id
 			return nil, err
 		}
 	}
-	if evidence == nil {
+	if opts.evidence == nil {
 		err = hosts.readReports(ctx, tx, ids, window, active.Rules)
 	} else if err = hosts.readObserved(ctx, tx, ids, window, active.Rules.Catalog); err == nil {
-		err = hosts.addEvidence(evidence, active.Rules)
+		err = hosts.addEvidence(opts.evidence, active.Rules, opts.classifying)
 	}
 	if err != nil {
 		return nil, err
 	}
+	duration := window.until.Sub(window.since)
 	out := make(map[uuid.UUID]detectedSystem, len(ids))
 	for id, h := range hosts {
 		h.Decisions = live[id]
 		if active.Hidden != nil {
 			h.Decisions = slices.DeleteFunc(h.Decisions, active.Hidden)
 		}
-		device := active.Products.DetectedDevice(&h.ResolverInput, window.until, window.until.Sub(window.since))
+		device := active.Products.Device(&h.ResolverInput, window.until, duration, opts.includePins)
 		if export, ok := ctx.Value(exportOSKey{}).(*exportOS); ok {
 			export.devices.Store(id, device)
 		}

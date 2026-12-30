@@ -275,7 +275,7 @@ func TestFilterExprTranslate(t *testing.T) {
 		expr := &FilterExpr{Field: "os_family", Cmp: "is", Value: "unknown"}
 		sql, args, err := TranslateFilterExpr(expr, 1)
 		require.NoError(t, err)
-		assert.Equal(t, "COALESCE(NULLIF(h.os_family, ''), 'Unknown') = $1", sql)
+		assert.Equal(t, filterColOSFamilyOrUnknown+" = $1", sql)
 		assert.Equal(t, []interface{}{"Unknown"}, args)
 	})
 
@@ -283,7 +283,7 @@ func TestFilterExprTranslate(t *testing.T) {
 		expr := &FilterExpr{Field: "os_family", Cmp: "is_not", Value: "Unknown"}
 		sql, args, err := TranslateFilterExpr(expr, 3)
 		require.NoError(t, err)
-		assert.Equal(t, "COALESCE(NULLIF(h.os_family, ''), 'Unknown') IS DISTINCT FROM $3", sql)
+		assert.Equal(t, filterColOSFamilyOrUnknown+" IS DISTINCT FROM $3", sql)
 		assert.Equal(t, []interface{}{"Unknown"}, args)
 	})
 

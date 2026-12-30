@@ -43,12 +43,17 @@ func expectNoOSObservations(mock sqlmock.Sqlmock) {
 	mock.ExpectRollback()
 }
 
+func expectEmptyInventory(mock sqlmock.Sqlmock) {
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT hosts.id, CASE WHEN os_method").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "family"}))
+	mock.ExpectRollback()
+}
+
 func TestStatsRepository_HostsByOSFamily(t *testing.T) {
 	database, mock := newMockDB(t)
-	// Every host is counted: no WHERE and no LIMIT.
-	expectNoOSObservations(mock)
-	mock.ExpectQuery(exactSQL(`SELECT COALESCE(NULLIF(h.os_family, ''), 'Unknown') AS family, COUNT(*) AS cnt
-		FROM hosts h GROUP BY 1 ORDER BY cnt DESC, family`)).
+	expectEmptyInventory(mock)
+	mock.ExpectQuery("AS family, COUNT.*FROM hosts h GROUP BY 1 HAVING .* IS NOT NULL ORDER BY cnt DESC, family").
 		WillReturnRows(sqlmock.NewRows([]string{"family", "cnt"}).AddRow("Linux", 8).AddRow("Unknown", 5))
 
 	got, err := NewStatsRepository(database).HostsByOSFamily(context.Background())
@@ -90,8 +95,8 @@ func TestStatsRepository_EmptyListsAreNotNil(t *testing.T) {
 	repo := NewStatsRepository(database)
 	ctx := context.Background()
 
-	expectNoOSObservations(mock)
-	mock.ExpectQuery("SELECT COALESCE.*os_family").WillReturnRows(sqlmock.NewRows([]string{"family", "cnt"}))
+	expectEmptyInventory(mock)
+	mock.ExpectQuery("SELECT COALESCE.*AS family").WillReturnRows(sqlmock.NewRows([]string{"family", "cnt"}))
 	families, err := repo.HostsByOSFamily(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, []OSFamilyCount{}, families)
@@ -183,7 +188,7 @@ func TestStatsRepository_QueryErrorsAreWrapped(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			database, mock := newMockDB(t)
 			if name == "HostsByOSFamily" {
-				expectNoOSObservations(mock)
+				expectEmptyInventory(mock)
 			}
 			mock.ExpectQuery("SELECT").WillReturnError(errStatsQuery)
 

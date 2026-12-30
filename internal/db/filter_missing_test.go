@@ -18,7 +18,7 @@ import (
 
 func TestFilterExpr_Missing(t *testing.T) {
 	for value, want := range map[string]string{
-		"os":          "COALESCE(NULLIF(h.os_family, ''), 'Unknown') = 'Unknown'",
+		"os":          "h.os_applicability = 'general' AND NOT h.os_known",
 		"device_type": "COALESCE(h.device_type, 'unknown') = 'unknown'",
 		"mac":         "h.mac_address IS NULL",
 		"ports":       "h.last_port_scan_at IS NULL",
@@ -127,23 +127,25 @@ func TestFilterExpr_WithNameless(t *testing.T) {
 }
 
 var coverageColumns = []string{
-	"total", "os", "type", "mac", "ports", "services", "stale", "open", "avg", "b0", "b25", "b50", "b75",
+	"total", "os", "general", "undetermined", "type", "mac", "ports", "services", "stale",
+	"open", "avg", "b0", "b25", "b50", "b75",
 }
 
 func TestHostCoverage(t *testing.T) {
 	database, mock := newMockDB(t)
-	expectNoOSObservations(mock)
+	expectEmptyInventory(mock)
 	mock.ExpectQuery(`WITH h AS .+FROM hosts h WHERE h.status = \$1 AND \(h.mac_address IS NULL\)\s+\)\s+`+
 		`SELECT COUNT\(\*\).+FROM h LEFT JOIN`).
 		WithArgs("up", sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows(coverageColumns).AddRow(120, 30, 40, 120, 5, 6, 7, 80, 41.5, 50, 40, 20, 10))
+		WillReturnRows(sqlmock.NewRows(coverageColumns).
+			AddRow(120, 30, 60, 10, 40, 120, 5, 6, 7, 80, 41.5, 50, 40, 20, 10))
 
 	got, err := NewHostRepository(database).HostCoverage(context.Background(), &HostFilters{
 		Status: "up", Expr: &FilterExpr{Field: "missing", Cmp: "is", Value: "mac"},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, &HostCoverage{
-		Total: 120, MissingOS: 30, MissingDeviceType: 40, MissingMAC: 120,
+		Total: 120, MissingOS: 30, OSGeneral: 60, OSUndetermined: 10, MissingDeviceType: 40, MissingMAC: 120,
 		MissingPorts: 5, MissingServices: 6, NotPortScannedRecently: 7, WithOpenPorts: 80,
 		Score: KnowledgeScoreStats{Average: 41.5, Band0to25: 50, Band25to50: 40, Band50to75: 20, Band75to100: 10},
 	}, got)
@@ -152,7 +154,7 @@ func TestHostCoverage(t *testing.T) {
 
 func TestHostCoverage_NilFiltersAndDBError(t *testing.T) {
 	database, mock := newMockDB(t)
-	expectNoOSObservations(mock)
+	expectEmptyInventory(mock)
 	mock.ExpectQuery(`FROM h LEFT JOIN`).WillReturnError(errors.New("boom"))
 	_, err := NewHostRepository(database).HostCoverage(context.Background(), nil)
 	require.Error(t, err)

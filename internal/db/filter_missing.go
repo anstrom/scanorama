@@ -29,7 +29,7 @@ var missingValues = []string{
 // Conditions for hosts lacking a value. They are shared by the filter and the
 // coverage counts, so a count is the number of hosts its filter lists.
 const (
-	missingOSSQL         = filterColOSFamilyOrUnknown + " = '" + OSFamilyUnknown + "'"
+	missingOSSQL         = "h.os_applicability = 'general' AND NOT h.os_known"
 	missingDeviceTypeSQL = filterColDeviceType + " = 'unknown'"
 	missingMACSQL        = "h.mac_address IS NULL"
 	missingPortsSQL      = "h.last_port_scan_at IS NULL"

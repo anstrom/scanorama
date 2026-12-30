@@ -823,7 +823,7 @@ func TestBuildHostFilters_OSFamily(t *testing.T) {
 	})
 	t.Run("unknown selects hosts without a family", func(t *testing.T) {
 		where, args := buildHostFilters(&HostFilters{OSFamily: "unknown"})
-		assert.Equal(t, "WHERE COALESCE(NULLIF(h.os_family, ''), 'Unknown') = $1", where)
+		assert.Equal(t, "WHERE "+filterColOSFamilyOrUnknown+" = $1", where)
 		assert.Equal(t, []interface{}{"Unknown"}, args)
 	})
 }

@@ -449,3 +449,8 @@ func TestFingerprintNeverNamesFirmwareOrDevices(t *testing.T) {
 		assert.Equal(t, name, a.NmapGuess.Name)
 	}
 }
+
+func TestInventoryGroupDoesNotUseUncatalogedText(t *testing.T) {
+	a := OSAnswer{Answer: Answer{State: AnswerAccepted, Label: new("Example OS")}}
+	assert.Equal(t, new("Other"), a.InventoryGroup())
+}
