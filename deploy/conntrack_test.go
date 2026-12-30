@@ -30,7 +30,7 @@ func TestConntrackFloor(t *testing.T) {
 	apply()
 	require.NoFileExists(t, limit, "module absent")
 	for _, tc := range []struct{ initial, want string }{
-		{"65536", "1572864"}, {"1572864", "1572864"}, {"2097152", "2097152"}, {"bad", "bad"}, {"", ""},
+		{"65536", "1572864"}, {"1572864", "1572864"}, {"2097152", "2097152"}, {"bad", "bad"}, {"", ""}, {"0", "0"},
 	} {
 		require.NoError(t, os.WriteFile(limit, []byte(tc.initial+"\n"), 0o600))
 		apply()
@@ -39,10 +39,18 @@ func TestConntrackFloor(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, tc.want+"\n", string(got))
 	}
+	// The kernel ends the file after one read. A shell that reads byte by
+	// byte never sees the newline there, just as in a file without one.
+	require.NoError(t, os.WriteFile(limit, []byte("65536"), 0o600))
+	apply()
+	got, err := os.ReadFile(limit)
+	require.NoError(t, err)
+	require.Equal(t, "1572864\n", string(got))
+
 	require.NoError(t, os.WriteFile(optOut, nil, 0o600))
 	require.NoError(t, os.WriteFile(limit, []byte("65536\n"), 0o600))
 	apply()
-	got, err := os.ReadFile(limit)
+	got, err = os.ReadFile(limit)
 	require.NoError(t, err)
 	require.Equal(t, "65536\n", string(got))
 }

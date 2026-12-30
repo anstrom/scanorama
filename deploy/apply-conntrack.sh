@@ -14,9 +14,17 @@ config="$root/usr/lib/scanorama/sysctl.d/40-scanorama.conf"
 # Read just this key. Never execute a config file as shell code.
 floor=$(awk '$1 == "net.netfilter.nf_conntrack_max" && $2 == "=" {print $3}' "$config") || exit 0
 case "$floor" in ''|*[!0-9]*) exit 0 ;; esac
-IFS= read -r current < "$limit" || exit 0
-case "$current" in ''|*[!0-9]*) exit 0 ;; esac
-[ "$current" -lt "$floor" ] || exit 0
+# Read with cat. Some shells read one byte at a time, and the kernel returns
+# only the first read of this file, so the read builtin sees a single digit.
+current=$(cat "$limit") || current=
+case "$current" in
+  ''|*[!0-9]*)
+    echo "warning: could not read the connection tracking limit. It was not changed." >&2
+    exit 0
+    ;;
+esac
+# Zero means no limit.
+[ "$current" -ne 0 ] && [ "$current" -lt "$floor" ] || exit 0
 
 if ! printf '%s\n' "$floor" > "$limit"; then
   echo "warning: could not raise the connection tracking limit. Parallel scans may drop packets." >&2
