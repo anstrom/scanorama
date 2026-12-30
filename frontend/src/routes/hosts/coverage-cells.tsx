@@ -7,7 +7,7 @@ import type { components } from "../../api/types";
 import { formatRelativeTime } from "../../lib/utils";
 import { PORT_SCAN_PRESET_DAYS } from "./coverage-filter";
 import { LOW_CONFIDENCE } from "./list-filters";
-import { bestGuess, hostIdentity } from "./identity";
+import { hostIdentity } from "./identity";
 import type { HostResponse } from "./types";
 
 export type CoverageDetail = components["schemas"]["handlers.HostCoverageDetail"];
@@ -63,9 +63,8 @@ export function MACCell({ host }: { host: HostResponse }) {
 }
 
 export function OSCoverageCell({ host }: { host: HostResponse }) {
-  const guess = bestGuess(hostIdentity(host).os);
+  const guess = hostIdentity(host).os.shown;
   if (guess) return <span>{guess.label}</span>;
-  if (host.os_family && host.os_family !== "Unknown") return <span>{host.os_family}</span>;
   return host.os_applicability === "general" ? <Missing /> : <span className="text-text-muted">—</span>;
 }
 

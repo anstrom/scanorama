@@ -512,7 +512,7 @@ describe("HomePage this week", () => {
 
 describe("HomePage unidentified hosts", () => {
   it("prefers a DNS name to a guess and skips address-only names and randomized makers", async () => {
-    const identity = { hardware: { state: "suggested", suggestions: [{ label: "Lab hub" }] } };
+    const identity = { hardware: { state: "unidentified", shown: { label: "Lab hub" } } };
     mockQuery(useHosts, { data: [
       { id: "h1", ip_address: "192.0.2.1", display_name: "lab.example.test", display_name_source: "dns_zone",
         identity, vendor: "Example Maker" },
@@ -533,7 +533,7 @@ describe("HomePage unidentified hosts", () => {
     const hosts = Array.from({ length: 6 }, (_, i) => ({
       id: `h${i}`, ip_address: `192.0.2.${i + 1}`, device_type: "unknown", open_ports: i,
       vendor: "Example Maker",
-      identity: i === 0 ? { hardware: { state: "suggested", suggestions: [{ label: "Lab hub" }] } } : undefined,
+      identity: { hardware: { state: "unidentified", shown: { label: i === 0 ? "Lab hub" : "Example Maker" } } },
     }));
     mockQuery(useHosts, { data: hosts, pagination: { total_items: 17 } });
     await renderWithRouter(<HomePage />);

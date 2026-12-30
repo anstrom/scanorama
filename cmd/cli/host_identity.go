@@ -15,7 +15,7 @@ func displayIdentity(out io.Writer, host *hostRecord) {
 	address := db.Host{KubernetesRole: host.KubernetesRole}
 	if !address.IsClusterAddress() {
 		displayAnswer(out, "Hardware", &id.Hardware, "")
-		if host.OSApplicability != identity.OSEmbedded || id.OS.State != identity.AnswerUnidentified {
+		if host.OSApplicability != identity.OSEmbedded || id.OS.Shown != nil {
 			displayAnswer(out, "OS", &id.OS.Answer, releaseDetails(id.OS.Family, id.OS.Version, nil, nil))
 		}
 	}
@@ -49,10 +49,13 @@ func displayAnswer(out io.Writer, kind string, a *identity.Answer, details strin
 			scope += " " + a.Scope.VirtualHost
 		}
 	}
-	outf(out, "  %s [%s] %s%s%s%s%s", kind, printable(scope), a.State, identityField("label", a.Label),
-		identityField("description", a.Description), identityField("id", a.ProductID), details)
-	if a.Source != nil {
-		outf(out, " source=%s", *a.Source)
+	outf(out, "  %s [%s] %s", kind, printable(scope), a.State)
+	if shown := a.Shown; shown != nil {
+		outf(out, " label=%q", shown.Label)
+		if shown.Target != nil {
+			outf(out, "%s", identityField("id", shown.Target.ProductID))
+		}
+		outf(out, "%s shown=%s source=%s", details, shown.State, printable(shown.Source))
 	}
 	if a.Evidence != nil {
 		outf(out, " evidence=%s/%s", printable(a.Evidence.Source), a.Evidence.State)
@@ -67,15 +70,4 @@ func displayAnswer(out io.Writer, kind string, a *identity.Answer, details strin
 		outf(out, " decisions=%s", strings.Join(a.DecisionIDs, ","))
 	}
 	outln(out)
-	for _, c := range a.Choices {
-		outf(out, "    Choice %s%s%s%s decision=%s\n", c.State, identityField("label", c.Label),
-			identityField("id", c.ProductID), releaseDetails(c.Family, c.Version, c.Edition, c.Build), c.DecisionID)
-	}
-	for _, s := range a.Suggestions {
-		outf(out, "    Suggestion %q%s source=%s evidence=%s refines=%t\n", s.Label,
-			identityField("id", s.ProductID), s.Source, printable(s.Evidence.Source), s.Refines)
-	}
-	for _, r := range a.Rejected {
-		outf(out, "    Rejected %q%s decision=%s\n", r.Label, identityField("id", r.ProductID), r.DecisionID)
-	}
 }

@@ -358,7 +358,8 @@ func TestDisplayHostMDNS(t *testing.T) {
 	var hosts []hostRecord
 	require.NoError(t, json.Unmarshal([]byte(`[
  {"ip_address":"192.0.2.5","device_type":"printer","mdns_model":"Obsolete",
- "identity":{"hardware":{"state":"accepted","label":"Example Printer","source":"operator","scope":{"type":"host"}}},
+ "identity":{"hardware":{"state":"accepted","label":"Example Printer",
+ "shown":{"label":"Example Printer","source":"operator"},"source":"operator","scope":{"type":"host"}}},
  "mdns_services":[{"type":"_ipp._tcp","port":631,"model":"Example Model"}]},
  {"ip_address":"192.0.2.7","unrecognized_mdns_types":["_lab._udp"]},
  {"ip_address":"192.0.2.6"}]`), &hosts))
@@ -395,7 +396,8 @@ func TestHostsFirmwareFilter(t *testing.T) {
 	var hosts []hostRecord
 	require.NoError(t, json.Unmarshal([]byte(`[
 		{"ip_address":"192.0.2.1","os_applicability":"embedded",
-		 "identity":{"os":{"state":"accepted","product_id":"synology-dsm","label":"DSM"}}},
+		 "identity":{"os":{"state":"accepted","product_id":"synology-dsm","label":"DSM",
+		 "shown":{"label":"DSM","target":{"product_id":"synology-dsm","label":"DSM"}}}}},
 		{"ip_address":"192.0.2.2","os_applicability":"embedded","identity":{"os":{"state":"unidentified"}}},
 		{"ip_address":"192.0.2.3","os_applicability":"general"},
 		{"ip_address":"192.0.2.4","kubernetes_role":"service_address","identity":{"os":{"state":"unidentified"}}}

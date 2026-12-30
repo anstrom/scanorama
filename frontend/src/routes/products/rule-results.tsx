@@ -1,7 +1,7 @@
 import type { LocalRule, Proposal, RuleList, RuleLookup } from "../../api/hooks/use-local-rules";
 import type { components } from "../../api/types";
 import { AnswerSummary } from "../hosts/answer-summary";
-import { scopeLabel, softwareRows, type Identity } from "../hosts/identity";
+import { scopeLabel, type Identity } from "../hosts/identity";
 
 export function Diagnostics({ items }: { items: RuleList["diagnostics"] }) {
   if (!items.length) return null;
@@ -53,7 +53,7 @@ function HostAnswers({ identity, matches }: { identity: Identity; matches: RuleL
     <div className="space-y-2">
       <div>Hardware<AnswerSummary answer={identity.hardware} device /></div>
       <div>OS<AnswerSummary answer={identity.os} /></div>
-      {softwareRows(identity).map((answer, i) => (
+      {identity.software.map((answer, i) => (
         <div key={i}>Software · {scopeLabel(answer.scope)}<AnswerSummary answer={answer} /></div>
       ))}
       <details>

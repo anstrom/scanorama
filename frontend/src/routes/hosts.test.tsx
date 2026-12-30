@@ -522,6 +522,7 @@ describe("HostsPage", () => {
     const base = identityCase("hint-only");
     const hardware = {
       ...base.hardware, state: "accepted", label: "Example Reader", source: "observed",
+      shown: { label: "Example Reader", state: "accepted", source: "dns.reverse" },
       product_id: "example-reader", suggestions: [], suggestion_state: "empty",
       evidence: { state: "fresh", source: "dns.reverse", observed_at: "2026-01-01T12:00:00Z",
         adapter_observed_at: "2026-01-01T10:00:00Z" },
@@ -540,6 +541,7 @@ describe("HostsPage", () => {
   it("truncates long OS answers with a tooltip", () => {
     const identity = structuredClone(identityCase("one-entry-per-kind-and-subject"));
     identity.os.label = "Example gateway with a long detected name (Linux 4.19)";
+    identity.os.shown!.label = identity.os.label + " 7.2";
     mockUseHosts.mockReturnValue(makeUseHostsResult({ data: { data: [{ ...mockHosts[0], identity }] } }));
     render(<HostsPage />);
     const os = within(screen.getAllByRole("row")[1]).getAllByRole("cell")[columnIndex("OS")];
