@@ -29,7 +29,10 @@ func TestQueueForVacatedHost_IsConflict(t *testing.T) {
 		jobs := &fakeScanJobs{}
 		svc := newDedupeSvc(t, jobs, host)
 		for action, queue := range map[string]func(context.Context, uuid.UUID) (uuid.UUID, error){
-			"smart scan":       svc.QueueSmartScan,
+			"smart scan": func(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+				scan, _, err := svc.QueueSmartScan(ctx, id)
+				return scan, err
+			},
 			"identity refresh": svc.QueueIdentityEnrichment,
 		} {
 			t.Run(name+" "+action, func(t *testing.T) {

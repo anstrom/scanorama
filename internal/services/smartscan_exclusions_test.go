@@ -172,7 +172,7 @@ func TestQueueSmartScan_UnscannableHostIsConflict(t *testing.T) {
 				getHostFn: func(context.Context, uuid.UUID) (*db.Host, error) { return tc.host, nil },
 			}
 
-			scanID, err := svc.QueueSmartScan(context.Background(), tc.host.ID)
+			scanID, _, err := svc.QueueSmartScan(context.Background(), tc.host.ID)
 			assert.Equal(t, uuid.Nil, scanID)
 			if tc.conflict {
 				require.Error(t, err)

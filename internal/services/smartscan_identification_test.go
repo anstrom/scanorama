@@ -135,7 +135,7 @@ func TestRouterModelDoesNotDelayFullIdentification(t *testing.T) {
 	}
 	queue := func(want int) {
 		t.Helper()
-		_, err := svc.QueueSmartScan(t.Context(), h.ID)
+		_, _, err := svc.QueueSmartScan(t.Context(), h.ID)
 		require.NoError(t, err)
 		require.Len(t, jobs, want)
 	}
@@ -282,7 +282,7 @@ func TestQueueSmartScan_DeviceIdentificationCarriesRunOptions(t *testing.T) {
 	}
 	svc.dispatcher = stubEnqueuer{}
 
-	scanID, err := svc.QueueSmartScan(context.Background(), host.ID)
+	scanID, _, err := svc.QueueSmartScan(context.Background(), host.ID)
 	require.NoError(t, err)
 	assert.NotEqual(t, uuid.Nil, scanID)
 	assert.Equal(t, "Smart Scan: 10.0.9.4 [device_identification]", got.Name)

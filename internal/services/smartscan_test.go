@@ -1406,7 +1406,10 @@ func TestSmartScanRejectsIPv6BeforeCreatingAnyJob(t *testing.T) {
 	}}
 	const reason = "IPv6 targets are not supported"
 	for _, queue := range []func(context.Context, uuid.UUID) (uuid.UUID, error){
-		s.QueueSmartScan, s.QueueIdentityEnrichment,
+		func(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+			scan, _, err := s.QueueSmartScan(ctx, id)
+			return scan, err
+		}, s.QueueIdentityEnrichment,
 	} {
 		_, err := queue(t.Context(), v6.ID)
 		require.ErrorContains(t, err, reason)

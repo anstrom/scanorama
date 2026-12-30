@@ -91,7 +91,7 @@ func TestSmartScanAttemptsFollowOwnership(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			_, err := svc.QueueSmartScan(ctx, id)
+			_, _, err := svc.QueueSmartScan(ctx, id)
 			assert.NoError(t, err)
 		})
 	}
