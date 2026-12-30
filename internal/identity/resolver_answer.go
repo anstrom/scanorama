@@ -313,7 +313,7 @@ func (v *view) suggest(a *answered, r *Report, strength Strength, chosen []Targe
 
 // Apply the display rules only after comparing all the device's claims.
 func (a *answered) addReported(model string, evidence AnswerEvidence) {
-	if a.State != AnswerUnidentified || !validReportedModel(model) {
+	if a.State != AnswerUnidentified || !ValidReportedModel(model) {
 		return
 	}
 	evidence.State = EvidenceFresh
@@ -378,8 +378,11 @@ func (v *view) unsettled(
 // A family supports each of its models without competing with them. A service
 // may also spell out the catalog name behind a reviewed protocol code.
 func (v *view) moreSpecific(model, r *Report) bool {
-	if model == r || r.Strength == StrengthReported && !validReportedModel(r.Target.Label) {
+	if model == r || r.Strength == StrengthReported && !ValidReportedModel(r.Target.Label) {
 		return false
+	}
+	if model.Strength == StrengthReported && model.ReportedFamily != "" && model.ReportedFamily == r.Target.ProductID {
+		return ValidReportedModel(model.Target.Label)
 	}
 	if r.Strength == StrengthReported && model.Target.ProductID != "" {
 		return v.sameModel(r.Target.Label, model)

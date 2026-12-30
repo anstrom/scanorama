@@ -39,20 +39,29 @@ var standalone = map[string]Output{
 
 const discoveryV1 = "ubiquiti.discovery.v1"
 
+const modelField = "model"
+
 const mdnsServiceV1 = "mdns.service.v1"
 
 var sources = map[string]source{
+	"hp.printer": {
+		hardware: true,
+		fields: map[string]Output{
+			modelField: {ParserRef: "hp.printer.ipp.v1"},
+			"firmware": {ParserRef: "hp.printer.ipp.v1"},
+		},
+	},
 	"mdns.service": {
 		fields: map[string]Output{
-			"type":  {ParserRef: mdnsServiceV1},
-			"port":  {ParserRef: mdnsServiceV1},
-			"model": {ParserRef: mdnsServiceV1},
+			"type":     {ParserRef: mdnsServiceV1},
+			"port":     {ParserRef: mdnsServiceV1},
+			modelField: {ParserRef: mdnsServiceV1},
 		},
 	},
 	"mdns.device": {
 		hardware: true,
 		fields: map[string]Output{
-			"model": {ParserRef: "mdns.device.v1"},
+			modelField: {ParserRef: "mdns.device.v1"},
 		},
 	},
 	"ubiquiti.discovery": {
