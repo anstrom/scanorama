@@ -238,6 +238,9 @@ func (r *identityReplay) serviceWith(
 func (r *identityReplay) product(id string) (identity.ProductInfo, bool) {
 	p, ok := r.products[id]
 	info := identity.ProductInfo{Kind: productcatalog.Kind(p.Kind), Name: p.Name, Private: p.Origin == "private"}
+	if bundled, found := r.rules.Products(id); found {
+		info.OSPlatform = bundled.OSPlatform
+	}
 	if p.Parent != nil {
 		info.Parent = *p.Parent
 	}
@@ -299,9 +302,15 @@ func (r *identityReplay) on(
 		id := uuid.New()
 		x.hosts[h.ID] = id
 		x.names = append(x.names, id.String(), h.ID)
+		role := "printer"
+		if slices.ContainsFunc(events, func(e identityfixture.Event) bool {
+			return e.Host == h.ID && e.Kind == "os"
+		}) {
+			role = "server"
+		}
 		x.exec(`INSERT INTO hosts(id, ip_address, status, is_vip, hardware_override, device_type, device_type_source)
-			VALUES ($1, $2::inet, 'up', $3, NULLIF($4, 'physical'), 'printer', 'manual')`,
-			id, h.Address, h.VirtualAddress, h.Form)
+			VALUES ($1, $2::inet, 'up', $3, NULLIF($4, 'physical'), $5, 'manual')`,
+			id, h.Address, h.VirtualAddress, h.Form, role)
 		x.begin(time.Time{}, h.Period)
 	}
 	x.begin(time.Time{}, "")
@@ -592,7 +601,8 @@ func (r *identityReplay) checkIdentity(id uuid.UUID, want identityfixture.Identi
 		var description string
 		require.NoError(r.t, r.database.QueryRowContext(r.t.Context(), `
 			SELECT CASE WHEN is_vip OR ip_vacated OR hardware_override = 'virtual' OR vendor IS NULL
-			    THEN 'Printer' ELSE vendor || ' · Printer' END FROM hosts WHERE id=$1`, id).Scan(&description))
+			    THEN '' ELSE vendor || ' · ' END || initcap(device_type)
+			FROM hosts WHERE id=$1`, id).Scan(&description))
 		hw.Description = &description
 	}
 	assert.JSONEq(r.t, r.expected(want), r.named(got), msg...)

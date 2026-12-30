@@ -291,13 +291,14 @@ func (hosts resolverHosts) addEvidence(evidence map[uuid.UUID]*HostEvidence, rul
 		found := &input
 		// Resolve the host independently of the guess under consideration.
 		// A saved inferred type may itself have come from this fingerprint.
+		host.Host.ClusterAddress = found.KubernetesRole == clusterAddress || found.KubernetesRole == serviceAddress
+		host.Host.DeviceType = found.osDeviceType()
 		if !found.Detection.ObservedAt.IsZero() {
 			found.prepareOSContext()
-			host.Host.AdapterVendor = found.Adapter.Vendor
-			host.Host.OpenPorts, host.Host.HasClosedTCP = found.OpenPorts, found.HasClosedPort
-			host.Host.DeviceType = found.Type
+			found.Type = host.Host.DeviceType
 		}
-		host.Host.ClusterAddress = found.KubernetesRole == clusterAddress || found.KubernetesRole == serviceAddress
+		host.Host.AdapterVendor = found.Adapter.Vendor
+		host.Host.OpenPorts, host.Host.HasClosedTCP = found.OpenPorts, found.HasClosedPort
 		host.Host.Virtual = host.virtual(found)
 		host.HardwareMaker, host.HardwareDescription = describeHardware(stored)
 		host.addBannerProducts(id, found.Reads, rules.Catalog)
@@ -482,9 +483,20 @@ func (e *HostEvidence) prepareOSContext() {
 		e.OSName, e.OSFamily, e.OSDeviceClass = "", "", ""
 		e.OSAccuracy, e.OSPortEvidence = 0, devicetype.OSPortsNotRecorded
 	}
-	if !devicetype.UserDecided(e.Source) {
-		e.Type = devicetype.Classify(e.Signals).Type
+}
+
+// An OS pin may be about to be cleared. It cannot determine whether
+// its replacement applies to this host.
+func (e *HostEvidence) osDeviceType() devicetype.Type {
+	// Older classifications may have a confidence but no stored signals.
+	// When signals exist, re-evaluate them without any OS contribution.
+	if devicetype.UserDecided(e.Source) || e.confidence.Int64 >= devicetype.Threshold && len(e.evidence) == 0 {
+		return e.Type
 	}
+	independent := e.Signals
+	independent.OSFamily, independent.OSName, independent.OSDeviceClass = "", "", ""
+	independent.OSManual, independent.OSAccuracy = false, 0
+	return devicetype.Classify(independent).Type
 }
 
 func (h *resolverHost) virtual(e *HostEvidence) bool {

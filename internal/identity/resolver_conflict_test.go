@@ -155,16 +155,38 @@ func TestSimilarNameDoesNotRefineAChoice(t *testing.T) {
 	}
 }
 
-func TestMobileFingerprintUsesOnlyLeadingSuggestion(t *testing.T) {
+func TestMobileFingerprintOnNonMobileClassWithHardwareHint(t *testing.T) {
+	r, _ := testResolver(t)
+	scan := nmapReport(t, `{"family":"iOS","name":"iOS","accuracy":100,
+		"device_class":"printer","open_and_closed_tcp":true}`)
+	hint := hardwareReport(testIPhone6, "example", StrengthHint)
+	got := r.Resolve(testInput(scan, hint), resolvedAt).Identity
+	require.Equal(t, AnswerSuggested, got.Hardware.State)
+	require.Len(t, got.Hardware.Suggestions, 1)
+	assert.Equal(t, AnswerUnidentified, got.OS.State)
+	assert.Nil(t, got.OS.Family)
+	assert.Empty(t, got.OS.Suggestions)
+}
+
+func TestMobileFingerprintIgnoresSuggestionOrder(t *testing.T) {
 	scan := nmapReport(t, `{"family":"iOS","name":"iOS","accuracy":100,"open_and_closed_tcp":true}`)
 	phone := hardwareReport(testIPhone6, "a", StrengthHint)
 	desktop := hardwareReport("apple-mac", "b", StrengthHint)
+	r, _ := testResolver(t)
+	first := r.Resolve(testInput(scan, phone, desktop), resolvedAt).Identity
+	phone.Source, desktop.Source = desktop.Source, phone.Source
+	second := r.Resolve(testInput(scan, desktop, phone), resolvedAt).Identity
+	require.Len(t, first.Hardware.Suggestions, 2)
+	require.Len(t, second.Hardware.Suggestions, 2)
+	assert.NotEqual(t, first.Hardware.Suggestions[0].ProductID, second.Hardware.Suggestions[0].ProductID)
+	assert.Equal(t, AnswerAccepted, first.OS.State)
+	assert.Equal(t, first.OS, second.OS)
+
 	extra := phone
 	extra.Source = "c"
-	r, _ := testResolver(t)
 	assert.Equal(t, AnswerAccepted, r.DetectedOS(testInput(scan, phone, desktop, extra), resolvedAt).State)
 	extra.Target = desktop.Target
-	assert.Equal(t, AnswerUnidentified, r.DetectedOS(testInput(scan, phone, desktop, extra), resolvedAt).State)
+	assert.Equal(t, AnswerAccepted, r.DetectedOS(testInput(scan, phone, desktop, extra), resolvedAt).State)
 }
 
 func TestDifferentProductsOnOneServiceStayAccepted(t *testing.T) {

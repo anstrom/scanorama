@@ -86,7 +86,7 @@ func TestPersistOSData_KeepsFieldsChangedSinceUpsert(t *testing.T) {
 // that is the detection in os_details, and the user's OS stays.
 func TestStoreHostResults_LaterOSDetectionWins(t *testing.T) {
 	ctx := context.Background()
-	const ip = "198.51.100.42"
+	const ip = "192.0.2.42"
 	ipAddr := db.IPAddr{IP: net.ParseIP(ip)}
 	first := time.Now().Add(-time.Hour).Truncate(time.Second)
 	str := func(s string) *string { return &s }
@@ -102,8 +102,8 @@ func TestStoreHostResults_LaterOSDetectionWins(t *testing.T) {
 		{"stored out of order", first.Add(-time.Second), "", "Windows 10", "Windows 10"},
 		{"manual, in order", first.Add(time.Second), "manual", "FreeBSD", "Linux 6.1"},
 		{"manual, out of order", first.Add(-time.Second), "manual", "FreeBSD", "Windows 10"},
-		{"confirmed, in order", first.Add(time.Second), "confirmed", "Windows 10", "Linux 6.1"},
-		{"confirmed, out of order", first.Add(-time.Second), "confirmed", "Windows 10", "Windows 10"},
+		{"confirmed, in order", first.Add(time.Second), "confirmed", "", "Linux 6.1"},
+		{"confirmed, out of order", first.Add(-time.Second), "confirmed", "", "Windows 10"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			database := setupTestDB(t)
@@ -130,13 +130,21 @@ func TestStoreHostResults_LaterOSDetectionWins(t *testing.T) {
 			case "confirmed":
 				_, err := hostRepo.ConfirmOS(ctx, stored.ID,
 					db.SeenOS{Family: "Windows", Name: "Windows 10", Version: "10"})
+				require.Error(t, err, "the raw match is not the displayed OS")
+				_, err = hostRepo.ConfirmOS(ctx, stored.ID, db.SeenOS{Family: "Windows"})
 				require.NoError(t, err)
 				wantSource = str("confirmed")
 			}
 
 			got := store(osScanResult(t, ip, "Linux", "Linux 6.1", tt.linux))
 
-			assert.Equal(t, str(tt.wantOS), got.OSName)
+			if tt.source == "confirmed" {
+				assert.Equal(t, str("Windows"), got.OSFamily)
+				assert.Nil(t, got.OSName)
+				assert.Nil(t, got.OSVersion)
+			} else {
+				assert.Equal(t, str(tt.wantOS), got.OSName)
+			}
 			assert.Equal(t, wantSource, got.OSSource)
 			var details map[string]any
 			require.NoError(t, json.Unmarshal(got.OSDetails, &details))
@@ -365,14 +373,14 @@ func TestClassFamilyWithoutCatalogRelease(t *testing.T) {
 	for i, tc := range []struct{ vendor, family, class, name, want string }{
 		{"Apple", "macOS", "general purpose", "Apple macOS 14.5 (Sonoma) (Darwin 23.5.0)", "macOS"},
 		{"Apple", "macOS", "general purpose", "Apple macOS 26.1 (Tahoe) (Darwin 25.1.0)", "macOS"},
-		{"Apple", "iOS", "phone", "Apple iOS 14.0 - 15.6 or tvOS 14.3 - 16.1 (Darwin 20.0.0 - 22.1.0)", "iOS"},
-		{"Apple", "tvOS", "media device", "Apple tvOS 13 or tvOS 14", "iOS"},
-		{"Apple", "watchOS", "specialized", "Apple watchOS 6 or watchOS 7", "iOS"},
-		{"Google", "Android", "phone", "Android 12 - 14 (Linux 5.10 - 6.1)", "Android"},
-		{"Linux", "Linux", "general purpose", "Android 10 - 11 (Linux 4.9 - 4.14)", "Linux"},
-		{"Example", "OpenVMS", "general purpose", "Example OpenVMS 8.4 (update 2)", "Other"},
-		{"IBM", "z/OS", "general purpose", "IBM z/OS 2.4", "Other"},
-		{"IBM", "i", "general purpose", "IBM i 7.4", "Other"},
+		{"Apple", "iOS", "phone", "Apple iOS 14.0 - 15.6 or tvOS 14.3 - 16.1 (Darwin 20.0.0 - 22.1.0)", ""},
+		{"Apple", "tvOS", "media device", "Apple tvOS 13 or tvOS 14", ""},
+		{"Apple", "watchOS", "specialized", "Apple watchOS 6 or watchOS 7", ""},
+		{"Google", "Android", "phone", "Android 12 - 14 (Linux 5.10 - 6.1)", ""},
+		{"Linux", "Linux", "general purpose", "Android 10 - 11 (Linux 4.9 - 4.14)", ""},
+		{"Example", "OpenVMS", "general purpose", "Example OpenVMS 8.4 (update 2)", ""},
+		{"IBM", "z/OS", "general purpose", "IBM z/OS 2.4", ""},
+		{"IBM", "i", "general purpose", "IBM i 7.4", ""},
 		{"Example", "Android", "printer", "Android 13", ""},
 		{"Google", "Android", "camera", "Android 11", ""},
 		{"Example", "Android", "media device", "Example camera (Android 8)", ""},

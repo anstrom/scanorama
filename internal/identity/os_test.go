@@ -66,8 +66,9 @@ func TestDetectedOS(t *testing.T) {
 		"alias": {[]Report{scan("linux", "Ubuntu Linux", " 24.04 ")}, nil, AnswerAccepted,
 			OS{"Linux", "Ubuntu", "24.04"}},
 		"outside catalog": {[]Report{scan("Linux", "Rocky Linux 9", "")}, nil, AnswerAccepted,
-			OS{"Linux", "rocky linux 9", ""}},
-		"no family":    {[]Report{scan("", "DSM", "7.2")}, nil, AnswerAccepted, OS{"", "DSM", "7.2"}},
+			OS{Family: "Linux"}},
+		"no family": {[]Report{at(-5, "inventory-import", "", "DSM", "7.2")}, nil, AnswerAccepted,
+			OS{"", "DSM", "7.2"}},
 		"family alone": {[]Report{scan("freebsd", "", "")}, nil, AnswerAccepted, OS{Family: "BSD"}},
 		"sources conflict": {
 			reports: []Report{scan("Linux", "Ubuntu", ""), at(-1, "inventory-import", "", "Debian", "")},

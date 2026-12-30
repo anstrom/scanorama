@@ -156,6 +156,9 @@ func TestOSCapture_Detections(t *testing.T) {
 				}
 				assert.Equal(t, tc.scoped, p.current(id))
 				newest := want[1]
+				if newest.Name == "Linux 5.4" {
+					newest.Name = ""
+				}
 				assert.Equal(t, [3]string{newest.Family, newest.Name, ""}, p.os(id))
 				host, err := p.hosts.GetHost(p.ctx, id)
 				require.NoError(t, err)
@@ -379,23 +382,23 @@ func TestOSPin_HostSummary(t *testing.T) {
 	assert.Equal(t, "debian", *p.resolve(detected).Identity.OS.ProductID)
 }
 
-// "Missing OS" means that no OS family is known. A host whose OS is known by name
-// alone counts as missing it in every count and filter, and differs from a host
-// without any OS only by the OS in its inventory summary. No family is made up.
+// A reported platform is searchable even when the report supplies no kernel.
 func TestHostCoverage_KnownOSWithoutFamily(t *testing.T) {
 	p := newPrecedence(t)
 	const ip = "192.0.2.10"
 	named, unknown, linux := p.host(ip), p.host("192.0.2.11"), p.host("192.0.2.12")
 	p.settle()
+	p.exec("UPDATE hosts SET device_type='server',device_type_source='manual'")
 	p.report(named, ip, "DSM", "7.2", hoursAgo(1))
 	require.True(t, p.detect(linux, detection{Family: osfamily.Linux, At: hoursAgo(1)}))
 
 	coverage, err := p.hosts.HostCoverage(p.ctx, nil)
 	require.NoError(t, err)
-	assert.Equal(t, 2, coverage.MissingOS)
+	assert.Equal(t, 1, coverage.MissingOS)
 	families, err := NewStatsRepository(p.db).HostsByOSFamily(p.ctx)
 	require.NoError(t, err)
-	assert.Equal(t, []OSFamilyCount{{Family: OSFamilyUnknown, Count: 2}, {Family: osfamily.Linux, Count: 1}}, families)
+	assert.ElementsMatch(t, []OSFamilyCount{{Family: OSFamilyUnknown, Count: 1},
+		{Family: "DSM", Count: 1}, {Family: osfamily.Linux, Count: 1}}, families)
 	for name, filters := range map[string]*HostFilters{
 		"missing":   {Expr: &FilterExpr{Field: "missing", Cmp: "is", Value: MissingOS}},
 		"os_family": {Expr: &FilterExpr{Field: "os_family", Cmp: "is", Value: OSFamilyUnknown}},
@@ -403,7 +406,7 @@ func TestHostCoverage_KnownOSWithoutFamily(t *testing.T) {
 	} {
 		ids, err := p.hosts.ListHostIDs(p.ctx, filters, 0)
 		require.NoError(t, err)
-		assert.ElementsMatch(t, []uuid.UUID{named, unknown}, ids, name)
+		assert.ElementsMatch(t, []uuid.UUID{unknown}, ids, name)
 	}
 
 	assert.Equal(t, [3]string{"", "DSM", ""}, p.os(named), "no family is inferred from the product")

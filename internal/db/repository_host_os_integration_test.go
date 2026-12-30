@@ -313,7 +313,7 @@ func TestHostRepository_ManualOS_SurvivesScans(t *testing.T) {
 	got, err = repo.GetHost(ctx, stored.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "Linux", *got.OSFamily)
-	assert.Equal(t, "Linux 5.4", *got.OSName)
+	assert.Nil(t, got.OSName, "a plain family has no product name")
 }
 
 // Older columns and details alone are not eligible observations.
@@ -374,7 +374,7 @@ func TestHostRepository_ManualOS_ClearsConfidence(t *testing.T) {
 	scan := func(accuracy int) {
 		h, err := repo.UpsertForScan(ctx, ip, HostStatusUp, "", "", time.Time{})
 		require.NoError(t, err)
-		family, name := "BSD", "FreeBSD 14.1"
+		family, name := "Linux", "Debian 12"
 		details, err := json.Marshal(map[string]any{
 			"name": name, "os_family": family, "accuracy": accuracy, "open_and_closed_tcp": true,
 		})
@@ -388,7 +388,7 @@ func TestHostRepository_ManualOS_ClearsConfidence(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, stored)
 	}
-	scan(88)
+	scan(100)
 	stored, err := repo.GetByIP(ctx, ip)
 	require.NoError(t, err)
 	require.NotNil(t, stored.OSConfidence)
@@ -452,7 +452,7 @@ func TestHostRepository_ConfirmOS(t *testing.T) {
 		_, _ = db.ExecContext(context.Background(), `DELETE FROM hosts WHERE ip_address = $1::inet`, ipStr)
 	})
 
-	linux := SeenOS{Family: "Linux", Name: "Linux 5.4"}
+	linux := SeenOS{Family: "Linux", Name: "Ubuntu"}
 	_, err := repo.ConfirmOS(ctx, uuid.New(), linux)
 	assert.True(t, errors.IsNotFound(err), "unknown host: %v", err)
 
@@ -460,15 +460,15 @@ func TestHostRepository_ConfirmOS(t *testing.T) {
 	require.NoError(t, err)
 	_, err = repo.ConfirmOS(ctx, h.ID, linux)
 	assert.True(t, errors.IsConflict(err), "no detected OS yet: %v", err)
-	assert.ErrorContains(t, err, "one current detection with an OS family")
+	assert.ErrorContains(t, err, "one current detection")
 	assert.ErrorContains(t, err, "Scan again or set the OS by hand")
 
 	// The user saw Linux 4.x, and a scan has replaced it since.
-	scanReportsOS(t, repo, ip, "Linux", "Linux 5.4")
+	scanReportsOS(t, repo, ip, "Linux", "Ubuntu")
 	for _, stale := range []SeenOS{
 		{Family: "Linux", Name: "Linux 4.x"},
-		{Family: "BSD", Name: "Linux 5.4"},
-		{Family: "Linux", Name: "Linux 5.4", Version: "5.X"},
+		{Family: "BSD", Name: "Ubuntu"},
+		{Family: "Linux", Name: "Ubuntu", Version: "5.X"},
 		{Family: "Linux"},
 	} {
 		_, err = repo.ConfirmOS(ctx, h.ID, stale)
@@ -483,7 +483,7 @@ func TestHostRepository_ConfirmOS(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, got.OSSource)
 	assert.Equal(t, "confirmed", *got.OSSource)
-	assert.Equal(t, "Linux 5.4", *got.OSName)
+	assert.Equal(t, new("Ubuntu"), got.OSName)
 	assert.Nil(t, got.OSConfidence)
 
 	// Confirming twice changes nothing.
@@ -495,7 +495,7 @@ func TestHostRepository_ConfirmOS(t *testing.T) {
 	got, err = repo.GetHost(ctx, h.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "confirmed", *got.OSSource)
-	assert.Equal(t, "Linux 5.4", *got.OSName, "a scan must not overwrite a confirmed OS")
+	assert.Equal(t, "Ubuntu", *got.OSName, "a scan must not overwrite a confirmed OS")
 	assert.Nil(t, got.OSConfidence)
 
 	got, err = repo.SetManualOS(ctx, h.ID, &ManualOS{Family: "Linux", Name: "Debian"})

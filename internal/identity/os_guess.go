@@ -18,13 +18,49 @@ const NmapSource = "host-os"
 
 const smbSource = "smb"
 
-const contikiFingerprint = "Contiki OS"
+const (
+	OSGeneral      = "general"
+	OSEmbedded     = "embedded"
+	OSUndetermined = "undetermined"
+)
+
+// Only an identified model or an independent device type can establish
+// applicability. A guest never inherits its physical host's platform.
+func (v *view) osApplicability() string {
+	if v.host.ClusterAddress || v.host.DeviceType == devicetype.ClusterAddress ||
+		v.host.DeviceType == devicetype.ServiceAddress {
+		return ""
+	}
+	if v.host.Virtual || v.host.DeviceType == devicetype.VirtualMachine {
+		return OSGeneral
+	}
+	if id := v.hardware.ProductID; id != nil {
+		p := v.Products.product(productcatalog.Hardware, Target{ProductID: *id})
+		for p.Kind == productcatalog.Hardware {
+			if p.OSApplicability != "" {
+				return p.OSApplicability
+			}
+			p = v.Products.product(productcatalog.Hardware, Target{ProductID: p.Parent})
+		}
+	}
+	switch v.host.DeviceType {
+	case devicetype.Server, devicetype.Workstation, devicetype.Laptop, devicetype.Phone, devicetype.Tablet,
+		devicetype.Hypervisor:
+		return OSGeneral
+	case devicetype.Router, devicetype.Switch, devicetype.AccessPoint, devicetype.Firewall, devicetype.NAS,
+		devicetype.Printer, devicetype.Camera, devicetype.TVMedia, devicetype.Appliance, devicetype.Climate,
+		devicetype.Energy, devicetype.IoT, devicetype.SmartHome, devicetype.GameConsole, devicetype.VoIP:
+		return OSEmbedded
+	}
+	return OSUndetermined
+}
 
 func (v *view) system() OSAnswer {
 	answer := v.answer(subject{kind: productcatalog.OS, scope: HostScope()}).os()
-	if v.host.ClusterAddress {
+	if v.applicability == "" {
 		return answer
 	}
+	answer.Applicability = v.applicability
 	answer.NmapGuess = v.guess
 	answer.FingerprintAccepted = v.fullOS && answer.State == AnswerAccepted &&
 		answer.Evidence != nil && answer.Evidence.Source == NmapSource
@@ -33,7 +69,7 @@ func (v *view) system() OSAnswer {
 
 // Filter after replacement so that a poor match still retires the previous
 // scan. A rule matching the fingerprint itself is not independent evidence.
-func (v *view) filterOSGuesses() {
+func (v *view) filterOSGuesses() []*Report {
 	k := v.known(subject{kind: productcatalog.OS, scope: HostScope()})
 	// Only a direct OS observation can displace a fingerprint. A rule
 	// matching text from the same source still supplies just a suggestion.
@@ -44,7 +80,7 @@ func (v *view) filterOSGuesses() {
 	}
 	i := slices.IndexFunc(k.reports, func(r *Report) bool { return r.Guess != nil })
 	if i < 0 {
-		return
+		return nil
 	}
 	scan := k.reports[i]
 	direct := slices.ContainsFunc(k.reports, func(r *Report) bool {
@@ -53,9 +89,12 @@ func (v *view) filterOSGuesses() {
 	})
 	if direct || !eligible(scan) || !v.keepGuess(scan) {
 		k.reports = slices.Delete(k.reports, i, i+1)
-		return
+		return nil
 	}
+	// Restore SMB if the hardware answer rules out the newer fingerprint.
+	reports := slices.Clone(k.reports)
 	k.reports = slices.DeleteFunc(k.reports, func(r *Report) bool { return r.Source == smbSource && eligible(r) })
+	return reports
 }
 
 // ReplacesSMB lets a later exact fingerprint establish an OS change.
@@ -68,32 +107,19 @@ func (g *ObservedItem) ReplacesSMB(at, smbAt time.Time, family string) bool {
 }
 
 var (
-	stackName      = regexp.MustCompile(`(?i)\blwip\b`)
-	kernelName     = regexp.MustCompile(`(?i)\b(linux|freebsd|netbsd|openbsd|windows)\b`)
-	releaseSuffix  = regexp.MustCompile(` \d[0-9.xX-]*$`)
-	desktopModel   = regexp.MustCompile(`(?i)\b(imac|mac(book|mini|pro|studio)?|workstation|laptop)\b`)
-	applianceModel = regexp.MustCompile(`(?i)\b(printers?|access point|router|switch|nas|camera|washer|vacuum)\b`)
+	stackName     = regexp.MustCompile(`(?i)\blwip\b`)
+	releaseSuffix = regexp.MustCompile(` \d[0-9.xX-]*$`)
 )
 
 // A numeric release may be part of the match name instead of the class.
 func (c *Catalog) versionedTarget(name string, target Target, release *Release) Target {
-	if target.ProductID != "" {
-		// A kernel class describes the appliance's base OS, not its firmware release.
-		if (release.Family == osfamily.Linux || release.Family == osfamily.BSD) &&
-			applianceFamily(target.ProductID, release.Family) {
-			release.Version = ""
-		}
-		return target
-	}
-	if strings.Contains(name, " or ") || strings.Contains(name, " - ") {
+	if target.ProductID != "" || strings.Contains(name, " or ") || strings.Contains(name, " - ") {
 		return target
 	}
 	short, _, _ := strings.Cut(name, " (")
 	base := releaseSuffix.ReplaceAllString(short, "")
 	version := strings.TrimSpace(strings.TrimPrefix(short, base))
-	if strings.EqualFold(name, contikiFingerprint) {
-		base = "Contiki"
-	} else if version == "" {
+	if version == "" {
 		return target
 	}
 	known := c.OSTarget(strings.TrimPrefix(base, "Apple "))
@@ -105,13 +131,14 @@ func (c *Catalog) versionedTarget(name string, target Target, release *Release) 
 }
 
 func (v *view) guessQuality(g *ObservedItem) (usable, exact bool) {
-	if g.Accuracy <= 0 || g.Accuracy > 100 {
+	if g.Accuracy <= 0 || g.Accuracy > 100 || g.OpenAndClosedTCP == nil && !v.host.HasClosedTCP {
 		return false, false
 	}
-	return devicetype.OSMatchQuality(devicetype.Signals{
+	usable, exact = devicetype.OSMatchQuality(devicetype.Signals{
 		OSAccuracy: g.Accuracy, OpenPorts: v.host.OpenPorts, HasClosedPort: v.host.HasClosedTCP,
 		OSPortEvidence: g.PortEvidence(),
 	})
+	return usable, exact && g.OpenAndClosedTCP != nil
 }
 
 // PortEvidence distinguishes scans missing a port from older scans that
@@ -133,31 +160,40 @@ func (v *view) keepGuess(r *Report) bool {
 	g := r.Guess
 	usable, exact := v.guessQuality(g)
 	family := r.Release.Family
-	system, compatible := g.compatibleFamily(r.Target, family)
-	if !usable || !compatible || g.AmbiguousClasses || stackName.MatchString(g.Name+" "+family) {
+	if !usable || g.AmbiguousClasses || stackName.MatchString(g.Name) {
 		return false
 	}
-	// A class stands on its own. A release we cannot parse costs only
-	// the product and version, unless the text contradicts the class.
-	if g.conflictingNames(system) || v.contradictsMobileOS(system) {
+	platform := v.Products.product(productcatalog.OS, r.Target).OSPlatform
+	if platform == productcatalog.Firmware {
 		return false
 	}
-	_, named := g.namedFamily()
-	switch {
-	case g.deviceMatch(system, r.Target):
-		family = g.kernel(family)
-	case exact && g.OpenAndClosedTCP != nil:
-		v.fullOS = true
-		if r.Target.ProductID == "" && !named {
-			break
+	system := family
+	if platform != "" {
+		if family != "" && !compatibleKernel(platform, family) {
+			return false
 		}
+		system = platform
+	}
+	if g.conflictingNames(system) || v.contradictsMobileOS(system, g.DeviceClass) {
+		return false
+	}
+	if exact && platform != "" {
+		v.fullOS = true
 		if family == osfamily.Linux && system == osfamily.Android {
 			r.Release.Family = system
 		}
 		return true
 	}
-	r.Target, r.Release = Target{}, Release{Family: family}
-	return family != ""
+	// The normalized class may stand alone. Never copy a match name,
+	// product line or kernel generation into an inventory label.
+	switch family {
+	case osfamily.Linux, osfamily.Windows, osfamily.MacOS, osfamily.BSD:
+		// Classification can still use an exact name, such as Windows Server.
+		v.fullOS = exact
+		r.Target, r.Release = Target{}, Release{Family: family}
+		return true
+	}
+	return false
 }
 
 // Compare explicit family names, including alternatives and kernel notes.
@@ -176,118 +212,19 @@ func (g *ObservedItem) conflictingNames(system string) bool {
 	return false
 }
 
-// A device name can still establish a kernel. A pair of conflicting
-// classes in an older observation has no normalized family.
-func (g *ObservedItem) kernel(family string) string {
-	if family == "" {
-		return ""
-	}
-	for _, name := range kernelName.FindAllString(g.Name, -1) {
-		f := osfamily.Canonical(name)
-		if family != osfamily.Embedded && family != osfamily.Other && !compatibleKernel(family, f) {
-			return ""
-		}
-		family = f
-	}
-	if slices.Contains([]string{osfamily.Linux, osfamily.Windows, osfamily.BSD}, family) {
-		return family
-	}
-	return ""
-}
-
-func (g *ObservedItem) namedFamily() (string, bool) {
-	base := strings.ToLower(releaseSuffix.ReplaceAllString(strings.TrimSpace(g.Name), ""))
-	for _, prefix := range []string{"microsoft ", "apple ", "google ", "rocky "} {
-		base = strings.TrimPrefix(base, prefix)
-	}
-	return osfamily.Known(strings.TrimSuffix(base, " server"))
-}
-
-// Match the product independently of nmap's class. In particular a Linux
-// kernel does not make a mobile release plausible on a printer.
-func (g *ObservedItem) compatibleFamily(target Target, family string) (string, bool) {
-	system, known := g.namedFamily()
-	switch target.ProductID {
-	case "ubuntu", "debian", "valve-steamos", "unraid", "vyos", "talos-linux":
-		system = osfamily.Linux
-	case "android", "android-tv":
-		system = osfamily.Android
-	case "apple-ios", "apple-ipados", "apple-tvos", "apple-watchos":
-		system = osfamily.IOS
-	case "apple-macos":
-		system = osfamily.MacOS
-	case "cisco-ios":
-		// Cisco's IOS has no relation to Apple's iOS.
-		system = osfamily.Embedded
-	case "":
-		// A range may identify Android without a catalog release. Check
-		// mobile contradictions even if the class names only its kernel.
-		if family == osfamily.Linux && strings.Contains(strings.ToLower(g.Name), "android") {
-			return osfamily.Android, true
-		}
-		if !known {
-			return family, true
-		}
-	default:
-		return family, applianceFamily(target.ProductID, family)
-	}
-	return system, family == "" || compatibleKernel(system, family)
-}
-
 func compatibleKernel(system, family string) bool {
 	return system == family || system == osfamily.Android && family == osfamily.Linux
 }
 
-// Nmap can describe a network OS by its product line (Embedded), or
-// by the kernel beneath it. A catalog name alone cannot prove a kernel.
-func applianceFamily(product, family string) bool {
-	switch family {
-	case "", osfamily.Embedded, osfamily.Other:
-		return true
-	case osfamily.BSD:
-		return slices.Contains([]string{"opnsense", "pfsense", "juniper-junos", "truenas"}, product)
-	case osfamily.Linux:
-		return slices.Contains([]string{
-			"asuswrt", "avm-fritz-os", "dd-wrt", "freshtomato", "lg-webos", "openwrt", "oracle-vm-server",
-			"qnap-qts", "routeros", "samsung-tizen", "synology-dsm", //nolint:misspell // catalog ID
-			"truenas", "ubiquiti-airos",
-			"ubiquiti-edgeos", "unifi-os", "victron-venus-os", "volumio", "xcp-ng", "xenserver",
-		}, product)
-	}
-	return false
-}
-
-// A recognized network OS can use an embedded class. Other appliances
-// supply at most their kernel, even if their name resembles a phone OS.
-func (g *ObservedItem) deviceMatch(system string, target Target) bool {
-	if system == osfamily.Embedded {
-		return target.ProductID == ""
-	}
-	if target.ProductID == "" && (applianceModel.MatchString(g.Name) ||
-		strings.Contains(strings.ToLower(g.Name), "device") || strings.Contains(strings.ToLower(g.Name), "appliance")) {
-		return true
-	}
-	switch strings.ToLower(strings.TrimSpace(g.DeviceClass)) {
-	case "", "general purpose", "phone":
-		return false
-	case "printer", "camera":
-		return true
-	}
-	vendor := strings.ToLower(strings.TrimSpace(g.Vendor))
-	switch system {
-	case osfamily.MacOS, osfamily.IOS:
-		return vendor != "apple"
-	case osfamily.Android:
-		return vendor != "google" && vendor != "android"
-	case osfamily.Windows:
-		return vendor != "microsoft"
-	}
-	return target.ProductID == ""
-}
-
-func (v *view) contradictsMobileOS(system string) bool {
+func (v *view) contradictsMobileOS(system, class string) bool {
 	if system != osfamily.IOS && system != osfamily.Android {
 		return false
+	}
+	// An exact mobile name on a non-mobile nmap class is contradictory.
+	switch strings.ToLower(strings.TrimSpace(class)) {
+	case "", "general purpose", "phone", "tablet":
+	default:
+		return true
 	}
 	if incompatibleMobileType(v.host.DeviceType) {
 		return true
@@ -301,10 +238,6 @@ func (v *view) contradictsMobileOS(system string) bool {
 	if label := v.hardware.Label; label != nil {
 		return v.mobileConflict(system, v.hardware.ProductID, *label)
 	}
-	if v.hardware.State == AnswerSuggested && len(v.hardware.Suggestions) > 0 {
-		best := v.hardware.Suggestions[0]
-		return v.mobileConflict(system, best.ProductID, best.Label)
-	}
 	return false
 }
 
@@ -317,7 +250,7 @@ func (v *view) mobileConflict(system string, id *string, label string) bool {
 		return true
 	}
 	model := devicetype.ModelType(label)
-	return incompatibleMobileType(model) || desktopModel.MatchString(label) || applianceModel.MatchString(label) ||
+	return incompatibleMobileType(model) ||
 		system == osfamily.Android && (model == devicetype.Phone || model == devicetype.Tablet) &&
 			v.appleMobileModel(label)
 }
