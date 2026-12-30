@@ -25,7 +25,6 @@ const (
 	currentFamilySQL = "CASE WHEN " + osPinnedSQL + " THEN hosts.os_family ELSE os.family END"
 	currentNameSQL   = "CASE WHEN " + osPinnedSQL + " THEN hosts.os_name ELSE os.name END"
 	scanAccuracySQL  = "CASE WHEN " + osPinnedSQL + " THEN hosts.os_confidence ELSE os.accuracy END"
-	noOSDetectionSQL = "COALESCE(NULLIF(os.family, ''), os.name, '') = ''"
 )
 
 // insertOSDetectionSQL is the only writer of host-os observations. Each has one item.

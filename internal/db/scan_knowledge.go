@@ -80,7 +80,8 @@ func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID) str
 			AND p.observed_at > ` + since + ` AND p.observed_at <= ` + until + ports + `),
 		hosts.id IN (SELECT host_id FROM identity_observations
 			WHERE state='collected' AND source=ANY(` + sourceList + `::text[])` + ports + `),
-		` + currentFamilySQL + ` AS family, ` + currentNameSQL + ` AS name, ` + scanAccuracySQL + ` AS accuracy,
+		CASE WHEN ` + osPinnedSQL + ` THEN hosts.os_family END,
+		CASE WHEN ` + osPinnedSQL + ` THEN hosts.os_name END,
 		(NOT ` + osPinnedSQL + ` AND (os.checked_at IS NULL
 			OR os.checked_at < ` + due + `)) AS os_due,
 		hosts.id IN (SELECT p.host_id FROM current_ports p WHERE p.state = 'open'
@@ -105,7 +106,7 @@ func (s *scanHost) read(rows *sql.Rows) error {
 		&h.DeviceType, &h.DeviceTypeSource, &h.DeviceTypeConfidence,
 		&s.Period, &s.resolveOS, &s.excluded,
 		&s.Evidence.Vendor, &s.pluginSignal, &s.priorReply,
-		&s.Family, &s.Name, &s.Accuracy, &s.OSDue, &s.HasOpenPorts, &s.HasServices)
+		&s.Family, &s.Name, &s.OSDue, &s.HasOpenPorts, &s.HasServices)
 }
 
 // Knowledge reads the same facts as the gap projection, limited to a batch.
@@ -199,7 +200,9 @@ func (db *DB) resolveScanHosts(ctx context.Context, tx rowsQueryer, window evide
 	if err != nil {
 		return err
 	}
-	systems, err := db.resolveDetections(ctx, tx, catalog, ids, window, detectionOptions{evidence: evidence})
+	systems, err := db.resolveDetections(ctx, tx, catalog, ids, window, detectionOptions{
+		evidence: evidence, includePins: true,
+	})
 	if err != nil {
 		return err
 	}

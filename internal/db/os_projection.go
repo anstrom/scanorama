@@ -94,7 +94,11 @@ func osCertificatePorts() string {
 }
 
 // Include expired and replaced detections to mask their cached columns.
+// Live decisions can disagree after a merge. The surviving row's cached
+// pin is then insufficient for automatic use.
 var osCandidateCondition = `(hosts.kubernetes_role IN ('cluster_address','service_address') OR
+			hosts.id IN (SELECT d.host_id FROM identity_decisions d
+				JOIN identity_live_decisions l ON l.decision_id=d.id WHERE d.kind='os') OR
 			(NOT COALESCE(hosts.os_source IN ('manual', 'confirmed'), false)
 			AND (hosts.os_method IN ('nmap', 'smb') OR ` + hasOSObservation + `)))`
 
@@ -152,7 +156,7 @@ func (db *DB) loadSystems(ctx context.Context, window evidenceWindow, selected [
 	if err != nil {
 		return nil, err
 	}
-	systems, err := db.resolveDetections(ctx, tx, catalog, ids, window, detectionOptions{includePins: inventory})
+	systems, err := db.resolveDetections(ctx, tx, catalog, ids, window, detectionOptions{includePins: true})
 	if err != nil {
 		return nil, err
 	}

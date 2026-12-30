@@ -204,18 +204,14 @@ func scheduledScanHostQuery(f ScheduledScanFilter, window evidenceWindow, system
 	if err != nil {
 		return "", nil, err
 	}
-	// The family filter is about the current OS. Only the profile chosen
-	// after selection may use the displayed OS as a last resort.
+	// Filter and choose a profile from the same established OS.
 	query = `
 		SELECT id, ip_address, hostname, mac_address, vendor,
-		       CASE WHEN use_hint THEN os_family ELSE current_family END,
-		       CASE WHEN use_hint THEN os_name ELSE current_name END, os_version,
-		       CASE WHEN use_hint THEN os_confidence ELSE current_accuracy END,
+		       current_family, current_name, os_version, current_accuracy,
 		       os_detected_at, os_method, os_details, discovery_method,
 		       response_time_ms, discovery_count, ignore_scanning, first_seen, last_seen, status
 		FROM (SELECT hosts.*, ` + family + ` AS current_family, ` + currentNameSQL + ` AS current_name,
-			` + scanAccuracySQL + ` AS current_accuracy,
-			NOT ` + osPinnedSQL + ` AND ` + noOSDetectionSQL + ` AS use_hint
+			` + scanAccuracySQL + ` AS current_accuracy
 			FROM hosts ` + join + `) h
 		WHERE ignore_scanning = false AND exclude_scheduled_scans = false AND ip_vacated = false` +
 		filters + " ORDER BY last_seen DESC"

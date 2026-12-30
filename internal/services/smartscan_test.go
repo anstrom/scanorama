@@ -1427,6 +1427,15 @@ func TestSmartScanRejectsIPv6BeforeCreatingAnyJob(t *testing.T) {
 	require.ErrorContains(t, err, reason)
 }
 
+func TestProfileIgnoresAnUnestablishedOS(t *testing.T) {
+	host := &db.Host{ID: uuid.New(), OSFamily: new("Linux"), OSName: new("Ubuntu")}
+	plan := scanPlan{knowledge: map[uuid.UUID]db.ScanKnowledge{host.ID: {OSDue: true}}}
+	hint := plan.profileHint(host)
+	assert.Nil(t, hint.OSFamily)
+	assert.Nil(t, hint.OSName)
+	assert.Equal(t, new("Linux"), host.OSFamily)
+}
+
 func TestRejectedOSDoesNotBlockPortExpansion(t *testing.T) {
 	h := &db.Host{ID: uuid.New(), Status: "up", CustomName: new("example")}
 	plan := scanPlan{knowledge: map[uuid.UUID]db.ScanKnowledge{h.ID: {OSDue: false}}}
