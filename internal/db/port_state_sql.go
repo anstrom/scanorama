@@ -33,8 +33,8 @@ const ownedPort = `((origin).address = owner.ip_address AND (origin).period = ow
 //
 // Use it as a derived table. A condition on host_id or port with a constant,
 // a parameter or a correlated subplan (a scalar subquery, or EXISTS inside a
-// FILTER or SET expression) is pushed into both sides, which then read only
-// that host's or port's rows through idx_port_scans_latest_state. In a WHERE
+// FILTER or SET expression) is pushed into both sides. The history can use
+// idx_port_scans_host_id or idx_port_scans_port for selective lookups. In a WHERE
 // EXISTS the planner turns it into a join instead and deduplicates the whole
 // table, so check the plan before using it there. A condition on state stays
 // outside, which is what makes it apply to the latest row only.

@@ -196,6 +196,10 @@ func TestSchemaCleanupUpgrade(t *testing.T) {
 	assert.Equal(t, 2, hostCount)
 	assert.Equal(t, 1, activeCount)
 
+	var portIndex bool
+	require.NoError(t, database.GetContext(ctx, &portIndex, `SELECT to_regclass('idx_port_scans_port') IS NOT NULL`))
+	assert.True(t, portIndex)
+
 	// Verify dropped tables, views, functions, and indexes.
 	for _, rel := range []string{
 		"services", "api_key_roles", "roles", "host_history",
@@ -203,7 +207,7 @@ func TestSchemaCleanupUpgrade(t *testing.T) {
 		"idx_api_keys_last_used", "idx_api_keys_active_valid", "idx_api_keys_key_hash", "idx_api_keys_active",
 		"idx_port_scans_job_id", "idx_port_scans_job_host", "idx_port_scans_service_name",
 		"idx_port_scans_service_detection", "idx_port_scans_state", "idx_port_scans_scanned_at",
-		"idx_port_scans_port", "idx_port_scans_latest_state",
+		"idx_port_scans_latest_state",
 		"idx_hosts_discovery_method", "idx_hosts_discovery_status", "idx_hosts_os_family",
 		"idx_hosts_os_family_status", "idx_hosts_ignore_scanning", "idx_hosts_status_last_seen",
 		"idx_hosts_gone", "idx_hosts_last_seen",

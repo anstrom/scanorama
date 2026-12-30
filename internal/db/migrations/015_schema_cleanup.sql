@@ -190,7 +190,7 @@ DROP INDEX IF EXISTS idx_port_scans_service_name;
 DROP INDEX IF EXISTS idx_port_scans_service_detection;
 DROP INDEX IF EXISTS idx_port_scans_state;
 DROP INDEX IF EXISTS idx_port_scans_scanned_at;
-DROP INDEX IF EXISTS idx_port_scans_port;
+-- Keep idx_port_scans_port for open_port filters across the inventory.
 DROP INDEX IF EXISTS idx_port_scans_latest_state;
 
 DROP INDEX IF EXISTS idx_hosts_discovery_method;
