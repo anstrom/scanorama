@@ -30,13 +30,15 @@ func TestSmartPlansMatchGaps(t *testing.T) {
 		if i != 2 {
 			s.exec("UPDATE hosts SET custom_name='fixture' WHERE id=$1", id)
 		}
-		if i >= 4 && i <= 6 || i == 12 || i == 13 || i >= 15 {
+		if i == 2 || i >= 4 && i <= 6 || i == 12 || i == 13 || i >= 15 {
 			s.port(id, "open", time.Now())
 		}
 	}
 	s.exec(`INSERT INTO port_banners(host_id,port,service,origin)
 		SELECT id,$1,'http',ROW(ip_address,mac_address,now(),address_period(ip_address))::evidence_origin
-		FROM hosts WHERE id IN ($2,$3,$4,$5,$6)`, storedPort, ids[4], ids[5], ids[12], ids[14], ids[15])
+		FROM hosts WHERE id IN ($2,$3,$4,$5,$6,$7)`, storedPort, ids[1], ids[4], ids[5], ids[12], ids[14], ids[15])
+	s.namedPort(ids[0])
+	s.exec("UPDATE hosts SET device_type='server', device_type_source='manual' WHERE id=$1", ids[0])
 	s.exec(`UPDATE hosts SET device_type='server', device_type_source='manual',
 		last_seen=now()-interval '40 days' WHERE id IN ($1,$2)`, ids[5], ids[12])
 	s.exec("UPDATE hosts SET ignore_scanning=true WHERE id=$1", ids[6])
@@ -135,7 +137,7 @@ func TestSmartScanAttemptsFollowOwnership(t *testing.T) {
 	check(stageSkip)
 	s.exec("DELETE FROM hosts WHERE id=$1", id)
 	id = s.host(ip)
-	check(stageOSDetection)
+	check(stagePortExpansion)
 	jobs, err := db.NewRefreshRepository(s.db).Jobs(ctx, []uuid.UUID{id})
 	require.NoError(t, err)
 	assert.Empty(t, jobs)

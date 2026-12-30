@@ -45,6 +45,44 @@ func TestScanDecision(t *testing.T) {
 	check(nil, true, StageSkip, "", ReasonExcluded)
 }
 
+// Any running stage can change what comes next, wherever it stands in the
+// order. A stage asked for by name waits only for identification and itself.
+func TestRunningScansHoldBackTheNextStage(t *testing.T) {
+	h := &Host{Status: HostStatusUp, LastSeen: time.Now()}
+	for running, want := range map[string]string{
+		StagePorts: StageSkip, StageServices: StageSkip, StageIdentity: StageSkip, StageIdentify: StageSkip,
+		StageOS: StageSkip, StageRefresh: StageSkip, StageFullTCP: StagePorts, StageSample: StagePorts,
+	} {
+		history := StageHistory{{Stage: running, Active: true}}
+		req := ScanRequest{Intent: IntentAuto, Now: time.Now()}
+		assert.Equal(t, want, DecideScan(req, h, ScanKnowledge{OSDue: true}, history, false).Stage, running)
+		req.Stage = StageServices
+		asked := StageServices
+		if running == StageServices || running == StageIdentify {
+			asked = StageSkip
+		}
+		assert.Equal(t, asked, DecideScan(req, h, ScanKnowledge{}, history, false).Stage, running)
+	}
+}
+
+// A tried stage lets the next one through, also when the window of an
+// automatic run is longer than the retry interval.
+func TestTriedStagesLetTheNextOneThrough(t *testing.T) {
+	now := time.Now()
+	h := &Host{Status: HostStatusUp, LastSeen: now, CustomName: new("fixture"),
+		DeviceType: new("server"), DeviceTypeConfidence: new(95)}
+	k := ScanKnowledge{OSDue: true}
+	next := func(window, age time.Duration) string {
+		history := StageHistory{{Stage: StagePorts, At: now.Add(-age)}}
+		return DecideScan(ScanRequest{Intent: IntentAuto, Now: now, Window: window}, h, k, history, false).Stage
+	}
+	day := 24 * time.Hour
+	assert.Equal(t, StageOS, next(0, 6*day))
+	assert.Equal(t, StagePorts, next(0, 8*day))
+	assert.Equal(t, StageOS, next(day, 6*day))
+	assert.Equal(t, StageOS, next(30*day, 8*day))
+}
+
 func TestFullTCPDecision(t *testing.T) {
 	h := &Host{Status: HostStatusUp}
 	req := ScanRequest{Stage: StageFullTCP, Intent: IntentScheduled, Now: time.Now(), FullTCPBlock: "missing sample"}

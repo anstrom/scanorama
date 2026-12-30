@@ -187,11 +187,14 @@ const (
 	refreshPorts = "1-1024"
 )
 
+// reEvaluationTimePerHost extends the time limit after a scan of many hosts,
+// so that the last ones get their next stage too.
+const reEvaluationTimePerHost = 250 * time.Millisecond
+
 // Auto-progression defaults. Exported so the API server can pass them
 // explicitly to WithAutoProgression rather than using magic numbers.
 const (
-	AutoProgressDefaultThreshold    = 80 // re-queue when knowledge score < 80
-	AutoProgressDefaultMaxPerWindow = 3  // max auto-queues per host per window
+	AutoProgressDefaultMaxPerWindow = 10 // max auto-queues per host per window, enough for every stage once
 	AutoProgressDefaultWindowHours  = 24 // rolling window duration in hours
 )
 
@@ -254,25 +257,20 @@ type SmartScanService struct {
 	// breakdown to decide Full TCP eligibility. Nil disables timing lookup.
 	fullTCPTimingFn func(ctx context.Context, hostID uuid.UUID) (db.HostFullTCPTiming, error)
 
-	// auto-progression: re-queue hosts whose knowledge score is still below
-	// threshold after a scan completes. Disabled by default (opt-in).
+	// auto-progression: queue what is still missing after a scan completes.
+	// Disabled by default (opt-in).
 	autoProgressEnabled   bool
-	autoProgressThreshold int
 	autoProgressMaxPerWin int
 	autoProgressWindow    time.Duration
 }
 
 // WithAutoProgression enables the post-scan auto-queuing feature. When enabled,
-// ReEvaluateHosts queues the next scan stage for any host whose knowledge
-// score after a scan is still below threshold — at most maxPerWindow auto
-// scans per host, and each stage once, within windowHours (see
-// autoQueueStage). Pass 0 for maxPerWindow or windowHours to use defaults.
-func (s *SmartScanService) WithAutoProgression(threshold, maxPerWindow, windowHours int) *SmartScanService {
+// ReEvaluateHosts queues the next scan stage after a scan until the planner has
+// nothing left for the host — at most maxPerWindow auto scans per host, and
+// each stage once, within windowHours (see autoQueueStage). Pass 0 for
+// maxPerWindow or windowHours to use defaults.
+func (s *SmartScanService) WithAutoProgression(maxPerWindow, windowHours int) *SmartScanService {
 	s.autoProgressEnabled = true
-	s.autoProgressThreshold = threshold
-	if s.autoProgressThreshold <= 0 {
-		s.autoProgressThreshold = AutoProgressDefaultThreshold
-	}
 	s.autoProgressMaxPerWin = maxPerWindow
 	if s.autoProgressMaxPerWin <= 0 {
 		s.autoProgressMaxPerWin = AutoProgressDefaultMaxPerWindow
@@ -339,7 +337,7 @@ func (s *SmartScanService) GetSuggestions(ctx context.Context, networkCIDR strin
 	return &SuggestionSummary{
 		NoOSInfo: SuggestionGroup{
 			Count:       noOS,
-			Description: "Hosts needing OS detection or renewal",
+			Description: "Hosts whose next step is OS detection or renewal",
 			Action:      stageOSDetection,
 		},
 		NoPorts: SuggestionGroup{
@@ -633,7 +631,9 @@ func portListStr(ctx context.Context, r portListResolverIface, stage string, hos
 }
 
 // stageWithProfile returns a ScanStage using the best matching profile,
-// falling back to a generic 1-1024 connect scan if none is found.
+// falling back to a generic 1-1024 connect scan if none is found. It never
+// detects the OS, whatever the profile says: that is a stage of its own, and
+// the planner decides which hosts get it.
 func (s *SmartScanService) stageWithProfile(ctx context.Context, host *db.Host, stage string) *ScanStage {
 	fallbackReason := map[string]string{
 		stagePortExpansion: "no open ports found — generic port scan",
@@ -650,13 +650,12 @@ func (s *SmartScanService) stageWithProfile(ctx context.Context, host *db.Host, 
 			profileID := profile.ID
 			opts := parseProfileOptions(profile.Options)
 			return &ScanStage{
-				Stage:       stage,
-				ScanType:    profile.ScanType,
-				Ports:       profile.Ports,
-				OSDetection: profileOSDetection(profile, opts),
-				ProfileID:   &profileID,
-				Reason:      fmt.Sprintf("%s %q", profileReason[stage], profile.Name),
-				runOptions:  detectServices(stage, runOptionsFromProfile(profile, opts)),
+				Stage:      stage,
+				ScanType:   withoutOSDetection(profile.ScanType),
+				Ports:      profile.Ports,
+				ProfileID:  &profileID,
+				Reason:     fmt.Sprintf("%s %q", profileReason[stage], profile.Name),
+				runOptions: detectServices(stage, runOptionsFromProfile(profile, opts)),
 			}
 		}
 	}
@@ -667,6 +666,15 @@ func (s *SmartScanService) stageWithProfile(ctx context.Context, host *db.Host, 
 		Reason:     fallbackReason[stage],
 		runOptions: detectServices(stage, nil),
 	}
+}
+
+// withoutOSDetection replaces the aggressive scan type, which always detects
+// the OS, with the one that runs its other checks.
+func withoutOSDetection(scanType string) string {
+	if scanType == scanTypeAggressive {
+		return scanTypeComprehensive
+	}
+	return scanType
 }
 
 // detectServices turns on service detection for the service scan stage, whose
@@ -948,10 +956,12 @@ func (s *SmartScanService) queueBatchStage(
 
 // ReEvaluateHosts is the PostScanHook callback. It recalculates knowledge
 // scores and device types for the given hosts and evaluates their next scan
-// stage. With auto-progression enabled it queues that stage for hosts still
-// below the knowledge threshold (see autoQueueStage).
+// stage. With auto-progression enabled it queues that stage (see
+// autoQueueStage). The knowledge score has no say: it counts ports, services
+// and banners, so it is high long before the name and the device are known.
 func (s *SmartScanService) ReEvaluateHosts(_ *db.DB, hostIDs []uuid.UUID) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	limit := 2*time.Minute + time.Duration(len(hostIDs))*reEvaluationTimePerHost
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 
 	hosts := make([]*db.Host, 0, len(hostIDs))
@@ -986,7 +996,7 @@ func (s *SmartScanService) ReEvaluateHosts(_ *db.DB, hostIDs []uuid.UUID) {
 		if !s.autoProgressEnabled || stage.Reason == reasonStageInFlight {
 			continue
 		}
-		if stage.Stage != stageSkip && host.KnowledgeScore < s.autoProgressThreshold {
+		if stage.Stage != stageSkip {
 			if s.autoQueueStage(ctx, host, stage) || s.inFlight(ctx, stage.key(host.IPAddress.String())) {
 				continue
 			}
@@ -1070,7 +1080,7 @@ func (s *SmartScanService) stageTakenWithin(ctx context.Context, key db.StageKey
 
 // exceedsAutoQueueLimit returns true when the host has already been auto-queued
 // autoProgressMaxPerWin times within the rolling autoProgressWindow. This
-// prevents runaway re-queuing when a host is stuck below the threshold.
+// prevents runaway re-queuing when a host's gaps stay open.
 // hostIP is the dotted-decimal IP address stored in execution_details.scan_targets.
 func (s *SmartScanService) exceedsAutoQueueLimit(ctx context.Context, hostIP string) bool {
 	if s.smartRepo == nil {

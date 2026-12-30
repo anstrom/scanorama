@@ -287,7 +287,7 @@ func importObservation(ctx context.Context, tx *sql.Tx, id uuid.UUID, address st
 	if o.Subject.Address != address || o.ObservedAt.After(now) || o.ObservedAt.IsZero() {
 		return ErrInvalidIdentity
 	}
-	o.Source = "inventory-import"
+	o.Source = identity.ImportSource
 	if o.Evidence == nil {
 		o.Evidence = make([]identity.Evidence, 0)
 	}

@@ -131,6 +131,18 @@ An unfamiliar platform alone cannot establish a model.
 
 ## Device checks in Smart Scan
 
+Smart Scan asks for open ports first, then for the services on them, the host
+name and the device. OS detection comes last. It runs automatically only when
+the device can have a general-purpose OS or its kind is still unknown, the host
+hasn't reported its OS itself, and the last detection is missing or due for
+renewal. If several addresses are joined into one device, one that is known to
+need no OS scan settles it for all of them. Port and service checks never detect the
+OS, even if the profile they use does. You can still request an OS scan for
+selected hosts.
+
+Smart Scan chooses the next check after the host's running checks finish. Full
+TCP scans and timing samples run in the background and don't hold it back.
+
 For a confidently inferred router, Smart Scan checks UDP 10001 when
 the adapter maker is Ubiquiti or unknown. A current adapter sighting
 takes precedence over the maker in the host list. A previous discovery
@@ -148,9 +160,10 @@ last answered discovery between 7 and 90 days ago during this address
 assignment. Setting or confirming the device type skips full identification.
 Smart Scan can still check the model using the type you chose.
 
-Smart Scan waits for queued or running identification to finish before
-choosing another check for this host. Each check has its own
-seven-day retry interval for the current address assignment. A full scan
+A stage you request for a host also waits for running identification. Each
+check has its own seven-day retry interval for the current address assignment,
+also on identified hosts. A port that opens after a service scan lets the next
+one run sooner. A full identification scan
 can cover several plugin ports but run only one plugin, so it has separate
 history. Full identification waits only if the previous full scan covered
 all the ports and protocols needed now. A refresh tries each variant at
@@ -641,7 +654,8 @@ of a host show the original **Nmap guess** (`os_detected` in the detail API).
 These rules apply when Scanorama reads stored observations. No new scan is
 needed. Smart Scan uses the most recent SMB report or OS detection attempt
 to decide when to check again. A scan that found no match on a host that
-was up still counts. Smart Scan can check for open ports in the meantime.
+was up still counts. The OS scan waits until ports, services, the
+host name and the device have been checked.
 
 A detected OS is evidence. An operator's choice is a decision.
 Scans keep recording detections while the OS is pinned. Late remote results can

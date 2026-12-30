@@ -136,6 +136,4 @@ Existing code that doesn't follow these rules yet. New code must not add to
 it, and a change that touches it must not make it worse. Remove an entry when
 its issue is closed.
 
-| Rules | Issue |
-| --- | --- |
-| S2 | [#2303](https://github.com/anstrom/scanorama/issues/2303) |
+There are none.

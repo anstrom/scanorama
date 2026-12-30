@@ -83,9 +83,39 @@ func TestStageWithProfile_AppliesProfileRunOptions(t *testing.T) {
 			assert.Equal(t, "polite", stage.runOptions.Timing)
 			assert.Equal(t, []string{"banner"}, stage.runOptions.Scripts)
 			assert.Equal(t, tc.serviceDetection, stage.runOptions.ServiceDetection)
-			assert.Equal(t, tc.options == tunedProfileOptions, stage.OSDetection)
+			assert.False(t, stage.OSDetection, "the OS scan is a stage of its own")
 			require.NoError(t, mock.ExpectationsWereMet())
 		})
+	}
+}
+
+// A profile can't bring the OS scan forward, or to a device that needs none.
+func TestStageWithProfile_NeverDetectsTheOS(t *testing.T) {
+	for _, tc := range []struct{ scanType, options, want string }{
+		{"aggressive", `{}`, "comprehensive"},
+		{"aggressive", `{"os_detection": true}`, "comprehensive"},
+		{"comprehensive", `{}`, "comprehensive"},
+		{"syn", `{"os_detection": true}`, "syn"},
+	} {
+		for _, name := range []string{stagePortExpansion, stageServiceScan} {
+			t.Run(name+tc.scanType+tc.options, func(t *testing.T) {
+				database, mock := newSmartScanMockDB(t)
+				mock.ExpectQuery(`FROM scan_profiles`).
+					WillReturnRows(sqlmock.NewRows(profileCols).AddRow(
+						"custom", "Custom", "", pq.StringArray{}, pq.StringArray{},
+						"22", tc.scanType, "", pq.StringArray{},
+						[]byte(tc.options), 10, false, time.Now(), time.Now(),
+					))
+				svc := newTestService(true, true)
+				svc.profileManager = profiles.NewManager(database)
+
+				stage := svc.stageWithProfile(t.Context(), knownHost("10.0.9.5"), name)
+
+				assert.Equal(t, "custom", *stage.ProfileID)
+				assert.Equal(t, tc.want, stage.ScanType)
+				assert.False(t, stage.OSDetection)
+			})
+		}
 	}
 }
 

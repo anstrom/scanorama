@@ -118,14 +118,13 @@ func newDedupeSvc(t *testing.T, jobs *fakeScanJobs, hosts ...*db.Host) *SmartSca
 		byID[h.ID] = h
 	}
 	return &SmartScanService{
-		logger:                discardLogger(),
-		hostRepo:              &staticHostRepo{hosts: byID},
-		scanRepo:              &mockSmartScanRepo{createScanFn: jobs.createScan},
-		autoProgressEnabled:   true,
-		autoProgressThreshold: AutoProgressDefaultThreshold,
-		autoProgressWindow:    24 * time.Hour,
-		knowledgeFn:           testKnowledge(false, false),
-		stageTakenFn:          jobs.taken,
+		logger:              discardLogger(),
+		hostRepo:            &staticHostRepo{hosts: byID},
+		scanRepo:            &mockSmartScanRepo{createScanFn: jobs.createScan},
+		autoProgressEnabled: true,
+		autoProgressWindow:  24 * time.Hour,
+		knowledgeFn:         testKnowledge(false, false),
+		stageTakenFn:        jobs.taken,
 		// A dispatcher keeps createAndQueueScan from starting a real scan.
 		dispatcher: stubEnqueuer{},
 	}
@@ -149,7 +148,7 @@ func TestReEvaluateHosts_ConcurrentHooksQueueStageOnce(t *testing.T) {
 	}
 	wg.Wait()
 
-	assert.Equal(t, []string{"Smart Scan: 10.0.1.221 [os_detection]"}, jobs.queued())
+	assert.Equal(t, []string{"Smart Scan: 10.0.1.221 [port_expansion]"}, jobs.queued())
 }
 
 // TestReEvaluateHosts_RepeatedHookQueuesStageOnce covers the sequential case:
@@ -171,15 +170,13 @@ func TestReEvaluateHosts_RepeatedHookQueuesStageOnce(t *testing.T) {
 // another stage of the same host, still get their scans.
 func TestReEvaluateHosts_DedupeIsPerHostAndStage(t *testing.T) {
 	jobs := withPriorStage("192.0.2.223", stageOSDetection)
-	named := hostUp("192.0.2.223")
-	named.OSFamily = strPtr("Linux")
-	named.Hostname = nil // OS known, no name: identity_enrichment
+	tried := hostUp("192.0.2.223")
 	other1 := hostUp("192.0.2.224")
 	other2 := hostUp("192.0.2.225")
-	svc := newDedupeSvc(t, jobs, named, other1, other2)
+	svc := newDedupeSvc(t, jobs, tried, other1, other2)
 
 	var wg sync.WaitGroup
-	for _, h := range []*db.Host{named, other1, other2} {
+	for _, h := range []*db.Host{tried, other1, other2} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -190,9 +187,9 @@ func TestReEvaluateHosts_DedupeIsPerHostAndStage(t *testing.T) {
 
 	assert.ElementsMatch(t, []string{
 		"Smart Scan: 192.0.2.223 [os_detection]",
-		"Smart Scan: 192.0.2.223 [identity_enrichment]",
-		"Smart Scan: 192.0.2.224 [os_detection]",
-		"Smart Scan: 192.0.2.225 [os_detection]",
+		"Smart Scan: 192.0.2.223 [port_expansion]",
+		"Smart Scan: 192.0.2.224 [port_expansion]",
+		"Smart Scan: 192.0.2.225 [port_expansion]",
 	}, jobs.queued())
 }
 
@@ -212,7 +209,7 @@ func TestReEvaluateHosts_StageCheckErrorSkipsQueue(t *testing.T) {
 	svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID})
 
 	assert.Empty(t, jobs.queued())
-	assert.Equal(t, db.StageKey{Address: "192.0.2.226", Stage: stageOSDetection}, gotKey)
+	assert.Equal(t, db.StageKey{Address: "192.0.2.226", Stage: stagePortExpansion}, gotKey)
 	require.False(t, gotSince.IsZero())
 	assert.WithinDuration(t, time.Now().Add(-24*time.Hour), gotSince, time.Minute,
 		"the check must look back over the auto-progression window")
@@ -327,7 +324,7 @@ func TestReEvaluateHosts_AfterIdentityScan(t *testing.T) {
 		hostname *string
 		want     string // stage queued after the identity scan, "" for none
 	}{
-		{name: "name found", hostname: strPtr("nas.example.com"), want: stagePortExpansion},
+		{name: "name found", hostname: strPtr("nas.example.com"), want: stageOSDetection},
 		{name: "no name found", hostname: nil, want: ""},
 	}
 	for _, tt := range tests {
@@ -335,8 +332,8 @@ func TestReEvaluateHosts_AfterIdentityScan(t *testing.T) {
 			jobs := withPriorStage("192.0.2.230", stageIdentityEnrichment)
 			host := hostUp("192.0.2.230")
 			host.Hostname = tt.hostname
-			host.OSFamily = strPtr("linux")
 			svc := newDedupeSvc(t, jobs, host)
+			svc.knowledgeFn = testKnowledge(true, true)
 
 			identity := smartScanName("192.0.2.230", stageIdentityEnrichment)
 
@@ -358,7 +355,7 @@ func (f *fakeScanJobs) inFlight(ctx context.Context, key db.StageKey) (bool, err
 }
 
 // newBatchDedupeSvc returns a service whose batches list hosts and record the
-// scans they queue in jobs. Each host needs os_detection.
+// scans they queue in jobs. Each host needs port_expansion.
 func newBatchDedupeSvc(t *testing.T, jobs *fakeScanJobs, hosts ...*db.Host) *SmartScanService {
 	t.Helper()
 	svc := newDedupeSvc(t, jobs, hosts...)
@@ -404,7 +401,7 @@ func TestQueueBatch_BackToBackBatchesQueueOnce(t *testing.T) {
 func TestQueueBatch_SkipsStageInFlightFromAnySource(t *testing.T) {
 	busy := hostUp("192.0.2.10")
 	idle := hostUp("10.0.2.11")
-	jobs := withPriorStage("192.0.2.10", stageOSDetection)
+	jobs := withPriorStage("192.0.2.10", stagePortExpansion)
 	svc := newBatchDedupeSvc(t, jobs, busy, idle)
 
 	result, err := svc.QueueBatch(context.Background(), BatchFilter{Limit: 1})
@@ -420,8 +417,9 @@ func TestQueueBatch_SkipsStageInFlightFromAnySource(t *testing.T) {
 	assert.NotEmpty(t, result.Details[1].ScanID)
 }
 
-// TestQueueBatch_OtherStageInFlightStillQueued checks that the dedupe is per
-// host and stage: a scan of another stage in flight does not block the host.
+// TestQueueBatch_OtherStageInFlightStillQueued checks that the last check
+// before queuing is per host and stage. The scan decision, not this check,
+// waits for other running stages.
 func TestQueueBatch_OtherStageInFlightStillQueued(t *testing.T) {
 	host := hostUp("192.0.2.20")
 	jobs := withPriorStage("192.0.2.20", stageRefresh)

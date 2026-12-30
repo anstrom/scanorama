@@ -119,7 +119,7 @@ func TestOnHostsDiscovered_EnrichesAndQueuesAutoScanWhenEnabled(t *testing.T) {
 	svc.OnHostsDiscovered(nil, []net.IP{net.ParseIP("10.10.0.2")})
 
 	assert.Equal(t, []uuid.UUID{h.ID}, *enriched)
-	assert.Equal(t, []string{"Smart Scan: 10.10.0.2 [os_detection]"}, jobs.queued())
+	assert.Equal(t, []string{"Smart Scan: 10.10.0.2 [port_expansion]"}, jobs.queued())
 }
 
 func TestOnHostsDiscovered_RespectsExclusionsAndIgnoredHosts(t *testing.T) {
@@ -156,7 +156,7 @@ func TestOnHostsDiscovered_RespectsExclusionsAndIgnoredHosts(t *testing.T) {
 	})
 
 	assert.Equal(t, []uuid.UUID{okHost.ID}, *enriched)
-	assert.Equal(t, []string{"Smart Scan: 10.10.0.10 [os_detection]"}, jobs.queued())
+	assert.Equal(t, []string{"Smart Scan: 10.10.0.10 [port_expansion]"}, jobs.queued())
 }
 
 func TestOnHostsDiscovered_EnforcesMaxHostsCap(t *testing.T) {
@@ -294,7 +294,7 @@ func TestOnHostsDiscovered_RechecksEligibilityAfterEnrichment(t *testing.T) {
 		net.ParseIP("10.10.0.54"),
 	})
 
-	assert.Equal(t, []string{"Smart Scan: 10.10.0.54 [os_detection]"}, jobs.queued())
+	assert.Equal(t, []string{"Smart Scan: 10.10.0.54 [port_expansion]"}, jobs.queued())
 }
 
 func TestOnHostsDiscovered_ConcurrentCallbacksDeduplicate(t *testing.T) {
@@ -316,5 +316,5 @@ func TestOnHostsDiscovered_ConcurrentCallbacksDeduplicate(t *testing.T) {
 	}
 	wg.Wait()
 
-	assert.Equal(t, []string{"Smart Scan: 10.10.0.60 [os_detection]"}, jobs.queued())
+	assert.Equal(t, []string{"Smart Scan: 10.10.0.60 [port_expansion]"}, jobs.queued())
 }

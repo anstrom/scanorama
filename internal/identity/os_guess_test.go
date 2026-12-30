@@ -363,6 +363,7 @@ func TestRejectedReportDoesNotDisplaceFingerprint(t *testing.T) {
 	require.Equal(t, AnswerAccepted, got.State)
 	assert.Equal(t, new("ubuntu"), got.ProductID)
 	assert.Equal(t, got, r.DetectedOS(in, resolvedAt))
+	assert.False(t, got.establishedOS().Settled(), "a rejected report can't stop the scan from being renewed")
 }
 
 func TestTiedOSReleases(t *testing.T) {

@@ -127,7 +127,7 @@ func TestPortStateUsesLatestObservation(t *testing.T) {
 
 		counts, err := smart.SuggestionCounts(ctx, ip)
 		require.NoError(t, err)
-		assert.Zero(t, counts.NoPorts, "the unnamed host needs identity enrichment first")
+		assert.Equal(t, 1, counts.NoPorts, "ports come first, also for an unnamed host")
 		assert.Equal(t, 0, counts.NoServices)
 
 		// OS family known (20) and seen this week (20); no open port.
