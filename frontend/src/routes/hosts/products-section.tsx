@@ -150,6 +150,9 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
           <Chevron aria-hidden className="size-4 text-text-muted" />
         </button>
         <div hidden={!open} className="mb-2 space-y-2 rounded-md border border-border bg-surface-raised/40 p-2.5 sm:ml-8">
+          {open && key === "os" && host.address_identity && osGuess &&
+            (osGuess.source !== os.shown?.source || osGuess.label !== os.shown?.label) &&
+            <p>{explanation(summary.os, osGuess, key)}</p>}
           {open && host.address_identity && <p className="text-text-muted">For {host.ip_address}</p>}
           {(open || key === "type") && content}
           {edit?.kind === key && editor}
@@ -235,14 +238,29 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
   );
 }
 
-function explanation(answer: Answer, guess: Answer["shown"]) {
+function explanation(answer: Answer, guess: Answer["shown"], kind: Kind) {
   if (answer.state === "unknown") return "You marked this as unknown.";
   if (!guess) return "We don’t know yet.";
   if (guess.source === "operator") return "You chose this.";
+  if (kind === "os" && answer.source === "catalog") {
+    return "The catalog lists this operating system for the identified hardware.";
+  }
   if (guess.state === "description") return "We know the maker, but not the model.";
   const evidence = guess;
   const seen = evidence.observed_at && new Date(evidence.observed_at).toDateString() === new Date().toDateString()
     ? " Seen today." : "";
+  if (kind === "os" && (guess.source === "mdns.device" || guess.source === "mdns.service")) {
+    return guess.state === "suggested"
+      ? "The device announced a Mac model over mDNS." + seen
+      : "The device announced its model and system version over mDNS." + seen;
+  }
+  if (kind === "os" && answer.source === "observed") {
+    if (guess.source === "snmp") return "The device named this system in its SNMP description." + seen;
+    if (guess.source === "ubiquiti.discovery") return "The device reported this firmware through UniFi discovery." + seen;
+    if (guess.source === "hp.printer") return "The printer reported its firmware through IPP." + seen;
+    if (guess.source === "smb") return "The device reported this operating system through SMB." + seen;
+  }
+  if (kind === "os" && guess.source === "banner-grab") return "A service banner suggests this operating system." + seen;
   if (evidence?.source === "certificate" && answer.product_id === "talos-linux") {
     return "The TLS certificate on TCP port 50000 names both talos and talos.default." + seen;
   }
@@ -299,7 +317,7 @@ function AnswerRow({ kind, answer, identity, disabled, canDecide, canSetOS, star
   const chosen = guess?.state === "accepted" && answer.source === "operator";
   return (
     <>
-      <p>{explanation(answer, guess)}</p>
+      <p>{explanation(answer, guess, kind)}</p>
       {answer.state === "accepted" && answer.support === "ended" && <p className="text-warning">Support ended</p>}
       {canDecide && (
         <div className="flex flex-wrap items-center gap-1 [&>button]:px-2">
