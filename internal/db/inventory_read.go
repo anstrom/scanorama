@@ -158,6 +158,21 @@ func (v *InventoryRead) FinishExportPage() {
 	}
 }
 
+func (v *InventoryRead) loadCatalog(ctx context.Context) error {
+	if v.catalog.Products == nil {
+		repo := *v.repo
+		if repo.SupportCatalog == nil {
+			repo.SupportCatalog = repo.database.identityCatalog
+		}
+		catalog, err := repo.supportCatalog(ctx)
+		if err != nil {
+			return err
+		}
+		v.catalog = catalog
+	}
+	return nil
+}
+
 // Only read hosts that previous selections did not resolve.
 // Keep display, membership and established facts separate throughout.
 func (v *InventoryRead) resolve(ctx context.Context, ids []uuid.UUID) error {
@@ -170,16 +185,8 @@ func (v *InventoryRead) resolve(ctx context.Context, ids []uuid.UUID) error {
 	if len(missing) == 0 {
 		return nil
 	}
-	if v.catalog.Products == nil {
-		repo := *v.repo
-		if repo.SupportCatalog == nil {
-			repo.SupportCatalog = repo.database.identityCatalog
-		}
-		catalog, err := repo.supportCatalog(ctx)
-		if err != nil {
-			return err
-		}
-		v.catalog = catalog
+	if err := v.loadCatalog(ctx); err != nil {
+		return err
 	}
 	page, err := v.repo.readResolverPage(ctx, v.tx.Tx, missing, v.at, v.catalog.Rules, v.facts)
 	if err != nil {

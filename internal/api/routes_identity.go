@@ -13,8 +13,9 @@ func (s *Server) setupIdentityRoutes(api *mux.Router) {
 	}
 	const host = "/hosts/" + uuidID + "/identities"
 	const snapshot = "/admin/identity/snapshot"
-	api.HandleFunc(host, h.Host).Methods(httpMethodGET)
-	api.HandleFunc("/admin/identity/hosts/"+uuidID+"/observations", h.Import).Methods(httpMethodPOST)
+	api.HandleFunc(host, s.deferredInventory(h.Host)).Methods(httpMethodGET)
+	api.HandleFunc("/admin/identity/hosts/"+uuidID+"/observations", s.deferredInventory(h.Import)).
+		Methods(httpMethodPOST)
 	api.HandleFunc(snapshot, h.ExportSnapshot).Methods(httpMethodGET)
 	api.HandleFunc(snapshot, h.ImportSnapshot).Methods(httpMethodPUT)
 	api.HandleFunc("/admin/identity/refresh", h.Refresh).Methods(httpMethodPOST)
