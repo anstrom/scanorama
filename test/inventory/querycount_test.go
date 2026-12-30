@@ -75,16 +75,11 @@ func countStatements(t *testing.T, ctx context.Context, cfg *db.Config, size int
 	})
 	// Knowledge and SuggestionCounts each open a snapshot (BEGIN and
 	// ROLLBACK), read hosts and stage history in two queries, and resolve
-	// the same inputs as requests, including schedule, decision ports
-	// and the seven earlier evidence reads for operator selections.
-	const perRequest = 2 + 2 + classifierReads + osResolverReads + 2
-	// At 150 hosts only the explicit batch includes a selection. At
-	// 1,200 hosts the suggestion candidates also include one.
-	historyReads := 7
-	if size == 1200 {
-		historyReads *= 2
-	}
-	assert.Equal(t, 2*perRequest+historyReads, len(statements), "OS resolution and planning for %d hosts", size)
+	// the same inputs as requests, including schedule, decision ports,
+	// which addresses are joined, and the seven earlier evidence reads for
+	// operator selections. Both resolve every host with an open OS question.
+	const perRequest = 2 + 2 + classifierReads + osResolverReads + 2 + 1 + 7
+	assert.Equal(t, 2*perRequest, len(statements), "OS resolution and planning for %d hosts", size)
 	c := newClient(t, database)
 	// A nested acquisition would deadlock every request at pool capacity.
 	database.SetMaxOpenConns(1)

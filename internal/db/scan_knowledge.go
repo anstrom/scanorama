@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/enrichment/plugins"
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
 	"github.com/anstrom/scanorama/internal/identity"
@@ -24,12 +25,13 @@ const IdentificationRetryInterval = 7 * 24 * time.Hour
 const UncertainTypeConfidence = 50
 
 // ScanKnowledge is what the planner knows about a host. An OS can be both
-// current and due for renewal.
+// current and due for renewal. NoOSScan says why a host can't need an OS scan.
 type ScanKnowledge struct {
 	Evidence                  probe.Evidence
 	Family, Name              *string
 	Accuracy                  *int
 	OSDue                     bool
+	NoOSScan                  string
 	Period                    int64
 	History                   StageHistory
 	HasOpenPorts, HasServices bool
@@ -183,7 +185,9 @@ func (v *InventoryRead) scanHosts(ctx context.Context, window evidenceWindow, id
 		if h.priorReply {
 			prior = append(prior, h.host.ID)
 		}
-		if h.resolveOS && (ids != nil || h.OSDue) || h.needsPluginEvidence() {
+		// A due OS needs the resolver even without OS evidence: only the
+		// device's identity tells whether an OS scan makes sense.
+		if h.OSDue || h.resolveOS && ids != nil || h.needsPluginEvidence() {
 			resolve = append(resolve, h.host.ID)
 		}
 	}
@@ -205,7 +209,10 @@ func (v *InventoryRead) scanHosts(ctx context.Context, window evidenceWindow, id
 func (v *InventoryRead) resolveScanHosts(ctx context.Context, hosts map[uuid.UUID]*scanHost,
 	ids, prior []uuid.UUID,
 ) error {
-	if err := v.resolve(ctx, ids); err != nil {
+	if _, err := v.repo.database.devicesFor(ctx); err != nil {
+		return err
+	}
+	if err := v.resolve(ctx, v.groups.expand(ids)); err != nil {
 		return err
 	}
 	if len(prior) > 0 {
@@ -217,8 +224,48 @@ func (v *InventoryRead) resolveScanHosts(ctx context.Context, hosts map[uuid.UUI
 		h := hosts[id]
 		h.Evidence = v.facts[id]
 		h.apply(v.hosts[id].Established)
+		if h.OSDue {
+			h.NoOSScan = v.noOSScan(id)
+			h.OSDue = h.NoOSScan == ""
+		}
 	}
 	return nil
+}
+
+// noOSScan says why the OS question is closed. One address is enough to close
+// it for the whole device, whichever answer the device shows. An address only
+// guessed to be embedded can't outrank a type that a user set.
+func (v *InventoryRead) noOSScan(id uuid.UUID) string {
+	if v.hosts[id].Established.OS.Applicability == "" {
+		return ReasonSharedAddress
+	}
+	decided := v.typeDecisions(id)
+	settled := false
+	for _, member := range v.groups.expand([]uuid.UUID{id}) {
+		os := v.hosts[member].Established.OS
+		counts := member == id || len(decided) == 0 || decided[member] && !decided[id]
+		if counts && os.Applicability == identity.OSEmbedded {
+			return ReasonFirmware
+		}
+		settled = settled || os.Settled()
+	}
+	if settled {
+		return ReasonComplete
+	}
+	return ""
+}
+
+// typeDecisions lists the joined addresses whose device type a user set.
+func (v *InventoryRead) typeDecisions(id uuid.UUID) map[uuid.UUID]bool {
+	decided := make(map[uuid.UUID]bool)
+	if d := v.devices[id]; d != nil {
+		for _, h := range d.Members {
+			if h.DeviceTypeSource != nil && devicetype.UserDecided(*h.DeviceTypeSource) {
+				decided[h.ID] = true
+			}
+		}
+	}
+	return decided
 }
 
 func (s *scanHost) apply(facts identity.Established) {

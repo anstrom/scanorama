@@ -190,6 +190,9 @@ func TestSmartScanBatchStageHistory(t *testing.T) {
 		return id
 	}
 	id := f.host("192.0.2.1")
+	f.exec("UPDATE hosts SET custom_name='fixture', device_type='server', device_type_source='manual' WHERE id=$1", id)
+	f.exec(`INSERT INTO scan_jobs(status,created_at,started_at,completed_at,smart_stage,stage_address,address_period)
+		VALUES('completed',now(),now(),now(),'port_expansion','192.0.2.1',0)`)
 	check := func(taken, active bool) {
 		t.Helper()
 		facts, err := repo.Knowledge(f.ctx, []uuid.UUID{id})

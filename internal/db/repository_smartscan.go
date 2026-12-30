@@ -112,6 +112,7 @@ const activeStageSQL = "sj.status = 'running' OR (sj.status = 'pending' AND sj.q
 
 // Failed jobs that never ran supply no evidence. A full identification
 // timeout backs off for one day, even when the normal retry window is longer.
+// A service scan stops counting once a port it couldn't have seen is open.
 const stageHistorySQL = `
 	SELECT sj.stage_address, sj.address_period, sj.smart_stage, COALESCE(sj.stage_variant,'') AS variant,
 		COALESCE(sj.stage_ports,'') AS ports, COALESCE(sj.created_at,sj.started_at,$1) AS created_at,
@@ -121,7 +122,19 @@ const stageHistorySQL = `
 		OR (sj.created_at >= $1 AND (sj.status='completed' OR
 			(sj.status='failed' AND COALESCE(sj.error_message,'') <> ALL($2::text[])
 			AND (sj.stage_variant IS DISTINCT FROM 'full' OR COALESCE(sj.error_message,'') NOT LIKE $3
-				OR sj.created_at >= $4)))))`
+				OR sj.created_at >= $4)))
+			AND NOT (sj.smart_stage = '` + StageServices + `' AND ` + openedSinceSQL + `)))`
+
+// openedSinceSQL holds when a port was first seen open after the scan ended,
+// or first seen open again since it was last found closed. Only recorded
+// sightings count, never a missing history.
+const openedSinceSQL = `EXISTS (
+	SELECT FROM current_ports p
+	WHERE p.ip_address = sj.stage_address AND p.period = sj.address_period AND p.state = 'open'
+	  AND (SELECT MIN(o.first_open_at) FROM port_observations o
+		WHERE o.host_id = p.host_id AND o.port = p.port AND o.protocol = p.transport
+		  AND (p.closed_at IS NULL OR o.first_open_at > p.closed_at)
+	  ) > COALESCE(sj.completed_at, sj.created_at))`
 
 func historyArgs(since, now time.Time) []any {
 	return []any{since, pq.Array([]string{staleJobMessage, ScanShutdownMessage,

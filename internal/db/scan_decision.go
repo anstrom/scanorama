@@ -29,6 +29,8 @@ const (
 	ReasonDown              = "host is not up"
 	ReasonInFlight          = "scan already queued or running"
 	ReasonComplete          = "nothing left to check"
+	ReasonFirmware          = "nothing left to check: the device runs its own firmware, so it needs no OS scan"
+	ReasonSharedAddress     = "nothing left to check: a shared address has no OS of its own"
 	ReasonNoTimingSample    = "no completed scan timing sample yet"
 	ReasonSmallTimingSample = "latest scan timing sample has too few ports"
 )
@@ -112,16 +114,15 @@ func HasUsableHostName(h *Host) bool {
 	return name != "" && (manual || hostname.DNSNameIsUsable(name))
 }
 
-// DecideScan evaluates in priority order. An inconclusive attempt can let
-// the next question through, but running work always stops progression.
+// DecideScan evaluates in priority order: ports and services, then who the
+// device is, and the OS last. An attempt that left its question open lets the
+// next one through, but running work always stops progression.
 func DecideScan(r ScanRequest, h *Host, k ScanKnowledge, history StageHistory, excluded bool) ScanDecision {
 	if reason := r.exclusion(h, excluded); reason != "" {
 		return ScanDecision{Stage: StageSkip, Reason: reason}
 	}
-	// Identification variants share the host while running. Check even
-	// variants that no longer match the latest evidence.
 	for _, attempt := range history {
-		if attempt.Stage == StageIdentify && attempt.Active {
+		if attempt.Active && attempt.blocks(r) {
 			return ScanDecision{Stage: StageSkip, Reason: ReasonInFlight}
 		}
 	}
@@ -132,33 +133,37 @@ func DecideScan(r ScanRequest, h *Host, k ScanKnowledge, history StageHistory, e
 		}
 		r.Stage = StageSample
 	}
-	return r.choose(history, k.candidates(r, h))
+	d := r.choose(history, k.candidates(r, h))
+	if d.Reason == ReasonComplete && k.NoOSScan != "" {
+		d.Reason = k.NoOSScan
+	}
+	return d
 }
 
 type scanCandidate struct {
-	stage, variant  string
-	needed, advance bool
+	stage, variant string
+	needed         bool
 }
 
 func (k ScanKnowledge) candidates(r ScanRequest, h *Host) []scanCandidate {
-	variants := k.identificationVariants(h)
-	identify := len(variants) > 0
 	candidates := []scanCandidate{
-		{StageOS, "", k.OSDue, true},
-		{StageIdentity, "", !HasUsableHostName(h), identify},
-		{StagePorts, "", (!k.OSDue || k.HasOS()) && !k.HasOpenPorts, identify},
-		{StageServices, "", k.HasOpenPorts && !k.HasServices, identify},
+		{StagePorts, "", !k.HasOpenPorts},
+		{StageServices, "", k.HasOpenPorts && !k.HasServices},
+		{StageIdentity, "", !HasUsableHostName(h)},
 	}
-	for _, variant := range variants {
-		candidates = append(candidates, scanCandidate{StageIdentify, variant, true, true})
+	for _, variant := range k.identificationVariants(h) {
+		candidates = append(candidates, scanCandidate{StageIdentify, variant, true})
 	}
 	return append(candidates, []scanCandidate{
-		{StageRefresh, "", r.Now.Sub(h.LastSeen) > SmartStaleDays*24*time.Hour, r.FillGaps},
-		{StageFullTCP, "", false, false},
-		{StageSample, "", false, false},
+		{StageOS, "", k.OSDue},
+		{StageRefresh, "", r.Now.Sub(h.LastSeen) > SmartStaleDays*24*time.Hour},
+		{StageFullTCP, "", false},
+		{StageSample, "", false},
 	}...)
 }
 
+// choose waits out the retry interval before it repeats a check that left its
+// question open. Only a stage someone asked for by name runs again at once.
 func (r ScanRequest) choose(history StageHistory, candidates []scanCandidate) ScanDecision {
 	var last time.Time
 	for _, c := range candidates {
@@ -173,13 +178,15 @@ func (r ScanRequest) choose(history StageHistory, candidates []scanCandidate) Sc
 		if active {
 			return ScanDecision{Stage: StageSkip, Reason: ReasonInFlight}
 		}
-		if c.advance && !force && r.Now.Sub(at) <= IdentificationRetryInterval {
-			last = at
-			continue
+		wait := r.Window
+		if !force {
+			wait = max(wait, IdentificationRetryInterval)
 		}
-		if r.Window > 0 && r.Now.Sub(at) <= r.Window {
-			last = at
-			break
+		if wait > 0 && r.Now.Sub(at) <= wait {
+			if at.After(last) {
+				last = at
+			}
+			continue
 		}
 		return ScanDecision{Stage: c.stage, Variant: c.variant}
 	}
@@ -196,6 +203,13 @@ type StageAttempt struct {
 	Stage, Variant, Ports string
 	At                    time.Time
 	Active                bool
+}
+
+// blocks holds when the running attempt has to finish first: its answer can
+// change what comes next. Identification also holds back a stage asked for by
+// name. A full TCP scan and its sample run in the background.
+func (a StageAttempt) blocks(r ScanRequest) bool {
+	return a.Stage == StageIdentify || r.Stage == "" && a.Stage != StageFullTCP && a.Stage != StageSample
 }
 
 // Last reports the newest covering attempt. Completed attempts only delay the matching variant.

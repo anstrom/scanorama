@@ -180,9 +180,9 @@ func TestFailedHistoryRead(t *testing.T) {
 	require.ErrorContains(t, err, "history unavailable")
 }
 
-// A refresh that left the host stale must not run again on every run of the
-// default schedule. Any other smart scan may repeat it.
-func TestEvaluateBatchHost_ScheduledRefreshNotRepeated(t *testing.T) {
+// A refresh that left the host stale must not run again on every smart scan,
+// whether a schedule or a person started it.
+func TestEvaluateBatchHost_RefreshNotRepeated(t *testing.T) {
 	host := knownHost("10.0.9.4")
 	host.LastSeen = time.Now().Add(-40 * 24 * time.Hour)
 	for _, tc := range []struct {
@@ -191,7 +191,8 @@ func TestEvaluateBatchHost_ScheduledRefreshNotRepeated(t *testing.T) {
 	}{
 		{true, false, stageRefresh},
 		{true, true, stageSkip},
-		{false, true, stageRefresh},
+		{false, false, stageRefresh},
+		{false, true, stageSkip},
 	} {
 		svc := newTestService(true, true)
 		if tc.tried {
@@ -372,6 +373,11 @@ func TestEvaluateHost_DeviceIdentificationAfterTriedGapStages(t *testing.T) {
 		h.DeviceType, h.DeviceTypeSource, h.DeviceTypeConfidence = strPtr("unknown"), strPtr("inferred"), intPtr(0)
 		return h
 	}
+	newUnknown := func() *db.Host {
+		h := unnamedUnknown()
+		h.OSFamily = nil
+		return h
+	}
 	tests := []struct {
 		name         string
 		host         func() *db.Host
@@ -380,7 +386,7 @@ func TestEvaluateHost_DeviceIdentificationAfterTriedGapStages(t *testing.T) {
 		taken        []string
 		want         string
 	}{
-		{"unnamed unknown host: identity first", unnamedUnknown, true, true, nil, stageIdentityEnrichment},
+		{"unnamed unknown host: name before device", unnamedUnknown, true, true, nil, stageIdentityEnrichment},
 		{"unnamed unknown host after identity enrichment", unnamedUnknown, true, true,
 			[]string{stageIdentityEnrichment}, stageDeviceIdentification},
 		{"unknown host after a service scan that found nothing", unnamedUnknown, true, false,
@@ -389,30 +395,22 @@ func TestEvaluateHost_DeviceIdentificationAfterTriedGapStages(t *testing.T) {
 			[]string{stageIdentityEnrichment, stagePortExpansion}, stageDeviceIdentification},
 		{"next untried gap still comes first", unnamedUnknown, true, false,
 			[]string{stageIdentityEnrichment}, stageServiceScan},
-		{"confident host keeps its gap stage", func() *db.Host {
+		{"confident host does not repeat its gap stage", func() *db.Host {
 			h := knownHost("10.0.9.6")
 			h.Hostname = nil
 			return h
-		}, true, true, []string{stageIdentityEnrichment}, stageIdentityEnrichment},
-		{"unknown host without OS: os_detection first", func() *db.Host {
-			h := hostUp("10.0.9.10")
-			h.DeviceType, h.DeviceTypeSource, h.DeviceTypeConfidence = strPtr("unknown"), strPtr("inferred"), intPtr(0)
-			return h
-		}, false, false, nil, stageOSDetection},
-		{"unknown unnamed host after failed os_detection advances to identity_enrichment", func() *db.Host {
-			h := hostUp("10.0.9.11")
-			h.Hostname = nil
-			h.DeviceType, h.DeviceTypeSource, h.DeviceTypeConfidence = strPtr("unknown"), strPtr("inferred"), intPtr(0)
-			return h
-		}, false, false, []string{stageOSDetection}, stageIdentityEnrichment},
-		{"unknown named host after failed os_detection advances to device_identification", func() *db.Host {
-			h := hostUp("10.0.9.12")
-			h.DeviceType, h.DeviceTypeSource, h.DeviceTypeConfidence = strPtr("unknown"), strPtr("inferred"), intPtr(0)
-			return h
-		}, false, false, []string{stageOSDetection}, stageDeviceIdentification},
-		{"confident host also waits after inconclusive OS detection", func() *db.Host {
-			return hostUp("10.0.9.13")
-		}, false, false, []string{stageOSDetection}, stageSkip},
+		}, true, true, []string{stageIdentityEnrichment}, stageSkip},
+		{"new unknown host: ports first", newUnknown, false, false, nil, stagePortExpansion},
+		{"unknown host with ports: services second", newUnknown, true, false, nil, stageServiceScan},
+		{"unknown host with services: name third", newUnknown, true, true, nil, stageIdentityEnrichment},
+		{"unknown host: device before OS", newUnknown, true, true,
+			[]string{stageIdentityEnrichment}, stageDeviceIdentification},
+		{"unknown host: OS last", newUnknown, true, true,
+			[]string{stageIdentityEnrichment, stageDeviceIdentification}, stageOSDetection},
+		{"silent host still gets an OS scan after everything else", newUnknown, false, false,
+			[]string{stagePortExpansion, stageIdentityEnrichment, stageDeviceIdentification}, stageOSDetection},
+		{"OS scan that found nothing", newUnknown, true, true,
+			[]string{stageIdentityEnrichment, stageDeviceIdentification, stageOSDetection}, stageSkip},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -443,7 +441,7 @@ func TestEvaluateHost_DoesNotAdvancePastInFlightOSDetection(t *testing.T) {
 	assert.Equal(t, reasonStageInFlight, stage.Reason)
 	k.History[0].Active = false
 	stage = plan.evaluate(t.Context(), host, nil, db.ScanRequest{})
-	assert.Equal(t, stageIdentityEnrichment, stage.Stage)
+	assert.Equal(t, stagePortExpansion, stage.Stage)
 }
 
 func TestQueueBatch_DeviceIdentificationStageReachesHostsWithGaps(t *testing.T) {

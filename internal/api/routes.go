@@ -168,7 +168,6 @@ func (s *Server) setupRoutes() {
 func (s *Server) newSmartScanService(profileManager *profiles.Manager) *services.SmartScanService {
 	svc := services.NewSmartScanService(s.database, profileManager, s.scanEnqueuer(), s.logger).
 		WithAutoProgression(
-			services.AutoProgressDefaultThreshold,
 			services.AutoProgressDefaultMaxPerWindow,
 			services.AutoProgressDefaultWindowHours,
 		).

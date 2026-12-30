@@ -215,7 +215,7 @@ func TestEvaluateHost_SkipsIgnoredHost(t *testing.T) {
 // ── EvaluateHost: OS detection ────────────────────────────────────────────────
 
 func TestEvaluateHost_OSDetectionWhenNoOSAndUp(t *testing.T) {
-	svc := newTestService(false, false)
+	svc := newTestService(true, true)
 	host := hostUp("10.0.0.2")
 	// OSFamily is nil — no OS known
 
@@ -396,9 +396,9 @@ func TestQueueIdentityEnrichment_OnlyExplicitRefreshOptsIn(t *testing.T) {
 	assert.False(t, inputs[1].RunOptions.ExplicitIdentityRefresh)
 }
 
-func TestEvaluateHost_IdentityEnrichmentPreferredOverPortExpansion(t *testing.T) {
-	// hasOS, !hasOpenPorts, no name — both identity and port_expansion would
-	// match, but identity fires first.
+func TestEvaluateHost_PortExpansionPreferredOverIdentity(t *testing.T) {
+	// No open ports and no name: ports come first, since a service can also
+	// supply the name.
 	svc := newTestService(false /*hasOpenPorts*/, false)
 	host := hostUp("10.0.0.21")
 	host.OSFamily = strPtr("linux")
@@ -406,24 +406,23 @@ func TestEvaluateHost_IdentityEnrichmentPreferredOverPortExpansion(t *testing.T)
 
 	stage, err := svc.EvaluateHost(context.Background(), host)
 	require.NoError(t, err)
-	assert.Equal(t, stageIdentityEnrichment, stage.Stage)
+	assert.Equal(t, stagePortExpansion, stage.Stage)
 }
 
-func TestEvaluateHost_OSDetectionWinsOverIdentity(t *testing.T) {
-	// !hasOS AND no name — os_detection runs first. Identity comes on the
-	// next pass once OS is resolved.
-	svc := newTestService(false, false)
+func TestEvaluateHost_IdentityWinsOverOSDetection(t *testing.T) {
+	// No OS and no name: the OS scan always comes last.
+	svc := newTestService(true, true)
 	host := hostUp("10.0.0.22")
 	host.Hostname = nil
 	// OSFamily left nil
 
 	stage, err := svc.EvaluateHost(context.Background(), host)
 	require.NoError(t, err)
-	assert.Equal(t, "os_detection", stage.Stage)
+	assert.Equal(t, stageIdentityEnrichment, stage.Stage)
 }
 
 func TestEvaluateHost_IdentitySkippedWhenMDNSLocalPresent(t *testing.T) {
-	svc := newTestService(false, false)
+	svc := newTestService(true, true)
 	host := hostUp("10.0.0.23")
 	host.OSFamily = strPtr("linux")
 	host.Hostname = nil
@@ -431,11 +430,11 @@ func TestEvaluateHost_IdentitySkippedWhenMDNSLocalPresent(t *testing.T) {
 
 	stage, err := svc.EvaluateHost(context.Background(), host)
 	require.NoError(t, err)
-	assert.Equal(t, "port_expansion", stage.Stage, "mDNS .local name makes identity enrichment unnecessary")
+	assert.Equal(t, "skip", stage.Stage, "mDNS .local name makes identity enrichment unnecessary")
 }
 
 func TestEvaluateHost_IdentitySkippedWhenCustomNameSet(t *testing.T) {
-	svc := newTestService(false, false)
+	svc := newTestService(true, true)
 	host := hostUp("10.0.0.24")
 	host.OSFamily = strPtr("linux")
 	host.Hostname = nil
@@ -443,14 +442,14 @@ func TestEvaluateHost_IdentitySkippedWhenCustomNameSet(t *testing.T) {
 
 	stage, err := svc.EvaluateHost(context.Background(), host)
 	require.NoError(t, err)
-	assert.Equal(t, "port_expansion", stage.Stage, "custom_name is the user's override and counts as a usable name")
+	assert.Equal(t, "skip", stage.Stage, "custom_name is the user's override and counts as a usable name")
 }
 
 func TestEvaluateHost_IdentityFiresWhenHostnameIsJunkPTR(t *testing.T) {
 	// Host has a hostname but it's a DHCP-generated ISP PTR pattern that
 	// DNSNameIsUsable rejects. Identity must fire so we can probe for
 	// something better.
-	svc := newTestService(false, false)
+	svc := newTestService(true, true)
 	host := hostUp("10.0.0.25")
 	host.OSFamily = strPtr("linux")
 	host.Hostname = strPtr("dhcp-10-0-0-25.dynamic.comcast.net")
@@ -468,8 +467,8 @@ func TestEvaluateHost_IdentityByHostnameSource(t *testing.T) {
 		source   *string
 		want     string
 	}{
-		{"manual", "host-12", strPtr(db.HostnameSourceManual), stagePortExpansion},
-		{"manual with embedded address", "client-10-0-0-25", strPtr(db.HostnameSourceManual), stagePortExpansion},
+		{"manual", "host-12", strPtr(db.HostnameSourceManual), stageSkip},
+		{"manual with embedded address", "client-10-0-0-25", strPtr(db.HostnameSourceManual), stageSkip},
 		{"manual blank", "   ", strPtr(db.HostnameSourceManual), stageIdentityEnrichment},
 		{"ptr", "host-12", strPtr(db.HostnameSourcePTR), stageIdentityEnrichment},
 		{"mdns", "host-12", strPtr("mdns"), stageIdentityEnrichment},
@@ -479,7 +478,7 @@ func TestEvaluateHost_IdentityByHostnameSource(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			svc := newTestService(false, false)
+			svc := newTestService(true, true)
 			host := hostUp("10.0.0.27")
 			host.OSFamily = strPtr("linux")
 			host.Hostname = &tc.hostname
@@ -607,22 +606,21 @@ func TestQueueBatch_StageFilter(t *testing.T) {
 		},
 	}
 
-	// Two hosts: one needing os_detection, one needing port_expansion.
-	noOSHost := hostUp("10.0.0.1")
-	hasOSHost := hostUp("10.0.0.2")
-	hasOSHost.OSFamily = strPtr("linux")
+	needsOS, needsPorts := hostUp("10.0.0.1"), hostUp("10.0.0.2")
 
 	hostRepo := &mockSmartHostRepo{
 		listHostsFn: func(_ context.Context, _ *db.HostFilters, _, _ int) ([]*db.Host, int64, error) {
-			return []*db.Host{noOSHost, hasOSHost}, 2, nil
+			return []*db.Host{needsOS, needsPorts}, 2, nil
 		},
 	}
 
 	svc := &SmartScanService{
-		hostRepo:    hostRepo,
-		scanRepo:    scanRepo,
-		logger:      discardLogger(),
-		knowledgeFn: testKnowledge(false, false),
+		hostRepo: hostRepo,
+		scanRepo: scanRepo,
+		logger:   discardLogger(),
+	}
+	svc.knowledgeFn = func(context.Context, []*db.Host) (map[uuid.UUID]db.ScanKnowledge, error) {
+		return map[uuid.UUID]db.ScanKnowledge{needsOS.ID: {HasOpenPorts: true, HasServices: true, OSDue: true}}, nil
 	}
 
 	result, err := svc.QueueBatch(context.Background(), BatchFilter{Stage: "port_expansion", Limit: 10})
@@ -710,22 +708,20 @@ func TestApplyKnowledgeFilter(t *testing.T) {
 func TestWithAutoProgression_DefaultValues(t *testing.T) {
 	svc := &SmartScanService{logger: discardLogger()}
 	// Pass zero for all optional parameters — should fall back to defaults.
-	got := svc.WithAutoProgression(0, 0, 0)
+	got := svc.WithAutoProgression(0, 0)
 
 	assert.Same(t, svc, got, "must return receiver for chaining")
 	assert.True(t, svc.autoProgressEnabled)
-	assert.Equal(t, AutoProgressDefaultThreshold, svc.autoProgressThreshold)
 	assert.Equal(t, AutoProgressDefaultMaxPerWindow, svc.autoProgressMaxPerWin)
 	assert.Equal(t, time.Duration(AutoProgressDefaultWindowHours)*time.Hour, svc.autoProgressWindow)
 }
 
 func TestWithAutoProgression_ExplicitValues(t *testing.T) {
 	svc := &SmartScanService{logger: discardLogger()}
-	got := svc.WithAutoProgression(60, 5, 48)
+	got := svc.WithAutoProgression(5, 48)
 
 	assert.Same(t, svc, got)
 	assert.True(t, svc.autoProgressEnabled)
-	assert.Equal(t, 60, svc.autoProgressThreshold)
 	assert.Equal(t, 5, svc.autoProgressMaxPerWin)
 	assert.Equal(t, 48*time.Hour, svc.autoProgressWindow)
 }
@@ -817,7 +813,7 @@ func TestQueueBatch_StalenessFilter(t *testing.T) {
 // ── ReEvaluateHosts auto-progression paths ────────────────────────────────────
 
 func newAutoProgressSvc(
-	t *testing.T, threshold, maxPerWin int,
+	t *testing.T, maxPerWin int,
 	createFn func(context.Context, db.CreateScanInput) (*db.Scan, error),
 ) *SmartScanService {
 	t.Helper()
@@ -826,7 +822,6 @@ func newAutoProgressSvc(
 		logger:                discardLogger(),
 		scanRepo:              scanRepo,
 		autoProgressEnabled:   true,
-		autoProgressThreshold: threshold,
 		autoProgressMaxPerWin: maxPerWin,
 		autoProgressWindow:    24 * time.Hour,
 		knowledgeFn:           testKnowledge(false, false),
@@ -859,22 +854,21 @@ func TestReEvaluateHosts_AutoProgressionDisabled(t *testing.T) {
 	assert.Equal(t, []uuid.UUID{host.ID}, hostRepo.refreshedDeviceTypes, "post-scan hook re-classifies device types")
 }
 
-func TestReEvaluateHosts_AutoProgressionSkipsHighScoreHost(t *testing.T) {
-	queued := 0
-	host := hostUp("10.0.1.2")
-	host.KnowledgeScore = 95 // above threshold
-
-	hostRepo := &mockSmartHostRepo{
-		getHostFn: func(_ context.Context, _ uuid.UUID) (*db.Host, error) { return host, nil },
-	}
-	svc := newAutoProgressSvc(t, 80, 0, func(_ context.Context, _ db.CreateScanInput) (*db.Scan, error) {
-		queued++
+func TestReEvaluateHosts_AutoProgressionScansTheOSOfHighScoreHost(t *testing.T) {
+	var queued []string
+	host := hostUp("10.0.1.5")
+	host.KnowledgeScore = 95 // only the OS is missing
+	svc := newAutoProgressSvc(t, 0, func(_ context.Context, in db.CreateScanInput) (*db.Scan, error) {
+		queued = append(queued, in.Smart.Stage)
 		return &db.Scan{ID: uuid.New()}, nil
 	})
-	svc.hostRepo = hostRepo
+	svc.hostRepo = &mockSmartHostRepo{
+		getHostFn: func(_ context.Context, _ uuid.UUID) (*db.Host, error) { return host, nil },
+	}
+	svc.knowledgeFn = testKnowledge(true, true)
 
 	svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID})
-	assert.Equal(t, 0, queued, "host with score >= threshold must not be re-queued")
+	assert.Equal(t, []string{stageOSDetection}, queued)
 }
 
 func TestReEvaluateHosts_AutoProgressionSkipsSkipStage(t *testing.T) {
@@ -887,7 +881,7 @@ func TestReEvaluateHosts_AutoProgressionSkipsSkipStage(t *testing.T) {
 	hostRepo := &mockSmartHostRepo{
 		getHostFn: func(_ context.Context, _ uuid.UUID) (*db.Host, error) { return host, nil },
 	}
-	svc := newAutoProgressSvc(t, 80, 0, func(_ context.Context, _ db.CreateScanInput) (*db.Scan, error) {
+	svc := newAutoProgressSvc(t, 0, func(_ context.Context, _ db.CreateScanInput) (*db.Scan, error) {
 		queued++
 		return &db.Scan{ID: uuid.New()}, nil
 	})
@@ -899,23 +893,22 @@ func TestReEvaluateHosts_AutoProgressionSkipsSkipStage(t *testing.T) {
 	assert.Equal(t, 0, queued, "skip stage must not trigger a re-queue")
 }
 
-func TestReEvaluateHosts_AutoProgressionQueuesLowScoreHost(t *testing.T) {
+func TestReEvaluateHosts_AutoProgressionQueuesNextStage(t *testing.T) {
 	queued := 0
 	host := hostUp("10.0.1.4")
-	host.KnowledgeScore = 30 // below threshold
 
 	hostRepo := &mockSmartHostRepo{
 		getHostFn: func(_ context.Context, _ uuid.UUID) (*db.Host, error) { return host, nil },
 	}
 	// maxPerWin=0 skips the exceedsAutoQueueLimit DB query so no real DB needed.
-	svc := newAutoProgressSvc(t, 80, 0, func(_ context.Context, _ db.CreateScanInput) (*db.Scan, error) {
+	svc := newAutoProgressSvc(t, 0, func(_ context.Context, _ db.CreateScanInput) (*db.Scan, error) {
 		queued++
 		return &db.Scan{ID: uuid.New()}, nil
 	})
 	svc.hostRepo = hostRepo
 
 	svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID})
-	assert.Equal(t, 1, queued, "low-score host below threshold must be re-queued")
+	assert.Equal(t, 1, queued, "a host with gaps must be re-queued")
 }
 
 // ── GetSuggestions ────────────────────────────────────────────────────────────
@@ -1151,8 +1144,8 @@ func TestGetProfileRecommendations_CountsOnlyQueueableHosts(t *testing.T) {
 	recs, err := svc.GetProfileRecommendations(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, []ProfileRecommendation{{
-		OSFamily: "macOS", HostCount: 2, ProfileID: "macos", ProfileName: "macOS Profile", Action: stagePortExpansion,
-		HostIDs: []string{eligible.ID.String(), legacy.ID.String()},
+		OSFamily: "macOS", HostCount: 3, ProfileID: "macos", ProfileName: "macOS Profile", Action: stagePortExpansion,
+		HostIDs: []string{eligible.ID.String(), legacy.ID.String(), unnamed.ID.String()},
 	}}, recs)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -1182,11 +1175,10 @@ func (sr *stubResolver) Resolve(_ context.Context, _ string, _ *db.Host) string 
 }
 
 func TestEvaluateHost_OSDetection_UsesResolver(t *testing.T) {
-	svc := newTestService(false /*hasOpenPorts*/, false /*hasServices*/)
+	svc := newTestService(true, true)
 	svc.portListResolver = &stubResolver{ports: "22,443,8080"}
 
 	host := hostUp("10.0.0.1")
-	host.Hostname = nil // force os_detection path
 
 	stage, err := svc.EvaluateHost(context.Background(), host)
 	require.NoError(t, err)
@@ -1195,11 +1187,10 @@ func TestEvaluateHost_OSDetection_UsesResolver(t *testing.T) {
 }
 
 func TestEvaluateHost_OSDetection_FallsBackOnEmptyResolver(t *testing.T) {
-	svc := newTestService(false, false)
+	svc := newTestService(true, true)
 	svc.portListResolver = &stubResolver{ports: ""} // empty → fallback
 
 	host := hostUp("10.0.0.1")
-	host.Hostname = nil
 
 	stage, err := svc.EvaluateHost(context.Background(), host)
 	require.NoError(t, err)
@@ -1208,12 +1199,12 @@ func TestEvaluateHost_OSDetection_FallsBackOnEmptyResolver(t *testing.T) {
 }
 
 func TestEvaluateHost_IdentityEnrichment_UsesResolver(t *testing.T) {
-	svc := newTestService(false, false)
+	svc := newTestService(true, true)
 	svc.portListResolver = &stubResolver{ports: "22,80,161,443,8443"}
 
 	host := hostUp("10.0.0.2")
 	host.Hostname = nil
-	host.OSFamily = strPtr("linux") // has OS, so skips os_detection
+	host.OSFamily = strPtr("linux")
 
 	stage, err := svc.EvaluateHost(context.Background(), host)
 	require.NoError(t, err)
@@ -1222,7 +1213,7 @@ func TestEvaluateHost_IdentityEnrichment_UsesResolver(t *testing.T) {
 }
 
 func TestEvaluateHost_IdentityEnrichment_FallsBackOnEmptyResolver(t *testing.T) {
-	svc := newTestService(false, false)
+	svc := newTestService(true, true)
 	svc.portListResolver = &stubResolver{ports: ""} // empty → fallback
 
 	host := hostUp("10.0.0.2")

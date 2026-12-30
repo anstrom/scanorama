@@ -358,7 +358,8 @@ func (v *InventoryRead) AddressIdentity(id uuid.UUID) identity.HostIdentity {
 }
 
 // DeviceIdentity substitutes only display answers. Address-scoped software,
-// edits, and the planner continue to use the selected host.
+// edits, and the planner continue to use the selected host. Only whether an
+// OS scan makes sense depends on the joined addresses too (noOSScan).
 func (v *InventoryRead) DeviceIdentity(h *Host, local identity.HostIdentity) identity.HostIdentity {
 	if v == nil || h.Device == nil {
 		return local

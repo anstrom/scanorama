@@ -18,6 +18,9 @@ const NmapSource = "host-os"
 
 const smbSource = "smb"
 
+// ImportSource marks a report from an imported list, not from the host.
+const ImportSource = "inventory-import"
+
 const (
 	OSGeneral      = "general"
 	OSEmbedded     = "embedded"
@@ -61,6 +64,7 @@ func (v *view) system() OSAnswer {
 		return answer
 	}
 	answer.Applicability = v.applicability
+	answer.hostReported = answer.State == AnswerAccepted && v.hostReports(answer)
 	if scan := v.fingerprint; scan != nil && v.fresh(scan.ObservedAt) {
 		answer.NmapGuess = scan.Guess
 		answer.FingerprintAccepted = v.fullOS && answer.State == AnswerAccepted &&
@@ -69,17 +73,34 @@ func (v *view) system() OSAnswer {
 	return answer
 }
 
+// eligible holds for a recent report that no user rejected.
+func (v *view) eligible(k *knowledge, r *Report) bool {
+	return v.fresh(r.ObservedAt) && !slices.ContainsFunc(k.rejections, func(d *OperatorDecision) bool {
+		return d.Target.key() == r.Target.key()
+	})
+}
+
+// hostReports looks for the host's own word among all reports that agree with
+// the answer. An imported list and a fingerprint are not that.
+func (v *view) hostReports(answer OSAnswer) bool {
+	own := func(source string) bool { return source != ImportSource && source != NmapSource }
+	if answer.Evidence != nil && own(answer.Evidence.Source) {
+		return true
+	}
+	k := v.known(subject{kind: productcatalog.OS, scope: HostScope()})
+	return answer.Family != nil && slices.ContainsFunc(k.reports, func(r *Report) bool {
+		return r.Guess == nil && r.Strength == StrengthObserved && own(r.Source) && v.eligible(k, r) &&
+			osfamily.Canonical(r.Release.Family) == osfamily.Canonical(*answer.Family)
+	})
+}
+
 // Filter after replacement so that a poor match still retires the previous
 // scan. A rule matching the fingerprint itself is not independent evidence.
 func (v *view) filterOSGuesses() {
 	k := v.known(subject{kind: productcatalog.OS, scope: HostScope()})
 	// Only a direct OS observation can displace a fingerprint. A rule
 	// matching text from the same source still supplies just a suggestion.
-	eligible := func(r *Report) bool {
-		return v.fresh(r.ObservedAt) && !slices.ContainsFunc(k.rejections, func(d *OperatorDecision) bool {
-			return d.Target.key() == r.Target.key()
-		})
-	}
+	eligible := func(r *Report) bool { return v.eligible(k, r) }
 	i := slices.IndexFunc(k.reports, func(r *Report) bool { return r.Guess != nil })
 	if i < 0 {
 		return
@@ -93,7 +114,7 @@ func (v *view) filterOSGuesses() {
 		return
 	}
 	direct := slices.ContainsFunc(k.reports, func(r *Report) bool {
-		return r.Guess == nil && r.Strength == StrengthObserved && r.Source != "inventory-import" && eligible(r) &&
+		return r.Guess == nil && r.Strength == StrengthObserved && r.Source != ImportSource && eligible(r) &&
 			(r.Source != smbSource || !scan.Guess.ReplacesSMB(scan.ObservedAt, r.ObservedAt, r.Release.Family))
 	})
 	if direct || !eligible(scan) || !v.keepGuess(scan) {

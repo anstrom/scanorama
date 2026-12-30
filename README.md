@@ -68,9 +68,15 @@ directly on a Linux host alongside PostgreSQL and `nmap`.
 - **Six scan types** — `connect` (unprivileged), `syn`, `ack`, `udp`, `aggressive`, and
   `comprehensive`, with optional service/version detection, plus **scan diffs** to see port changes
   between scans
-- **Smart Scan** — identifies knowledge gaps per host and queues targeted follow-up scans.
+- **Smart Scan** — finds what is missing per host and queues targeted follow-up scans: open ports
+  and services first, then the host name and the device, and the OS last. Devices with their own
+  firmware, such as printers and speakers, and hosts that reported their OS themselves get no
+  automatic OS scan. A check that gave no answer waits seven days before it runs again. A new open port lets
+  the service scan run sooner. The Smart Scan button follows the same wait and says when a check was
+  tried recently. An ordinary scan, or a stage you choose for selected hosts, runs at once.
+  Port and service checks never detect the OS, even if the profile they use does.
   An OS you set or confirm stays known. Smart Scan renews a detection after 21 days of the default
-  30-day evidence window and waits seven days after an inconclusive attempt. A default schedule
+  30-day evidence window. A default schedule
   includes missing or due OS detections even at a high knowledge score. If you set a score
   threshold, the schedule keeps your score and staleness filters.
 - **Inventory refresh** — send `POST /api/v1/refresh` with an empty body for all active

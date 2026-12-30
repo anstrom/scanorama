@@ -32,7 +32,7 @@ func TestEvaluateHost_SkipsHostInExcludedRange(t *testing.T) {
 	// An address outside the excluded range still gets its stage.
 	stage, err = svc.EvaluateHost(context.Background(), hostUp("10.0.1.5"))
 	require.NoError(t, err)
-	assert.Equal(t, stageOSDetection, stage.Stage)
+	assert.Equal(t, stagePortExpansion, stage.Stage)
 }
 
 func TestEvaluateHost_ExclusionLookupFails(t *testing.T) {
@@ -122,7 +122,7 @@ func TestReEvaluateHosts_DoesNotAutoQueueExcludedHosts(t *testing.T) {
 		logger:      discardLogger(),
 		knowledgeFn: testKnowledge(false, false),
 	}, "10.0.1.0/24")
-	svc.WithAutoProgression(AutoProgressDefaultThreshold, 0, 0)
+	svc.WithAutoProgression(0, 0)
 
 	svc.ReEvaluateHosts(nil, []uuid.UUID{excludedHost.ID})
 }

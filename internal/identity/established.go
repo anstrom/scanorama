@@ -21,6 +21,7 @@ type EstablishedOS struct {
 	Known                  bool
 	fingerprint            *ObservedItem
 	exact, direct, manual  bool
+	hostReported           bool
 }
 
 func (a OSAnswer) establishedOS() EstablishedOS {
@@ -32,10 +33,15 @@ func (a OSAnswer) establishedOS() EstablishedOS {
 		if !out.manual {
 			out.fingerprint, out.exact = a.NmapGuess, a.FingerprintAccepted
 			out.direct = a.Evidence != nil && a.Evidence.Source != NmapSource
+			out.hostReported = a.hostReported
 		}
 	}
 	return out
 }
+
+// Settled holds when the host itself said which OS it runs, or a user did, so
+// a fingerprint could add nothing.
+func (a EstablishedOS) Settled() bool { return a.manual || a.hostReported }
 
 func (find ProductLookup) modelAnswered(a *Answer) bool {
 	// Disputed operator answers retain their IDs even without a single source.

@@ -247,8 +247,8 @@ func TestReEvaluateHosts_AutoFullTCPFollowUp(t *testing.T) {
 	})
 
 	t.Run("low-score host with already-tried gap stage falls through to full_tcp", func(t *testing.T) {
-		h := hostUp("192.0.2.3") // no OS -> recommends os_detection
-		jobs := withPriorStage("192.0.2.3", stageOSDetection)
+		h := hostUp("192.0.2.3") // no open ports -> recommends port_expansion
+		jobs := withPriorStage("192.0.2.3", stagePortExpansion)
 		svc := newDedupeSvc(t, jobs, h)
 		svc.inFlightFn = func(context.Context, db.StageKey) (bool, error) { return false, nil }
 		svc.settingsRepo = &fakeSettingsReader{
@@ -264,10 +264,10 @@ func TestReEvaluateHosts_AutoFullTCPFollowUp(t *testing.T) {
 
 	t.Run("low-score host with in-flight gap stage waits before full_tcp", func(t *testing.T) {
 		h := hostUp("192.0.2.4")
-		jobs := withPriorStage("192.0.2.4", stageOSDetection)
+		jobs := withPriorStage("192.0.2.4", stagePortExpansion)
 		svc := newDedupeSvc(t, jobs, h)
 		svc.inFlightFn = func(_ context.Context, key db.StageKey) (bool, error) {
-			return key.Stage == stageOSDetection, nil
+			return key.Stage == stagePortExpansion, nil
 		}
 		svc.settingsRepo = &fakeSettingsReader{
 			bools: map[string]bool{SettingAutoFullTCP: true},

@@ -88,6 +88,9 @@ type OSAnswer struct {
 	// FingerprintAccepted lets the classifier use the original name and class,
 	// even when the inventory has no label for the release.
 	FingerprintAccepted bool `json:"-"`
+	// hostReported holds when the host itself gave this OS, also if other
+	// evidence for it is newer.
+	hostReported bool
 	Answer
 	Family  *string  `json:"family" validate:"required" extensions:"x-nullable"`
 	Version *string  `json:"version" validate:"required" extensions:"x-nullable"`

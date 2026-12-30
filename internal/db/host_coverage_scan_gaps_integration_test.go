@@ -193,7 +193,8 @@ func TestSmartGapFilter_MatchesSuggestionCounts(t *testing.T) {
 		return id
 	}
 
-	host("198.18.60.1", "", "", 0, "up")              // no OS info
+	noOS := host("198.18.60.1", "", "", 0, "up") // port and service known, but no OS
+	f.exec("UPDATE hosts SET device_type='server', device_type_source='manual' WHERE id=$1", noOS)
 	host("198.18.60.2", "", "", 0, "down")            // not up, so not counted
 	host("198.18.60.3", "", "RouterOS", 0, "up")      // an OS name is enough; no ports
 	host("198.18.60.4", "Linux", "", 45, "up")        // no ports, stale
@@ -201,12 +202,12 @@ func TestSmartGapFilter_MatchesSuggestionCounts(t *testing.T) {
 	open := host("198.18.60.6", "Linux", "", 0, "up") // open port, no banner
 	named := host("198.18.60.7", "Linux", "", 0, "up")
 	guessed := host("198.18.60.8", "Linux", "", 0, "up")
-	for _, id := range []uuid.UUID{open, named, guessed} {
+	for _, id := range []uuid.UUID{noOS, open, named, guessed} {
 		f.port(job, id, 22, "open", "")
 	}
 	f.exec(`INSERT INTO port_banners (host_id, port, service, service_guessed, origin)
 		SELECT id, 22, 'ssh', id=$2, ROW(ip_address,mac_address,now(),address_period(ip_address))::evidence_origin
-		FROM hosts WHERE id IN ($1,$2)`, named, guessed)
+		FROM hosts WHERE id IN ($1,$2,$3)`, named, guessed, noOS)
 	host("198.18.61.1", "", "", 90, "up") // outside the network
 
 	smart := NewSmartScanRepository(f.db)

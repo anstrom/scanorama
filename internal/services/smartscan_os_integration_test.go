@@ -57,6 +57,11 @@ func TestSmartScanOSPlanning(t *testing.T) {
 	s.exec(`INSERT INTO host_mac_conflicts(host_id,reported_mac) VALUES($1,$2)`, conflict, storedOtherMAC)
 	recent := host("192.0.2.9", 35)
 	s.completedStage("192.0.2.9", stageOSDetection)
+	// The OS comes last, so everything before it has to be answered or tried.
+	for _, id := range []uuid.UUID{due, expired, unknown, recent} {
+		s.namedPort(id)
+	}
+	s.completedStage("192.0.2.8", stagePortExpansion)
 
 	for id, want := range map[uuid.UUID]string{
 		manual: stagePortExpansion, confirmed: stagePortExpansion, current: stagePortExpansion,
@@ -300,6 +305,14 @@ func TestSmartScanPortEvidence(t *testing.T) {
 	s.exec(`UPDATE port_banners SET origin.observed_at=$1`, at)
 	s.port(id, "closed", time.Now())
 	check(false, false)
+}
+
+// namedPort opens a port whose service has been identified.
+func (s *storedInventory) namedPort(id uuid.UUID) {
+	s.port(id, "open", time.Now())
+	s.exec(`INSERT INTO port_banners(host_id,port,service,origin)
+		SELECT id,$2,'http',ROW(ip_address,mac_address,now(),address_period(ip_address))::evidence_origin
+		FROM hosts WHERE id=$1`, id, storedPort)
 }
 
 func (s *storedInventory) completedStage(ip, stage string) {
