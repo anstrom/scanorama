@@ -94,7 +94,8 @@ SELECT latest.* FROM (
 	WHERE ` + scope + ` AND o.observed_at > $2 AND o.observed_at <= $3
 		AND (o.state='collected' OR (o.state='listed' AND o.source='mdns.types'))
 ) latest JOIN hosts ON hosts.id=latest.host_id
-WHERE latest.freshness=1 AND ` + latestObservation("latest.transport", "latest.port").eligible()
+JOIN address_periods held ON held.ip_address=hosts.ip_address
+WHERE latest.freshness=1 AND ` + latestObservation("latest.transport", "latest.port").inPeriod("held.period").eligible()
 }
 
 var currentPluginSQL = currentPluginQuery("o.host_id=ANY($1::uuid[])")

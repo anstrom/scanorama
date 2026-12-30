@@ -1297,7 +1297,7 @@ func TestClassifyDiscoveredHosts_ClassifiesVendorHost(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery(`FROM hosts\s+WHERE id = ANY.* FOR NO KEY UPDATE`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "source"}).AddRow(id, ""))
-	mock.ExpectQuery(`FROM hosts\s+LEFT JOIN host_snmp_data`).
+	mock.ExpectQuery(`FROM host_snmp_data sd`).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "vendor", "os_family", "os_name", "os_confidence", "device_class", "open_and_closed_tcp",
 			"os_source", "device_type", "device_type_source", "device_type_confidence", "device_type_evidence",

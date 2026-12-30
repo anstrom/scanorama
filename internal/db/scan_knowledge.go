@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -44,12 +45,14 @@ func (k ScanKnowledge) HasOS() bool {
 
 // scanKnowledgeSQL feeds stage selection, suggestion counts and smart_gap.
 // Only a current open listener and a dated, identified service count.
-func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID) string {
+func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID, network string) string {
 	// A single-host plan should not read the whole inventory of ports.
-	var hosts, ports string
+	var hostConds []string
+	var ports string
 	if ids != nil {
 		selected := " = ANY(" + args.add(pq.Array(ids)) + "::uuid[])"
-		hosts, ports = " WHERE hosts.id"+selected, " AND host_id"+selected
+		hostConds = append(hostConds, "hosts.id"+selected)
+		ports = " AND host_id" + selected
 	}
 	// A coarse shortlist only. The resolver checks address ownership and
 	// freshness before a trigger can select work.
@@ -63,15 +66,22 @@ func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID) str
 	since, until := args.add(window.since), args.add(window.until)
 	renew := window.until.Add(-time.Duration(float64(window.until.Sub(window.since)) * osRenewalFraction))
 	due := args.add(renew)
+	if network != "" {
+		hostConds = append(hostConds, "hosts.ip_address <<= "+args.add(network)+"::inet")
+	}
+	hostWhere := ""
+	if len(hostConds) > 0 {
+		hostWhere = " WHERE " + strings.Join(hostConds, " AND ")
+	}
 	// Keep the closure check inside each banner's eligibility test with
 	// IS TRUE. Otherwise PostgreSQL can join every banner to every port.
-	banner := originAt("pb.origin", "pb.protocol", "pb.port").eligibleWithin(since, until)
+	banner := originAt("pb.origin", "pb.protocol", "pb.port").inPeriod("held.period").eligibleWithin(since, until)
 	return `SELECT hosts.id, COALESCE(hosts.status,''), hosts.ip_vacated,
 		COALESCE(hosts.ignore_scanning,false),
 		hosts.knowledge_score, hosts.last_seen, hosts.exclude_scheduled_scans,
 		hosts.custom_name, hosts.hostname, hosts.hostname_source, hosts.mdns_name, hosts.vendor,
 		hosts.device_type, hosts.device_type_source, hosts.device_type_confidence,
-		COALESCE(address_period(hosts.ip_address),0),
+		COALESCE(held.period,0),
 		COALESCE((` + osCandidateCondition + `), false),
 		EXISTS (SELECT FROM network_exclusions e LEFT JOIN networks n ON n.id=e.network_id
 			WHERE e.enabled AND hosts.ip_address <<= e.excluded_cidr
@@ -88,10 +98,13 @@ func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID) str
 			OR os.checked_at < ` + due + `)) AS os_due,
 		hosts.id IN (SELECT p.host_id FROM current_ports p WHERE p.state = 'open'
 			AND p.observed_at > ` + since + ` AND p.observed_at <= ` + until + ports + `) AS has_ports,
-		hosts.id IN (SELECT pb.host_id FROM port_banners pb JOIN hosts ON hosts.id = pb.host_id
+		hosts.id IN (SELECT pb.host_id FROM port_banners pb
+			JOIN hosts ON hosts.id = pb.host_id
+			JOIN address_periods held ON held.ip_address = hosts.ip_address
 			WHERE pb.service <> '' AND NOT pb.service_guessed AND ` + banner + ` IS TRUE` + ports + `) AS has_services
-		FROM hosts ` + currentOSWithin(since, until) + currentAdapterJoin + `
-			AND adapter.observed_at > ` + since + ` AND adapter.observed_at <= ` + until + hosts
+		FROM hosts` + currentAdapterJoin + `
+			AND adapter.observed_at > ` + since + ` AND adapter.observed_at <= ` + until + `
+		` + currentOSInPeriod(since, until, "held.period") + hostWhere
 }
 
 type scanHost struct {
@@ -165,10 +178,7 @@ func (v *InventoryRead) scanHosts(ctx context.Context, window evidenceWindow, id
 ) {
 	tx := v.tx.Tx
 	args := &sqlArgs{}
-	query := scanKnowledgeSQL(args, window, ids)
-	if network != "" {
-		query += " WHERE hosts.ip_address <<= " + args.add(network) + "::inet"
-	}
+	query := scanKnowledgeSQL(args, window, ids, network)
 	rows, err := tx.QueryContext(ctx, query, args.values...)
 	if err != nil {
 		return nil, sanitizeDBError("read scan knowledge", err)
