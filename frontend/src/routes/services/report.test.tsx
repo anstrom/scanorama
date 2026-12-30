@@ -11,10 +11,10 @@ const devices = vi.mocked(useReportDevices);
 const report = vi.mocked(useServiceReport);
 const endpoint = {
   host_id: "00000000-0000-4000-8000-000000000001", address: "192.0.2.1",
-  protocol: "tcp", port: 443, title: "<img src=x>", announcement: "Sample/1",
+  protocol: "tcp", port: 443, title: "<img src=x>", announcement: "Sample/1", version: "1", redirect: "",
 };
 const group = {
-  name: "Sample", key: "sample", version: "", issuer: "Example", expires: "2030-04-01T00:00:00Z",
+  name: "Sample", key: "sample", versions: [], issuer: "Example", expires: "2030-04-01T00:00:00Z",
   host_count: 51,
 };
 function setupDefaultMocks() {
@@ -34,7 +34,7 @@ beforeEach(setupDefaultMocks);
 it("opens both ports of a device and resets the open row on sort and search", async () => {
   const { container } = await renderWithRouter(<ServiceReportPage kind="web" />, { path: "/services/web" });
   expect(devices).not.toHaveBeenCalled();
-  expect(screen.getByText("61 software versions")).toBeVisible();
+  expect(screen.getByText("61 software products")).toBeVisible();
   expect(screen.getByText("No version stated")).toBeVisible();
   const button = screen.getByRole("button", { name: "Sample" });
   fireEvent.click(button);
@@ -99,4 +99,43 @@ it("explains a missing group", async () => {
   await renderWithRouter(<ServiceReportPage kind="ssh" />, { path: "/services/ssh" });
   fireEvent.click(screen.getByText("Sample"));
   expect(await screen.findByText(/no longer in the report/)).toBeVisible();
+});
+
+it("summarizes three releases and shows the version once per endpoint", async () => {
+  report.mockReturnValue({ data: {
+    data: [{ ...group, versions: ["4", "3", "2", "1", "0"] }],
+    pagination: { total_items: 1, total_pages: 1 },
+  } } as never);
+  devices.mockReturnValue({ data: {
+    data: [{ host_id: endpoint.host_id, display_name: "Sample device", endpoints: [
+      endpoint, { ...endpoint, port: 8443, announcement: "Example", version: "3" },
+      { ...endpoint, port: 9443, announcement: "Example/1.20", version: "1.2" },
+    ] }],
+    pagination: { total_items: 1, total_pages: 1 },
+  } } as never);
+  await renderWithRouter(<ServiceReportPage kind="web" />, { path: "/services/web" });
+  expect(screen.getByText("1 software product")).toBeVisible();
+  expect(screen.getByText("4, 3, 2 +2")).toBeVisible();
+  fireEvent.click(screen.getByText("Sample"));
+  const announced = await screen.findByText("Sample/1");
+  expect(announced.parentElement?.textContent).toBe("192.0.2.1 · 443/tcpSample/1<img src=x>");
+  expect(screen.getByText("3")).toBeVisible();
+  expect(screen.getByText("1.2")).toBeVisible();
+});
+
+it("shows a redirect-only device with a linked port and a plain target", async () => {
+  devices.mockReturnValue({ data: {
+    data: [{ host_id: endpoint.host_id, display_name: "Sample device", endpoints: [
+      { ...endpoint, port: 80, redirect: "https://device.example/" },
+    ] }],
+    pagination: { total_items: 1, total_pages: 1 },
+  } } as never);
+  await renderWithRouter(<ServiceReportPage kind="web" />, { path: "/services/web" });
+  fireEvent.click(screen.getByText("Sample"));
+  const target = await screen.findByText("redirects to https://device.example/");
+  expect(target.closest("a")).toBeNull();
+  expect(target.parentElement).toHaveClass("text-text-muted");
+  expect(screen.getByRole("link", { name: /80\/tcp/ }).getAttribute("href")).toContain(endpoint.host_id);
+  expect(screen.queryByText("Sample/1")).toBeNull();
+  expect(screen.queryByText("<img src=x>")).toBeNull();
 });

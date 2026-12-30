@@ -11,6 +11,18 @@ import type { ReportSearch } from "./report-search";
 
 type Column = NonNullable<ReportSearch["sort"]>;
 
+function versionSummary(versions: string[]) {
+  const limit = 3;
+  if (!versions.length) return "No version stated";
+  const preview = versions.slice(0, limit).join(", ");
+  return versions.length > limit ? `${preview} +${versions.length - limit}` : preview;
+}
+
+// Compare whole words: "1.2" is not stated by "example/1.20".
+function statesVersion(announcement: string, version: string) {
+  return announcement.split(/[\s/_();,-]+/).includes(version);
+}
+
 function Devices({ group, kind, page, size, update }: {
   group: ReportGroup;
   kind: ReportKind;
@@ -38,13 +50,20 @@ function Devices({ group, kind, page, size, update }: {
             </Link>
             {device.endpoints.map((ep) => (
               <div key={`${ep.host_id}/${ep.port}/${ep.protocol}`}
-                className="flex flex-wrap items-baseline gap-x-4 gap-y-1 [overflow-wrap:anywhere]">
+                className={ep.redirect
+                  ? "text-text-muted [overflow-wrap:anywhere]"
+                  : "flex flex-wrap items-baseline gap-x-4 gap-y-1 [overflow-wrap:anywhere]"}>
                 <Link to="/hosts" search={{ hostId: ep.host_id, certPort: kind === "certificates" ? ep.port : undefined }}
-                  className="font-mono text-accent hover:underline">
+                  className={ep.redirect ? "font-mono hover:underline" : "font-mono text-accent hover:underline"}>
                   {ep.address} · {ep.port}/{ep.protocol}
                 </Link>
-                {ep.announcement && <span>{ep.announcement}</span>}
-                {ep.title && <span className="text-text-secondary">{ep.title}</span>}
+                {ep.redirect ? <span> redirects to {ep.redirect}</span> : (
+                  <>
+                    {ep.version && !statesVersion(ep.announcement, ep.version) && <span>{ep.version}</span>}
+                    {ep.announcement && <span>{ep.announcement}</span>}
+                    {ep.title && <span className="text-text-secondary">{ep.title}</span>}
+                  </>
+                )}
               </div>
             ))}
           </li>
@@ -116,7 +135,7 @@ export function ServiceReportPage({ kind }: { kind: ReportKind }) {
           placeholder={certificates ? "Search names, issuers or addresses" : "Search software or announcements"}
           className={`${controlStyles.field} w-full sm:w-72`} />
         {!isLoading && !isError && <span className="text-xs text-text-muted">
-          {total} {certificates ? (total === 1 ? "certificate" : "certificates") : (total === 1 ? "software version" : "software versions")}
+          {total} {certificates ? (total === 1 ? "certificate" : "certificates") : (total === 1 ? "software product" : "software products")}
         </span>}
       </div>
       {!isLoading && !isError && search.open && !groups.some((group) => group.key === search.open) && (
@@ -160,7 +179,7 @@ export function ServiceReportPage({ kind }: { kind: ReportKind }) {
                     </Td>
                     {certificates && <Td className="[overflow-wrap:anywhere]">{group.issuer || "Issuer not stated"}</Td>}
                     <Td className="[overflow-wrap:anywhere]">{certificates ? group.expires?.slice(0, 10) || "No expiry date"
-                      : group.version || "No version stated"}</Td>
+                      : versionSummary(group.versions)}</Td>
                     <Td className="tabular-nums">{group.host_count}</Td>
                   </tr>
                   {open && <tr className={tableStyles.row}>
