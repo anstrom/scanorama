@@ -314,6 +314,7 @@ type PortRead struct {
 // and nmap both read a port, and each record counts as a whole. Prefer the
 // explicit SSH identification token or HTTP Server field to a fingerprint
 // that may have kept just a number. Never parse the title or a TLS summary.
+// OFFSET 0 evaluates the token once before the length check and release parsing.
 var currentReadsSQL = `
 	SELECT pb.host_id, r.source, host((r.origin).address), pb.protocol, pb.port, (r.origin).observed_at,
 	       COALESCE(r.service, ''), COALESCE(r.guessed, false), COALESCE(r.version, ''),
@@ -332,6 +333,7 @@ var currentReadsSQL = `
 		SELECT COALESCE(r.headers->>'Server',
 			SUBSTRING(LEFT(r.banner, $4) FROM '^SSH-(?:2\.0|1\.99)-([^[:space:]]+)'),
 			r.version) AS token
+		OFFSET 0
 	) field
 	CROSS JOIN LATERAL (
 		SELECT CASE WHEN NOT r.guessed AND length(field.token) <= $6 THEN field.token END AS version
