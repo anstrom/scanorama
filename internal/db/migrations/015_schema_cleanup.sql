@@ -145,13 +145,17 @@ ALTER TABLE scan_jobs
         )
     );
 
-UPDATE scheduled_jobs SET enabled = true WHERE enabled IS NULL;
+-- Only explicitly enabled schedules ran before the upgrade.
+UPDATE scheduled_jobs SET enabled = false WHERE enabled IS NULL;
 ALTER TABLE scheduled_jobs
     ALTER COLUMN enabled SET NOT NULL;
 
-UPDATE networks
-SET host_count = COALESCE(host_count, 0),
-    active_host_count = COALESCE(active_host_count, 0)
+UPDATE networks n
+SET (host_count, active_host_count) = (
+    SELECT count(*), count(*) FILTER (WHERE status = 'up')
+    FROM hosts
+    WHERE NOT ip_vacated AND ip_address <<= n.cidr
+)
 WHERE host_count IS NULL OR active_host_count IS NULL;
 ALTER TABLE networks
     ALTER COLUMN host_count SET NOT NULL,
