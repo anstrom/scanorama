@@ -49,6 +49,19 @@ export function answerLabel(answer: Answer) {
   }
 }
 
+export function deviceAddresses(rows: HostResponse[]) {
+  return rows.flatMap((host) => {
+    if (host.addresses?.length) return host.addresses;
+    if (!host.id || !host.ip_address) return [];
+    return [{ id: host.id, ip_address: host.ip_address, status: host.status ?? "unknown" }];
+  });
+}
+
+export function joinable(host: HostResponse) {
+  return !!host.id && !host.ip_vacated && !host.is_vip && !isClusterAddress(host) &&
+    host.device_type !== "cluster_address" && host.device_type !== "service_address";
+}
+
 export function isClusterAddress(host: HostResponse) {
   return host.kubernetes_role === "cluster_address" || host.kubernetes_role === "service_address";
 }

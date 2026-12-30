@@ -557,13 +557,55 @@ describe("HostsPage", () => {
       return { setType, reclassifyAll };
     }
 
+    it("shows and deletes every address in the reviewed device only", async () => {
+      await setupBulkMocks();
+      const mutateAsync = vi.fn().mockResolvedValue({ deleted: 2 });
+      mockUseBulkDeleteHosts.mockReturnValue(makeBulkDeleteMutationResult({ mutateAsync }));
+      const addresses = [
+        { id: "a", ip_address: "192.0.2.1", status: "up" },
+        { id: "b", ip_address: "198.51.100.1", status: "gone" },
+      ];
+      const device = { ...mockHosts[0], ...addresses[0], addresses };
+      mockUseHosts.mockReturnValue(makeUseHostsResult({
+        data: { data: [device], pagination: { page: 1, page_size: 25, total_items: 1, total_pages: 1 } },
+      }));
+      const { rerender } = render(<HostsPage />);
+      await userEvent.click(screen.getByLabelText("Select 192.0.2.1"));
+      await userEvent.click(screen.getByRole("button", { name: /delete selected/i }));
+      const dialog = screen.getByRole("dialog");
+      expect(within(dialog).getByText("198.51.100.1")).toBeInTheDocument();
+      device.addresses = [...addresses, { id: "c", ip_address: "203.0.113.1", status: "up" }];
+      rerender(<HostsPage />);
+      await userEvent.click(within(dialog).getByRole("button", { name: "Delete 2 hosts" }));
+      expect(mutateAsync).toHaveBeenCalledExactlyOnceWith(["a", "b"]);
+    });
+
+    it("sets the type on every member of the selected device", async () => {
+      const { setType } = await setupBulkMocks();
+      const addresses = [
+        { id: "a", ip_address: "192.0.2.1", status: "up" },
+        { id: "b", ip_address: "198.51.100.1", status: "gone" },
+      ];
+      mockUseHosts.mockReturnValue(makeUseHostsResult({
+        data: { data: [{ ...mockHosts[0], ...addresses[0], addresses }],
+          pagination: { page: 1, page_size: 25, total_items: 1, total_pages: 1 } },
+      }));
+      render(<HostsPage />);
+      await userEvent.click(screen.getByLabelText("Select 192.0.2.1"));
+      await userEvent.click(screen.getByRole("button", { name: "Set device type…" }));
+      const dialog = screen.getByRole("dialog");
+      expect(within(dialog).getByText(/2 addresses selected/)).toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Apply to 2 hosts" }));
+      expect(setType).toHaveBeenCalledWith({ scope: { hostIds: ["a", "b"] }, deviceType: "automatic" });
+    });
+
     it("sets the device type of the selected hosts", async () => {
       const { setType } = await setupBulkMocks();
       render(<HostsPage />);
       await userEvent.click(screen.getByLabelText("Select 192.168.1.1"));
       await userEvent.click(screen.getByRole("button", { name: "Set device type…" }));
       const dialog = screen.getByRole("dialog", { name: "Set device type" });
-      expect(within(dialog).getByText(/1 host selected on this page/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/1 address selected on this page/)).toBeInTheDocument();
       await userEvent.selectOptions(within(dialog).getByRole("combobox"), "smart_home");
       await userEvent.click(within(dialog).getByRole("button", { name: "Apply to 1 host" }));
       expect(setType).toHaveBeenCalledWith({
@@ -796,10 +838,14 @@ describe("HostsPage", () => {
 
     it("reclassifies every host matching the filter", async () => {
       const { reclassifyAll } = await setupBulkMocks();
+      mockUseHosts.mockReturnValue(makeUseHostsResult({
+        data: { data: mockHosts, pagination: { page: 1, page_size: 25, total_items: 61, total_addresses: 67, total_pages: 3 } },
+      }));
       render(<HostsPage />);
       await userEvent.selectOptions(screen.getByRole("combobox", { name: /filter by status/i }), "up");
       await userEvent.click(screen.getByRole("button", { name: "Reclassify" }));
       const dialog = screen.getByRole("dialog", { name: "Reclassify device types" });
+      expect(within(dialog).getByText(/67 addresses matching/)).toBeInTheDocument();
       await userEvent.click(within(dialog).getByRole("button", { name: "Reclassify" }));
       expect(reclassifyAll).toHaveBeenCalledWith({ status: "up" });
       await waitFor(() =>

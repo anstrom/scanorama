@@ -24,7 +24,7 @@ interface Conflict {
 
 export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, children, technicalDetails, showCertificate }: {
   hostId: string;
-  host: Pick<HostResponse, "identity" | "kubernetes_role" | "os_applicability" | "ip_address" | "ip_vacated" | "os_detected" | "mac_address" | "vendor" | "device_type">;
+  host: Pick<HostResponse, "identity" | "address_identity" | "kubernetes_role" | "os_applicability" | "ip_address" | "ip_vacated" | "os_detected" | "mac_address" | "vendor" | "device_type">;
   showCertificate?: boolean;
   typeEditor?: ReactNode;
   children?: ReactNode;
@@ -46,9 +46,11 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
   const [error, setError] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   const opener = useRef<HTMLElement | null>(null);
-  const identity = hostIdentity(host);
+  const summary = hostIdentity(host);
+  // Edit and undo only decisions made on the open address.
+  const identity = host.address_identity ?? summary;
   const { hardware, os } = identity;
-  const osGuess = os.shown;
+  const osGuess = summary.os.shown;
   const omitOS = host.os_applicability === "embedded" && !osGuess;
   const raw = host.os_detected;
   const detectedOS = os.state === "accepted" && os.label && (raw?.name || raw?.family) === os.family
@@ -114,7 +116,7 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
   const controls = { canDecide, canSetOS, disabled, start, save, undo, identity };
   const software = identity.software;
   const address = isClusterAddress(host);
-  const device = hardware.shown;
+  const device = summary.hardware.shown;
   const names = [...new Set(software.flatMap((item) => {
     const guess = item.shown;
     return guess ? [guess.label] : [];
@@ -148,6 +150,7 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
           <Chevron aria-hidden className="size-4 text-text-muted" />
         </button>
         <div hidden={!open} className="mb-2 space-y-2 rounded-md border border-border bg-surface-raised/40 p-2.5 sm:ml-8">
+          {open && host.address_identity && <p className="text-text-muted">For {host.ip_address}</p>}
           {(open || key === "type") && content}
           {edit?.kind === key && editor}
         </div>

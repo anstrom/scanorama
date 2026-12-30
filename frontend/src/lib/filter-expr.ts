@@ -100,6 +100,7 @@ export type FilterFieldType =
   | "tag"
   | "group"
   | "age"
+  | "network"
   | "hosts";
 
 export interface FilterFieldMeta {
@@ -129,7 +130,12 @@ export const FILTER_FIELDS: FilterFieldMeta[] = [
   { field: "port_scan_age_days", label: "Port Scan Age (days)", type: "age" },
   { field: "smart_gap", label: "Smart Scan Gap", type: "enum", values: SMART_GAPS.map(({ gap }) => gap) },
   { field: "knowledge_score", label: "Knowledge Score", type: "number" },
+  { field: "ip_address", label: "IP address", type: "text" },
+  { field: "network", label: "Network (CIDR)", type: "network" },
   { field: "vendor", label: "Vendor", type: "text" },
+  { field: "mac_address", label: "MAC address", type: "text" },
+  { field: "notes", label: "Notes", type: "text" },
+  { field: "service", label: "Service", type: "text" },
   { field: "hostname", label: "Hostname", type: "text" },
   { field: "response_time_ms", label: "Response Time (ms)", type: "number" },
   { field: "first_seen", label: "First Seen", type: "date" },
@@ -154,6 +160,7 @@ export function getOperatorsForType(type: FilterFieldType): FilterCmp[] {
     case "date":   return ["gt", "lt", "between"];
     case "port":   return ["is", "is_not"];
     case "tag":    return ["contains", "is_not"];
+    case "network":
     case "group":
     case "hosts":  return ["is", "is_not"];
     case "age":    return ["gt", "lt"];

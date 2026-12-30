@@ -122,10 +122,10 @@ describe("ReclassifyAllDialog", () => {
         <ReclassifyAllDialog filters={{ device_type: "camera" }} count={14} onClose={onClose} />
       </ToastProvider>,
     );
-    expect(screen.getByText(/the 14 hosts matching the current filter/)).toBeInTheDocument();
+    expect(screen.getByText(/the 14 addresses matching the current filter/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Reclassify" }));
     expect(mutateAsync).toHaveBeenCalledWith({ device_type: "camera" });
-    expect(await screen.findByText("Reclassifying 12 hosts in the background.")).toBeInTheDocument();
+    expect(await screen.findByText("Reclassifying 12 addresses in the background.")).toBeInTheDocument();
     expect(onClose).toHaveBeenCalled();
   });
 

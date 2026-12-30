@@ -71,6 +71,8 @@ import {
   type HostsSearch,
 } from "./hosts/search";
 import type { HostResponse, HostWithDetails } from "./hosts/types";
+import { deviceAddresses, joinable } from "./hosts/identity";
+import { AddressList } from "./hosts/device-addresses";
 import { BulkActionBar } from "./hosts/bulk-bar";
 import { FilterChip } from "./hosts/filter-chip";
 import { FilterControls } from "./hosts/filter-controls";
@@ -85,6 +87,7 @@ import { HostnameCell } from "./hosts/hostname-cell";
 import { authGeneration, useAuth } from "../lib/auth";
 import { ProductsCell } from "./hosts/products-cell";
 import { ToolbarToggle } from "./hosts/toolbar-toggle";
+import { BulkTagsDialog } from "./hosts/bulk-tags";
 import { useHostPermissions } from "./hosts/use-host-permissions";
 
 function ProductFilter({ value, clear }: { value: string; clear: () => void }) {
@@ -151,7 +154,8 @@ function HostsView() {
   const [hostScan, setHostScan] = useState<{ hostId: string; scanId: string; owners?: Record<string, string> } | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkScanHosts, setBulkScanHosts] = useState<Record<string, string> | null>(null);
-  const [bulkDialog, setBulkDialog] = useState<"device_type" | "os" | "smart_scan" | "reclassify" | "delete" | null>(null);
+  const [deleteRows, setDeleteRows] = useState<{ id: string; ip_address: string }[]>([]);
+  const [bulkDialog, setBulkDialog] = useState<"device_type" | "os" | "smart_scan" | "reclassify" | "delete" | "tags" | null>(null);
   // The list filters (as a JSON key) for which the user chose "all matching
   // hosts" instead of the selected page; any filter change drops it.
   const [allMatchingKey, setAllMatchingKey] = useState<string | null>(null);
@@ -184,7 +188,7 @@ function HostsView() {
   const { toast } = useToast();
   const {
     canEditHosts, canBulkClassify, canBulkOS, canReclassify,
-    canBulkDelete, canAddToGroup, canScan, canSmartScan, canSelect,
+    canBulkDelete, canBulkTag, canAddToGroup, canScan, canSmartScan, canSelect,
   } = useHostPermissions();
   // The list filters, without paging and sorting: what the bulk actions and
   // Reclassify apply to when they act on every matching host.
@@ -210,6 +214,7 @@ function HostsView() {
     setSelectedView(selectionKey);
     clearSelection();
   }
+  const matching = useHosts({ ...filterParams, selection: true, enabled: allMatchingKey === filterKey });
   const { data, isLoading: hostsLoading, isError } = useHosts({
     page,
     page_size: pageSize,
@@ -243,12 +248,12 @@ function HostsView() {
       if (!host.id) return;
       void navigate({
         to: "/hosts",
-        search: (prev: HostsSearch) => ({ ...prev, hostId: host.id, certPort: undefined }),
+        search: (prev: HostsSearch) => ({ ...prev, hostId: host.addresses?.find((a) => a.ip_address === debouncedSearch)?.id ?? host.id, certPort: undefined }),
         // The list stays where it is scrolled behind the panel.
         resetScroll: false,
       });
     },
-    [navigate],
+    [navigate, debouncedSearch],
   );
   function closeHost() {
     setEdgeAfterLoad(null);
@@ -397,10 +402,15 @@ function HostsView() {
   // Bulk classification acts on every matching host only while the whole
   // page is still selected under the filters it was chosen for.
   const allMatching = allMatchingKey === filterKey && pageSelected;
-  const bulkScope: BulkHostScope = allMatching
-    ? { filters: filterParams }
-    : { hostIds: Array.from(selectedIds) };
-  const bulkCount = allMatching ? totalMatching : selectedIds.size;
+  const complete = !allMatching || (matching.data?.data?.length === totalMatching && !matching.isFetching);
+  const selectedRows = allMatching ? matching.data?.data ?? [] : hosts.filter((h) => selectedIds.has(h.id ?? ""));
+  const addresses = deviceAddresses(selectedRows);
+  const addressIds = addresses.map((a) => a.id);
+  const bulkScope: BulkHostScope = allMatching ? { filters: filterParams } : { hostIds: addressIds };
+  const bulkCount = complete ? addresses.length : totalMatching;
+  const tooMany = addresses.length > 500;
+  const resolving = allMatching && (matching.isFetching || matching.isError);
+  const ready = complete && addresses.length > 0 && !tooMany;
 
   const toggleSelectAll = useCallback(() => {
     if (pageSelected) {
@@ -411,13 +421,13 @@ function HostsView() {
     }
   }, [pageSelected, hosts, clearSelection]);
 
-  const scannableHosts = hosts.filter((h) => h.id && h.ip_address && selectedIds.has(h.id) && !h.ip_vacated);
+  const scannableHosts = deviceAddresses(selectedRows.filter((h) => !h.ip_vacated));
   function handleScanSelected() {
     setBulkScanHosts(Object.fromEntries(scannableHosts.map((h) => [h.ip_address!, h.id!])));
   }
 
   async function handleBulkDelete() {
-    const ids = Array.from(selectedIds);
+    const ids = deleteRows.map((a) => a.id);
     try {
       const result = await bulkDeleteHosts(ids);
       clearSelection();
@@ -425,7 +435,7 @@ function HostsView() {
         `Deleted ${result?.deleted ?? ids.length} host${(result?.deleted ?? ids.length) !== 1 ? "s" : ""}`,
       );
       // Close the detail panel if the selected host was deleted
-      if (selectedHost && selectedIds.has(selectedHost.id ?? "")) {
+      if (selectedHost && ids.includes(selectedHost.id ?? "")) {
         closeHost();
       }
     } catch (err) {
@@ -434,7 +444,7 @@ function HostsView() {
   }
 
   async function handleBulkAddToGroup(groupId: string) {
-    const ids = Array.from(selectedIds);
+    const ids = addressIds;
     try {
       const result = await bulkAddToGroup({ groupId, hostIds: ids });
       toast.success(describeGroupAdd(result?.added ?? 0));
@@ -569,6 +579,10 @@ function HostsView() {
         {selectedIds.size > 0 && (
           <BulkActionBar
             selectedCount={selectedIds.size}
+            addressCount={complete ? bulkCount : 0}
+            onTags={canBulkTag && ready ? () => setBulkDialog("tags") : undefined}
+            joinIds={canEditHosts && hosts.every((h) => !selectedIds.has(h.id ?? "") || joinable(h))
+              ? [...selectedIds] : undefined}
             pageCount={hosts.length}
             pageSelected={pageSelected}
             totalMatching={totalMatching}
@@ -577,16 +591,18 @@ function HostsView() {
             deleting={isBulkDeleting}
             addingToGroup={isBulkAddingToGroup}
             onToggleAllMatching={() => setAllMatchingKey(allMatching ? null : filterKey)}
-            onDeviceType={canBulkClassify ? () => setBulkDialog("device_type") : undefined}
-            onOS={canBulkOS ? () => setBulkDialog("os") : undefined}
-            onScan={canScan && scannableHosts.length > 0 ? handleScanSelected : undefined}
-            onAddToGroup={canAddToGroup ? (groupId) => void handleBulkAddToGroup(groupId) : undefined}
-            onSmartScan={canSmartScan ? () => setBulkDialog("smart_scan") : undefined}
-            onDelete={canBulkDelete ? () => setBulkDialog("delete") : undefined}
+            onDeviceType={canBulkClassify && !resolving && !tooMany ? () => setBulkDialog("device_type") : undefined}
+            onOS={canBulkOS && !resolving && !tooMany ? () => setBulkDialog("os") : undefined}
+            onScan={canScan && ready && scannableHosts.length > 0 ? handleScanSelected : undefined}
+            onAddToGroup={canAddToGroup && ready ? (groupId) => void handleBulkAddToGroup(groupId) : undefined}
+            onSmartScan={canSmartScan && !resolving && !tooMany ? () => setBulkDialog("smart_scan") : undefined}
+            onDelete={canBulkDelete && ready ? () => { setDeleteRows(addresses); setBulkDialog("delete"); } : undefined}
             onClear={clearSelection}
           />
         )}
 
+        {tooMany && <p role="alert">Select at most 500 addresses for a bulk change.</p>}
+        {allMatching && matching.isError && <p role="alert">Could not load matching addresses.</p>}
         {/* Table card */}
         <TableCard
           footer={
@@ -815,7 +831,7 @@ function HostsView() {
                             )}>
                               <span className="sr-only">{host.status ?? "unknown"}</span>
                             </span>
-                            <span title={host.ip_address} className="truncate">{host.ip_address ?? "—"}</span>
+                            <AddressList host={host} />
                           </span>
                         </Td>
                         {colVis.hostname && (
@@ -965,8 +981,8 @@ function HostsView() {
       )}
       {bulkDialog === "smart_scan" && (
         <BulkSmartScanDialog
-          scope={bulkScope}
-          count={bulkCount}
+          scope={allMatching ? bulkScope : { hostIds: scannableHosts.map((h) => h.id) }}
+          count={allMatching ? bulkCount : scannableHosts.length}
           defaultStage={gapStage(activeFilter)}
           onClose={() => setBulkDialog(null)}
           onDone={() => {
@@ -975,9 +991,11 @@ function HostsView() {
           }}
         />
       )}
+      {bulkDialog === "tags" && <BulkTagsDialog ids={addressIds} close={() => setBulkDialog(null)} done={clearSelection} />}
       {bulkDialog === "delete" && (
         <BulkDeleteDialog
-          count={selectedIds.size}
+          count={deleteRows.length}
+          addresses={deleteRows.map((a) => a.ip_address)}
           deleting={isBulkDeleting}
           onClose={() => setBulkDialog(null)}
           onConfirm={() => void handleBulkDelete()}
@@ -986,7 +1004,7 @@ function HostsView() {
       {bulkDialog === "reclassify" && (
         <ReclassifyAllDialog
           filters={filterParams}
-          count={totalMatching}
+          count={pagination?.total_addresses ?? totalMatching}
           onClose={() => setBulkDialog(null)}
         />
       )}

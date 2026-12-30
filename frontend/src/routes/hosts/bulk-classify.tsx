@@ -17,7 +17,7 @@ import { MAX_OS_NAME, MAX_OS_VERSION, OS_FAMILIES, isOSFamily } from "../../lib/
 import { controlStyles } from "../../lib/table-styles";
 import { cn, overLimit } from "../../lib/utils";
 import { LengthError } from "../../components/length-error";
-import { hostCount } from "./host-count";
+import { addressCount, hostCount } from "./host-count";
 
 /** Select value meaning "clear the overrides and detect automatically". */
 const AUTOMATIC = "automatic";
@@ -67,7 +67,7 @@ export function Dialog({
 export function ScopeNote({ scope, count }: { scope: BulkHostScope; count: number }) {
   return (
     <p className="text-text-muted">
-      Applies to {hostCount(count)}
+      Applies to {count} {count === 1 ? "address" : "addresses"}
       {"filters" in scope ? ", every host matching the current filter." : " selected on this page."}
     </p>
   );
@@ -224,11 +224,13 @@ export function BulkOSDialog({ scope, count, onClose, onDone }: BulkDialogProps)
 /** Asks before deleting the selected hosts; there is no undo. */
 export function BulkDeleteDialog({
   count,
+  addresses,
   deleting,
   onClose,
   onConfirm,
 }: {
   count: number;
+  addresses: string[];
   deleting: boolean;
   onClose: () => void;
   onConfirm: () => void;
@@ -236,9 +238,11 @@ export function BulkDeleteDialog({
   return (
     <Dialog title={`Delete ${hostCount(count)}?`} onClose={onClose}>
       <p className="text-text-secondary">
-        This deletes the {hostCount(count)} selected on this page and what was recorded about{" "}
+        This deletes the {count} {count === 1 ? "address" : "addresses"} listed below and what was recorded about{" "}
         {count === 1 ? "it" : "them"}. It cannot be undone.
       </p>
+      <ul className="max-h-56 overflow-auto font-mono">{addresses.map((ip, index) =>
+        <li key={index}>{ip}</li>)}</ul>
       <div className="flex justify-end gap-2">
         <Button variant="secondary" type="button" onClick={onClose}>
           Cancel
@@ -261,7 +265,7 @@ export function ReclassifyAllDialog({
   onClose,
 }: {
   filters: HostListFilters;
-  /** Hosts matching the filter, manual and confirmed ones included. */
+  /** All addresses of matching devices, including manual and confirmed types. */
   count: number;
   onClose: () => void;
 }) {
@@ -274,7 +278,7 @@ export function ReclassifyAllDialog({
       const n = res?.queued ?? 0;
       toast.success(
         n > 0
-          ? `Reclassifying ${hostCount(n)} in the background.`
+          ? `Reclassifying ${addressCount(n)} in the background.`
           : "No host with an inferred device type matches.",
       );
     } catch (err) {
@@ -287,7 +291,7 @@ export function ReclassifyAllDialog({
   return (
     <Dialog title="Reclassify device types" onClose={onClose}>
       <p className="text-text-secondary">
-        Re-run the device type classifier for the {hostCount(count)} matching the current filter.
+        Re-run the device type classifier for the {addressCount(count)} matching the current filter.
         Device types set manually or confirmed are kept. This runs in the background; types update
         as it goes.
       </p>
