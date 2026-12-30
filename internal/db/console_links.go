@@ -15,22 +15,28 @@ type LinkedHost struct {
 // Rank whole console replies before looking for pairs. A newer reply that
 // omits an interface must retire that link. Check both networks again since
 // either can have been removed after the observation was stored.
-var consoleLinksSQL = `
-WITH replies AS (` + currentPluginQuery("o.source='ubiquiti.discovery'") + `),
-links AS (
-	SELECT DISTINCT CASE WHEN reporter.id=$1 THEN peer.id ELSE reporter.id END AS id
+var interfacePairsSQL = `
+WITH replies AS (` + currentPluginQuery("o.source='ubiquiti.discovery' AND o.state='collected'") + `)
+	SELECT DISTINCT reporter.id AS reporter_id, peer.id AS peer_id, r.observed_at
 	FROM replies r
 	JOIN hosts reporter ON reporter.id=r.host_id
 	CROSS JOIN LATERAL jsonb_array_elements(r.evidence) fact
 	CROSS JOIN LATERAL jsonb_each_text(fact->'Interfaces') pair
 	JOIN hosts peer ON peer.ip_address=pair.key::inet AND peer.mac_address::text=pair.value
-	WHERE (reporter.id=$1 OR peer.id=$1) AND reporter.id<>peer.id
+	JOIN address_periods held ON held.ip_address=peer.ip_address AND held.changed_at<=r.observed_at
+	WHERE ($1::uuid IS NULL OR reporter.id=$1 OR peer.id=$1) AND reporter.id<>peer.id
 		AND fact->>'Source'='ubiquiti.discovery.mac' AND fact->>'ParserRef'='ubiquiti.discovery.v1'
 		AND (reporter.mac_address IS NULL OR reporter.mac_address::text=fact->>'Value')
-		AND NOT reporter.is_vip AND NOT peer.is_vip AND NOT peer.ip_vacated
+		AND NOT EXISTS (SELECT 1 FROM hosts h WHERE h.id IN (reporter.id,peer.id) AND NOT (` + deviceEligible + `))
 		AND NOT EXISTS (SELECT 1 FROM host_mac_conflicts c WHERE c.host_id=peer.id)
 		AND EXISTS (SELECT 1 FROM networks WHERE reporter.ip_address <<= cidr)
-		AND EXISTS (SELECT 1 FROM networks WHERE peer.ip_address <<= cidr)
+		AND EXISTS (SELECT 1 FROM networks WHERE peer.ip_address <<= cidr)`
+
+var consoleLinksSQL = `
+WITH pairs AS (` + interfacePairsSQL + `),
+links AS (
+ SELECT DISTINCT CASE WHEN reporter_id=$1 THEN peer_id ELSE reporter_id END AS id
+ FROM pairs
 )
 SELECT hosts.id,host(hosts.ip_address) FROM links JOIN hosts USING (id) ORDER BY hosts.ip_address`
 

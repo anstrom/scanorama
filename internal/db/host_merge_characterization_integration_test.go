@@ -23,6 +23,7 @@ const (
 // mergedColumns has every active column of hosts: one added later fails the test below
 // until its merge rule is decided.
 var mergedColumns = map[string]string{
+	"name_decided_at": fromTarget, "type_decided_at": fromTarget,
 	"id": fromTarget, "discovery_method": fromTarget, "knowledge_score": fromTarget,
 	"ip_address": fromAddress, "ip_vacated": fromAddress, "status": fromAddress, "is_vip": fromAddress,
 	"vip_origin": fromAddress, "kubernetes_role": fromAddress, "kubernetes_group": fromAddress,

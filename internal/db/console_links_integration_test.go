@@ -51,6 +51,9 @@ func TestConsoleLinks(t *testing.T) {
 	f.exec(`UPDATE hosts SET mac_address='02:00:00:00:00:02' WHERE id=$1`, right)
 	check(false)
 	f.exec(`UPDATE hosts SET mac_address=$2 WHERE id=$1`, right, mac)
+	check(false) // The old report predates this address period.
+	o.ObservedAt = time.Now().UTC()
+	f.storeReply(o, true)
 	check(true)
 	assert.Empty(t, f.currentReplies(right)[right])
 	for _, id := range []uuid.UUID{left, right} {
@@ -65,6 +68,9 @@ func TestConsoleLinks(t *testing.T) {
 	f.exec(`UPDATE hosts SET ip_vacated=true WHERE id=$1`, right)
 	check(false)
 	f.exec(`UPDATE hosts SET ip_vacated=false WHERE id=$1`, right)
+	check(false) // The old report predates this address period.
+	o.ObservedAt = time.Now().UTC()
+	f.storeReply(o, true)
 	check(true)
 	f.exec(`DELETE FROM networks WHERE name='West'`)
 	check(false)

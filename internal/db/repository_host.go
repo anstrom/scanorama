@@ -1643,7 +1643,7 @@ func (r *HostRepository) BulkDeleteHosts(ctx context.Context, ids []uuid.UUID) (
 
 	// pq.Array lets us pass a Go slice as a Postgres ARRAY parameter.
 	result, err := r.db.ExecContext(ctx,
-		`DELETE FROM hosts WHERE id = ANY($1::uuid[])`,
+		`DELETE FROM hosts WHERE id IN (SELECT id FROM hosts WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE)`,
 		pq.Array(ids),
 	)
 	if err != nil {

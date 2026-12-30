@@ -66,6 +66,9 @@ func mergeHostsTx(ctx context.Context, tx *sqlx.Tx, targetID, sourceID uuid.UUID
 		return err
 	}
 
+	if err := mergeDevice(ctx, tx, target.ID, source.ID); err != nil {
+		return err
+	}
 	if err := moveDecisions(ctx, tx, target.ID, source.ID); err != nil {
 		return err
 	}
@@ -286,6 +289,12 @@ var mergeColumns = []struct {
 	{func(p *mergePlan) mergeSide { return p.fields.vendor }, []string{"vendor"}},
 	{func(p *mergePlan) mergeSide { return p.fields.hostname }, []string{"hostname", "hostname_source"}},
 	{func(p *mergePlan) mergeSide { return p.fields.customName }, []string{"custom_name"}},
+	{func(p *mergePlan) mergeSide {
+		if p.fields.customName != mergeNeither {
+			return p.fields.customName
+		}
+		return p.fields.hostname
+	}, []string{"name_decided_at"}},
 	{func(p *mergePlan) mergeSide { return p.fields.mdnsName }, []string{"mdns_name"}},
 	{func(p *mergePlan) mergeSide { return p.fields.mdnsModel }, []string{"mdns_model"}},
 	{func(p *mergePlan) mergeSide { return p.fields.mdnsOSXVersion }, []string{"mdns_osxvers"}},
@@ -294,7 +303,8 @@ var mergeColumns = []struct {
 			"os_details", "os_source"}},
 	{func(p *mergePlan) mergeSide { return p.fields.hardware }, []string{"hardware_override"}},
 	{func(p *mergePlan) mergeSide { return p.fields.deviceType },
-		[]string{"device_type", "device_type_source", "device_type_confidence", "device_type_evidence"}},
+		[]string{"device_type", "device_type_source", "device_type_confidence", "device_type_evidence",
+			"type_decided_at"}},
 }
 
 // mergeHostSQL stores the merged host. It takes the target $1, the source $2,
