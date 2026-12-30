@@ -1234,6 +1234,16 @@ func TestClassifyUnknownMacModel(t *testing.T) {
 // TestClassify_VMGuests covers Linux guests behind a hypervisor's virtual NIC:
 // the OUI counts as a server only with corroboration, and a hint of another
 // type keeps the OUI from deciding.
+func TestGuestRoleUsesResolvedForm(t *testing.T) {
+	s := Signals{MAC: "52:54:00:00:00:01", OSFamily: "Linux", OSReported: true}
+	assert.Equal(t, VirtualMachine, Classify(s).Type)
+	s.Form = &HardwareResult{Hardware: HardwareUnknown}
+	assert.NotEqual(t, VirtualMachine, Classify(s).Type)
+	s.OSFamily, s.OSReported = "", false
+	s.Form = &HardwareResult{Hardware: Virtual, Confidence: Threshold}
+	assert.Equal(t, VirtualMachine, Classify(s).Type)
+}
+
 func TestClassify_VMGuests(t *testing.T) {
 	const (
 		proxmox = "Proxmox Server Solutions GmbH"

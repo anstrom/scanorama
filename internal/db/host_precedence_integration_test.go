@@ -263,6 +263,10 @@ func TestPrecedence_Merge(t *testing.T) {
 			knowledge, err := NewSmartScanRepository(p.db).Knowledge(p.ctx, []uuid.UUID{target})
 			require.NoError(t, err)
 			assert.False(t, knowledge[target].HasOS(), "a disputed pin cannot select a profile")
+			signals, _, err := p.hosts.LoadDeviceTypeSignals(p.ctx, target)
+			require.NoError(t, err)
+			assert.False(t, signals.OSManual)
+			assert.Empty(t, signals.OSFamily)
 			scheduled, err := NewSchedulerRepository(p.db).HostsForScheduledScan(p.ctx,
 				ScheduledScanFilter{OSFamily: []string{"Linux"}})
 			require.NoError(t, err)

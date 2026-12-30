@@ -354,6 +354,7 @@ func (v *view) finalize(direct *answered, role *devicetype.Signals) {
 	}
 	if role != nil {
 		signals := *role
+		signals.Form = &v.form
 		v.system().establishedOS().ApplyRoleEvidence(&signals)
 		result := devicetype.Classify(signals)
 		v.role = &result

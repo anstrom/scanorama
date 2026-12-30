@@ -20,7 +20,7 @@ type EstablishedOS struct {
 	Accuracy               *int
 	Known                  bool
 	fingerprint            *ObservedItem
-	exact, direct          bool
+	exact, direct, manual  bool
 }
 
 func (a OSAnswer) establishedOS() EstablishedOS {
@@ -28,8 +28,11 @@ func (a OSAnswer) establishedOS() EstablishedOS {
 	if a.State == AnswerAccepted {
 		out.Family, out.Label, out.Version = a.Family, a.Label, a.Version
 		out.Accuracy, out.Known = a.ScanAccuracy(), true
-		out.fingerprint, out.exact = a.NmapGuess, a.FingerprintAccepted
-		out.direct = a.Evidence != nil && a.Evidence.Source != NmapSource
+		out.manual = a.Source != nil && *a.Source == SourceOperator
+		if !out.manual {
+			out.fingerprint, out.exact = a.NmapGuess, a.FingerprintAccepted
+			out.direct = a.Evidence != nil && a.Evidence.Source != NmapSource
+		}
 	}
 	return out
 }
@@ -50,7 +53,7 @@ func (find ProductLookup) modelAnswered(a *Answer) bool {
 // ApplyRoleEvidence is the final role input in phase E. Do not feed it
 // back into the independent role used for applicability.
 func (a EstablishedOS) ApplyRoleEvidence(s *devicetype.Signals) {
-	s.OSFamily, s.OSName = "", ""
+	s.OSFamily, s.OSName, s.OSManual = "", "", a.manual
 	if a.Family != nil {
 		s.OSFamily = *a.Family
 	}

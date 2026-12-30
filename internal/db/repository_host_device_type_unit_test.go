@@ -599,7 +599,7 @@ func TestLoadDeviceTypeSignals_ManualOSIsReliable(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows(deviceTypeHostCols).AddRow(
 			id, "Apple, Inc.", "iOS", "Apple tvOS", 100, "game console", "false", "manual", "", "inferred", nil, nil,
 			"lounge", "", "", "", "", "", 0, "192.0.2.1", nil, nil, portsFoundAt, "Detected", "Other",
-			nil, "", "", true, nil, "", "", false, false, "", "",
+			nil, "", "", false, nil, "", "", false, false, "", "",
 		))
 	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
 	mock.ExpectQuery(`FROM port_banners`).WillReturnRows(sqlmock.NewRows(deviceTypeBannerCols))
