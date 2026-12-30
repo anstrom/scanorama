@@ -134,7 +134,7 @@ func TestDraftAmendment(t *testing.T) {
 func TestDiffOfAnExistingFile(t *testing.T) {
 	source, err := bundledSource()
 	require.NoError(t, err)
-	name := packageRoot + "/rules/wiim-pro.yaml"
+	name := packageRoot + "/rules/sma-sunny-webbox.yaml"
 	added := string(source.files[name]) + "# Added.\n"
 	patch := ContributionPatch{Files: []ContributionFile{{Path: name, Content: added}}}
 	diff, err := patch.UnifiedDiff()
@@ -148,8 +148,8 @@ func TestDraftDecisionsWithoutAPatch(t *testing.T) {
 	hardware := func(vendor, product string, titles ...string) ContributionInput {
 		return contributionInput(productcatalog.Hardware, vendor, product, titles...)
 	}
-	covered := hardware("WiiM", "WiiM Pro")
-	covered.Observations = []Observation{onPort("tls", 443, Signals{SignalTLSProduct: {"wiim-pro"}})}
+	covered := hardware("SMA Solar", "SMA Sunny WebBox")
+	covered.Observations = []Observation{title("page", 443, "Sunny WebBox")}
 	conflicting := hardware("Example Labs", "Orbit R9", "Example Labs Orbit R9")
 	conflicting.Observations = append(conflicting.Observations, covered.Observations...)
 	unconfirmed := hardware("Example Labs", "Orbit R9", "Example Labs Orbit R9")

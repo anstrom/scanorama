@@ -5,11 +5,11 @@
       "hardware": {
         "shown": {
           "state": "suggested",
-          "source": "certificate",
-          "label": "WiiM Pro",
+          "source": "http",
+          "label": "SMA Sunny WebBox",
           "target": {
-            "product_id": "wiim-pro",
-            "label": "WiiM Pro"
+            "product_id": "sma-sunny-webbox",
+            "label": "SMA Sunny WebBox"
           },
           "observed_at": "2026-01-02T12:00:00Z"
         },
@@ -27,13 +27,13 @@
         "suggestion_state": "available",
         "suggestions": [
           {
-            "product_id": "wiim-pro",
-            "label": "WiiM Pro",
+            "product_id": "sma-sunny-webbox",
+            "label": "SMA Sunny WebBox",
             "source": "hint",
             "evidence": {
               "state": "fresh",
               "observed_at": "2026-01-02T12:00:00Z",
-              "source": "certificate"
+              "source": "http"
             },
             "refines": false
           }
@@ -90,11 +90,11 @@
         ]
       },
       {
-        "product_id": "wiim-pro",
-        "label": "WiiM Pro",
+        "product_id": "sma-sunny-webbox",
+        "label": "SMA Sunny WebBox",
         "kind": "hardware",
         "source": "bundled",
-        "rule_id": "wiim-pro",
+        "rule_id": "sma-sunny-webbox",
         "subject": {
           "scope": "local",
           "host_id": "00000000-0000-4000-8000-000000000001"
@@ -110,8 +110,8 @@
               "port": 443
             },
             "observed_at": "2026-01-02T12:00:00Z",
-            "reported_by": "certificate",
-            "signal": "tls_product"
+            "reported_by": "http",
+            "signal": "http_title"
           }
         ]
       }

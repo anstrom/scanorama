@@ -171,9 +171,10 @@ func TestHostIdentityBundledText(t *testing.T) {
 	a := newIdentityAPI(t)
 	const ip = "192.0.2.10"
 	host := a.addHost(t, ip)
-	a.addHTTPRead(t, host, ip, "Sensor page", db.JSONB(`{"Server":"wiim-pro"}`))
+	// The old synthetic server token must not compete with a reviewed title.
+	a.addHTTPRead(t, host, ip, "Sunny WebBox", db.JSONB(`{"Server":"wiim-pro"}`))
 	dir := t.TempDir()
-	saveLocalRule(t, dir, "local-lab-sensor", localSensorRule)
+	saveLocalRule(t, dir, "local-lab-sensor", strings.ReplaceAll(localSensorRule, "Sensor page", "Sunny WebBox"))
 	for _, tc := range []struct {
 		name, workDir string
 		auth          bool
@@ -194,7 +195,7 @@ func TestHostIdentityBundledText(t *testing.T) {
 			suggestions := hardware["suggestions"].([]any)
 			require.Len(t, suggestions, 1)
 			suggestion := suggestions[0].(map[string]any)
-			assert.Equal(t, "wiim-pro", suggestion["product_id"])
+			assert.Equal(t, "sma-sunny-webbox", suggestion["product_id"])
 			assert.Equal(t, "hint", suggestion["source"])
 			assert.Equal(t, db.SourceBannerGrab, suggestion["evidence"].(map[string]any)["source"])
 		})
