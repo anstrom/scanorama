@@ -1062,7 +1062,7 @@ func storeResults(
 	}
 	markAnswerTimes(result.Hosts, started, time.Now())
 	bindScanOwners(result, config.TargetHostIDs)
-	pluginPorts := config.Probes.UDPPorts()
+	pluginPorts := config.Probes.Endpoints()
 	for i := range result.Hosts {
 		host := &result.Hosts[i]
 		host.pluginPorts = pluginPorts
@@ -1598,7 +1598,7 @@ func foldedPortScans(ctx context.Context, database *db.DB, hostID, jobID uuid.UU
 	}
 	// The first reply of a plugin could still be in flight.
 	for _, port := range host.pluginPorts {
-		known = append(known, db.KnownPort{Port: int(port), Protocol: scanTypeUDP})
+		known = append(known, db.KnownPort{Port: int(port.Port), Protocol: port.Protocol})
 	}
 	// Explicit results take precedence. Store only one row per endpoint.
 	type endpoint struct {

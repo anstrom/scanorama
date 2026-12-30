@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"golang.org/x/time/rate"
 
 	"github.com/anstrom/scanorama/internal/capability"
 )
@@ -36,7 +37,7 @@ const (
 // An empty snapshot or an error denies the request.
 type Policy func(ctx context.Context, id uuid.UUID, address, mac string) (snapshot string, err error)
 
-// Host is constructed from a successfully stored local scan result. UDPState
+// Host is constructed from a successfully stored local scan result. PortState
 // reads the actual report, including summarized ranges, without expanding it.
 type Host struct {
 	NetworkID          uuid.UUID
@@ -44,7 +45,7 @@ type Host struct {
 	Address            netip.Addr
 	MAC                string
 	Evidence           Evidence
-	UDPState           func(uint16) State
+	PortState          func(Endpoint) State
 	CanProbe           Policy
 	ConfiguredNetworks []netip.Prefix
 }
@@ -52,6 +53,7 @@ type Host struct {
 // Target contains no handles to mutable inventory or network configuration.
 type Target struct {
 	Endpoint netip.AddrPort
+	Protocol string
 	MAC      string
 	State    State
 	// Read-only snapshot for filtering reported interfaces. It grants no probe access.
@@ -94,8 +96,10 @@ type Endpoint struct {
 // Plugin callbacks are trusted, concurrent Go code. Trigger is a pure
 // predicate. Request and Decode must honor cancellation and perform no I/O.
 type Plugin struct {
-	ID                string
-	UDPPort           uint16
+	ID string
+	// Exactly one transport. Only UDP accepts a request builder. IPP always
+	// uses the engine-defined Get-Printer-Attributes operation.
+	UDPPort, IPPPort  uint16
 	AllowOpenFiltered bool
 	Capabilities      []string
 	Trigger           func(Evidence) bool
@@ -130,6 +134,7 @@ type Limits struct {
 	AttemptsPerHost int
 	HostTimeout     time.Duration
 	ProbeTimeout    time.Duration
+	IPPTimeout      time.Duration // zero uses ProbeTimeout
 }
 
 type registered struct {
@@ -144,6 +149,7 @@ type Engine struct {
 	writer  Writer
 	limits  Limits
 	slots   chan struct{}
+	sends   *rate.Limiter
 }
 
 var pluginID = regexp.MustCompile(`^[a-z][a-z0-9]*([.-][a-z0-9]+)*$`)
@@ -151,13 +157,16 @@ var pluginID = regexp.MustCompile(`^[a-z][a-z0-9]*([.-][a-z0-9]+)*$`)
 // New validates the full registry before enabling any plugin. Declaration
 // order determines which plugins have priority within the host budget.
 func New(limits Limits, writer Writer, plugins ...Plugin) (*Engine, error) {
-	if limits.Concurrency <= 0 || limits.AttemptsPerHost <= 0 || limits.HostTimeout <= 0 || limits.ProbeTimeout <= 0 {
+	if limits.Concurrency <= 0 || limits.AttemptsPerHost <= 0 || limits.HostTimeout <= 0 || limits.ProbeTimeout <= 0 ||
+		limits.IPPTimeout < 0 {
 		return nil, errors.New("probe limits must be positive")
 	}
 	if writer == nil {
 		return nil, errors.New("missing observation writer")
 	}
 	e := &Engine{writer: writer, limits: limits, slots: make(chan struct{}, limits.Concurrency)}
+	const sendsPerSecond = 8
+	e.sends = rate.NewLimiter(sendsPerSecond, sendsPerSecond)
 	seen := make(map[string]bool, len(plugins))
 	for _, p := range plugins {
 		if seen[p.ID] {
@@ -174,8 +183,10 @@ func New(limits Limits, writer Writer, plugins ...Plugin) (*Engine, error) {
 }
 
 func register(p Plugin) (registered, error) {
-	if !pluginID.MatchString(p.ID) || p.UDPPort == 0 ||
-		p.Trigger == nil || p.Request == nil || p.Decode == nil || len(p.Capabilities) == 0 {
+	udp := p.UDPPort != 0 && p.IPPPort == 0 && p.Request != nil
+	ipp := p.IPPPort != 0 && p.UDPPort == 0 && p.Request == nil && !p.AllowOpenFiltered
+	if !pluginID.MatchString(p.ID) || (!udp && !ipp) ||
+		p.Trigger == nil || p.Decode == nil || len(p.Capabilities) == 0 {
 		return registered{}, fmt.Errorf("invalid probe plugin %q", p.ID)
 	}
 	outputs := make(map[string]capability.Output, len(p.Capabilities))
@@ -210,7 +221,7 @@ schedule:
 			break
 		}
 		remaining--
-		if h.ID == uuid.Nil || seen[h.ID] || h.UDPState == nil || h.CanProbe == nil ||
+		if h.ID == uuid.Nil || seen[h.ID] || h.PortState == nil || h.CanProbe == nil ||
 			!unicastIPv4(h.Address, prefixes) {
 			continue
 		}
@@ -250,7 +261,7 @@ type job struct {
 	networkID uuid.UUID
 }
 
-// Resolve port evidence before waiting for a slot. A TCP-only scan should
+// Resolve port evidence before waiting for a slot. An unrelated scan should
 // never queue behind active probes or delay the post-scan hook.
 func (e *Engine) jobs(ctx context.Context, h *Host) []job {
 	defer func() {
@@ -261,12 +272,14 @@ func (e *Engine) jobs(ctx context.Context, h *Host) []job {
 	var jobs []job
 	for i := range e.plugins {
 		p := &e.plugins[i]
-		state := h.UDPState(p.UDPPort)
+		endpoint := p.Endpoint()
+		state := h.PortState(endpoint)
 		eligible := state == Open || (p.AllowOpenFiltered && state == OpenOrFiltered)
 		if !eligible {
 			continue
 		}
-		t := Target{Endpoint: netip.AddrPortFrom(h.Address, p.UDPPort), MAC: h.MAC, State: state}
+		t := Target{Endpoint: netip.AddrPortFrom(h.Address, endpoint.Port), Protocol: endpoint.Protocol,
+			MAC: h.MAC, State: state}
 		t.ConfiguredNetworks = h.ConfiguredNetworks
 		facts := h.Evidence
 		facts.State = state
@@ -287,23 +300,31 @@ func (p *registered) accepts(ctx context.Context, facts Evidence) bool {
 }
 
 func (e *Engine) runHost(ctx context.Context, id uuid.UUID, jobs []job) bool {
+	// Admission includes the first rate token. Queueing must not shorten
+	// the host's budget for policy checks, exchanges and writes.
+	if e.sends.Wait(ctx) != nil {
+		return false
+	}
 	ctx, cancel := context.WithTimeout(ctx, e.limits.HostTimeout)
 	defer cancel()
 	changed := false
 	remaining := e.limits.AttemptsPerHost
-	for _, j := range jobs {
+	for i := range jobs {
 		if remaining == 0 || ctx.Err() != nil {
 			break
 		}
+		if i > 0 && e.sends.Wait(ctx) != nil {
+			break
+		}
 		remaining--
-		if e.attempt(ctx, id, j) {
+		if e.attempt(ctx, id, &jobs[i]) {
 			changed = true
 		}
 	}
 	return changed
 }
 
-func (e *Engine) attempt(ctx context.Context, id uuid.UUID, j job) bool {
+func (e *Engine) attempt(ctx context.Context, id uuid.UUID, j *job) bool {
 	// A failing collector must not prevent later plugins from running. Never
 	// log raw replies, plugin error text or panic values from network input.
 	defer func() {
@@ -311,7 +332,7 @@ func (e *Engine) attempt(ctx context.Context, id uuid.UUID, j job) bool {
 			slog.WarnContext(ctx, "identification plugin panicked", "plugin", j.ID, "host_id", id)
 		}
 	}()
-	observation, ok := j.collect(ctx, id, e.limits.ProbeTimeout)
+	observation, ok := e.collect(ctx, id, j)
 	if !ok || ctx.Err() != nil {
 		return false
 	}
@@ -323,13 +344,22 @@ func (e *Engine) attempt(ctx context.Context, id uuid.UUID, j job) bool {
 	return changed
 }
 
-func (p job) collect(ctx context.Context, id uuid.UUID, timeout time.Duration) (Observation, bool) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+func (e *Engine) collect(ctx context.Context, id uuid.UUID, p *job) (Observation, bool) {
+	timeout := e.limits.ProbeTimeout
 	t := p.target
-	request, err := p.Request(ctx, t)
-	if err != nil || ctx.Err() != nil {
-		return Observation{}, false
+	exchange := exchangeIPP
+	if p.UDPPort != 0 {
+		build, cancelBuild := context.WithTimeout(ctx, timeout)
+		defer cancelBuild()
+		request, err := p.Request(build, t)
+		if err != nil || build.Err() != nil {
+			return Observation{}, false
+		}
+		exchange = func(ctx context.Context, endpoint netip.AddrPort) ([]byte, error) {
+			return exchangeUDP(ctx, endpoint, request)
+		}
+	} else if e.limits.IPPTimeout > 0 {
+		timeout = e.limits.IPPTimeout
 	}
 	snapshot, err := p.canProbe(ctx, id, t.Endpoint.Addr().String(), t.MAC)
 	if err != nil {
@@ -339,7 +369,9 @@ func (p job) collect(ctx context.Context, id uuid.UUID, timeout time.Duration) (
 	if snapshot == "" {
 		return Observation{}, false
 	}
-	reply, err := exchangeUDP(ctx, t.Endpoint, request)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	reply, err := exchange(ctx, t.Endpoint)
 	if err != nil {
 		return Observation{}, false
 	}
@@ -379,9 +411,10 @@ func (o Observation) Valid() bool {
 
 func (t Target) validState() bool {
 	if t.Endpoint.Port() == 0 {
-		return t.State == Ineligible
+		return t.State == Ineligible && t.Protocol == ""
 	}
-	return t.State == Open || t.State == OpenOrFiltered
+	return t.Protocol == "tcp" && t.State == Open ||
+		t.Protocol == "udp" && (t.State == Open || t.State == OpenOrFiltered)
 }
 
 func (o Observation) validFacts() bool {

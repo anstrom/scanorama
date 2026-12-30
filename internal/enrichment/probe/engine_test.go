@@ -29,8 +29,9 @@ func testLimits() Limits {
 }
 
 func testHost() Host {
-	return Host{ID: uuid.New(), Address: netip.MustParseAddr("127.0.0.1"), UDPState: func(uint16) State { return Open },
-		CanProbe: func(context.Context, uuid.UUID, string, string) (string, error) { return "snapshot", nil }}
+	return Host{ID: uuid.New(), Address: netip.MustParseAddr("127.0.0.1"),
+		PortState: func(Endpoint) State { return Open },
+		CanProbe:  func(context.Context, uuid.UUID, string, string) (string, error) { return "snapshot", nil }}
 }
 
 // Echoing the request identifies the plugin that produced each reply.
@@ -100,13 +101,14 @@ func TestEngineObservations(t *testing.T) {
 		checks++
 		return snapshots[checks-1], nil
 	}
-	host.UDPState = func(p uint16) State {
-		assert.Equal(t, port, p)
+	host.PortState = func(p Endpoint) State {
+		assert.Equal(t, Endpoint{Protocol: "udp", Port: port}, p)
 		return OpenOrFiltered
 	}
 	first, second := synthetic("first", port), synthetic("second", port)
 	first.AllowOpenFiltered, second.AllowOpenFiltered = true, true
-	target := Target{Endpoint: netip.AddrPortFrom(host.Address, port), State: OpenOrFiltered, MAC: host.MAC}
+	target := Target{Protocol: "udp", Endpoint: netip.AddrPortFrom(host.Address, port),
+		State: OpenOrFiltered, MAC: host.MAC}
 	first.Trigger = func(got Evidence) bool { return assert.Equal(t, OpenOrFiltered, got.State) }
 	var decoded time.Time
 	decode := first.Decode
@@ -154,13 +156,13 @@ func TestEngineEligibilityAndBudget(t *testing.T) {
 	e, err := New(limits, writer, skip, p, next)
 	require.NoError(t, err)
 	closed, filtered, broadcast, missing := testHost(), testHost(), testHost(), testHost()
-	closed.UDPState = func(uint16) State { return Ineligible }
-	filtered.UDPState = func(uint16) State { return OpenOrFiltered }
+	closed.PortState = func(Endpoint) State { return Ineligible }
+	filtered.PortState = func(Endpoint) State { return OpenOrFiltered }
 	broadcast.Address = netip.MustParseAddr("127.0.0.255")
-	missing.UDPState = nil
+	missing.PortState = nil
 	prefixes := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/24")}
 	broken := testHost()
-	broken.UDPState = func(uint16) State { panic("lookup failed") }
+	broken.PortState = func(Endpoint) State { panic("lookup failed") }
 	e.Run(t.Context(), []Host{{}, closed, filtered, broadcast, missing, broken}, prefixes)
 	assert.Zero(t, requests.Load())
 	e.Run(t.Context(), []Host{testHost(), testHost()}, prefixes)
@@ -306,7 +308,7 @@ func TestEngineSharesSlotsAndCancelsWhileQueued(t *testing.T) {
 		go e.Run(first, []Host{testHost()}, nil)
 		synctest.Wait()
 		ineligible := testHost()
-		ineligible.UDPState = func(uint16) State { return Ineligible }
+		ineligible.PortState = func(Endpoint) State { return Ineligible }
 		started := time.Now()
 		assert.Empty(t, e.Run(t.Context(), []Host{ineligible}, nil))
 		rejected := testHost()
