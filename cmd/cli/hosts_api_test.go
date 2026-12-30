@@ -141,6 +141,7 @@ func TestHostsList_Filters(t *testing.T) {
 	windows := hostSeen("10.0.0.2", "down", 48*time.Hour)
 	windows.OSFamily = "windows"
 	unseen := hostRecord{ID: "id-3", IP: "10.0.0.3", Status: "down"}
+	unseen.OSApplicability = "general"
 	api, client := newFakeHostsAPI(t, linux, windows, unseen)
 
 	list := func(f HostFilters) string {
@@ -383,4 +384,28 @@ func TestPlatformHintsOutput(t *testing.T) {
 	require.Contains(t, out.String(), "Pending MAC conflicts: 2")
 	require.Contains(t, out.String(),
 		"Possible Kubernetes (API server) [VIP or shared MAC]  TLS SAN kubernetes.default")
+}
+
+func TestHostsFirmwareFilter(t *testing.T) {
+	old := hostsOSFamily
+	t.Cleanup(func() { hostsOSFamily = old })
+	hostsOSFamily = "DSM"
+	filters, err := buildHostsFilters()
+	require.NoError(t, err)
+	var hosts []hostRecord
+	require.NoError(t, json.Unmarshal([]byte(`[
+		{"ip_address":"192.0.2.1","os_applicability":"embedded",
+		 "identity":{"os":{"state":"accepted","product_id":"synology-dsm","label":"DSM"}}},
+		{"ip_address":"192.0.2.2","os_applicability":"embedded","identity":{"os":{"state":"unidentified"}}},
+		{"ip_address":"192.0.2.3","os_applicability":"general"},
+		{"ip_address":"192.0.2.4","kubernetes_role":"service_address","identity":{"os":{"state":"unidentified"}}}
+	]`), &hosts))
+	assert.Equal(t, hosts[:1], filterHosts(hosts, filters, hostsNow))
+	missing := filterHosts(hosts, HostFilters{OSFamily: "unknown"}, hostsNow)
+	require.Len(t, missing, 1)
+	assert.Equal(t, "192.0.2.3", missing[0].IP)
+	var out bytes.Buffer
+	displayHosts(&out, hosts[1:2], hostsNow)
+	displayHosts(&out, hosts[3:], hostsNow)
+	assert.NotContains(t, out.String(), "OS [")
 }

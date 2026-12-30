@@ -103,7 +103,7 @@ func init() {
 	hostsCmd.Flags().BoolVar(&hostsMDNS, "mdns", false, "Show stored mDNS services and hardware identity")
 	hostsCmd.MarkFlagsMutuallyExclusive("platforms", "mdns")
 	hostsCmd.Flags().StringVar(&hostsStatus, "status", "", "Filter by host status")
-	hostsCmd.Flags().StringVar(&hostsOSFamily, "os", "", "Filter by OS family: "+hostOSChoices())
+	hostsCmd.Flags().StringVar(&hostsOSFamily, "os", "", "Filter by platform name or OS family: "+hostOSChoices())
 	hostsCmd.Flags().StringVar(&hostsLastSeen, "last-seen", "", "Filter by last seen time (e.g., 1h, 24h, 7d)")
 	hostsCmd.Flags().BoolVar(&hostsShowIgnored, "show-ignored", false, "Include ignored hosts in results")
 
@@ -171,6 +171,8 @@ type hostRecord struct {
 	IP              string                    `json:"ip_address"`
 	Status          string                    `json:"status"`
 	OSFamily        string                    `json:"os_family"`
+	OSApplicability string                    `json:"os_applicability"`
+	KubernetesRole  string                    `json:"kubernetes_role"`
 	LastSeen        *time.Time                `json:"last_seen"`
 	IsIgnored       bool                      `json:"ignore_scanning"`
 	IPVacated       bool                      `json:"ip_vacated"` // another host holds the address now
@@ -196,10 +198,14 @@ func buildHostsFilters() (HostFilters, error) {
 	}
 	if hostsOSFamily != "" && !strings.EqualFold(hostsOSFamily, osFamilyUnknown) {
 		family, known := osfamily.Known(hostsOSFamily)
-		if !known {
-			return filters, fmt.Errorf("invalid OS family '%s'. Valid families: %s", hostsOSFamily, hostOSChoices())
+		if known {
+			filters.OSFamily = strings.ToLower(family)
+		} else {
+			filters.OSFamily = identity.FirmwareName(identity.Target{Label: hostsOSFamily})
+			if filters.OSFamily == "" {
+				return filters, fmt.Errorf("invalid OS family or firmware name %q", hostsOSFamily)
+			}
 		}
-		filters.OSFamily = strings.ToLower(family)
 	}
 	if hostsLastSeen != "" {
 		dur, err := parseDuration(hostsLastSeen)
@@ -281,16 +287,19 @@ func sortHostsByLastSeen(hosts []hostRecord) {
 	})
 }
 
-// filterHosts applies the OS family, last-seen and ignored filters. A host
-// with no OS family counts as "unknown".
+// filterHosts applies the inventory OS group, last-seen and ignored filters.
 func filterHosts(hosts []hostRecord, filters HostFilters, now time.Time) []hostRecord {
 	kept := make([]hostRecord, 0, len(hosts))
 	for i := range hosts {
 		host := hosts[i]
-		if host.OSFamily == "" {
-			host.OSFamily = osFamilyUnknown
+		group := host.OSFamily
+		if name := host.Identity.OS.InventoryGroup(); name != nil {
+			group = *name
 		}
-		if filters.OSFamily != "" && !strings.EqualFold(host.OSFamily, filters.OSFamily) {
+		if group == "" && host.OSApplicability == identity.OSGeneral {
+			group = osFamilyUnknown
+		}
+		if filters.OSFamily != "" && !strings.EqualFold(group, filters.OSFamily) {
 			continue
 		}
 		if !filters.ShowIgnored && !filters.PendingMAC && host.IsIgnored {
@@ -333,7 +342,7 @@ func displayHosts(out io.Writer, hosts []hostRecord, now time.Time) {
 			host.IP, host.Status, printable(host.DeviceType), lastSeen, host.DiscoveryMethod,
 			host.OpenPorts, ignored, host.ID)
 		displayPendingMAC(out, host)
-		displayIdentity(out, &host.Identity)
+		displayIdentity(out, host)
 	}
 
 	outf(out, "\nSummary: %d up, %d down", statusCounts[hostStatusUp], statusCounts[hostStatusDown])

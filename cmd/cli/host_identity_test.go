@@ -123,7 +123,7 @@ func TestHostUnsupportedSoftwareRelease(t *testing.T) {
 		var host hostRecord
 		require.NoError(t, json.Unmarshal(data, &host))
 		var out bytes.Buffer
-		displayIdentity(&out, &host.Identity)
+		displayIdentity(&out, &host)
 		require.Contains(t, out.String(), "Software [endpoint 192.0.2.10 32400/tcp] accepted")
 		require.Contains(t, out.String(), `version="1.40" edition="Pass" build="8351"`)
 		require.Contains(t, out.String(), "support=ended")
