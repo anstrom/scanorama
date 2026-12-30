@@ -783,6 +783,12 @@ api:
 | `GET /api/v1/status` | Extended status including uptime, version, component state |
 | `GET /api/v1/version` | Build version information |
 
+On Linux, when at least 80% of the connection tracking table is in use,
+`GET /api/v1/health` includes a warning in `checks.conntrack`. Database
+readiness and the HTTP status stay unchanged. During scans the server also
+logs the warning at most once per minute. If the kernel counters are
+unavailable, Scanorama omits the check. See [Linux connection tracking](#linux-connection-tracking).
+
 ### Prometheus Metrics
 
 Scanorama exposes Prometheus metrics at `GET /metrics` (also available at `GET /api/v1/metrics`). Add a scrape target to your `prometheus.yml`:
