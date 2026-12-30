@@ -115,10 +115,7 @@ func (db *DB) loadSystems(ctx context.Context, window evidenceWindow, selected [
 	query := osCandidatesSQL
 	var args []any
 	if inventory {
-		// A legacy family with no detection source may predate observations.
-		// Never fall back to a cached fingerprint, even after it expires.
-		query = `SELECT hosts.id, CASE WHEN os_method IS NULL AND os_detected_at IS NULL
-			AND NOT (` + hasOSObservation + `) THEN NULLIF(os_family,'') END FROM hosts WHERE TRUE`
+		query = "SELECT hosts.id FROM hosts WHERE TRUE"
 	}
 	if selected != nil {
 		query += " AND hosts.id = ANY($1::uuid[])"
@@ -130,19 +127,10 @@ func (db *DB) loadSystems(ctx context.Context, window evidenceWindow, selected [
 	}
 	defer closeRows(rows)
 	var ids []uuid.UUID
-	legacy := make(map[uuid.UUID]*string)
 	for rows.Next() {
 		var id uuid.UUID
-		var family *string
-		fields := []any{&id}
-		if inventory {
-			fields = append(fields, &family)
-		}
-		if err := rows.Scan(fields...); err != nil {
+		if err := rows.Scan(&id); err != nil {
 			return nil, fmt.Errorf("read OS host: %w", err)
-		}
-		if family != nil {
-			legacy[id] = family
 		}
 		ids = append(ids, id)
 	}
@@ -160,21 +148,12 @@ func (db *DB) loadSystems(ctx context.Context, window evidenceWindow, selected [
 	if err != nil {
 		return nil, err
 	}
-	return projectAnswers(systems, legacy), nil
-}
-
-func projectAnswers(systems map[uuid.UUID]detectedSystem, legacy map[uuid.UUID]*string) osProjection {
 	out := make(osProjection, len(systems))
 	for id := range systems {
 		system := systems[id]
-		a := projectedOS{EstablishedOS: system.facts.OS, group: system.answer.InventoryGroup()}
-		if system.answer.State == identity.AnswerUnidentified && a.Applicability != "" &&
-			a.group == nil && legacy[id] != nil {
-			a.Family, a.group, a.Known = legacy[id], legacy[id], true
-		}
-		out[id] = a
+		out[id] = projectedOS{EstablishedOS: system.facts.OS, group: system.answer.InventoryGroup()}
 	}
-	return out
+	return out, nil
 }
 
 // familySQL binds the answer by host ID. A present key with a null value

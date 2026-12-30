@@ -259,10 +259,7 @@ func (h *HostHandler) exportRows(ctx context.Context, filters *db.HostFilters) i
 				}
 				row := hostToExportRow(host, filters.NameRankOrder)
 				row.setDevice(&id.Hardware)
-				if id.OS.Shown != nil ||
-					id.OS.NmapGuess != nil || host.OSMethod != nil {
-					row.OS = stringValue(id.OS.InventoryGroup())
-				}
+				row.OS = stringValue(id.OS.InventoryGroup())
 				if !yield(&row, nil) {
 					return
 				}
@@ -271,7 +268,7 @@ func (h *HostHandler) exportRows(ctx context.Context, filters *db.HostFilters) i
 	}
 }
 
-// Hosts without an OS observation, including pinned hosts, still need
+// Hosts without an OS observation or decision still need
 // their device answer from the batched identity reader.
 func (h *HostHandler) exportDevices(
 	ctx context.Context, hosts []*db.Host,
@@ -353,9 +350,6 @@ func hostToExportRow(host *db.Host, rankOrder []string) hostExportRow {
 	}
 	if host.Vendor != nil && !host.IsClusterAddress() {
 		row.Vendor = *host.Vendor
-	}
-	if host.OSFamily != nil && !host.IsClusterAddress() {
-		row.OS = *host.OSFamily
 	}
 	return row
 }

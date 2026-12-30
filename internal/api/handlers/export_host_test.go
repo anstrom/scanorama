@@ -350,6 +350,7 @@ func TestExportDeviceAnswers(t *testing.T) {
 	defer ctrl.Finish()
 	host := sampleHost("192.0.2.14")
 	host.ID = uuid.New()
+	guess := &identity.ObservedItem{Evidence: identity.Evidence{Name: "=Example kernel"}, Family: "Linux"}
 	store.EXPECT().ListHosts(gomock.Any(), gomock.Any(), 0, exportPageSize).
 		Return([]*db.Host{host}, int64(1), nil).Times(2)
 	h.WithHostIdentities(mockHostIdentities{resolve: func(
@@ -361,8 +362,7 @@ func TestExportDeviceAnswers(t *testing.T) {
 			Suggestions: []identity.Suggestion{{
 				Label: "=Example", Evidence: identity.AnswerEvidence{Source: "dns.reverse"},
 			}}}
-		os := identity.OSAnswer{Answer: identity.Answer{State: identity.AnswerUnidentified},
-			NmapGuess: &identity.ObservedItem{Evidence: identity.Evidence{Name: "=Example kernel"}, Family: "Linux"}}
+		os := identity.OSAnswer{Answer: identity.Answer{State: identity.AnswerUnidentified}, NmapGuess: guess}
 		return map[uuid.UUID]identity.HostIdentity{host.ID: {Hardware: a, OS: os}}, nil
 	}})
 	download := func(format string) *httptest.ResponseRecorder {
@@ -379,6 +379,7 @@ func TestExportDeviceAnswers(t *testing.T) {
 	assert.Equal(t, "=Example", data[0]["device"])
 	assert.Equal(t, "unidentified", data[0]["device_state"])
 	assert.Equal(t, "dns.reverse", data[0]["device_source"])
+	guess = nil // The cached family alone must not appear in the CSV either.
 	rows, err := csv.NewReader(download("csv").Body).ReadAll()
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
