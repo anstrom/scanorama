@@ -12,7 +12,7 @@ import { decisionFor, kindName, requestKey, targetFields, unlistedSoftware, type
 import { DecisionForm, type Edit } from "./decision-form";
 import { DecisionHistory } from "./decision-history";
 import { HostType } from "./host-type";
-import { isClusterAddress, answerLabel, bestGuess, typeLabel, hostIdentity, scopeLabel, softwareRows, type Answer, type Identity, type Target } from "./identity";
+import { isClusterAddress, answerLabel, typeLabel, hostIdentity, scopeLabel, type Answer, type Identity, type Target } from "./identity";
 import type { HostResponse } from "./types";
 
 interface Conflict {
@@ -48,7 +48,7 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
   const opener = useRef<HTMLElement | null>(null);
   const identity = hostIdentity(host);
   const { hardware, os } = identity;
-  const osGuess = bestGuess(os);
+  const osGuess = os.shown;
   const omitOS = host.os_applicability === "embedded" && !osGuess;
   const raw = host.os_detected;
   const detectedOS = os.state === "accepted" && os.label && (raw?.name || raw?.family) === os.family
@@ -111,12 +111,12 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
     void save({ action: "revoke", supersedes: [id] });
   }
   const disabled = pending || !!edit || !!retry;
-  const controls = { type: host.device_type, canDecide, canSetOS, disabled, start, save, undo, identity };
-  const software = softwareRows(identity);
+  const controls = { canDecide, canSetOS, disabled, start, save, undo, identity };
+  const software = identity.software;
   const address = isClusterAddress(host);
-  const device = bestGuess(hardware, host.device_type);
+  const device = hardware.shown;
   const names = [...new Set(software.flatMap((item) => {
-    const guess = bestGuess(item);
+    const guess = item.shown;
     return guess ? [guess.label] : [];
   }))];
   const editor = edit && canDecide && (
@@ -173,7 +173,7 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
         </p>
       )}
       {!address && row("hardware", "Device", device?.label,
-        <AnswerRow kind="hardware" answer={hardware} {...controls} />, device?.from === "description")}
+        <AnswerRow kind="hardware" answer={hardware} {...controls} />, device?.state === "description")}
       {row("type", "Type", typeLabel(host.device_type), typeEditor, typeLabel(host.device_type) === "—")}
       {!address && (omitOS ? (edit?.kind === "os" ? editor : canDecide &&
         <Button variant="ghost" disabled={disabled} onClick={() => start("os", os)}>Set OS</Button>
@@ -182,7 +182,7 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
         {!software.length && <p>No software detected yet.</p>}
         {software.map((answer, index) => (
           <div key={index} className="space-y-1">
-            <p className="font-medium">{bestGuess(answer)?.label ?? "—"} · {scopeLabel(answer.scope)}</p>
+            <p className="font-medium">{answer.shown?.label ?? "—"} · {scopeLabel(answer.scope)}</p>
             <AnswerRow kind="software" answer={answer} {...controls} />
           </div>
         ))}
@@ -232,26 +232,25 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
   );
 }
 
-function explanation(answer: Answer, guess: ReturnType<typeof bestGuess>) {
+function explanation(answer: Answer, guess: Answer["shown"]) {
   if (answer.state === "unknown") return "You marked this as unknown.";
   if (!guess) return "We don’t know yet.";
-  if (guess.from === "choice" || (guess.from === "answer" && answer.source === "operator")) return "You chose this.";
-  if (guess.from === "description") return "We know the maker, but not the model.";
-  const evidence = guess.evidence;
-  const seen = evidence && new Date(evidence.observed_at).toDateString() === new Date().toDateString()
+  if (guess.source === "operator") return "You chose this.";
+  if (guess.state === "description") return "We know the maker, but not the model.";
+  const evidence = guess;
+  const seen = evidence.observed_at && new Date(evidence.observed_at).toDateString() === new Date().toDateString()
     ? " Seen today." : "";
   if (evidence?.source === "certificate" && answer.product_id === "talos-linux") {
     return "The TLS certificate on TCP port 50000 names both talos and talos.default." + seen;
   }
   if (evidence?.source === "host-os") return "Our best guess, from the network scan." + seen;
   if (evidence?.source === "dns.reverse") return "Our best guess, from the network name." + seen;
-  if (!evidence && answer.state !== "reported") return "Our best guess from the information available.";
+  if (!evidence.observed_at && answer.state !== "reported") return "Our best guess from the information available.";
   return "Our best guess, from what the device says about itself." + seen;
 }
 
-function AnswerRow({ kind, type, answer, identity, disabled, canDecide, canSetOS, start, save, undo, detailed = false }: {
+function AnswerRow({ kind, answer, identity, disabled, canDecide, canSetOS, start, save, undo, detailed = false }: {
   detailed?: boolean;
-  type?: HostResponse["device_type"];
   kind: Kind;
   answer: Answer;
   identity: Identity;
@@ -290,11 +289,11 @@ function AnswerRow({ kind, type, answer, identity, disabled, canDecide, canSetOS
     />
   );
 
-  const guess = bestGuess(answer, type);
+  const guess = answer.shown;
   const target = guess?.target;
-  const confirmOS = kind === "os" && canSetOS && os.source === "observed" && (os.family || os.product_id) && guess?.from === "answer";
+  const confirmOS = kind === "os" && canSetOS && os.source === "observed" && (os.family || os.product_id) && guess?.state === "accepted";
   const selectable = target && (target.product_id || target.label);
-  const chosen = guess?.from === "answer" && answer.source === "operator";
+  const chosen = guess?.state === "accepted" && answer.source === "operator";
   return (
     <>
       <p>{explanation(answer, guess)}</p>

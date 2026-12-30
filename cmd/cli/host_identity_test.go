@@ -28,9 +28,10 @@ func TestUnidentifiedHardwareDescription(t *testing.T) {
 	var out bytes.Buffer
 	displayAnswer(&out, "Hardware", &identity.Answer{
 		State: identity.AnswerUnidentified, Scope: identity.HostScope(), Description: new("Example · Printer"),
+		Shown: &identity.Shown{State: "description", Label: "Example", Source: "adapter"},
 	}, "")
-	require.Contains(t, out.String(), `Hardware [host] unidentified description="Example · Printer"`)
-	require.NotContains(t, out.String(), "label=")
+	require.Contains(t, out.String(), `Hardware [host] unidentified label="Example"`)
+	require.NotContains(t, out.String(), "Printer")
 }
 
 func TestHostIdentityViews(t *testing.T) {
@@ -41,38 +42,38 @@ func TestHostIdentityViews(t *testing.T) {
 			"unknown", "Hardware [host] accepted", "iPhone 15", "source=operator",
 		},
 		"operator-choice-over-fresh-hint": {
-			"iPhone 6", "support=ended", "Suggestion \"iPhone 15\"", "source=hint",
+			"iPhone 6", "support=ended", "shown=accepted", "source=operator",
 		},
 		"rejection-hides-one-target": {
-			"unidentified", "Rejected \"iPhone 15\"", "decision=d1",
+			"unidentified", "suggestions=empty",
 		},
 		"rejection-keeps-to-its-endpoint": {
 			"32400/tcp] unidentified", "32401/tcp] accepted", "Plex Media Server",
 		},
 		"one-entry-per-kind-and-subject": {
-			"DiskStation", "OS [host] accepted", "synology-dsm", "plex", "source=observed",
+			"DiskStation", "OS [host] accepted", "synology-dsm", "plex", "source=port-scan",
 		},
 		"pinned-os-over-later-detection": {
-			`OS [host] accepted label="Ubuntu"`, `family="Linux" version="22.04" source=operator`,
-			`Suggestion "Debian"`,
+			`OS [host] accepted label="Ubuntu 22.04"`, `family="Linux" version="22.04" shown=accepted source=operator`,
+			"suggestions=available",
 		},
 		"os-family-without-a-name": {
-			`OS [host] accepted family="Linux" source=observed`,
+			`OS [host] accepted label="Linux" family="Linux" shown=accepted`,
 		},
 		"merge-disputes-os-pins-forward": {
-			"OS [host] disputed", `Choice accepted label="Ubuntu"`, `Choice accepted label="Debian"`,
+			"OS [host] disputed", "shown=disputed", "source=operator",
 		},
 		"different-virtual-hosts-are-independent": {
 			"app.example.test", "www.example.test",
 		},
 		"merge-disputes-choices-forward": {
-			"disputed", "Choice accepted", "apple-iphone-13", "apple-iphone-6",
+			"disputed", "shown=disputed", "source=operator",
 		},
 		"undo-rejection-after-expiry": {
 			"Hardware [host] unidentified", "OS [host] unidentified", "support=not-assessed",
 		},
 		"hint-only": {
-			"suggested", "support=not-assessed",
+			"shown=suggested", "support=not-assessed",
 		},
 	}
 	for _, c := range set.Cases {
@@ -142,7 +143,8 @@ func TestHardwareEvidenceInCLI(t *testing.T) {
 	require.Contains(t, out.String(), "dns.reverse")
 	require.Contains(t, out.String(), "mac-vendor")
 	out.Reset()
-	answer = identity.Answer{State: identity.AnswerReported, Label: &label, Support: identity.SupportNotAssessed}
+	answer = identity.Answer{State: identity.AnswerReported, Label: &label, Support: identity.SupportNotAssessed,
+		Shown: &identity.Shown{State: "reported", Label: label}}
 	displayAnswer(&out, "Hardware", &answer, "")
 	require.Contains(t, out.String(), `reported label="Example Reader"`)
 	require.NotContains(t, out.String(), "accepted")

@@ -60,6 +60,7 @@ beforeEach(() => {
 it("shows Talos Linux once and explains the certificate without repeating a generic Linux guess", async () => {
   const osAnswer = {
     ...identity.os, state: "accepted", source: "observed", label: "Talos Linux", product_id: "talos-linux",
+    shown: { label: "Talos Linux", state: "accepted", source: "certificate", target: { product_id: "talos-linux", label: "Talos Linux" } },
     family: "Linux", evidence: { source: "certificate", state: "fresh", observed_at: "2026-01-01T00:00:00Z" },
   };
   get.mockResolvedValueOnce(ok({
@@ -517,7 +518,9 @@ it.each([
   { state: "reported", label: "Example Model 22", description: undefined },
   { state: "unidentified", label: null, description: "Example · Access point" },
 ] as const)("shows $state hardware without a support claim", async (answer) => {
-  identity = { ...identity, hardware: { ...identity.hardware, ...answer, suggestions: [], suggestion_state: "empty" } };
+  identity = { ...identity, hardware: { ...identity.hardware, ...answer, suggestions: [], suggestion_state: "empty",
+    shown: answer.label ? { label: answer.label, state: "reported", target: { label: answer.label, product_id: null }, source: "mdns.device" }
+      : { label: "Example", state: "description", source: "adapter", target: null } } };
   await open(device);
   expect(screen.getByRole("button", { name: `Device ${answer.label ?? "Example"}` })).toBeVisible();
   if (answer.label) expect(screen.getByText(/what the device says/)).toBeVisible();
@@ -528,6 +531,7 @@ it.each([
 it("distinguishes a corroborated appliance name from a catalog product", async () => {
   identity = { ...identity, hardware: {
     ...identity.hardware, state: "accepted", source: "observed", label: "Gaggenau GT42",
+    shown: { label: "Gaggenau GT42", state: "accepted", source: "dns.reverse", target: { product_id: null, label: "Gaggenau GT42" } },
     product_id: null, suggestions: [], suggestion_state: "empty",
     evidence: { state: "fresh", source: "dns.reverse", observed_at: "2026-01-01T12:00:00Z",
       appliance: { maker: "Gaggenau", model: "GT42", matched_mac: true } },
@@ -561,10 +565,10 @@ it("opens one row at a time by keyboard and keeps a draft across collapse and ro
   expect(screen.getByRole("searchbox")).toHaveValue("example");
 });
 
-it("rejects the first candidate shown in the row even with conflicting signals", async () => {
+it("rejects the shown target even when a different suggestion comes first", async () => {
   const first = identity.hardware.suggestions[0];
   identity = { ...identity, hardware: { ...identity.hardware, suggestion_state: "conflicting",
-    suggestions: [first, { ...first, label: "Other", product_id: "other" }] } };
+    suggestions: [{ ...first, label: "Other", product_id: "other" }, first] } };
   await open(device);
   expect(screen.queryByText(/Other$|Conflicting evidence/)).toBeNull();
   await click("Wrong");

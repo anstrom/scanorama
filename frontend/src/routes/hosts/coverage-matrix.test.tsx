@@ -36,7 +36,7 @@ const full: HostResponse = {
   display_name_source: "mdns",
   mac_address: "02:00:00:00:00:01",
   vendor: "Acme",
-  os_family: "Linux",
+  identity: identityCase("os-family-without-a-name"),
   os_confidence: 95,
   device_type: "nas",
   device_type_source: "inferred",

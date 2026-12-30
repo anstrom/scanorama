@@ -3,7 +3,7 @@ import { useStatsSummary } from "../../api/hooks/use-dashboard";
 import { useHosts } from "../../api/hooks/use-hosts";
 import { hostDisplayName } from "../../lib/identity-sources";
 import { cn } from "../../lib/utils";
-import { bestGuess, hostIdentity } from "../hosts/identity";
+import { hostIdentity } from "../hosts/identity";
 import { LoadError, RowSkeletons, Section, rowLink, textLink } from "./parts";
 import { makerName, plural } from "./text";
 
@@ -44,8 +44,7 @@ export function Unidentified() {
                 <span className="truncate font-mono text-text-primary">{host.ip_address}</span>{" "}
                 <span className="truncate @max-md:col-start-1 @max-md:row-start-2">
                   {hostDisplayName(host) ||
-                    makerName(bestGuess(hostIdentity(host).hardware, host.device_type)?.label) ||
-                    makerName(host.vendor) ||
+                    makerName(hostIdentity(host).hardware.shown?.label) ||
                     "Unknown maker"}
                 </span>{" "}
                 <span className="text-right tabular-nums">{plural(host.open_ports ?? 0, "open port")}</span>
