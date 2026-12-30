@@ -15,6 +15,7 @@ export interface HostGroup {
 }
 
 export interface GroupMember {
+  addresses?: { id: string; ip_address: string }[];
   id: string;
   ip_address: string;
   /** The name the host goes by; its address, with source "ip", when it has none. */

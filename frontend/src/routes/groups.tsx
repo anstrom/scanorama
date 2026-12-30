@@ -235,9 +235,9 @@ function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
     }
   }
 
-  async function handleRemoveMember(hostId: string) {
+  async function handleRemoveMember(hostIds: string[]) {
     try {
-      await removeHosts({ groupId: group.id, hostIds: [hostId] });
+      await removeHosts({ groupId: group.id, hostIds });
       toast.success("Host removed from group.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to remove host.");
@@ -351,7 +351,7 @@ function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="font-mono text-xs text-text-primary shrink-0">
-                        {m.ip_address}
+                        {m.addresses?.map((a) => a.ip_address).join(", ") ?? m.ip_address}
                       </span>
                       {hostDisplayName(m) && (
                         <span className="text-xs text-text-muted truncate">
@@ -365,7 +365,7 @@ function GroupDetailPanel({ group, onClose, onEdit }: GroupDetailPanelProps) {
                         <button
                           type="button"
                           aria-label={`Remove ${m.ip_address} from group`}
-                          onClick={() => void handleRemoveMember(m.id)}
+                          onClick={() => void handleRemoveMember(m.addresses?.map((a) => a.id) ?? [m.id])}
                           disabled={isRemoving}
                           className="p-0.5 rounded text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
                         >

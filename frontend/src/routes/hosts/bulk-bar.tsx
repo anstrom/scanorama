@@ -1,3 +1,4 @@
+import { DeviceAction } from "./device-addresses";
 import { useState } from "react";
 import { Play, Plus, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "../../components/button";
@@ -32,6 +33,9 @@ function keepInPage(menu: HTMLDivElement | null) {
  */
 export function BulkActionBar({
   selectedCount,
+  addressCount,
+  onTags,
+  joinIds,
   pageCount,
   pageSelected,
   totalMatching,
@@ -49,6 +53,9 @@ export function BulkActionBar({
   onClear,
 }: {
   selectedCount: number;
+  addressCount: number;
+  onTags?: () => void;
+  joinIds?: string[];
   /** Hosts on the current page. */
   pageCount: number;
   pageSelected: boolean;
@@ -68,8 +75,7 @@ export function BulkActionBar({
   onClear: () => void;
 }) {
   const [groupOpen, setGroupOpen] = useState(false);
-  // Only classification and smart scan act on every matching host.
-  const canActOnAll = onDeviceType !== undefined || onOS !== undefined || onSmartScan !== undefined;
+  const canActOnAll = !!(onDeviceType || onOS || onSmartScan || onDelete || onScan || onAddToGroup || onTags);
 
   return (
     <div className="flex items-center gap-3 px-4 py-2 rounded-lg border border-border bg-surface-raised text-xs flex-wrap">
@@ -78,6 +84,8 @@ export function BulkActionBar({
           ? `All ${totalMatching} matching hosts selected`
           : `${selectedCount} selected`}
       </span>
+      {addressCount > 0 && <span>{addressCount} {addressCount === 1 ? "address" : "addresses"}</span>}
+      {onTags && <Button onClick={onTags} size="sm">Edit tags…</Button>}
       {canActOnAll && pageSelected && totalMatching > pageCount &&
         (totalMatching <= MAX_BULK_HOSTS ? (
           <button
@@ -95,6 +103,9 @@ export function BulkActionBar({
             all at once.
           </span>
         ))}
+      {!allMatching && joinIds && joinIds.length > 1 && (
+        <DeviceAction key={joinIds.join(",")} edit={{ ids: joinIds }} done={onClear} />
+      )}
       {onDeviceType && (
         <Button onClick={onDeviceType} className="text-xs h-7 px-2">
           Set device type…
@@ -105,7 +116,7 @@ export function BulkActionBar({
           Set OS…
         </Button>
       )}
-      {!allMatching && onScan && (
+      {onScan && (
         <Button
           icon={<Play className="h-3.5 w-3.5" />}
           onClick={onScan}
@@ -123,7 +134,7 @@ export function BulkActionBar({
           Smart scan…
         </Button>
       )}
-      {!allMatching && onAddToGroup && groups.length > 0 && (
+      {onAddToGroup && groups.length > 0 && (
         <div className="relative">
           <Button
             icon={<Plus className="h-3.5 w-3.5" />}
@@ -156,7 +167,7 @@ export function BulkActionBar({
           )}
         </div>
       )}
-      {!allMatching && onDelete && (
+      {onDelete && (
         <Button
           variant="danger"
           icon={<Trash2 className="h-3.5 w-3.5" />}

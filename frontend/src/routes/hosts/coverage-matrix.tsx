@@ -1,5 +1,6 @@
 // The coverage view's table: one row per host, with what is known of it.
 
+import { AddressList } from "./device-addresses";
 import type { MouseEvent } from "react";
 import { ChevronDown, ChevronUp, ChevronsUpDown } from "lucide-react";
 import { useHostCoverage, useHostCoverageDetails } from "../../api/hooks/use-host-coverage";
@@ -161,7 +162,7 @@ export function CoverageMatrix(props: CoverageMatrixProps) {
                     )}
                   </Td>
                   <Td className="font-mono text-text-primary whitespace-nowrap">
-                    <span>{host.ip_address ?? "—"}</span>
+                    <AddressList host={host} />
                     <HostAlertBadges host={host} />
                   </Td>
                   <Td>

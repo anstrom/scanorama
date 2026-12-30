@@ -49,6 +49,7 @@ import { KubernetesSection } from "./kubernetes";
 import { HardwareSection } from "./hardware-section";
 import type { HostResponse, HostWithDetails } from "./types";
 import { AlertsSection } from "./alerts-section";
+import { DeviceAddresses } from "./device-addresses";
 import { DuplicatesSection } from "./duplicates-section";
 import { IPHistorySection } from "./ip-history-section";
 import { MACConflictsSection } from "./mac-conflicts-section";
@@ -329,7 +330,7 @@ export function HostDetailPanel({
             {h.last_seen && <span>· last seen {formatRelativeTime(h.last_seen)}</span>}
             {h.is_vip && <span className="text-accent">VIP</span>}
             {h.ip_vacated && <span className="text-warning">IP vacated</span>}
-            <LinkedHosts hosts={h.linked_hosts} />
+            <LinkedHosts hosts={h.linked_hosts} joinFrom={canEditHost ? h.id : undefined} />
           </div>
         </div>
 
@@ -357,6 +358,7 @@ export function HostDetailPanel({
           {h.id && <MACConflictsSection key={`mac-${h.id}`} hostId={h.id} ipAddress={h.ip_address} storedMac={h.mac_address}
             supportEnded={ended} />}
           <KubernetesSection host={h} />
+          {full && <DeviceAddresses key={h.id} host={h} canEdit={canEditHost} />}
           <ProductsSection key={h.id} hostId={h.id ?? ""} host={h} readOnly={!full}
             showCertificate={certPort != null}
             retry={isError ? () => void refetch() : undefined}

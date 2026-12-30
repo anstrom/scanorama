@@ -23,6 +23,7 @@ function layOut(buttonLeft: () => number) {
 async function openGroupMenu() {
   render(
     <BulkActionBar
+      addressCount={1}
       selectedCount={1}
       pageCount={1}
       pageSelected={false}

@@ -28,6 +28,7 @@ const headingLink =
   "rounded hover:underline underline-offset-4 decoration-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50";
 
 function hostTotal(map: AddressMap): number {
+  if (map.device_count != null) return map.device_count;
   const t = map.totals ?? {};
   return (t.answered ?? 0) + (t.new ?? 0) + (t.no_answer ?? 0) + (t.gone ?? 0);
 }

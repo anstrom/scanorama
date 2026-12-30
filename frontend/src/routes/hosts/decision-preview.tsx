@@ -1,3 +1,4 @@
+import { DeviceAction } from "./device-addresses";
 import { useHostDecisionPreview, type HostDecision } from "../../api/hooks/use-host-dhcp-identity";
 import type { components } from "../../api/types";
 import { ApiError, getErrorMessage } from "../../api/errors";
@@ -116,6 +117,9 @@ export function DecisionPreview({ hostId, decision, saving, onConfirm, onCancel 
   const fallback = !loading && isError && canConfirmWithoutPreview(error);
   return (
     <section aria-label="Review changes" className="space-y-3 border-t border-border/60 pt-2 text-text-secondary">
+      {decision.action === "merge" && (
+        <p>Join keeps both addresses and their history, while Merge removes the duplicate record.</p>
+      )}
       {loading ? <Skeleton className="h-28 w-full" /> : ready ? <Comparison preview={ready} /> : (
         <div role="alert" className="space-y-1">
           <p className="text-danger">{getErrorMessage(error, "Could not preview this change.")}</p>
@@ -124,6 +128,10 @@ export function DecisionPreview({ hostId, decision, saving, onConfirm, onCancel 
         </div>
       )}
       <div className="flex flex-wrap gap-2">
+        {ready && decision.action === "merge" && decision.source_host_id && ready.duplicate &&
+          !ready.current.ip_vacated && !ready.duplicate.ip_vacated && !ready.current.is_vip && !ready.duplicate.is_vip && (
+            <DeviceAction edit={{ ids: [hostId, decision.source_host_id] }} done={onCancel} />
+          )}
         {(ready || fallback) && (
           <Button variant="danger" size="sm" loading={saving} onClick={onConfirm}>
             {confirmLabels[decision.action]}
