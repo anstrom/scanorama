@@ -107,9 +107,9 @@ func (r *HostRepository) lockDetectedOS(ctx context.Context, tx *sqlx.Tx, catalo
 // detectedSystem keeps the ID of the scan so we can display its original name
 // and accuracy. Family and version come from the agreement between sources.
 type detectedSystem struct {
-	modelKnown bool
-	answer     identity.OSAnswer
-	scan       string
+	facts  identity.Established
+	answer identity.OSAnswer
+	scan   string
 }
 
 func (r *HostRepository) detectedSystems(ctx context.Context, tx *sqlx.Tx, catalog *identity.Catalog,
@@ -165,12 +165,12 @@ func (db *DB) resolveDetections(ctx context.Context, tx rowsQueryer, catalog *id
 		}
 		device := active.Products.Device(&h.ResolverInput, window.until, duration, opts.includePins)
 		if export, ok := ctx.Value(exportOSKey{}).(*exportOS); ok {
-			export.devices.Store(id, device)
+			export.devices.Store(id, device.Identity)
 		}
-		answer := device.OS
+		answer := device.Identity.OS
 		out[id] = detectedSystem{
-			modelKnown: probeModelAnswered(device.Hardware, active.Rules.Catalog),
-			answer:     answer, scan: acceptedScan(&answer, h.Reports),
+			facts:  device.Established,
+			answer: answer, scan: acceptedScan(&answer, h.Reports),
 		}
 	}
 	return out, nil

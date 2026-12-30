@@ -14,24 +14,27 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/identity"
+	"github.com/anstrom/scanorama/internal/services"
 )
 
 func TestHostHardware(t *testing.T) {
 	h := &HostHandler{}
 	vendor, kind, source := "VMware", "firewall", "confirmed"
 	host := &db.Host{Vendor: &vendor, DeviceType: &kind, DeviceTypeSource: &source, OpenPortKeys: []string{"22/tcp"}}
-	list := h.hostToResponse(host)
+	form := devicetype.HardwareResult{Hardware: devicetype.Virtual, Confidence: 90}
+	list := h.resolvedResponse(host, form)
 	assert.Equal(t, "virtual", list.Hardware)
 	assert.Equal(t, "inferred", list.HardwareSource)
 	assert.Equal(t, "firewall", list.DeviceType)
 	// Shared MAC hints are detail-only and cannot establish a floating IP.
 	host.VIPHint = "MAC shared with another active IP with a different hostname"
 	host.Ports = []db.PortInfo{{Port: 22, Protocol: "tcp", State: "open"}}
-	detail := h.hostToResponse(host)
+	detail := h.resolvedResponse(host, form)
 	assert.Equal(t, list.Hardware, detail.Hardware)
-	assert.Equal(t, list.HardwareEvidence, detail.HardwareEvidence)
-	host.OpenPortKeys = nil // The port history alone is no evidence.
+	assert.Equal(t, &form.Confidence, detail.HardwareConfidence)
+	// The handler cannot infer a form from the host when the resolver supplied none.
 	unconfirmed := h.hostToResponse(host)
 	assert.Equal(t, "unknown", unconfirmed.Hardware)
 	require.NotNil(t, unconfirmed.HardwareConfidence)
@@ -75,6 +78,8 @@ func TestHostHardwareRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, saved)
 	h.WithHostPlatform(db.NewIdentityRepository(database))
+	h.WithHostIdentities(services.NewHostIdentityService(db.NewIdentityRepository(database),
+		db.NewDecisionRepository(database), services.BundledIdentityCatalog))
 
 	const hosts = "/api/v1/hosts"
 	detail := hosts + "/" + host.ID.String()
@@ -120,20 +125,6 @@ func TestHostHardwareRoundTrip(t *testing.T) {
 			}
 		}
 	}
-}
-
-func TestLinuxGuestHardware(t *testing.T) {
-	h := &HostHandler{}
-	vendor, family := "Proxmox Server Solutions GmbH", "Linux"
-	host := &db.Host{Vendor: &vendor, OSFamily: &family, CurrentOSFamily: family}
-	assert.Equal(t, "virtual", h.hostToResponse(host).Hardware)
-	source := osSourceConfirmed
-	host.OSSource = &source
-	result := h.hostToResponse(host)
-	require.Len(t, result.HardwareEvidence, 2)
-	assert.Equal(t, "os_manual", result.HardwareEvidence[1].Source)
-	host.SharedMAC = true
-	assert.Equal(t, "virtual", h.hostToResponse(host).Hardware)
 }
 
 func TestRejectedFamilyCannotSupportHardware(t *testing.T) {

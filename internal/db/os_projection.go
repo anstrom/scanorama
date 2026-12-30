@@ -20,7 +20,12 @@ import (
 // resolver's answer, including for observations stored before an upgrade.
 // Resolve in a batch before filtering or paging, so SQL need not implement
 // a second set of catalog, hardware, rejection and port rules.
-type osProjection map[uuid.UUID]identity.OSAnswer
+type osProjection map[uuid.UUID]projectedOS
+
+type projectedOS struct {
+	identity.EstablishedOS
+	group *string
+}
 
 type exportOSKey struct{}
 type exportOS struct {
@@ -157,9 +162,11 @@ func (db *DB) loadSystems(ctx context.Context, window evidenceWindow, selected [
 func projectAnswers(systems map[uuid.UUID]detectedSystem, legacy map[uuid.UUID]*string) osProjection {
 	out := make(osProjection, len(systems))
 	for id := range systems {
-		a := systems[id].answer
-		if a.State == identity.AnswerUnidentified && a.Applicability != "" {
-			a.Family = legacy[id]
+		system := systems[id]
+		a := projectedOS{EstablishedOS: system.facts.OS, group: system.answer.InventoryGroup()}
+		if system.answer.State == identity.AnswerUnidentified && a.Applicability != "" &&
+			a.group == nil && legacy[id] != nil {
+			a.Family, a.group, a.Known = legacy[id], legacy[id], true
 		}
 		out[id] = a
 	}
@@ -210,7 +217,7 @@ func (systems osProjection) bindInventory(query string, params *sqlArgs) (bound,
 		groups := make(map[uuid.UUID]group, len(systems))
 		for id := range systems {
 			a := systems[id]
-			groups[id] = group{a.InventoryGroup(), a.Applicability, a.HasOS()}
+			groups[id] = group{a.group, a.Applicability, a.Known}
 		}
 		data, err := json.Marshal(groups)
 		if err != nil {
@@ -241,7 +248,7 @@ func (db *DB) bindOSFamily(ctx context.Context, query string, params *sqlArgs) (
 func (systems osProjection) apply(host *Host) {
 	if a, ok := systems[host.ID]; ok {
 		host.OSFamily, host.OSName, host.OSVersion = a.Family, a.Label, a.Version
-		host.OSConfidence = a.ScanAccuracy()
+		host.OSConfidence = a.Accuracy
 	}
 }
 

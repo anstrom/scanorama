@@ -60,20 +60,20 @@ func (p *ResolverPage) Resolver(products identity.ProductLookup) *identity.Resol
 // the same catalog visibility to both.
 func (p *ResolverPage) Identities(catalog SupportCatalog) map[uuid.UUID]identity.HostIdentity {
 	out := make(map[uuid.UUID]identity.HostIdentity, len(p.Hosts))
-	p.eachIdentity(catalog, func(id uuid.UUID, host *identity.HostIdentity) {
-		out[id] = *host
+	p.eachResolution(catalog, func(id uuid.UUID, result *identity.Resolution) {
+		out[id] = result.Identity
 	})
 	return out
 }
 
 // Stream answers to aggregations without retaining the entire inventory.
-func (p *ResolverPage) eachIdentity(catalog SupportCatalog, visit func(uuid.UUID, *identity.HostIdentity)) {
+func (p *ResolverPage) eachResolution(catalog SupportCatalog, visit func(uuid.UUID, *identity.Resolution)) {
 	resolver := p.Resolver(catalog.Products)
 	for id, input := range p.Hosts {
 		if catalog.Hidden != nil {
 			input.Decisions = slices.DeleteFunc(input.Decisions, catalog.Hidden)
 		}
-		host := resolver.Resolve(input, p.At).Identity
+		host := resolver.Resolve(input, p.At)
 		visit(id, &host)
 	}
 }
@@ -172,14 +172,12 @@ type resolverHosts map[uuid.UUID]*resolverHost
 // resolverHost is the input of a host with the inputs for its hardware form.
 type resolverHost struct {
 	identity.ResolverInput
-	answer string // the hardware form the operator set, or ""
-	form   devicetype.HardwareSignals
+	form devicetype.HardwareSignals
 }
 
 const resolverHostsSQL = `
 	SELECT h.id, CASE WHEN h.ip_vacated THEN '' ELSE host(h.ip_address) END, COALESCE(held.period, 0),
-	       h.is_vip, h.ip_vacated, COALESCE(h.hardware_override, ''), COALESCE(h.mac_address::text, ''),
-	       CASE WHEN h.hostname_source IN ('mdns', 'snmp') THEN '' ELSE COALESCE(h.hostname, '') END, ` +
+	       h.is_vip, h.ip_vacated, COALESCE(h.mac_address::text, ''), ` +
 	sharedMACSQL + `
 	FROM hosts h
 	LEFT JOIN address_periods held ON held.ip_address = h.ip_address
@@ -197,8 +195,8 @@ func readResolverHosts(
 	for rows.Next() {
 		var id uuid.UUID
 		h := &resolverHost{}
-		if err := rows.Scan(&id, &h.Host.Address, &h.Host.Period, &h.Host.Floating, &h.form.Vacated, &h.answer,
-			&h.form.MAC, &h.form.Hostname, &h.form.SharedMAC); err != nil {
+		if err := rows.Scan(&id, &h.Host.Address, &h.Host.Period, &h.Host.Floating, &h.form.Vacated,
+			&h.form.MAC, &h.form.SharedMAC); err != nil {
 			return nil, sanitizeDBError("read host to identify", err)
 		}
 		h.form.VIP = h.Host.Floating
@@ -295,13 +293,16 @@ func (hosts resolverHosts) addEvidence(evidence map[uuid.UUID]*HostEvidence, rul
 		// A saved inferred type may itself have come from this fingerprint.
 		host.Host.ClusterAddress = found.KubernetesRole == clusterAddress || found.KubernetesRole == serviceAddress
 		host.Host.DeviceType = found.osDeviceType(classifying)
+		if classifying {
+			host.RoleSignals = &stored.Signals
+		}
+		found.prepareOSContext()
 		if !found.Detection.ObservedAt.IsZero() {
-			found.prepareOSContext()
 			found.Type = host.Host.DeviceType
 		}
 		host.Host.AdapterVendor = found.Adapter.Vendor
 		host.Host.OpenPorts, host.Host.HasClosedTCP = found.OpenPorts, found.HasClosedPort
-		host.Host.Virtual = host.virtual(found)
+		host.setFormClues(found)
 		host.HardwareMaker, host.HardwareDescription = describeHardware(stored)
 		host.addBannerProducts(id, found.Reads, rules.Catalog)
 		host.addAdvertisedSoftware(found, rules.Catalog)
@@ -502,27 +503,18 @@ func (e *HostEvidence) osDeviceType(classifying bool) devicetype.Type {
 	return devicetype.Classify(independent).Type
 }
 
-func (h *resolverHost) virtual(e *HostEvidence) bool {
-	h.GuestCheck = nil
-	if h.answer != "" {
-		return h.answer == devicetype.Virtual
-	}
+func (h *resolverHost) setFormClues(e *HostEvidence) {
+	h.FormOverride = e.HardwareOverride
 	signals := h.form
+	signals.Hostname = e.HardwareHostname
 	signals.MDNSName = e.MDNS.Name
-	signals.Hypervisor = e.Type == devicetype.Hypervisor
+	signals.Hypervisor = h.Host.DeviceType == devicetype.Hypervisor
 	signals.OSFamily, signals.OSManual = e.OSFamily, e.OSManual
 	signals.Vendor, signals.MDNSModel = e.Vendor, e.MDNSModel
 	for _, p := range e.OpenPorts {
 		signals.OpenPorts = append(signals.OpenPorts, fmt.Sprintf("%d/%s", p.Number, p.Protocol))
 	}
-	result := devicetype.ClassifyHardware(signals)
-	// Some adapters also serve the host. Preserve the independent
-	// signals so the resolver can check the accepted OS before trusting
-	// a device model that might have been relayed to a guest.
-	if !e.OSManual && result.Hardware == devicetype.HardwareUnknown && len(result.Evidence) > 0 {
-		h.GuestCheck = &signals
-	}
-	return result.Hardware == devicetype.Virtual
+	h.Form = &signals
 }
 
 const reverseNameSource = "dns.reverse"

@@ -200,33 +200,10 @@ func (db *DB) classifierSignals(ctx context.Context, tx rowsQueryer, ids []uuid.
 		return nil, err
 	}
 	for id := range systems {
-		a := systems[id].answer
-		signals[id].applyOSAnswer(&a)
+		systems[id].facts.OS.ApplyRoleEvidence(&signals[id].Signals)
+		signals[id].role = systems[id].facts.Role
 	}
 	return signals, nil
-}
-
-func (s *HostSignals) applyOSAnswer(a *identity.OSAnswer) {
-	s.OSFamily, s.OSName = "", ""
-	if a.Family != nil {
-		s.OSFamily = *a.Family
-	}
-	if a.Label != nil {
-		s.OSName = *a.Label
-	}
-	// The raw report used for rules can be a rejected SMB reply.
-	// Weight the fingerprint only by its own class and port evidence.
-	s.OSDeviceClass, s.OSAccuracy = "", 0
-	if a.NmapGuess != nil {
-		s.OSPortEvidence = a.NmapGuess.PortEvidence()
-		if a.FingerprintAccepted {
-			s.OSName, s.OSDeviceClass, s.OSAccuracy = a.NmapGuess.Name, a.NmapGuess.DeviceClass, a.NmapGuess.Accuracy
-		}
-	}
-	if a.State == identity.AnswerAccepted && a.Evidence != nil && a.Evidence.Source != identity.NmapSource {
-		s.OSReported = true
-		s.OSPortEvidence = devicetype.OSPortsNotRecorded
-	}
 }
 
 // Keep the full certificates only for callers that need the underlying evidence.

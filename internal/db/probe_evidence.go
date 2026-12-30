@@ -37,25 +37,12 @@ func (r *HostRepository) ProbeEvidence(ctx context.Context, ids []uuid.UUID) (ma
 	if err := readReplyAges(ctx, tx, ids, page.At, facts); err != nil {
 		return nil, err
 	}
-	page.eachIdentity(catalog, func(id uuid.UUID, host *identity.HostIdentity) {
+	page.eachResolution(catalog, func(id uuid.UUID, host *identity.Resolution) {
 		e := facts[id]
-		e.ModelAnswered = probeModelAnswered(host.Hardware, catalog.Rules.Catalog)
+		e.ModelAnswered = host.Established.ModelAnswered
 		facts[id] = e
 	})
 	return facts, nil
-}
-
-func probeModelAnswered(a identity.Answer, catalog *identity.Catalog) bool {
-	// Disputed operator answers retain their IDs even without a single source.
-	if len(a.DecisionIDs) > 0 || a.State == identity.AnswerReported ||
-		a.Source != nil && *a.Source == identity.SourceOperator {
-		return true
-	}
-	if a.State != identity.AnswerAccepted || a.ProductID == nil {
-		return false
-	}
-	p, ok := catalog.Product(*a.ProductID)
-	return ok && p.Model != ""
 }
 
 // Prior participation is useful after a model expires. Only read timestamps

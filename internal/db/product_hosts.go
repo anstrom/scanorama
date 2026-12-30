@@ -77,8 +77,8 @@ func (r *HostRepository) productHosts(ctx context.Context) (map[string][]uuid.UU
 	if err != nil {
 		return nil, fmt.Errorf("identify hosts for products: %w", err)
 	}
-	page.eachIdentity(catalog, func(id uuid.UUID, host *identity.HostIdentity) {
-		for _, product := range host.DisplayProducts(catalog.Products) {
+	page.eachResolution(catalog, func(id uuid.UUID, host *identity.Resolution) {
+		for _, product := range host.Identity.DisplayProducts(catalog.Products) {
 			products[product] = append(products[product], id)
 		}
 	})

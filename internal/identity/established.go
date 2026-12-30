@@ -1,0 +1,75 @@
+package identity
+
+import (
+	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/productcatalog"
+)
+
+// Established contains only the facts available to automatic consumers.
+// There is no route from a suggestion or a displayed choice to these fields.
+type Established struct {
+	Role          *devicetype.Result
+	ModelAnswered bool
+	OS            EstablishedOS
+}
+
+// EstablishedOS holds the applicable question even when there is no answer.
+type EstablishedOS struct {
+	Applicability          string
+	Family, Label, Version *string
+	Accuracy               *int
+	Known                  bool
+	fingerprint            *ObservedItem
+	exact, direct          bool
+}
+
+func (a OSAnswer) establishedOS() EstablishedOS {
+	out := EstablishedOS{Applicability: a.Applicability}
+	if a.State == AnswerAccepted {
+		out.Family, out.Label, out.Version = a.Family, a.Label, a.Version
+		out.Accuracy, out.Known = a.ScanAccuracy(), true
+		out.fingerprint, out.exact = a.NmapGuess, a.FingerprintAccepted
+		out.direct = a.Evidence != nil && a.Evidence.Source != NmapSource
+	}
+	return out
+}
+
+func (find ProductLookup) modelAnswered(a *Answer) bool {
+	// Disputed operator answers retain their IDs even without a single source.
+	if len(a.DecisionIDs) > 0 || a.State == AnswerReported ||
+		a.Source != nil && *a.Source == SourceOperator {
+		return true
+	}
+	if a.State != AnswerAccepted || a.ProductID == nil {
+		return false
+	}
+	p := find.product(productcatalog.Hardware, Target{ProductID: *a.ProductID})
+	return p.Model
+}
+
+// ApplyRoleEvidence is the final role input in phase E. Do not feed it
+// back into the independent role used for applicability.
+func (a EstablishedOS) ApplyRoleEvidence(s *devicetype.Signals) {
+	s.OSFamily, s.OSName = "", ""
+	if a.Family != nil {
+		s.OSFamily = *a.Family
+	}
+	if a.Label != nil {
+		s.OSName = *a.Label
+	}
+	// The raw report used for rules can be a rejected SMB reply.
+	// Weight the fingerprint only by its own class and port evidence.
+	s.OSDeviceClass, s.OSAccuracy = "", 0
+	s.OSReported, s.OSPortEvidence = false, devicetype.OSPortsNotRecorded
+	if a.fingerprint != nil {
+		s.OSPortEvidence = a.fingerprint.PortEvidence()
+		if a.exact {
+			g := a.fingerprint
+			s.OSName, s.OSDeviceClass, s.OSAccuracy = g.Name, g.DeviceClass, g.Accuracy
+		}
+	}
+	if a.direct {
+		s.OSReported = true
+		s.OSPortEvidence = devicetype.OSPortsNotRecorded
+	}
+}

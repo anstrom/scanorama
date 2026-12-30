@@ -215,11 +215,11 @@ func (db *DB) resolveScanHosts(ctx context.Context, tx rowsQueryer, window evide
 		if e := evidence[id]; e != nil {
 			h.Evidence = probeEvidence(e)
 		}
-		h.Evidence.ModelAnswered = system.modelKnown
+		h.Evidence.ModelAnswered = system.facts.ModelAnswered
 		h.Evidence.ReplyAge = ages[id].ReplyAge
 		if h.resolveOS {
-			a := &system.answer
-			h.Family, h.Name, h.Accuracy = a.Family, a.Label, a.ScanAccuracy()
+			a := system.facts.OS
+			h.Family, h.Name, h.Accuracy = a.Family, a.Label, a.Accuracy
 		}
 	}
 	return nil

@@ -301,8 +301,11 @@ func (r *Result) guestFallback(s Signals) {
 		return
 	}
 	form := HardwareSignals{
-		MAC: s.MAC, Vendor: s.Vendor, OSFamily: s.OSFamily, OSManual: s.OSManual,
+		MAC: s.MAC, Vendor: s.Vendor, OSManual: s.OSManual,
 		MDNSModel: s.MDNSModel, MDNSName: s.MDNSName, Hostname: s.HardwareHostname,
+	}
+	if s.OSManual || s.OSReported {
+		form.OSFamily = s.OSFamily
 	}
 	for _, p := range s.OpenPorts {
 		form.OpenPorts = append(form.OpenPorts, portKey(p))

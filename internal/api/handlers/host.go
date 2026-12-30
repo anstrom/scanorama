@@ -1645,7 +1645,7 @@ func populateResponseTimeFields(r *HostResponse, host *db.Host) {
 	r.TimeoutCount = host.TimeoutCount
 }
 
-func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
+func (h *HostHandler) resolvedResponse(host *db.Host, form devicetype.HardwareResult) HostResponse {
 	response := HostResponse{
 		ID:             host.ID.String(),
 		IPAddress:      host.IPAddress.String(),
@@ -1722,7 +1722,7 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 	if host.Vendor != nil && !host.IsClusterAddress() {
 		response.Vendor = *host.Vendor
 	}
-	populateHardwareFields(&response, host)
+	populateHardwareFields(&response, host, form)
 	populateResponseTimeFields(&response, host)
 
 	response.KnowledgeScore = host.KnowledgeScore
@@ -1734,7 +1734,7 @@ func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
 
 // The list and the details use the same inputs. OpenPortKeys are open now, while
 // Ports is the history of the host.
-func populateHardwareFields(r *HostResponse, host *db.Host) {
+func populateHardwareFields(r *HostResponse, host *db.Host, result devicetype.HardwareResult) {
 	if host.IsClusterAddress() {
 		r.Hardware = "unknown"
 		return
@@ -1764,7 +1764,9 @@ func populateHardwareFields(r *HostResponse, host *db.Host) {
 		r.HardwareSource = db.DeviceTypeSourceManual
 		return
 	}
-	result := devicetype.ClassifyHardware(signals)
+	if result.Hardware == "" {
+		result.Hardware = devicetype.HardwareUnknown
+	}
 	r.Hardware = result.Hardware
 	r.HardwareSource = db.DeviceTypeSourceInferred
 	r.HardwareConfidence = &result.Confidence

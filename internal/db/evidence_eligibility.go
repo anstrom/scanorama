@@ -232,6 +232,7 @@ type OSDetection struct {
 // HostSignals are the classifier inputs of a host. Listeners, Reads and Replies
 // are the eligible observations behind them, each with the endpoint it came from.
 type HostSignals struct {
+	role *devicetype.Result // final role when OS resolution was needed
 	devicetype.Signals
 	// Period is the current one of the host's address. All eligible evidence is of
 	// this period.

@@ -14,10 +14,38 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/capability"
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
 	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
+
+func TestSetFormClues(t *testing.T) {
+	h := &resolverHost{form: devicetype.HardwareSignals{SharedMAC: true}}
+	h.Host.DeviceType = devicetype.Hypervisor
+	e := &HostEvidence{}
+	e.HardwareOverride = devicetype.Physical
+	e.HardwareHostname = "manual-name"
+	e.MDNS.Name, e.MDNSModel = "device.local", "AppleTV18,1"
+	e.Vendor, e.OSFamily, e.OSManual = "Example", "Linux", true
+	e.OpenPorts = []devicetype.Port{{Number: 22, Protocol: "tcp"}}
+
+	h.setFormClues(e)
+	assert.Equal(t, devicetype.Physical, h.FormOverride)
+	assert.Equal(t, &devicetype.HardwareSignals{
+		Hypervisor: true, SharedMAC: true, Hostname: "manual-name",
+		MDNSName: "device.local", MDNSModel: "AppleTV18,1",
+		Vendor: "Example", OSFamily: "Linux", OSManual: true, OpenPorts: []string{"22/tcp"},
+	}, h.Form)
+
+	// An advertised name cannot substitute for an independent hostname.
+	e.HardwareHostname, e.HardwareOverride = "", ""
+	h.Host.DeviceType = devicetype.Unknown
+	h.setFormClues(e)
+	assert.Empty(t, h.Form.Hostname)
+	assert.Empty(t, h.FormOverride)
+	assert.False(t, h.Form.Hypervisor)
+}
 
 func TestBannerReportsRequireCatalogSoftware(t *testing.T) {
 	catalog := defaultRules(t).Catalog
@@ -80,8 +108,8 @@ func resolverQueries(ids []uuid.UUID) []func(sqlmock.Sqlmock) *sqlmock.ExpectedQ
 	queries := make([]func(sqlmock.Sqlmock) *sqlmock.ExpectedQuery, 0, 16)
 	queries = append(queries,
 		query(`FROM identity_schedules`, sqlmock.NewRows([]string{"snapshot"})),
-		query(`LEFT JOIN address_periods held`, rows(9, func(id uuid.UUID) []driver.Value {
-			return []driver.Value{id, "192.0.2.1", 1, false, false, "", "", "", false}
+		query(`LEFT JOIN address_periods held`, rows(7, func(id uuid.UUID) []driver.Value {
+			return []driver.Value{id, "192.0.2.1", 1, false, false, "", false}
 		})),
 		query(`FROM identity_decisions d`, rows(19, func(id uuid.UUID) []driver.Value {
 			return []driver.Value{id, uuid.NewString(), "select", "hardware", "", "", 0, "", "apple-iphone", "", "",
@@ -514,7 +542,7 @@ func TestReportedModelRefinesObservedFamily(t *testing.T) {
 	got := resolver.Resolve(&h.ResolverInput, now).Identity.Hardware
 	require.Equal(t, identity.AnswerReported, got.State)
 	assert.Equal(t, new("HP LaserJet Example"), got.Label)
-	assert.True(t, probeModelAnswered(got, rules.Catalog))
+	assert.True(t, resolver.Resolve(&h.ResolverInput, now).Established.ModelAnswered)
 
 	// The collector can also establish a direct printer with a third-party adapter.
 	other := &resolverHost{}

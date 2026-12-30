@@ -13,9 +13,11 @@ import (
 // answered is an answer with the release details of its subject.
 type answered struct {
 	Answer
-	release    Release
-	stated     []string
-	assessment lifecycle.Result
+	release      Release
+	stated       []string
+	assessment   lifecycle.Result
+	supportInput *lifecycle.Input
+	outdated     bool
 }
 
 func (a *answered) os() OSAnswer {
@@ -178,9 +180,7 @@ func (v *view) acceptChoice(a *answered, k *knowledge) {
 	}
 	observed.Release = complete.release()
 	v.accept(a, k.answers[0].Kind, target, SourceOperator, observed, evidence)
-	if outdated && a.Support != SupportNotAssessed {
-		a.Support = SupportNeedsReview
-	}
+	a.outdated = outdated
 }
 
 // renewsNothing is true for a private rule that matches a catalog product, and for
@@ -228,7 +228,7 @@ func newestRelease(reports []*Report) observedRelease {
 	return out
 }
 
-// accept is the only place that assesses support.
+// Only accepted bundled products can supply input to the final support assessment.
 func (v *view) accept(
 	a *answered, kind productcatalog.Kind, target Target, source AnswerSource,
 	release observedRelease, evidence AnswerEvidence,
@@ -244,11 +244,21 @@ func (v *view) accept(
 	case evidence.State == EvidenceStale:
 		a.Support = SupportNeedsReview
 	default:
-		a.assessment = v.Assess(lifecycle.Input{
+		a.supportInput = &lifecycle.Input{
 			Product: target.ProductID, Version: release.Version, Edition: release.Edition, Build: release.Build,
 			PackageSource: release.packageSource, Ambiguous: release.ambiguous,
-		})
-		a.Support = SupportState(a.assessment.Status)
+		}
+	}
+}
+
+func (v *view) assess(a *answered) {
+	if a.supportInput == nil || v.Assess == nil {
+		return
+	}
+	a.assessment = v.Assess(*a.supportInput)
+	a.Support = SupportState(a.assessment.Status)
+	if a.outdated {
+		a.Support = SupportNeedsReview
 	}
 }
 
