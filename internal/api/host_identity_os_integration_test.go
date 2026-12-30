@@ -203,6 +203,42 @@ func TestHostIdentityNmapGuess(t *testing.T) {
 	}
 }
 
+func TestApplianceOSViews(t *testing.T) {
+	a := newIdentityAPI(t).withServer(t, true, t.TempDir())
+	const ip = "192.0.2.93"
+	id := a.addHost(t, ip)
+	path := "/hosts/" + id.String()
+	hosts := db.NewHostRepository(a.database)
+	snapshot, err := hosts.MDNSSnapshot(t.Context())
+	require.NoError(t, err)
+	ok, err := hosts.SaveMDNSServices(t.Context(), ip, snapshot, time.Now(),
+		[]db.MDNSService{{Type: "_airplay._tcp", Port: 7000, Model: "AppleTV6,2"}})
+	require.NoError(t, err)
+	require.True(t, ok)
+	check := func(label, source string) {
+		t.Helper()
+		answer := a.checkOS(t, path, identityTestKey, nil)["answer"].(map[string]any)
+		require.NotNil(t, answer["shown"])
+		shown := answer["shown"].(map[string]any)
+		assert.Equal(t, label, shown["label"])
+		assert.Equal(t, source, shown["source"])
+		w := a.serve(http.MethodGet, "/hosts/export?format=json", identityTestKey, nil)
+		var rows []map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &rows))
+		require.Len(t, rows, 1)
+		assert.Equal(t, label, rows[0]["os"])
+		assert.Equal(t, label, rows[0]["device_os"])
+	}
+	check("tvOS", "catalog")
+	snmp := db.NewSNMPRepository(a.database)
+	read, err := snmp.BeginRead(t.Context())
+	require.NoError(t, err)
+	ok, err = snmp.UpsertSNMPData(t.Context(), ip, &db.HostSNMPData{HostID: id, SysDescr: new("tvOS 18.4"), Read: read})
+	require.NoError(t, err)
+	require.True(t, ok)
+	check("tvOS 18.4", "snmp")
+}
+
 func TestFirmwareAPI(t *testing.T) {
 	a := newIdentityAPI(t).withServer(t, true, t.TempDir())
 	id := a.addHost(t, "192.0.2.83")

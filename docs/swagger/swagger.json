@@ -4822,7 +4822,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Streams all hosts matching the active filters as a file download.\nColumns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,\nopen_port_count, device_type, notes, display_name, display_name_source,\ndevice, device_state, device_source, device_suggestion_state, device_description, addresses,\nhost_id, tags, services, device_id,\ndevice_name, device_role, device_model, device_os. One row for every address of a matching device.\nhostname is the stored hostname; display_name is the host's name as in the host list,\nor its IP address, with the source ip, when it has none.\nUses chunked DB reads so large exports do not buffer in memory.",
+                "description": "Streams all hosts matching the active filters as a file download.\nColumns: ip, hostname, mac, vendor, os, status, first_seen, last_seen,\nopen_port_count, device_type, notes, display_name, display_name_source,\ndevice, device_state, device_source, device_suggestion_state, device_description, addresses,\nhost_id, tags, services, device_id,\ndevice_name, device_role, device_model, device_os. One row for every address of a matching device.\nos and device_os show the address and device OS names with versions when known.\nhostname is the stored hostname; display_name is the host's name as in the host list,\nor its IP address, with the source ip, when it has none.\nUses chunked DB reads so large exports do not buffer in memory.",
                 "produces": [
                     "text/csv",
                     "application/json"

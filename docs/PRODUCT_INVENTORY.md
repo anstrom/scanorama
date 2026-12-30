@@ -238,7 +238,9 @@ CSV and JSON exports list **one row per address**. A filter selects
 devices and the download includes every address of each match. Each row
 contains the address's own host ID, name, MAC, tags, notes, services and
 identity. The shared columns are `device_id`, `device_name`, `device_role`,
-`device_model`, `device_os` and `addresses`.
+`device_model`, `device_os` and `addresses`. Both `os` (address) and
+`device_os` (device) include the version when known. Sorting uses the
+displayed label. OS family filters group releases together.
 
 ### Automatic joins
 

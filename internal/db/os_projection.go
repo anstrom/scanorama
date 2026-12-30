@@ -22,7 +22,7 @@ type osProjection map[uuid.UUID]projectedOS
 
 type projectedOS struct {
 	identity.EstablishedOS
-	group *string
+	group, display *string
 }
 
 func (db *DB) operatingSystems(ctx context.Context, window evidenceWindow, selected []uuid.UUID) (osProjection, error) {
@@ -140,9 +140,14 @@ func (db *DB) loadSystems(ctx context.Context, window evidenceWindow, selected [
 	out := make(osProjection, len(systems))
 	for id := range systems {
 		system := systems[id]
-		out[id] = projectedOS{EstablishedOS: system.facts.OS, group: system.answer.InventoryGroup()}
+		out[id] = projectOS(system.facts.OS, system.answer)
 	}
 	return out, nil
+}
+
+func projectOS(facts identity.EstablishedOS, os identity.OSAnswer) projectedOS {
+	facts.Applicability = os.Applicability
+	return projectedOS{EstablishedOS: facts, group: os.InventoryGroup(), display: os.InventoryLabel()}
 }
 
 // familySQL binds the answer by host ID. A present key with a null value
@@ -178,9 +183,10 @@ func needsOS(query string) bool {
 
 // Bind the group and coverage fields together so a count and a sorted
 // page share one parameter, even when the filter uses only applicability.
-func (systems osProjection) bindInventory(query string, params *sqlArgs) (bound, family string, err error) {
+func (systems osProjection) bindInventory(query string, params *sqlArgs) (bound, sortKey string, err error) {
 	type group struct {
 		Name    *string
+		Display *string
 		Applies string
 		Known   bool
 	}
@@ -189,7 +195,7 @@ func (systems osProjection) bindInventory(query string, params *sqlArgs) (bound,
 		groups := make(map[uuid.UUID]group, len(systems))
 		for id := range systems {
 			a := systems[id]
-			groups[id] = group{a.group, a.Applicability, a.Known}
+			groups[id] = group{a.group, a.display, a.Applicability, a.Known}
 		}
 		data, err := json.Marshal(groups)
 		if err != nil {
@@ -197,10 +203,10 @@ func (systems osProjection) bindInventory(query string, params *sqlArgs) (bound,
 		}
 		entry = params.add(string(data)) + "::jsonb -> h.id::text"
 	}
-	family = "(" + entry + " ->> 'Name')"
-	bound = strings.ReplaceAll(query, filterColOSFamily, family)
+	sortKey = "(" + entry + " ->> 'Display')"
+	bound = strings.ReplaceAll(query, filterColOSFamily, "("+entry+" ->> 'Name')")
 	bound = strings.ReplaceAll(bound, osKnownColumn, "("+entry+" ->> 'Known')::boolean")
-	return strings.ReplaceAll(bound, applicabilityColumn, "("+entry+" ->> 'Applies')"), family, nil
+	return strings.ReplaceAll(bound, applicabilityColumn, "("+entry+" ->> 'Applies')"), sortKey, nil
 }
 
 func (db *DB) bindOSFamily(ctx context.Context, query string, params *sqlArgs) (string, error) {

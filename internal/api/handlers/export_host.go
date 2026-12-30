@@ -40,6 +40,7 @@ const (
 //	@Description	device, device_state, device_source, device_suggestion_state, device_description, addresses,
 //	@Description	host_id, tags, services, device_id,
 //	@Description	device_name, device_role, device_model, device_os. One row for every address of a matching device.
+//	@Description	os and device_os show the address and device OS names with versions when known.
 //	@Description	hostname is the stored hostname; display_name is the host's name as in the host list,
 //	@Description	or its IP address, with the source ip, when it has none.
 //	@Description	Uses chunked DB reads so large exports do not buffer in memory.
@@ -232,11 +233,11 @@ func exportAddress(
 		row.Services = append(row.Services, strings.TrimSpace(fmt.Sprintf("%d/%s %s", p.Port, p.Protocol, p.Service)))
 	}
 	row.setDevice(&local.Hardware)
-	row.OS = stringValue(local.OS.InventoryGroup())
+	row.OS = stringValue(local.OS.InventoryLabel())
 	row.DeviceID = device.ID.String()
 	row.DeviceName = services.HostDisplayName(device, order).Name
 	row.DeviceRole = exportDeviceType(device)
-	row.DeviceOS = stringValue(id.OS.InventoryGroup())
+	row.DeviceOS = stringValue(id.OS.InventoryLabel())
 	if id.Hardware.Shown != nil {
 		row.DeviceModel = id.Hardware.Shown.Label
 	}

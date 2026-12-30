@@ -245,9 +245,7 @@ func (v *InventoryRead) projection(ids []uuid.UUID) osProjection {
 			h = d.choices[choice.OS].Result
 			os = choice.DisplayOS(d.choices)
 		}
-		facts := h.Established.OS
-		facts.Applicability = os.Applicability
-		out[id] = projectedOS{EstablishedOS: facts, group: os.InventoryGroup()}
+		out[id] = projectOS(h.Established.OS, os)
 	}
 	return out
 }

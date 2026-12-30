@@ -98,6 +98,14 @@ type OSAnswer struct {
 	Stated  []string `json:"stated" validate:"required"`
 }
 
+// InventoryLabel returns the same compact label used in the host list.
+func (a OSAnswer) InventoryLabel() *string {
+	if a.Shown == nil {
+		return nil
+	}
+	return &a.Shown.Label
+}
+
 // DisplayFamily is for inventory grouping only.
 func (a OSAnswer) DisplayFamily() *string {
 	if a.Shown == nil {

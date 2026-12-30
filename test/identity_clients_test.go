@@ -266,15 +266,16 @@ func checkInventory(t *testing.T, a inventoryAPI, saved inventoryHost) []byte {
 }
 
 func checkExports(t *testing.T, a inventoryAPI) {
-	// Until #2208 the only OS field in either format is the family.
+	// Both formats show the OS label displayed in the host list.
 	rows := decoded[[]map[string]any](t, a.get("/hosts/export?format=json"))
 	require.Len(t, rows, 1)
 	require.Equal(t, inventoryIP, rows[0]["ip"])
-	require.Equal(t, "Linux", rows[0]["os"])
+	require.Equal(t, "Ubuntu", rows[0]["os"])
+	require.Equal(t, "Ubuntu", rows[0]["device_os"])
 	csvRows, err := csv.NewReader(bytes.NewReader(a.get("/hosts/export?format=csv"))).ReadAll()
 	require.NoError(t, err)
 	require.Len(t, csvRows, 2)
-	for _, key := range []string{"ip", "os"} {
+	for _, key := range []string{"ip", "os", "device_os"} {
 		require.Equal(t, rows[0][key], csvRows[1][slices.Index(csvRows[0], key)])
 	}
 }
