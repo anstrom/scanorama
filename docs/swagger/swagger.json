@@ -14029,7 +14029,9 @@
                 "host_id",
                 "port",
                 "protocol",
-                "title"
+                "redirect",
+                "title",
+                "version"
             ],
             "properties": {
                 "address": {
@@ -14047,7 +14049,13 @@
                 "protocol": {
                     "type": "string"
                 },
+                "redirect": {
+                    "type": "string"
+                },
                 "title": {
+                    "type": "string"
+                },
+                "version": {
                     "type": "string"
                 }
             }
@@ -14059,7 +14067,7 @@
                 "issuer",
                 "key",
                 "name",
-                "version"
+                "versions"
             ],
             "properties": {
                 "expires": {
@@ -14077,8 +14085,11 @@
                 "name": {
                     "type": "string"
                 },
-                "version": {
-                    "type": "string"
+                "versions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

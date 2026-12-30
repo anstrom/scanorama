@@ -3965,7 +3965,9 @@ export interface components {
             host_id: string;
             port: number;
             protocol: string;
+            redirect: string;
             title: string;
+            version: string;
         };
         "db.ReportGroup": {
             expires?: string;
@@ -3973,7 +3975,7 @@ export interface components {
             issuer: string;
             key: string;
             name: string;
-            version: string;
+            versions: string[];
         };
         "db.ResolveMACConflictResult": {
             /** @enum {string} */

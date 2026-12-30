@@ -305,6 +305,7 @@ type PortRead struct {
 	Banner         string
 	HTTPTitle      string
 	HTTPHeaders    JSONB
+	HTTPRedirect   string // set only when the port's last response was a redirect
 
 	// What the banner names, independent of any service inferred from the port.
 	product, productVersion string
@@ -319,16 +320,18 @@ var currentReadsSQL = `
 	SELECT pb.host_id, r.source, host((r.origin).address), pb.protocol, pb.port, (r.origin).observed_at,
 	       COALESCE(r.service, ''), COALESCE(r.guessed, false), COALESCE(r.version, ''),
 	       COALESCE(LEFT(r.banner, $4), ''), COALESCE(LEFT(BTRIM(r.title), $5), ''), r.headers,
-	       named.product, named.version
+	       named.product, named.version,
+	       CASE WHEN r.status BETWEEN 300 AND 399
+	            THEN COALESCE(NULLIF(r.redirect, ''), r.headers->>'Location', '') ELSE '' END
 	FROM port_banners pb
 	JOIN hosts ON hosts.id = pb.host_id
 	JOIN address_periods held ON held.ip_address = hosts.ip_address
 	CROSS JOIN LATERAL (VALUES
 	    ('` + SourceBannerGrab + `', pb.origin, pb.service, pb.service_guessed, pb.version,
-	     pb.raw_banner, pb.http_title, pb.http_response_headers),
+	     pb.raw_banner, pb.http_title, pb.http_response_headers, pb.http_redirect, pb.http_status_code),
 	    ('` + SourceNmapScript + `', pb.script_origin, NULL, false, NULL,
-	     pb.script_banner, pb.script_title, NULL::jsonb)
-	) r(source, origin, service, guessed, version, banner, title, headers)
+	     pb.script_banner, pb.script_title, NULL::jsonb, NULL, NULL)
+	) r(source, origin, service, guessed, version, banner, title, headers, redirect, status)
 	CROSS JOIN LATERAL (
 		SELECT COALESCE(r.headers->>'Server',
 			SUBSTRING(LEFT(r.banner, $4) FROM '^SSH-(?:2\.0|1\.99)-([^[:space:]]+)'),
@@ -359,7 +362,7 @@ func readCurrentReads(ctx context.Context, q rowsQueryer, ids []uuid.UUID, windo
 		var read PortRead
 		if err := rows.Scan(&host, &read.Source, &read.Address, &read.Transport, &read.Port, &read.ObservedAt,
 			&read.Service, &read.ServiceGuessed, &read.Version, &read.Banner, &read.HTTPTitle, &read.HTTPHeaders,
-			&read.product, &read.productVersion,
+			&read.product, &read.productVersion, &read.HTTPRedirect,
 		); err != nil {
 			return fmt.Errorf("scan banner row: %w", err)
 		}

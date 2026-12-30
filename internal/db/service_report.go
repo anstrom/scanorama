@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -32,7 +34,7 @@ type ReportFilters struct {
 type ReportGroup struct {
 	Key       string     `json:"key" validate:"required"`
 	Name      string     `json:"name" validate:"required"`
-	Version   string     `json:"version" validate:"required"`
+	Versions  []string   `json:"versions" validate:"required"`
 	Issuer    string     `json:"issuer" validate:"required"`
 	Expires   *time.Time `json:"expires,omitempty"`
 	HostCount int        `json:"host_count" validate:"required"`
@@ -45,6 +47,8 @@ type ReportDevice struct {
 }
 
 type ReportEndpoint struct {
+	Version      string    `json:"version" validate:"required"`
+	Redirect     string    `json:"redirect" validate:"required"`
 	HostID       uuid.UUID `json:"host_id" validate:"required"`
 	Address      string    `json:"address" validate:"required"`
 	Port         int       `json:"port" validate:"required"`
@@ -62,13 +66,18 @@ type reportBucket struct {
 
 type reportRows map[string]*reportBucket
 
-func reportText(s string) string {
+func cleanReportText(s string) string {
 	s = strings.TrimSpace(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return -1
 		}
 		return r
 	}, s))
+	return s
+}
+
+func reportText(s string) string {
+	s = cleanReportText(s)
 	for i := range s {
 		if i >= reportTextLimit {
 			return s[:i] + "…"
@@ -86,8 +95,12 @@ func reportKey(parts ...any) string {
 func (rows reportRows) add(g ReportGroup, id uuid.UUID, ep ReportEndpoint) {
 	b := rows[g.Key]
 	if b == nil {
+		g.Versions = []string{}
 		b = &reportBucket{ReportGroup: g, index: make(map[uuid.UUID]int)}
 		rows[g.Key] = b
+	}
+	if ep.Version != "" {
+		b.Versions = append(b.Versions, ep.Version)
 	}
 	i, ok := b.index[id]
 	if !ok {
@@ -184,7 +197,8 @@ func (rows reportRows) certificates(ctx context.Context, v *InventoryRead, m dev
 
 // Prefilter only to limit the resolver batch. Only the current reads it returns can contribute a row.
 func (rows reportRows) software(ctx context.Context, v *InventoryRead, m deviceGroups, kind string) error {
-	where := `service ILIKE 'http%' OR http_title IS NOT NULL OR http_response_headers IS NOT NULL
+	where := `service ILIKE 'http%' OR http_redirect IS NOT NULL OR http_title IS NOT NULL
+ OR http_response_headers IS NOT NULL
  OR script_title IS NOT NULL OR raw_banner LIKE 'HTTP/%' OR script_banner LIKE 'HTTP/%'`
 	if kind == ReportSSH {
 		where = `service ILIKE 'ssh' OR raw_banner LIKE 'SSH-%' OR script_banner LIKE 'SSH-%'`
@@ -223,7 +237,7 @@ func matchesReport(kind string, r *PortRead) bool {
 	if kind == ReportSSH {
 		return strings.HasPrefix(r.Banner, "SSH-") || (!r.ServiceGuessed && strings.EqualFold(r.Service, "ssh"))
 	}
-	return r.HTTPTitle != "" || len(r.HTTPHeaders) > 0 && string(r.HTTPHeaders) != "{}" ||
+	return r.HTTPRedirect != "" || r.HTTPTitle != "" || len(r.HTTPHeaders) > 0 && string(r.HTTPHeaders) != "{}" ||
 		strings.HasPrefix(r.Banner, "HTTP/") ||
 		(!r.ServiceGuessed && strings.HasPrefix(strings.ToLower(r.Service), "http"))
 }
@@ -256,28 +270,71 @@ func (rows reportRows) endpoint(kind string, host, id uuid.UUID, reads []PortRea
 	ep := ReportEndpoint{HostID: host, Address: r.Address, Port: r.Port, Protocol: r.Transport,
 		Title:        reportText(title),
 		Announcement: reportText(cmp.Or(headers.Server, r.Banner, r.Version))}
-	name, version := reportSoftware(r, answers)
-	rows.add(ReportGroup{Key: reportKey(name, version), Name: reportText(name), Version: reportText(version)}, id, ep)
+	if kind == ReportWeb {
+		ep.Redirect = reportRedirect(r)
+		if ep.Redirect != "" {
+			ep.Announcement, ep.Title = "", ""
+		}
+	}
+	key, name, version := reportSoftware(r, answers)
+	ep.Version = reportText(version)
+	rows.add(ReportGroup{Key: key, Name: reportText(name)}, id, ep)
 }
 
-// The resolver orders confirmed answers first. Use its display choice, including
-// private suggestions when visible, without promoting a suggestion to a fact.
-func reportSoftware(r *PortRead, answers []identity.SoftwareAnswer) (name, version string) {
+// A target without a host, or on the port that was read, is a page of the same server.
+// Remove credentials before truncating, including when the user info is longer than the display limit.
+func reportRedirect(r *PortRead) string {
+	u, err := url.Parse(cleanReportText(r.HTTPRedirect))
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	port := u.Port()
+	switch u.Scheme {
+	case "http":
+		port = cmp.Or(port, "80")
+	case "https":
+		port = cmp.Or(port, "443")
+	case "":
+		port = cmp.Or(port, strconv.Itoa(r.Port)) // the scheme of the port itself
+	default:
+		return ""
+	}
+	if u.Hostname() == r.Address && port == strconv.Itoa(r.Port) {
+		return ""
+	}
+	u.User = nil
+	u.RawQuery = ""
+	u.ForceQuery = false
+	u.Fragment = ""
+	return reportText(u.String())
+}
+
+// Use the first display answer for the exact endpoint, in resolver order.
+func reportSoftware(r *PortRead, answers []identity.SoftwareAnswer) (key, name, version string) {
 	scope := identity.EndpointScope(identity.Endpoint{Address: r.Address, Port: r.Port, Transport: r.Transport})
 	for i := range answers {
 		a := &answers[i]
-		if a.Scope != scope {
+		if a.Scope != scope || a.Shown == nil {
 			continue
 		}
-		if a.Shown == nil {
-			return "", ""
+		name = a.Shown.Label
+		key = reportKey("label", name)
+		if a.Shown.Target != nil && a.Shown.Target.ProductID != nil {
+			key = reportKey("product", *a.Shown.Target.ProductID)
 		}
 		if a.Version != nil {
-			return a.Shown.Label, *a.Version
+			version = *a.Version
 		}
-		return a.Shown.Label, ""
+		return key, name, version
 	}
-	return "", ""
+	return reportKey("unstated"), "", ""
+}
+
+func (g ReportGroup) newest() string {
+	if len(g.Versions) == 0 {
+		return ""
+	}
+	return g.Versions[0]
 }
 
 func (rows reportRows) page(f ReportFilters, offset, limit int) ([]ReportGroup, int64, error) {
@@ -285,6 +342,10 @@ func (rows reportRows) page(f ReportFilters, offset, limit int) ([]ReportGroup, 
 	search := strings.ToLower(f.Search)
 	for _, b := range rows {
 		if search == "" || b.matches(search) {
+			slices.SortFunc(b.Versions, func(a, c string) int {
+				return cmp.Or(CompareVersions(c, a), strings.Compare(c, a))
+			})
+			b.Versions = slices.Compact(b.Versions)
 			groups = append(groups, b.ReportGroup)
 		}
 	}
@@ -298,6 +359,12 @@ func (rows reportRows) page(f ReportFilters, offset, limit int) ([]ReportGroup, 
 func (b *reportBucket) sortDevices() {
 	for _, d := range b.Devices {
 		slices.SortFunc(d.Endpoints, func(a, b ReportEndpoint) int {
+			if (a.Redirect == "") != (b.Redirect == "") {
+				if a.Redirect == "" {
+					return -1
+				}
+				return 1
+			}
 			return cmp.Or(strings.Compare(a.Address, b.Address), cmp.Compare(a.Port, b.Port),
 				strings.Compare(a.Protocol, b.Protocol))
 		})
@@ -308,12 +375,13 @@ func (b *reportBucket) sortDevices() {
 }
 func (b *reportBucket) matches(q string) bool {
 	if strings.Contains(strings.ToLower(b.fullNames), q) ||
-		strings.Contains(strings.ToLower(b.Name+" "+b.Version+" "+b.Issuer), q) {
+		strings.Contains(strings.ToLower(b.Name+" "+b.Issuer), q) {
 		return true
 	}
 	for _, d := range b.Devices {
 		for _, e := range d.Endpoints {
-			if strings.Contains(strings.ToLower(e.Address+" "+e.Announcement+" "+e.Title), q) {
+			if strings.Contains(strings.ToLower(e.Address+" "+e.Version+" "+e.Redirect+" "+
+				e.Announcement+" "+e.Title), q) {
 				return true
 			}
 		}
@@ -325,7 +393,7 @@ func (f ReportFilters) compare(a, b ReportGroup) int {
 	n := strings.Compare(a.Name, b.Name)
 	switch f.SortBy {
 	case ReportVersion:
-		n = CompareVersions(a.Version, b.Version)
+		n = CompareVersions(a.newest(), b.newest())
 	case "issuer":
 		n = strings.Compare(a.Issuer, b.Issuer)
 	case "host_count":
@@ -344,6 +412,6 @@ func (f ReportFilters) compare(a, b ReportGroup) int {
 	if f.SortOrder == "desc" {
 		n = -n
 	}
-	return cmp.Or(n, strings.Compare(a.Name, b.Name), CompareVersions(a.Version, b.Version),
+	return cmp.Or(n, strings.Compare(a.Name, b.Name), CompareVersions(a.newest(), b.newest()),
 		strings.Compare(a.Key, b.Key))
 }

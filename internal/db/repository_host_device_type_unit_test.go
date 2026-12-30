@@ -34,7 +34,7 @@ var (
 	}
 	deviceTypeBannerCols = []string{
 		"host_id", "source", "address", "protocol", "port", "observed_at",
-		"service", "guessed", "version", "banner", "title", "headers", "product", "product_version",
+		"service", "guessed", "version", "banner", "title", "headers", "product", "product_version", "redirect",
 	}
 )
 
@@ -94,9 +94,9 @@ func expectSignalQueries(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 			maxBannerChars, maxTitleChars, portBannerVersionLimit).
 		WillReturnRows(sqlmock.NewRows(deviceTypeBannerCols).
 			AddRow(id, SourceBannerGrab, "192.0.2.1", "tcp", 80, time.Now(), "http", false, "HP HTTP Server", "",
-				"HP Color LaserJet MFP M281fdw", nil, "HP HTTP Server", "").
+				"HP Color LaserJet MFP M281fdw", nil, "HP HTTP Server", "", "").
 			AddRow(id, SourceNmapScript, "192.0.2.1", "tcp", 443, time.Now(), "", false, "", "",
-				"HP Color LaserJet MFP M281fdw", nil, "", ""))
+				"HP Color LaserJet MFP M281fdw", nil, "", "", ""))
 	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectQuery(`JOIN dns_cache`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	mock.ExpectQuery(`FROM certificates`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
