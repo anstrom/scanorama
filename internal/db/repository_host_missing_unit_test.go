@@ -87,7 +87,7 @@ func TestBulkDeleteHosts_DeletesAndReturnsCount(t *testing.T) {
 	db, mock := newMockDB(t)
 
 	id1, id2 := uuid.New(), uuid.New()
-	mock.ExpectExec(`DELETE FROM hosts WHERE id = ANY`).
+	mock.ExpectExec(`DELETE FROM hosts WHERE id IN .*ORDER BY id FOR UPDATE`).
 		WillReturnResult(sqlmock.NewResult(0, 2))
 
 	n, err := NewHostRepository(db).BulkDeleteHosts(context.Background(), []uuid.UUID{id1, id2})
@@ -100,7 +100,7 @@ func TestBulkDeleteHosts_DeletesAndReturnsCount(t *testing.T) {
 func TestBulkDeleteHosts_DBError(t *testing.T) {
 	db, mock := newMockDB(t)
 
-	mock.ExpectExec(`DELETE FROM hosts WHERE id = ANY`).
+	mock.ExpectExec(`DELETE FROM hosts WHERE id IN .*ORDER BY id FOR UPDATE`).
 		WillReturnError(errors.New("connection reset"))
 
 	_, err := NewHostRepository(db).BulkDeleteHosts(context.Background(), []uuid.UUID{uuid.New()})
