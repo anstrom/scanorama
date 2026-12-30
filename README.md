@@ -161,7 +161,9 @@ Served directly by the binary at `http://127.0.0.1:8080`:
   scans, and device-type, OS and port breakdowns
 - **Hosts** — search and filter the inventory, inspect ports, banners and certificates, and
   review scan history. Open **Products** on a host to inspect evidence, record a choice,
-  reject a suggestion or undo a decision.
+  reject a suggestion or undo a decision. Select multiple rows and choose **Join** to
+  [show several addresses as one device](docs/PRODUCT_INVENTORY.md#one-device-with-several-addresses).
+  **Separate** restores the individual rows.
 - **Products** — search the [catalog](docs/PRODUCTS.md) for hardware, operating systems
   and software. With authentication enabled, you can also preview [local rules](docs/LOCAL_RULES.md).
 - **Scans, Services & Ports** — launch scans, compare scan diffs, browse observed services, and

@@ -216,7 +216,9 @@ time is the sum of statement times at the proxy, including fetching rows.
 ## Single-request inventory reads
 
 With the same isolated PostgreSQL and `INVENTORY_BENCH_DATABASE_URL` as above,
-set `INVENTORY_BENCH_SIZE` to 5000 or 20000 and run
+set `INVENTORY_BENCH_SIZE` to 5000 or 20000. Set `INVENTORY_BENCH_JOINED=10`
+to group 10% of hosts in pairs. The request benchmark logs status count
+latency and the plan line for the interface report index when used. Run
 `go test -tags inventorybench -run '^TestInventoryRequests$' -count=1 -v ./test/inventory`.
 This portable subset measures the median of five sequential requests after
 one warmup. A separate warmed client goes through the SQL proxy. The counts

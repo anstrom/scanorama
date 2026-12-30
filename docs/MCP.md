@@ -16,7 +16,7 @@ other CLI commands.
 | *(none)* | `list_hosts`, `get_host`, `list_unidentified_hosts`, `search_services`, `get_network_summary`, `list_identity_decisions`, `list_catalog_products`, `get_catalog_product` (read only) |
 | *(authenticated reads)* | `list_local_rules`, `lookup_local_rules`, `preview_local_rule`, `preview_product_contribution` |
 | `--allow-catalog-writes` | adds `confirm_local_rule` when the client starts. The server also needs `api.allow_catalog_writes: true`. |
-| `--allow-writes` | adds `decide_host_identity`, `set_device_type`, `set_os`, `set_custom_name`, `add_tags`, `remove_tags`, `set_notes`, `append_notes`, `reclassify` |
+| `--allow-writes` | adds `join_hosts`, `separate_host`, `decide_host_identity`, `set_device_type`, `set_os`, `set_custom_name`, `add_tags`, `remove_tags`, `set_notes`, `append_notes`, `reclassify` |
 | `--allow-scans` | adds `start_host_scan`, which sends traffic on the network and refuses a host whose `ip_vacated` is true |
 
 Hosts in the results of `list_hosts`, `get_host` and `list_unidentified_hosts`, and the `host` that a
@@ -24,6 +24,16 @@ write tool returns, have `ip_vacated`. It is `true` when another host has taken 
 known address, so `ip_address` may belong to a different device now. `start_host_scan` refuses such a
 host and says why: with a `profile_id`, that the address is only the last known one and nothing was
 scanned; without one, the server's reason, that the address has been taken over by another host.
+
+### Devices with several addresses
+
+`list_hosts` returns one row per device. For a joined device, `addresses`
+lists its host IDs, addresses and statuses. `get_host` includes open ports
+for each address. Use the ID of the intended address for edits and scans.
+With writes enabled, `join_hosts` accepts two or more IDs in `host_ids`.
+`separate_host` takes a `host_id` and an optional `all` flag. Both calls
+preserve the host records and their history. Ask the user before either
+change.
 
 ### Host identity and decisions
 
