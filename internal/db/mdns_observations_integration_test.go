@@ -68,6 +68,57 @@ func TestMDNSModelObservation(t *testing.T) {
 	assert.Equal(t, 3, f.count(models, id))
 }
 
+func TestMDNSUnicastPortClosure(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.44"
+	id := f.host(ip)
+	hosts := NewHostRepository(f.db)
+	snapshot, err := hosts.MDNSSnapshot(f.ctx)
+	require.NoError(t, err)
+	info := MDNSInfo{Snapshot: snapshot, ObservedAt: time.Now(),
+		ServicePort: 7000, Model: "AppleTV6,2", OSVersion: "18.2"}
+	requireHeld(t)(hosts.UpdateMDNSInfo(f.ctx, id, IPAddr{IP: net.ParseIP(ip)}, info))
+	require.Equal(t, "tvOS 18.2", f.resolve(id).Identity.OS.Shown.Label)
+	f.listener(id, 7000, "closed", time.Now())
+	require.Nil(t, f.resolve(id).Identity.OS.Shown)
+}
+
+func TestMDNSVersionReplayAndClosure(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.45"
+	id := f.host(ip)
+	hosts := NewHostRepository(f.db)
+	snapshot, err := hosts.MDNSSnapshot(f.ctx)
+	require.NoError(t, err)
+	save := func(at time.Time, want bool) {
+		t.Helper()
+		saved, saveErr := hosts.SaveMDNSServices(f.ctx, ip, snapshot, at,
+			[]MDNSService{{Type: "_airplay._tcp", Port: 7000, Model: "AppleTV6,2", Version: "18.2"}})
+		require.NoError(t, saveErr)
+		require.Equal(t, want, saved)
+	}
+	// Resolve on day 31. Only the second browse is still current, even
+	// though it reported the same release as the first one.
+	const day = 24 * time.Hour
+	start := time.Now().Add(-31 * day).Truncate(time.Microsecond)
+	f.exec("UPDATE address_periods SET changed_at=$1 WHERE ip_address=$2::inet", start.Add(-day), ip)
+	save(start, true)
+	save(start.Add(29*day), true)
+	save(start.Add(29*day), false)
+	const count = "SELECT count(*) FROM identity_observations WHERE host_id=$1 AND source='mdns.service'"
+	require.Equal(t, 2, f.count(count, id))
+	resolved := f.resolve(id).Identity
+	require.Equal(t, new("apple-tv-4k-1"), resolved.Hardware.ProductID)
+	require.NotNil(t, resolved.OS.Shown)
+	require.Equal(t, "tvOS 18.2", resolved.OS.Shown.Label)
+	f.listener(id, 7000, "closed", time.Now())
+	resolved = f.resolve(id).Identity
+	require.Nil(t, resolved.OS.Shown)
+	require.Nil(t, resolved.Hardware.ProductID)
+	save(time.Now(), true)
+	require.Equal(t, "tvOS 18.2", f.resolve(id).Identity.OS.Shown.Label)
+}
+
 func TestMDNSServiceImport(t *testing.T) {
 	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.46"

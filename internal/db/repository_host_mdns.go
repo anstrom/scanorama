@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,7 +13,8 @@ import (
 
 // MDNSInfo holds the non-empty observations from one mDNS lookup.
 type MDNSInfo struct {
-	Name, Model, OSXVersion string
+	Name, Model, OSXVersion, OSVersion string
+	ServicePort                        uint16
 	// Conflict holds all distinct model claims when the host gave more
 	// than one. Model is empty until the resolver compares their products.
 	Conflict []string
@@ -97,7 +99,19 @@ func (r *HostRepository) UpdateMDNSInfo(
 	// keeps the display cache but must not renew its old model as evidence.
 	claims := make([][]capability.StoredFact, 0, len(info.Conflict))
 	for _, model := range info.models() {
-		claims = append(claims, []capability.StoredFact{mdnsFact(mdnsDeviceSource+".model", model)})
+		claim := []capability.StoredFact{mdnsFact(mdnsDeviceSource+".model", model)}
+		if len(info.Conflict) == 0 {
+			if info.ServicePort != 0 {
+				claim = append(claim, mdnsFact(mdnsDeviceSource+".port", strconv.Itoa(int(info.ServicePort))))
+			}
+			if key := capability.MDNSVersionKey("_airplay._tcp", info.OSVersion); key != "" {
+				claim = append(claim, mdnsFact(mdnsDeviceSource+"."+key, info.OSVersion))
+			}
+			if key := capability.MDNSVersionKey("_device-info._tcp", info.OSXVersion); key != "" {
+				claim = append(claim, mdnsFact(mdnsDeviceSource+"."+key, info.OSXVersion))
+			}
+		}
+		claims = append(claims, claim)
 	}
 	facts, err := json.Marshal(claims)
 	if err != nil {

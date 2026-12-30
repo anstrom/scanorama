@@ -41,6 +41,7 @@ const discoveryV1 = "ubiquiti.discovery.v1"
 
 const modelField = "model"
 
+const mdnsDeviceV1 = "mdns.device.v1"
 const mdnsServiceV1 = "mdns.service.v1"
 
 var sources = map[string]source{
@@ -53,15 +54,21 @@ var sources = map[string]source{
 	},
 	"mdns.service": {
 		fields: map[string]Output{
-			"type":     {ParserRef: mdnsServiceV1},
-			"port":     {ParserRef: mdnsServiceV1},
-			modelField: {ParserRef: mdnsServiceV1},
+			"type":                  {ParserRef: mdnsServiceV1},
+			"port":                  {ParserRef: mdnsServiceV1},
+			modelField:              {ParserRef: mdnsServiceV1},
+			airPlayVersionField:     {ParserRef: mdnsServiceV1},
+			"ver":                   {ParserRef: mdnsServiceV1},
+			applicationVersionField: {ParserRef: mdnsServiceV1},
 		},
 	},
 	"mdns.device": {
 		hardware: true,
 		fields: map[string]Output{
-			modelField: {ParserRef: "mdns.device.v1"},
+			modelField:          {ParserRef: mdnsDeviceV1},
+			"port":              {ParserRef: mdnsDeviceV1},
+			airPlayVersionField: {ParserRef: mdnsDeviceV1},
+			"osxvers":           {ParserRef: mdnsDeviceV1},
 		},
 	},
 	"ubiquiti.discovery": {

@@ -119,8 +119,8 @@ func TestCollectFiltersAndOrdersResponses(t *testing.T) {
 	rows, err := collect(t.Context(), socket, prefix, skip, catalog)
 	require.NoError(t, err)
 	require.Equal(t, []Service{
-		{netip.MustParseAddr("192.0.2.2"), "_ipp._tcp", 631, ""},
-		{netip.MustParseAddr("192.0.2.3"), "_ipp._tcp", 631, ""},
+		{Address: netip.MustParseAddr("192.0.2.2"), Type: "_ipp._tcp", Port: 631},
+		{Address: netip.MustParseAddr("192.0.2.3"), Type: "_ipp._tcp", Port: 631},
 	}, rows)
 	socket.err = net.ErrClosed
 	_, err = collect(t.Context(), socket, prefix, skip, catalog)

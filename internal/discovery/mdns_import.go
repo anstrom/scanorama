@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/enrichment/dnssd"
 	"github.com/anstrom/scanorama/internal/errors"
@@ -30,8 +31,9 @@ type MDNSEndpoint struct {
 	Address string `json:"address" validate:"required"`
 	Type    string `json:"type" validate:"required"`
 	// Port must be present. Zero denotes a DNS-SD listing without a model.
-	Port  *uint16 `json:"port" validate:"required"`
-	Model string  `json:"model,omitempty"`
+	Port    *uint16 `json:"port" validate:"required"`
+	Model   string  `json:"model,omitempty"`
+	Version string  `json:"version,omitempty"`
 }
 
 // MDNSResult counts hosts separately from entries skipped for catalog differences.
@@ -48,6 +50,9 @@ const maxMDNSModelBytes = 128
 
 func (s MDNSEndpoint) valid(c *productrules.Catalog) bool {
 	if s.Port == nil || !productrules.ValidMDNSType(s.Type) {
+		return false
+	}
+	if s.Version != "" && (*s.Port == 0 || capability.MDNSVersionKey(s.Type, s.Version) == "") {
 		return false
 	}
 	if s.Model == "" {
@@ -96,8 +101,8 @@ func (in *MDNSReport) group(network *net.IPNet, now time.Time, result *MDNSResul
 			}
 			continue
 		}
-		endpoint := db.MDNSService{Type: s.Type, Port: *s.Port, Model: s.Model}
-		if slices.Contains(hosts[ip], endpoint) {
+		endpoint := db.MDNSService{Type: s.Type, Port: *s.Port, Model: s.Model, Version: s.Version}
+		if mergeAdvertisement(hosts[ip], &endpoint) {
 			continue
 		}
 		if endpoint.Port == 0 {
@@ -109,6 +114,23 @@ func (in *MDNSReport) group(network *net.IPNet, now time.Time, result *MDNSResul
 		hosts[ip] = append(hosts[ip], endpoint)
 	}
 	return hosts, nil
+}
+
+// Keep distinct models as competing claims, but never choose between
+// different versions of one endpoint in the same browse.
+func mergeAdvertisement(rows []db.MDNSService, incoming *db.MDNSService) bool {
+	duplicate := false
+	for i := range rows {
+		row := &rows[i]
+		if row.Type != incoming.Type || row.Port != incoming.Port {
+			continue
+		}
+		if row.Version != incoming.Version || row.Model != incoming.Model {
+			row.Version, incoming.Version = "", ""
+		}
+		duplicate = duplicate || row.Model == incoming.Model
+	}
+	return duplicate
 }
 
 // ImportMDNS checks server policy again because it may have changed during the browse.

@@ -23,14 +23,14 @@ func TestResponses(t *testing.T) {
 	}
 	ptr := rr("_AirPlay._tcp.local. 30 IN PTR Lounge._airplay._tcp.local.")
 	srv := rr("lounge._airplay._tcp.local. 30 IN SRV 0 0 7000 box.local.")
-	txt := rr(`lounge._airplay._tcp.local. 30 IN TXT "name=Lounge" "MODEL=AppleTV6,2"`)
+	txt := rr(`lounge._airplay._tcp.local. 30 IN TXT "name=Lounge" "MODEL=AppleTV6,2" "osvers=18.2"`)
 	addr := rr("Box.local. 30 IN A 192.0.2.2")
 	a := responses{}
 	a.add(catalog, peer, &dns.Msg{Answer: []dns.RR{ptr}, Extra: []dns.RR{srv, txt}})
 	a.add(catalog, other, &dns.Msg{Answer: []dns.RR{addr}})
 	require.Empty(t, a.services(catalog), "do not join records across hosts")
 	a.add(catalog, peer, &dns.Msg{Answer: []dns.RR{addr, ptr}})
-	require.Equal(t, []Service{{peer, "_airplay._tcp", 7000, "AppleTV6,2"}}, a.services(catalog))
+	require.Equal(t, []Service{{peer, "_airplay._tcp", 7000, "AppleTV6,2", "18.2"}}, a.services(catalog))
 	a.add(catalog, peer, &dns.Msg{Answer: []dns.RR{rr("lounge._airplay._tcp.local. 0 IN TXT model=gone")}})
 	require.Empty(t, a.services(catalog)[0].Model)
 	a.add(catalog, peer, &dns.Msg{Answer: []dns.RR{rr("Box.local. 0 IN A 192.0.2.2")}})
@@ -101,7 +101,7 @@ func TestEndpointPacketAtRecordLimit(t *testing.T) {
 			msg := &dns.Msg{Answer: []dns.RR{ptr}, Extra: []dns.RR{srv, addr, txt}}
 			var want []Service
 			if tc.wantCount > tc.prior {
-				want = append(want, Service{peer, "_airplay._tcp", 7000, "MacBookPro18,3"})
+				want = append(want, Service{peer, "_airplay._tcp", 7000, "MacBookPro18,3", ""})
 			}
 			if tc.enumerate {
 				msg.Extra = append(msg.Extra, listing)

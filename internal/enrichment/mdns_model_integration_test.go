@@ -39,7 +39,8 @@ func TestMDNSBrowsePreservesDeviceClaims(t *testing.T) {
 	collector := NewMDNSEnricher()
 	collector.lookup = func(context.Context, string) (db.MDNSInfo, error) {
 		info := db.MDNSInfo{Name: "lab.local"}
-		readModel([]dns.RR{
+		owner := mdnsOwner{fqdn: "lab.local.", ip: net.ParseIP(ip)}
+		owner.readModel([]dns.RR{
 			txt(deviceInfoService, "model=WiiM Pro Plus Receiver"),
 			txt(airPlayService, "model=AppleTV6,2"),
 			txt(raopService, "am=Example Speaker"),

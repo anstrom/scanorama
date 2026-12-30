@@ -38,7 +38,8 @@ func TestHostRepository_UpdateMDNSInfo(t *testing.T) {
 			m.ExpectQuery(lock).WithArgs(id, "192.0.2.7", "1:1:", nil, time.UnixMilli(1000).UTC()).
 				WillReturnRows(ownerRow(id, origin))
 			m.ExpectExec(update).WithArgs(id, origin, "mac.local", "Mac14,2", "23",
-				`[[{"Source":"mdns.device.model","ParserRef":"mdns.device.v1","Value":"Mac14,2"}]]`,
+				`[[{"Source":"mdns.device.model","ParserRef":"mdns.device.v1","Value":"Mac14,2"},`+
+					`{"Source":"mdns.device.osxvers","ParserRef":"mdns.device.v1","Value":"23"}]]`,
 				`[{"Source":"mdns.name","ParserRef":"","Value":"mac.local"}]`).WillReturnResult(sqlmock.NewResult(0, 1))
 			m.ExpectCommit()
 		}},
