@@ -115,7 +115,8 @@ func TestHostHandler_SetDeviceType_ClearOverride(t *testing.T) {
 			evidence, ok := raw["device_type_evidence"].([]any)
 			require.True(t, ok, "device_type_evidence must be an array")
 			require.Len(t, evidence, 2)
-			assert.Equal(t, map[string]any{"source": "os_guess", "detail": "Linux", "points": 20.0}, evidence[1])
+			// The stored family cannot fill in for an empty identity.
+			assert.Equal(t, map[string]any{"source": "os_guess", "detail": "", "points": 20.0}, evidence[1])
 			first, ok := evidence[0].(map[string]any)
 			require.True(t, ok)
 			assert.Equal(t, "vendor", first["source"])

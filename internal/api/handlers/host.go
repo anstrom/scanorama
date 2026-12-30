@@ -201,19 +201,6 @@ type HostResponse struct {
 	IssuerOrganization string   `json:"issuer_organization,omitempty"`
 	RelatedBrands      []string `json:"related_brands,omitempty"`
 
-	// Deprecated: use OSFamily instead.
-	OS string `json:"os,omitempty"`
-	// Deprecated: use OSName / OSVersion instead.
-	OSVersionLegacy string `json:"os_version,omitempty"`
-	// OSFamily is the accepted OS family, if known.
-	OSFamily string `json:"os_family,omitempty"`
-	// OSName is the accepted product or label. A family alone has no name.
-	OSName string `json:"os_name,omitempty"`
-	// OSVersion is the accepted OS generation or version.
-	OSVersion string `json:"os_version_detail,omitempty"`
-	// OSConfidence is the nmap detection confidence percentage (0–100);
-	// omitted when the OS is set manually or confirmed.
-	OSConfidence *int `json:"os_confidence,omitempty"`
 	// OSSource is "manual" when a user set the OS and "confirmed" when a
 	// user confirmed the detected one; scans keep both. Omitted for a
 	// detected OS.
@@ -1593,33 +1580,10 @@ func manualOSReason(host *db.Host) string {
 }
 
 func populateOSFields(r *HostResponse, host *db.Host) {
-	if host.OSFamily != nil {
-		r.OSFamily = *host.OSFamily
-		r.OS = *host.OSFamily
-	}
-	if host.OSName != nil {
-		r.OSName = *host.OSName
-	}
-	if host.OSVersion != nil {
-		r.OSVersion = *host.OSVersion
-	}
 	if host.OSSource != nil && (*host.OSSource == osSourceManual || *host.OSSource == osSourceConfirmed) {
 		r.OSSource = *host.OSSource
 		r.OSDetected = detectedOS(host)
 		r.OSReason = manualOSReason(host)
-	} else if host.OSConfidence != nil {
-		r.OSConfidence = host.OSConfidence
-	}
-	switch {
-	case host.OSName != nil && host.OSVersion != nil && strings.Contains(*host.OSName, *host.OSVersion):
-		// nmap names often carry the version already ("FreeBSD 14.1").
-		r.OSVersionLegacy = *host.OSName
-	case host.OSName != nil && host.OSVersion != nil:
-		r.OSVersionLegacy = fmt.Sprintf("%s %s", *host.OSName, *host.OSVersion)
-	case host.OSName != nil:
-		r.OSVersionLegacy = *host.OSName
-	case host.OSVersion != nil:
-		r.OSVersionLegacy = *host.OSVersion
 	}
 }
 
@@ -1746,7 +1710,7 @@ func populateHardwareFields(r *HostResponse, host *db.Host, result devicetype.Ha
 		MDNSName: host.CurrentMDNSName,
 	}
 	if signals.OSManual {
-		signals.OSFamily = r.OSFamily // the operator's answer
+		signals.OSFamily = stringValue(host.OSFamily) // the operator's answer
 	}
 	if host.MDNSModel != nil {
 		signals.MDNSModel = *host.MDNSModel
@@ -1757,7 +1721,7 @@ func populateHardwareFields(r *HostResponse, host *db.Host, result devicetype.Ha
 	}
 	r.PlatformHints = devicetype.PlatformHints(signals, host.PlatformCertificates)
 	r.PlatformHints = slices.DeleteFunc(r.PlatformHints, func(h devicetype.PlatformHint) bool {
-		return strings.EqualFold(r.OSName, h.Name)
+		return strings.EqualFold(stringValue(host.OSName), h.Name)
 	})
 	if host.HardwareOverride != nil {
 		r.Hardware = *host.HardwareOverride

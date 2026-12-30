@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -137,9 +138,9 @@ func TestHostsList_HidesIgnoredByDefault(t *testing.T) {
 
 func TestHostsList_Filters(t *testing.T) {
 	linux := hostSeen("10.0.0.1", "up", time.Hour)
-	linux.OSFamily = "Linux"
+	linux.Identity.OS.Shown = &identity.Shown{Family: new("Linux")}
 	windows := hostSeen("10.0.0.2", "down", 48*time.Hour)
-	windows.OSFamily = "windows"
+	windows.Identity.OS.Shown = &identity.Shown{Family: new("windows")}
 	unseen := hostRecord{ID: "id-3", IP: "10.0.0.3", Status: "down"}
 	unseen.OSApplicability = "general"
 	api, client := newFakeHostsAPI(t, linux, windows, unseen)

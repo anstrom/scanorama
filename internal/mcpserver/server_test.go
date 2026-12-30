@@ -838,7 +838,8 @@ func TestGetNetworkSummary(t *testing.T) {
 			q := r.URL.Query()
 			assert.Equal(t, "192.0.2.0/24", q.Get("network"))
 			assert.Equal(t, "100", q.Get("page_size"))
-			router := map[string]any{"device_type": "router", "os_family": "Linux", "status": "up"}
+			router := map[string]any{"device_type": "router", "status": "up",
+				"identity": map[string]any{"os": map[string]any{"shown": map[string]any{"family": "Linux"}}}}
 			hosts := []any{router}
 			if q.Get("page") == "1" {
 				for len(hosts) < 100 {

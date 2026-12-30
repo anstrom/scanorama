@@ -268,18 +268,13 @@ func (h *HostHandler) resolveHosts(ctx context.Context, hosts []*db.Host) (map[u
 	return h.identities.Identities(ctx, ids, time.Now())
 }
 
-// identifiedHost keeps the compatibility fields in step with the answer.
+// Only an established family can supply context for platform hints.
 // A raw fingerprint has its own field and cannot supply missing release data.
 func (h *HostHandler) identifiedHost(host *db.Host, view identity.HostIdentity) HostResponse {
 	current := *host
 	a := &view.OS
 	current.CurrentOSFamily = stringValue(a.Family)
-	pinned := host.OSSource != nil && (*host.OSSource == osSourceManual || *host.OSSource == osSourceConfirmed)
-	detected := a.NmapGuess != nil || host.OSDetectedAt != nil || host.OSMethod != nil
-	if !pinned && (detected || a.Shown != nil) {
-		current.OSFamily, current.OSName, current.OSVersion = a.DisplayFamily(), a.Label, a.Version
-		current.OSConfidence = a.ScanAccuracy()
-	}
+	current.OSFamily, current.OSName = a.Family, a.Label
 	resp := h.resolvedResponse(&current, view.Form)
 	resp.Identity = view
 	resp.OSApplicability = a.Applicability

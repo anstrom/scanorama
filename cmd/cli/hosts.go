@@ -170,7 +170,6 @@ type hostRecord struct {
 	ID              string                    `json:"id"`
 	IP              string                    `json:"ip_address"`
 	Status          string                    `json:"status"`
-	OSFamily        string                    `json:"os_family"`
 	OSApplicability string                    `json:"os_applicability"`
 	KubernetesRole  string                    `json:"kubernetes_role"`
 	LastSeen        *time.Time                `json:"last_seen"`
@@ -292,7 +291,7 @@ func filterHosts(hosts []hostRecord, filters HostFilters, now time.Time) []hostR
 	kept := make([]hostRecord, 0, len(hosts))
 	for i := range hosts {
 		host := hosts[i]
-		group := host.OSFamily
+		group := ""
 		if name := host.Identity.OS.InventoryGroup(); name != nil {
 			group = *name
 		}

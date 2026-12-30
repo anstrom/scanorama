@@ -43,10 +43,6 @@ export type HostWithDetails = HostResponse & {
   open_ports?: number;
   /** Every port ever observed, whatever its latest state. */
   observed_ports?: number;
-  os_family?: string;
-  os_name?: string;
-  os_version_detail?: string;
-  os_confidence?: number;
   vendor?: string;
   response_time_ms?: number | null;
   response_time_min_ms?: number | null;

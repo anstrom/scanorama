@@ -573,7 +573,7 @@ func (t *tools) networkSummary(ctx context.Context, _ *mcp.CallToolRequest, in N
 		for i := range hp.Data {
 			h := &hp.Data[i]
 			byType[h.DeviceType]++
-			family := clean(h.OSFamily)
+			family := ""
 			if group := h.Identity.OS.InventoryGroup(); group != nil {
 				family = clean(*group)
 			}
