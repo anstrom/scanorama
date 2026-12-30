@@ -114,6 +114,15 @@ func TestSchemaCleanupUpgrade(t *testing.T) {
 		`INSERT INTO services (port_scan_id, service_type) VALUES ($1, 'https')`, portScanID)
 	require.NoError(t, err)
 
+	// Insert the network last so host writes cannot repair its missing count.
+	_, err = database.ExecContext(ctx, `
+		INSERT INTO hosts (ip_address, status, ip_vacated) VALUES
+			('203.0.113.1', 'up', false), ('203.0.113.2', 'down', false),
+			('203.0.113.3', 'up', true);
+		INSERT INTO networks (name, cidr, host_count, active_host_count)
+		VALUES ('partial', '203.0.113.0/24', NULL, 1)`)
+	require.NoError(t, err)
+
 	// Apply migration 015 and check idempotency.
 	migrator := NewMigrator(database.DB)
 	require.NoError(t, migrator.Up(ctx))
@@ -173,12 +182,17 @@ func TestSchemaCleanupUpgrade(t *testing.T) {
 	var schedEnabled bool
 	require.NoError(t, database.GetContext(ctx, &schedEnabled,
 		`SELECT enabled FROM scheduled_jobs WHERE id = $1`, schedID))
-	assert.True(t, schedEnabled)
+	assert.False(t, schedEnabled)
 
 	var hostCount, activeCount int
 	require.NoError(t, database.QueryRowContext(ctx,
 		`SELECT host_count, active_host_count FROM networks WHERE id = $1`,
 		netID).Scan(&hostCount, &activeCount))
+	assert.Equal(t, 2, hostCount)
+	assert.Equal(t, 1, activeCount)
+
+	require.NoError(t, database.QueryRowContext(ctx,
+		`SELECT host_count, active_host_count FROM networks WHERE name = 'partial'`).Scan(&hostCount, &activeCount))
 	assert.Equal(t, 2, hostCount)
 	assert.Equal(t, 1, activeCount)
 
