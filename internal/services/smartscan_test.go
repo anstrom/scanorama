@@ -231,7 +231,7 @@ func TestEvaluateHost_AmbiguousOSFingerprint(t *testing.T) {
 	host := hostUp("10.0.0.2")
 	host.OSFamily = strPtr("")
 	host.OSName = strPtr("Apple macOS 10.13 or iOS 11.0")
-	require.False(t, (db.ScanKnowledge{}).Identification(host) != "")
+	require.False(t, (db.ScanKnowledge{}).MatchesScope(host, 0, nil, true))
 
 	for _, tt := range []struct {
 		ports, services bool
@@ -921,16 +921,16 @@ func TestReEvaluateHosts_AutoProgressionQueuesLowScoreHost(t *testing.T) {
 // ── GetSuggestions ────────────────────────────────────────────────────────────
 
 func TestGetSuggestions_PassesNetworkCIDRFilter(t *testing.T) {
-	for _, cidr := range []string{"", "192.168.1.0/24"} {
+	for _, cidr := range []string{"", "192.0.2.0/24"} {
 		t.Run("cidr="+cidr, func(t *testing.T) {
 			database, mock := newSmartScanMockDB(t)
 			mock.ExpectBegin()
 			rows := sqlmock.NewRows([]string{"id"})
 			if cidr == "" {
-				mock.ExpectQuery("FROM hosts").WithArgs(sqlmock.AnyArg(),
+				mock.ExpectQuery("FROM hosts").WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
 					sqlmock.AnyArg(), sqlmock.AnyArg()).WillReturnRows(rows)
 			} else {
-				mock.ExpectQuery("WHERE hosts.ip_address <<=").WithArgs(
+				mock.ExpectQuery("WHERE hosts.ip_address <<=").WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(),
 					sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), cidr).WillReturnRows(rows)
 			}
 			mock.ExpectRollback()

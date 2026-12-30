@@ -28,7 +28,7 @@ func TestSmartStageUpgrade(t *testing.T) {
 	require.Equal(t, 1, f.count(`SELECT count(*) FROM scan_jobs WHERE smart_stage='device_identification'
 		AND stage_variant='full' AND stage_address='192.0.2.1' AND address_period=0 AND stage_ports='T:80,U:161'`))
 	require.Equal(t, 1, f.count(`SELECT count(*) FROM scan_jobs WHERE smart_stage='device_identification'
-		AND stage_variant='unifi_model' AND stage_ports='10001'`))
+		AND stage_variant='ubiquiti.discovery' AND stage_ports='10001'`))
 	require.Equal(t, 1, f.count("SELECT count(*) FROM scan_jobs WHERE smart_stage IS NULL"))
 	require.Equal(t, 1, f.count(`SELECT count(*) FROM scan_jobs WHERE smart_stage='os_detection'
 		AND address_period IS NULL`))

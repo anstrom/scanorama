@@ -73,7 +73,7 @@ func countStatements(t *testing.T, ctx context.Context, cfg *db.Config, size int
 	})
 	// Knowledge and SuggestionCounts each open a snapshot (BEGIN and
 	// ROLLBACK), read hosts and stage history in two queries, and resolve
-	// the relevant OS or router model evidence once for the whole batch.
+	// the relevant OS and plugin evidence once for the whole batch.
 	const perRequest = 2 + 2 + classifierReads + osResolverReads
 	assert.Equal(t, 2*perRequest, len(statements), "OS resolution and planning for %d hosts", size)
 	c := newClient(t, database)

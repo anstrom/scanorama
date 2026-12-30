@@ -21,7 +21,7 @@ func TestSmartPlansMatchGaps(t *testing.T) {
 	ctx := t.Context()
 	svc := NewSmartScanService(s.db, nil, stubEnqueuer{}, discardLogger())
 	ids := make([]uuid.UUID, 0)
-	for i := 1; i <= 14; i++ {
+	for i := 1; i <= 16; i++ {
 		id := s.host(fmt.Sprintf("192.0.2.%d", i))
 		ids = append(ids, id)
 		if i != 1 {
@@ -30,13 +30,13 @@ func TestSmartPlansMatchGaps(t *testing.T) {
 		if i != 2 {
 			s.exec("UPDATE hosts SET custom_name='fixture' WHERE id=$1", id)
 		}
-		if i >= 4 && i <= 6 || i == 12 || i == 13 {
+		if i >= 4 && i <= 6 || i == 12 || i == 13 || i >= 15 {
 			s.port(id, "open", time.Now())
 		}
 	}
 	s.exec(`INSERT INTO port_banners(host_id,port,service,origin)
 		SELECT id,$1,'http',ROW(ip_address,mac_address,now(),address_period(ip_address))::evidence_origin
-		FROM hosts WHERE id IN ($2,$3,$4)`, storedPort, ids[4], ids[5], ids[12])
+		FROM hosts WHERE id IN ($2,$3,$4,$5,$6)`, storedPort, ids[4], ids[5], ids[12], ids[14], ids[15])
 	s.exec(`UPDATE hosts SET device_type='server', device_type_source='manual',
 		last_seen=now()-interval '40 days' WHERE id IN ($1,$2)`, ids[5], ids[12])
 	s.exec("UPDATE hosts SET ignore_scanning=true WHERE id=$1", ids[6])
@@ -46,15 +46,27 @@ func TestSmartPlansMatchGaps(t *testing.T) {
 		VALUES('running',now(),'port_expansion','192.0.2.10',0)`)
 	s.exec("UPDATE hosts SET status='down' WHERE id IN ($1,$2,$3)", ids[10], ids[11], ids[12])
 	s.exec("UPDATE hosts SET status='gone' WHERE id=$1", ids[13])
+	s.exec(`UPDATE hosts SET device_type='router',device_type_source='confirmed',
+  vendor='Ubiquiti' WHERE id=$1`, ids[14])
+	s.exec(`UPDATE hosts SET device_type='printer',device_type_source='confirmed',
+  vendor='HP' WHERE id=$1`, ids[15])
+	s.portState(ids[15], 631, "open", time.Now())
 	plans := map[string][]uuid.UUID{}
 	for i, want := range []string{stageOSDetection, stageIdentityEnrichment, stagePortExpansion,
 		stageServiceScan, stageDeviceIdentification, stageRefresh, stageSkip, stageSkip, stageSkip, stageSkip,
-		stageSkip, stageSkip, stageSkip, stageSkip} {
+		stageSkip, stageSkip, stageSkip, stageSkip, stageDeviceIdentification, stageDeviceIdentification} {
 		got, err := svc.EvaluateHostByID(ctx, ids[i])
 		require.NoError(t, err)
 		assert.Equal(t, want, got.Stage, "host %d", i+1)
 		if i >= 10 && i <= 12 {
 			assert.Equal(t, db.ReasonDown, got.Reason)
+		}
+		if i >= 14 {
+			wantVariant := []string{"ubiquiti.discovery", "hp.printer"}[i-14]
+			require.Equal(t, wantVariant, got.variant)
+			require.Equal(t, []string{"10001", "631"}[i-14], got.Ports)
+			require.Equal(t, []string{"udp", "syn"}[i-14], got.ScanType)
+			require.Contains(t, got.Reason, []string{"UniFi", "printer model"}[i-14])
 		}
 		plans[got.Stage] = append(plans[got.Stage], ids[i])
 	}
@@ -78,6 +90,21 @@ func TestSmartPlansMatchGaps(t *testing.T) {
 		_, err = svc.QueueBatch(ctx, BatchFilter{Stage: group.Action})
 		require.NoError(t, err)
 		assert.ElementsMatch(t, matches, queued, gap)
+	}
+	var variants []string
+	svc.scanRepo = &mockSmartScanRepo{createScanFn: func(_ context.Context, in db.CreateScanInput) (*db.Scan, error) {
+		variants = append(variants, in.Smart.Variant+":"+in.Ports)
+		return &db.Scan{ID: uuid.New()}, nil
+	}}
+	_, err = svc.QueueBatch(ctx, BatchFilter{HostIDs: ids[14:], Stage: stageDeviceIdentification})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"ubiquiti.discovery:10001", "hp.printer:631"}, variants)
+	s.exec("UPDATE hosts SET ignore_scanning=true WHERE id=$1", ids[14])
+	s.exec("INSERT INTO network_exclusions(excluded_cidr,enabled) VALUES ('192.0.2.16/32',true)")
+	for _, id := range ids[14:] {
+		got, err := svc.EvaluateHostByID(ctx, id)
+		require.NoError(t, err)
+		require.Equal(t, stageSkip, got.Stage)
 	}
 }
 

@@ -1,12 +1,11 @@
 package db
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/anstrom/scanorama/internal/devicetype"
-	"github.com/anstrom/scanorama/internal/enrichment/plugins/ubiquiti"
+	"github.com/anstrom/scanorama/internal/enrichment/plugins"
 	"github.com/anstrom/scanorama/internal/hostname"
 )
 
@@ -21,7 +20,6 @@ const (
 	StageSample   = "timing_sample"
 	StageSkip     = "skip"
 	VariantFull   = "full"
-	VariantUniFi  = "unifi_model"
 
 	ReasonExcluded          = "network exclusion covers this address"
 	ReasonVacated           = "host address has been taken over by another host"
@@ -79,25 +77,26 @@ func (r ScanRequest) exclusion(h *Host, excluded bool) string {
 	return ""
 }
 
-func (k ScanKnowledge) Identification(h *Host) string {
-	if h.DeviceTypeSource != nil && devicetype.UserDecided(*h.DeviceTypeSource) {
-		return ""
+func (k ScanKnowledge) identificationVariants(h *Host) []string {
+	roleDecided := h.DeviceTypeSource != nil && devicetype.UserDecided(*h.DeviceTypeSource)
+	e := k.Evidence
+	if h.DeviceType != nil {
+		e.Role = *h.DeviceType
 	}
-	if h.DeviceType == nil || *h.DeviceType == "" || *h.DeviceType == string(devicetype.Unknown) ||
-		h.DeviceTypeConfidence == nil || *h.DeviceTypeConfidence < UncertainTypeConfidence {
-		return VariantFull
+	if e.Vendor == "" && h.Vendor != nil {
+		e.Vendor = *h.Vendor
 	}
-	if *h.DeviceType != string(devicetype.Router) {
-		return ""
+	var variants []string
+	if !roleDecided && (e.Role == "" || e.Role == string(devicetype.Unknown) ||
+		h.DeviceTypeConfidence == nil || *h.DeviceTypeConfidence < UncertainTypeConfidence) {
+		variants = append(variants, VariantFull)
 	}
-	vendor := k.AdapterVendor
-	if vendor == "" && h.Vendor != nil {
-		vendor = *h.Vendor
+	for plugin := range plugins.All() {
+		if plugin.Matches(e) {
+			variants = append(variants, plugin.ID)
+		}
 	}
-	if ubiquiti.NeedsModel(vendor, k.ModelKnown) {
-		return VariantUniFi
-	}
-	return ""
+	return variants
 }
 
 func HasUsableHostName(h *Host) bool {
@@ -119,6 +118,13 @@ func DecideScan(r ScanRequest, h *Host, k ScanKnowledge, history StageHistory, e
 	if reason := r.exclusion(h, excluded); reason != "" {
 		return ScanDecision{Stage: StageSkip, Reason: reason}
 	}
+	// Identification variants share the host while running. Check even
+	// variants that no longer match the latest evidence.
+	for _, attempt := range history {
+		if attempt.Stage == StageIdentify && attempt.Active {
+			return ScanDecision{Stage: StageSkip, Reason: ReasonInFlight}
+		}
+	}
 	if r.Stage == StageFullTCP && r.FullTCPBlock != "" {
 		needsSample := r.FullTCPBlock == ReasonNoTimingSample || r.FullTCPBlock == ReasonSmallTimingSample
 		if r.Intent != IntentAuto || !needsSample {
@@ -135,18 +141,22 @@ type scanCandidate struct {
 }
 
 func (k ScanKnowledge) candidates(r ScanRequest, h *Host) []scanCandidate {
-	variant := k.Identification(h)
-	identify := variant != ""
-	return []scanCandidate{
+	variants := k.identificationVariants(h)
+	identify := len(variants) > 0
+	candidates := []scanCandidate{
 		{StageOS, "", k.OSDue, true},
 		{StageIdentity, "", !HasUsableHostName(h), identify},
 		{StagePorts, "", (!k.OSDue || k.HasOS()) && !k.HasOpenPorts, identify},
 		{StageServices, "", k.HasOpenPorts && !k.HasServices, identify},
-		{StageIdentify, variant, identify, true},
+	}
+	for _, variant := range variants {
+		candidates = append(candidates, scanCandidate{StageIdentify, variant, true, true})
+	}
+	return append(candidates, []scanCandidate{
 		{StageRefresh, "", r.Now.Sub(h.LastSeen) > SmartStaleDays*24*time.Hour, r.FillGaps},
 		{StageFullTCP, "", false, false},
 		{StageSample, "", false, false},
-	}
+	}...)
 }
 
 func (r ScanRequest) choose(history StageHistory, candidates []scanCandidate) ScanDecision {
@@ -188,12 +198,11 @@ type StageAttempt struct {
 	Active                bool
 }
 
-// Last reports the newest covering attempt. Both variants share one
-// in-flight guard, even if the role changed while a job was queued.
+// Last reports the newest covering attempt. Completed attempts only delay the matching variant.
 func (history StageHistory) Last(stage, variant string) (time.Time, bool) {
 	var last time.Time
 	for _, a := range history {
-		if a.Stage != stage {
+		if a.Stage != stage || stage == StageIdentify && a.Variant != variant {
 			continue
 		}
 		if a.Active {
@@ -206,21 +215,13 @@ func (history StageHistory) Last(stage, variant string) (time.Time, bool) {
 	return last, false
 }
 
-var uniFiPort = fmt.Sprint(ubiquiti.Plugin().UDPPort)
-
-// Identification generates individual ports, with a transport prefix that
-// stays in effect until the next prefix. A model check is UDP only.
+// A full scan may use a different set of ports as classification rules evolve.
+// Plugin IDs identify one fixed request, even if other plugins share its port.
 func (a StageAttempt) covers(variant string) bool {
-	if a.Variant == VariantUniFi {
-		return variant == VariantUniFi && a.Ports == uniFiPort
-	}
-	if a.Variant != VariantFull {
-		return false
+	if variant != VariantFull {
+		return a.Variant == variant
 	}
 	want := devicetype.IdentificationPortSpec()
-	if variant == VariantUniFi {
-		want = "U:" + uniFiPort
-	}
 	if a.Ports == want {
 		return true
 	}

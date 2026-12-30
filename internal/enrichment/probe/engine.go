@@ -96,7 +96,8 @@ type Endpoint struct {
 // Plugin callbacks are trusted, concurrent Go code. Trigger is a pure
 // predicate. Request and Decode must honor cancellation and perform no I/O.
 type Plugin struct {
-	ID string
+	ID     string
+	Reason string // plain description for the scan preview
 	// Exactly one transport. Only UDP accepts a request builder. IPP always
 	// uses the engine-defined Get-Printer-Attributes operation.
 	UDPPort, IPPPort  uint16
@@ -283,17 +284,18 @@ func (e *Engine) jobs(ctx context.Context, h *Host) []job {
 		t.ConfiguredNetworks = h.ConfiguredNetworks
 		facts := h.Evidence
 		facts.State = state
-		if p.accepts(ctx, facts) {
+		if p.Matches(facts) {
 			jobs = append(jobs, job{registered: p, target: t, canProbe: h.CanProbe, networkID: h.NetworkID})
 		}
 	}
 	return jobs
 }
 
-func (p *registered) accepts(ctx context.Context, facts Evidence) bool {
+// Matches isolates trigger failures during both planning and collection.
+func (p *Plugin) Matches(facts Evidence) bool {
 	defer func() {
 		if recover() != nil {
-			slog.WarnContext(ctx, "identification eligibility check panicked", "plugin", p.ID)
+			slog.Warn("identification eligibility check panicked", "plugin", p.ID)
 		}
 	}()
 	return p.Trigger(facts)

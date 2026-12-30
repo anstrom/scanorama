@@ -18,6 +18,10 @@ func TestTrigger(t *testing.T) {
 		assert.True(t, p.Trigger(e))
 		e.ReplyAge[p.ID] -= time.Second
 		assert.False(t, p.Trigger(e))
+		e.ReplyAge[p.ID] = 90 * 24 * time.Hour
+		assert.True(t, p.Trigger(e))
+		e.ReplyAge[p.ID] += time.Second
+		assert.False(t, p.Trigger(e))
 		e.ModelAnswered = false
 		assert.True(t, p.Trigger(e))
 	}

@@ -2,6 +2,8 @@
 package plugins
 
 import (
+	"iter"
+	"slices"
 	"time"
 
 	"github.com/anstrom/scanorama/internal/enrichment/plugins/hp"
@@ -9,12 +11,16 @@ import (
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
 )
 
+// A scan covering both endpoints spends its one attempt on the printer first.
+var registered = []probe.Plugin{hp.Plugin(), ubiquiti.Plugin()}
+
+// All lists the compiled checks in collection and planning order.
+func All() iter.Seq[probe.Plugin] { return slices.Values(registered) }
+
 // New builds one bounded engine for all local jobs using the same inventory.
 func New(writer probe.Writer) (*probe.Engine, error) {
-	// Check an open IPP listener with HP evidence before an unanswered UDP
-	// port can spend the sole attempt on a combined TCP/UDP scan.
 	return probe.New(probe.Limits{
 		Concurrency: 8, AttemptsPerHost: 1,
 		ProbeTimeout: time.Second, IPPTimeout: 3 * time.Second, HostTimeout: 5 * time.Second,
-	}, writer, hp.Plugin(), ubiquiti.Plugin())
+	}, writer, registered...)
 }
