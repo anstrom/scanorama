@@ -2,7 +2,7 @@
 Description=Scanorama network scanner daemon
 Documentation=https://github.com/anstrom/scanorama
 After=network-online.target postgresql.service
-Wants=network-online.target
+Wants=network-online.target scanorama-conntrack.service
 
 [Service]
 Type=simple

@@ -56,6 +56,16 @@ install -o root -g root -m 0755 "${BINARY_SRC}" "${BIN_DST}"
 info "Installing systemd unit -> ${UNIT_DST}"
 install -o root -g root -m 0644 "${SCRIPT_DIR}/scanorama.service" "${UNIT_DST}"
 
+info "Checking connection tracking capacity"
+install -D -m 0644 "${SCRIPT_DIR}/scanorama-conntrack.service" /usr/lib/systemd/system/scanorama-conntrack.service
+install -D -m 0644 "${SCRIPT_DIR}/40-scanorama-conntrack.rules" /usr/lib/udev/rules.d/40-scanorama-conntrack.rules
+install -D -m 0644 "${SCRIPT_DIR}/sysctl.d/40-scanorama.conf" /usr/lib/scanorama/sysctl.d/40-scanorama.conf
+install -D -m 0644 "${SCRIPT_DIR}/apply-conntrack.sh" /usr/lib/scanorama/apply-conntrack.sh
+if command -v udevadm >/dev/null 2>&1; then
+  udevadm control --reload-rules || true
+fi
+sh /usr/lib/scanorama/apply-conntrack.sh || true
+
 if [ ! -f "${CONF_FILE}" ]; then
   info "Installing default config -> ${CONF_FILE}"
   install -o root -g "${SVC_GROUP}" -m 0640 "${SCRIPT_DIR}/config.example.yaml" "${CONF_FILE}"
