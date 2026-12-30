@@ -3086,6 +3086,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/services/reports/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List service announcements or certificates */
+        get: operations["listServiceReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/services/reports/{kind}/{key}/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List devices in a service report group */
+        get: operations["listReportDevices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/services/summary": {
         parameters: {
             query?: never;
@@ -3909,6 +3943,37 @@ export interface components {
             status?: string;
             tags: string[];
             vendor?: string;
+        };
+        "db.ReportDevice": {
+            /**
+             * @description DisplayName is the winning name chosen by the identity resolver, as in
+             *     the host list. A host without a usable name has its IP address here.
+             */
+            display_name?: string;
+            /**
+             * @description DisplayNameSource says where DisplayName came from; ip when the address
+             *     stands in for a name.
+             * @enum {string}
+             */
+            display_name_source?: "custom" | "manual" | "mdns" | "snmp" | "dns_zone" | "ptr" | "cert" | "hostname" | "ip";
+            endpoints: components["schemas"]["db.ReportEndpoint"][];
+            host_id: string;
+        };
+        "db.ReportEndpoint": {
+            address: string;
+            announcement: string;
+            host_id: string;
+            port: number;
+            protocol: string;
+            title: string;
+        };
+        "db.ReportGroup": {
+            expires?: string;
+            host_count: number;
+            issuer: string;
+            key: string;
+            name: string;
+            version: string;
         };
         "db.ResolveMACConflictResult": {
             /** @enum {string} */
@@ -5221,6 +5286,10 @@ export interface components {
         "handlers.RenameNetworkRequest": {
             new_name: string;
         };
+        "handlers.ReportDevicesResponse": {
+            data: components["schemas"]["db.ReportDevice"][];
+            pagination: components["schemas"]["handlers.PaginationInfo"];
+        };
         "handlers.ResolveMACConflictRequest": {
             /** @enum {string} */
             action?: "same_host" | "new_host";
@@ -5536,6 +5605,10 @@ export interface components {
         "handlers.ServiceListResponse": {
             data?: components["schemas"]["db.ServiceGroup"][];
             pagination?: components["schemas"]["handlers.PaginationInfo"];
+        };
+        "handlers.ServiceReportResponse": {
+            data: components["schemas"]["db.ReportGroup"][];
+            pagination: components["schemas"]["handlers.PaginationInfo"];
         };
         "handlers.SessionUser": {
             /**
@@ -15983,6 +16056,106 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["handlers.ServiceHostListResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    listServiceReport: {
+        parameters: {
+            query?: {
+                /** @description Search groups and endpoints */
+                search?: string;
+                /** @description Sort column */
+                sort_by?: "name" | "version" | "issuer" | "expires" | "host_count";
+                /** @description Sort direction */
+                sort_order?: "asc" | "desc";
+                /** @description Page number */
+                page?: number;
+                /** @description Groups per page */
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Report */
+                kind: "web" | "ssh" | "certificates";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ServiceReportResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ErrorResponse"];
+                };
+            };
+        };
+    };
+    listReportDevices: {
+        parameters: {
+            query?: {
+                /** @description Page number */
+                page?: number;
+                /** @description Devices per page */
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Report */
+                kind: "web" | "ssh" | "certificates";
+                /** @description Group key */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["handlers.ReportDevicesResponse"];
                 };
             };
             /** @description Bad Request */

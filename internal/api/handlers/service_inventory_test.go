@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +21,8 @@ import (
 // mockServiceInventoryStore wires only the methods a test case needs; an
 // unset method panics, which proves validation stopped the request.
 type mockServiceInventoryStore struct {
+	devices        func(context.Context, string, string, int, int) ([]db.ReportDevice, int64, error)
+	report         func(context.Context, db.ReportFilters, int, int) ([]db.ReportGroup, int64, error)
 	listServicesFn func(
 		ctx context.Context, filters *db.ServiceListFilters, offset, limit int,
 	) ([]db.ServiceGroup, int64, error)
@@ -27,6 +30,18 @@ type mockServiceInventoryStore struct {
 		ctx context.Context, filters *db.ServiceHostFilters, offset, limit int,
 	) ([]db.ServiceHost, int64, error)
 	getServiceSummaryFn func(ctx context.Context, filters db.ServiceListFilters) (*db.ServiceSummary, error)
+}
+
+func (m *mockServiceInventoryStore) ListReportDevices(ctx context.Context, kind, key string, offset, limit int) (
+	[]db.ReportDevice, int64, error,
+) {
+	return m.devices(ctx, kind, key, offset, limit)
+}
+
+func (m *mockServiceInventoryStore) ListReport(ctx context.Context, f db.ReportFilters, offset, limit int) (
+	[]db.ReportGroup, int64, error,
+) {
+	return m.report(ctx, f, offset, limit)
 }
 
 func (m *mockServiceInventoryStore) ListServices(
@@ -52,6 +67,8 @@ func serveServices(store ServiceInventoryStore, url string) *httptest.ResponseRe
 	h := NewServiceInventoryHandler(store, createTestLogger()).
 		WithHostNames(services.NewHostNamer(stubHostIdentities{}, nil))
 	r := mux.NewRouter()
+	r.HandleFunc("/api/v1/services/reports/{kind}/{key}/devices", h.ListReportDevices).Methods("GET")
+	r.HandleFunc("/api/v1/services/reports/{kind}", h.ListReport).Methods("GET")
 	r.HandleFunc("/api/v1/services/summary", h.GetServiceSummary).Methods("GET")
 	r.HandleFunc("/api/v1/services/hosts", h.ListServiceHosts).Methods("GET")
 	r.HandleFunc("/api/v1/services", h.ListServices).Methods("GET")
@@ -401,4 +418,85 @@ func TestServiceInventory_GetServiceSummary_StoreError(t *testing.T) {
 
 	require.Equal(t, http.StatusInternalServerError, w.Code)
 	assert.Contains(t, decodeRaw(t, w)["message"], "failed to summarize services")
+}
+
+func TestServiceReport(t *testing.T) {
+	const path = "/api/v1/services/reports/"
+	store := &mockServiceInventoryStore{}
+	for _, query := range []string{"other", "ssh?page=-1", "web?sort_by=expires", "certificates?sort_order=up"} {
+		assert.Equal(t, http.StatusBadRequest, serveServices(store, path+query).Code)
+	}
+	store.report = func(_ context.Context, f db.ReportFilters, offset, limit int) ([]db.ReportGroup, int64, error) {
+		switch f.Kind {
+		case db.ReportCertificates:
+			assert.Equal(t, "expires", f.SortBy)
+			assert.Equal(t, "asc", f.SortOrder)
+			return nil, 0, nil
+		case db.ReportSSH:
+			return nil, 0, fmt.Errorf("read report")
+		}
+		assert.Equal(t, 25, offset)
+		assert.Equal(t, 25, limit)
+		assert.Equal(t, "sample", f.Search)
+		assert.Equal(t, "host_count", f.SortBy)
+		assert.Equal(t, "desc", f.SortOrder)
+		return []db.ReportGroup{{Key: "row", Name: "Sample", Version: "1", HostCount: 1}}, 26, nil
+	}
+	w := serveServices(store, path+"web?search=sample&page=2&page_size=25")
+	require.Equal(t, http.StatusOK, w.Code)
+	raw := decodeRaw(t, w)
+	assert.EqualValues(t, 26, raw["pagination"].(map[string]any)["total_items"])
+	row := raw["data"].([]any)[0].(map[string]any)
+	assert.Equal(t, "row", row["key"])
+	assert.Equal(t, "Sample", row["name"])
+	assert.Equal(t, "1", row["version"])
+	assert.NotContains(t, row, "devices")
+	assert.EqualValues(t, 1, row["host_count"])
+	assert.Equal(t, []any{}, decodeRaw(t, serveServices(store, path+"certificates"))["data"])
+	assert.Equal(t, http.StatusInternalServerError, serveServices(store, path+"ssh").Code)
+}
+
+func TestReportDevices(t *testing.T) {
+	id := uuid.New()
+	key := strings.Repeat("a", 64)
+	path := "/api/v1/services/reports/"
+	store := &mockServiceInventoryStore{}
+	for _, query := range []string{"other/" + key + "/devices", "ssh/invalid/devices",
+		"web/" + key + "/devices?page=-1"} {
+		assert.Equal(t, http.StatusBadRequest, serveServices(store, path+query).Code)
+	}
+	store.devices = func(_ context.Context, kind, k string, offset, limit int) ([]db.ReportDevice, int64, error) {
+		assert.Equal(t, key, k)
+		if kind == "ssh" {
+			return nil, 0, fmt.Errorf("load devices")
+		}
+		if kind == "certificates" {
+			return nil, 0, nil
+		}
+		assert.Equal(t, 25, offset)
+		assert.Equal(t, 25, limit)
+		return []db.ReportDevice{{HostID: id, Endpoints: []db.ReportEndpoint{
+			{HostID: id, Address: "192.0.2.1", Port: 80, Title: "Sample"},
+		}}}, 26, nil
+	}
+	h := NewServiceInventoryHandler(store, createTestLogger()).WithHostNames(
+		services.NewHostNamer(stubHostIdentities{hosts: []*db.Host{ptrNamedHost(id)}}, nil))
+	router := mux.NewRouter()
+	router.HandleFunc(path+"{kind}/{key}/devices", h.ListReportDevices)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w,
+		httptest.NewRequest(http.MethodGet, path+"web/"+key+"/devices?page=2&page_size=25", http.NoBody))
+	require.Equal(t, http.StatusOK, w.Code)
+	raw := decodeRaw(t, w)
+	assert.EqualValues(t, 26, raw["pagination"].(map[string]any)["total_items"])
+	device := raw["data"].([]any)[0].(map[string]any)
+	assert.Equal(t, "new.example.test", device["display_name"])
+	assert.Equal(t, id.String(), device["host_id"])
+	ep := device["endpoints"].([]any)[0].(map[string]any)
+	assert.Equal(t, "192.0.2.1", ep["address"])
+	assert.EqualValues(t, 80, ep["port"])
+	assert.Equal(t, "Sample", ep["title"])
+
+	assert.Equal(t, []any{}, decodeRaw(t, serveServices(store, path+"certificates/"+key+"/devices"))["data"])
+	assert.Equal(t, http.StatusInternalServerError, serveServices(store, path+"ssh/"+key+"/devices").Code)
 }
