@@ -683,6 +683,8 @@ supplies no version. A Mac model announced through Apple's mDNS services
 alone suggests macOS. An Apple vendor name cannot do that.
 
 The DNS-SD browser saves versions in dated `mdns.service` observations.
+On [Shelly devices](https://www.shelly.com/blogs/documentation/kbsa-discovering-shelly-devices-via-mdns),
+only a three-part release in `_shelly._tcp`'s `ver` field supplies firmware.
 Direct lookups keep them beside the matching model in `mdns.device`.
 A fresh discovery renews the observation even when the version is unchanged.
 In a direct lookup, a missing SRV record leaves the model usable. An AirPlay

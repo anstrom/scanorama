@@ -252,7 +252,7 @@ function explanation(answer: Answer, guess: Answer["shown"], kind: Kind) {
   if (kind === "os" && (guess.source === "mdns.device" || guess.source === "mdns.service")) {
     return guess.state === "suggested"
       ? "The device announced a Mac model over mDNS." + seen
-      : "The device announced its model and system version over mDNS." + seen;
+      : "The device announced its system version over mDNS." + seen;
   }
   if (kind === "os" && answer.source === "observed") {
     if (guess.source === "snmp") return "The device named this system in its SNMP description." + seen;

@@ -78,8 +78,8 @@ it("shows Talos Linux once and explains the certificate without repeating a gene
 it.each([
   ["catalog", "tvOS", /catalog lists this operating system/],
   ["snmp", "tvOS 18.4", /SNMP description/],
-  ["mdns.service", "tvOS 18.2", /model and system version over mDNS/],
-  ["mdns.device", "macOS 15", /model and system version over mDNS/],
+  ["mdns.service", "tvOS 18.2", /system version over mDNS/],
+  ["mdns.device", "macOS 15", /system version over mDNS/],
   ["ubiquiti.discovery", "UniFi AP firmware 6.5.12", /through UniFi discovery/],
   ["hp.printer", "LaserJet Pro 4300 firmware 1.2.3", /through IPP/],
 ] as const)("explains the OS from %s", async (source, label, explanation) => {

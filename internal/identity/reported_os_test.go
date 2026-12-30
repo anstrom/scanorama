@@ -32,6 +32,26 @@ func TestSystemDescription(t *testing.T) {
 	}
 }
 
+func TestShellyFirmware(t *testing.T) {
+	c := testCatalog(t)
+	for _, tc := range []struct{ service, version, want string }{
+		{"_shelly._tcp", "1.5.99", "shelly-firmware"},
+		{"_shelly._tcp", "", ""},
+		{"_shelly._tcp", "1.5.99-rc1", ""},
+		{"_googlecast._tcp", "1.5.99", ""},
+	} {
+		target, release := c.ReplyOS(structured.Reply{Source: mdnsServiceSource, Fields: map[string]string{
+			"type": tc.service, "ver": tc.version,
+		}})
+		assert.Equal(t, tc.want, target.ProductID)
+		if tc.want == "" {
+			assert.Empty(t, release)
+		} else {
+			assert.Equal(t, tc.version, release.Version)
+		}
+	}
+}
+
 func TestReplyOS(t *testing.T) {
 	c := testCatalog(t)
 	const discovery = "ubiquiti.discovery"

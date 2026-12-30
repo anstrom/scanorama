@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 	"github.com/anstrom/scanorama/internal/structured"
 )
@@ -50,6 +51,10 @@ func (c *Catalog) SystemDescription(description string) (Target, Release) {
 func (c *Catalog) ReplyOS(reply structured.Reply) (Target, Release) {
 	fields := reply.Fields
 	switch reply.Source {
+	case mdnsServiceSource:
+		if fields["type"] == "_shelly._tcp" && capability.MDNSVersionKey(fields["type"], fields["ver"]) == "ver" {
+			return c.systemRelease("shelly-firmware", fields["ver"])
+		}
 	case "ubiquiti.discovery":
 		firmware := fields["component_firmware"]
 		if fields["platform"] == "BZ" {
