@@ -872,6 +872,81 @@ definitions:
     - ip_address
     - tags
     type: object
+  db.ReportDevice:
+    properties:
+      display_name:
+        description: |-
+          DisplayName is the winning name chosen by the identity resolver, as in
+          the host list. A host without a usable name has its IP address here.
+        type: string
+      display_name_source:
+        description: |-
+          DisplayNameSource says where DisplayName came from; ip when the address
+          stands in for a name.
+        enum:
+        - custom
+        - manual
+        - mdns
+        - snmp
+        - dns_zone
+        - ptr
+        - cert
+        - hostname
+        - ip
+        type: string
+      endpoints:
+        items:
+          $ref: '#/definitions/db.ReportEndpoint'
+        type: array
+      host_id:
+        type: string
+    required:
+    - endpoints
+    - host_id
+    type: object
+  db.ReportEndpoint:
+    properties:
+      address:
+        type: string
+      announcement:
+        type: string
+      host_id:
+        type: string
+      port:
+        type: integer
+      protocol:
+        type: string
+      title:
+        type: string
+    required:
+    - address
+    - announcement
+    - host_id
+    - port
+    - protocol
+    - title
+    type: object
+  db.ReportGroup:
+    properties:
+      expires:
+        type: string
+      host_count:
+        type: integer
+      issuer:
+        type: string
+      key:
+        type: string
+      name:
+        type: string
+      version:
+        type: string
+    required:
+    - host_count
+    - issuer
+    - key
+    - name
+    - version
+    type: object
   db.ResolveMACConflictResult:
     properties:
       action:
@@ -3446,6 +3521,18 @@ definitions:
     required:
     - new_name
     type: object
+  handlers.ReportDevicesResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/db.ReportDevice'
+        type: array
+      pagination:
+        $ref: '#/definitions/handlers.PaginationInfo'
+    required:
+    - data
+    - pagination
+    type: object
   handlers.ResolveMACConflictRequest:
     properties:
       action:
@@ -4022,6 +4109,18 @@ definitions:
         type: array
       pagination:
         $ref: '#/definitions/handlers.PaginationInfo'
+    type: object
+  handlers.ServiceReportResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/db.ReportGroup'
+        type: array
+      pagination:
+        $ref: '#/definitions/handlers.PaginationInfo'
+    required:
+    - data
+    - pagination
     type: object
   handlers.SessionUser:
     properties:
@@ -14060,6 +14159,114 @@ paths:
       summary: List the hosts running a service
       tags:
       - services
+  /services/reports/{kind}:
+    get:
+      operationId: listServiceReport
+      parameters:
+      - description: Report
+        enum:
+        - web
+        - ssh
+        - certificates
+        in: path
+        name: kind
+        required: true
+        type: string
+      - description: Search groups and endpoints
+        in: query
+        name: search
+        type: string
+      - description: Sort column
+        enum:
+        - name
+        - version
+        - issuer
+        - expires
+        - host_count
+        in: query
+        name: sort_by
+        type: string
+      - description: Sort direction
+        enum:
+        - asc
+        - desc
+        in: query
+        name: sort_order
+        type: string
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Groups per page
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ServiceReportResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List service announcements or certificates
+      tags:
+      - Services
+  /services/reports/{kind}/{key}/devices:
+    get:
+      operationId: listReportDevices
+      parameters:
+      - description: Report
+        enum:
+        - web
+        - ssh
+        - certificates
+        in: path
+        name: kind
+        required: true
+        type: string
+      - description: Group key
+        in: path
+        name: key
+        required: true
+        type: string
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Devices per page
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ReportDevicesResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List devices in a service report group
+      tags:
+      - Services
   /services/summary:
     get:
       description: |-
