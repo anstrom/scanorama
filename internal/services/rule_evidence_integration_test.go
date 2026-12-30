@@ -432,7 +432,8 @@ func TestNamesAreFromTheReadOfTheEvidence(t *testing.T) {
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		report, err := NewRuleContributionService(NewRuleEvidenceReader(s.hosts)).Report(t.Context(),
+		reader := NewLocalRuleReader(s.hosts, db.NewIdentityRepository(s.db))
+		report, err := NewRuleContributionService(reader).Report(t.Context(),
 			RuleContributionRequest{
 				Target: id, Kind: productcatalog.Hardware, Vendor: "Example Labs", Product: "Orbit R9",
 				ConfirmedPublicIdentity: true,
@@ -452,6 +453,8 @@ func TestNamesAreFromTheReadOfTheEvidence(t *testing.T) {
 		_, err = change.ExecContext(t.Context(), query, id)
 		require.NoError(t, err)
 	}
+	_, err = change.ExecContext(t.Context(), "DELETE FROM hosts WHERE id=$1", id)
+	require.NoError(t, err)
 	require.NoError(t, change.Commit())
 
 	got := <-done

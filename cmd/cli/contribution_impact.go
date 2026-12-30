@@ -103,7 +103,7 @@ func loadImpact(ctx context.Context, req services.RuleContributionRequest, patch
 		return services.RuleContributionImpact{}, services.LocalContributionResults{}, err
 	}
 	defer func() { _ = database.Close() }()
-	reader := services.NewRuleEvidenceReader(db.NewHostRepository(database))
+	reader := services.NewLocalRuleReader(db.NewHostRepository(database), db.NewIdentityRepository(database))
 	return services.NewRuleContributionService(reader).Impact(ctx, req, patch)
 }
 

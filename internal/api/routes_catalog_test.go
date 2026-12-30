@@ -132,7 +132,9 @@ func TestCatalogRouteConfirmation(t *testing.T) {
 		assert.Equal(t, []any{}, list["diagnostics"])
 		require.NotEmpty(t, before.Header().Get("ETag"))
 		emptyInventory := func() {
+			mock.ExpectBegin()
 			mock.ExpectQuery("SELECT id FROM hosts WHERE id >").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+			mock.ExpectRollback()
 		}
 		emptyInventory()
 		input := map[string]any{"action": "upsert", "revision": list["revision"], "rule": map[string]any{

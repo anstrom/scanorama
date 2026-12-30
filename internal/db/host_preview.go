@@ -124,7 +124,8 @@ func (r *IdentityRepository) previewDecision(
 	if d.SourceHostID != nil {
 		ids = append(ids, *d.SourceHostID)
 	}
-	before, err := r.previewHosts(ctx, tx, ids, catalog)
+	at := time.Now()
+	before, err := r.previewHosts(ctx, tx, ids, catalog, at)
 	if err != nil {
 		return nil, err
 	}
@@ -133,8 +134,11 @@ func (r *IdentityRepository) previewDecision(
 	if err != nil {
 		return nil, err
 	}
-	hosts := NewHostRepository(r.database)
-	_, err = hosts.refreshDeviceTypesTx(ctx, tx.Tx, []uuid.UUID{resultID}, time.Now, lockForDeviceTypeSQL)
+	hosts := NewHostRepository(r.database.WithIdentityCatalog(func(context.Context) (SupportCatalog, error) {
+		return catalog, nil
+	}))
+	_, err = hosts.refreshDeviceTypesTx(ctx, tx.Tx, []uuid.UUID{resultID},
+		func() time.Time { return at }, lockForDeviceTypeSQL)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +146,7 @@ func (r *IdentityRepository) previewDecision(
 	if resultID != id {
 		ids = append(ids, id)
 	}
-	after, err := r.previewHosts(ctx, tx, ids, catalog)
+	after, err := r.previewHosts(ctx, tx, ids, catalog, at)
 	if err != nil {
 		return nil, err
 	}
@@ -188,10 +192,11 @@ func previewReport(ctx context.Context, tx *sqlx.Tx, id uuid.UUID, mac string) (
 	return &report, nil
 }
 
-func (r *IdentityRepository) previewHosts(ctx context.Context, tx *sqlx.Tx, ids []uuid.UUID, catalog SupportCatalog) (
+func (r *IdentityRepository) previewHosts(ctx context.Context, tx *sqlx.Tx, ids []uuid.UUID,
+	catalog SupportCatalog, at time.Time) (
 	map[uuid.UUID]*PreviewHost, error,
 ) {
-	page, err := r.readResolverInputs(ctx, tx.Tx, ids, time.Now(), catalog.Rules)
+	page, err := r.readResolverInputs(ctx, tx.Tx, ids, at, catalog.Rules)
 	if err != nil {
 		return nil, fmt.Errorf("identify preview hosts: %w", err)
 	}

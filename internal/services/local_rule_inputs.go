@@ -20,14 +20,23 @@ type LocalRuleReader interface {
 	RuleInputs(context.Context, []uuid.UUID, time.Time) (*db.ResolverPage, map[uuid.UUID]HostRuleEvidence, error)
 }
 
+type ruleInputReader interface {
+	resolverInputs
+	PrepareInventory(func() time.Time) *db.InventoryRead
+}
+
 type storedLocalRules struct {
 	RuleEvidenceReader
-	inputs resolverInputs
+	inputs ruleInputReader
 }
 
 // NewLocalRuleReader uses the host page's identity repository and policy.
-func NewLocalRuleReader(hosts ruleInventory, inputs resolverInputs) LocalRuleReader {
+func NewLocalRuleReader(hosts ruleInventory, inputs ruleInputReader) LocalRuleReader {
 	return storedLocalRules{NewRuleEvidenceReader(hosts), inputs}
+}
+
+func (s storedLocalRules) PrepareInventory(clock func() time.Time) *db.InventoryRead {
+	return s.inputs.PrepareInventory(clock)
 }
 
 func (s storedLocalRules) RuleInputs(
@@ -84,4 +93,23 @@ func (p localRulePage) resolve(
 	}
 	input.Reports = slices.Concat(input.Reports, earlier, ruleReports(result, input.Host.Period, false))
 	return rules.resolver.Resolve(&input, p.At).Identity, nil
+}
+
+// beginRuleRead pins the target, the list of host IDs and all evidence pages
+// to the same snapshot. In-memory readers only need the shared clock.
+func beginRuleRead(ctx context.Context, evidence RuleEvidenceReader, clock func() time.Time) (
+	context.Context, time.Time, func(), error,
+) {
+	repo, ok := evidence.(interface {
+		PrepareInventory(func() time.Time) *db.InventoryRead
+	})
+	if !ok {
+		return ctx, clock(), func() {}, nil
+	}
+	read := repo.PrepareInventory(clock)
+	ctx = read.Context(ctx)
+	if err := db.StartInventory(ctx); err != nil {
+		return ctx, time.Time{}, nil, ruleEvidenceError(ctx)
+	}
+	return ctx, db.InventoryTime(ctx), read.Close, nil
 }

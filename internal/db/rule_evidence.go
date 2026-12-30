@@ -46,17 +46,24 @@ type NamedEvidence struct {
 func (r *HostRepository) NamedEvidence(
 	ctx context.Context, ids []uuid.UUID, at time.Time,
 ) (map[uuid.UUID]*NamedEvidence, error) {
-	out := make(map[uuid.UUID]*NamedEvidence, len(ids))
 	if len(ids) == 0 {
-		return out, nil
+		return map[uuid.UUID]*NamedEvidence{}, nil
 	}
-	window := r.db.evidenceWindow(at)
+	if read := r.db.inventory(ctx); read != nil {
+		return r.namedEvidence(ctx, read.tx, ids, read.at)
+	}
 	tx, err := r.db.beginSnapshot(ctx)
 	if err != nil {
 		return nil, sanitizeDBError("begin named evidence read", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	evidence, err := readHostEvidence(ctx, tx, ids, window)
+	return r.namedEvidence(ctx, tx, ids, at)
+}
+
+func (r *HostRepository) namedEvidence(ctx context.Context, tx rowsQueryer, ids []uuid.UUID, at time.Time) (
+	map[uuid.UUID]*NamedEvidence, error,
+) {
+	evidence, err := readHostEvidence(ctx, tx, ids, r.db.evidenceWindow(at))
 	if err != nil {
 		return nil, err
 	}
@@ -68,6 +75,7 @@ func (r *HostRepository) NamedEvidence(
 	if err != nil {
 		return nil, err
 	}
+	out := make(map[uuid.UUID]*NamedEvidence, len(hosts))
 	for _, host := range hosts {
 		out[host.ID] = &NamedEvidence{HostEvidence: evidence[host.ID], Host: host, Aliases: aliases[host.ID]}
 	}

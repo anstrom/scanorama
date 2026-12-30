@@ -240,8 +240,12 @@ func (s *LocalRuleService) effect(
 	var effect localRuleEffect
 	digest := sha256.New()
 	encoder := json.NewEncoder(digest)
-	at := s.now()
-	err := eachRulePage(ctx, s.evidence, func(ids []uuid.UUID) error {
+	ctx, at, closeRead, err := beginRuleRead(ctx, s.evidence, s.now)
+	if err != nil {
+		return localRuleEffect{}, err
+	}
+	defer closeRead()
+	err = eachRulePage(ctx, s.evidence, func(ids []uuid.UUID) error {
 		page, err := s.readPage(ctx, ids, at)
 		if err != nil {
 			return err

@@ -87,7 +87,7 @@ func checkPreviewResult(t *testing.T, r *IdentityRepository, catalog SupportCata
 	tx, err := r.database.BeginTx(t.Context())
 	require.NoError(t, err)
 	defer rollbackTx(tx)
-	got, err := r.previewHosts(t.Context(), tx, []uuid.UUID{id}, catalog)
+	got, err := r.previewHosts(t.Context(), tx, []uuid.UUID{id}, catalog, time.Now())
 	require.NoError(t, err)
 	require.Equal(t, want, got[id])
 }

@@ -113,12 +113,11 @@ type draftedContribution struct {
 }
 
 func (s *RuleContributionService) draft(
-	ctx context.Context, request *RuleContributionRequest,
+	ctx context.Context, request *RuleContributionRequest, at time.Time,
 ) (draftedContribution, error) {
 	if request.Target == uuid.Nil {
 		return draftedContribution{}, errors.New("a contribution target is required")
 	}
-	at := s.now()
 	host, err := hostRuleEvidence(ctx, s.evidence, request.Target, at)
 	if err != nil {
 		return draftedContribution{}, err
@@ -136,7 +135,12 @@ func (s *RuleContributionService) draft(
 func (s *RuleContributionService) Report(
 	ctx context.Context, request RuleContributionRequest,
 ) (RuleContributionReport, error) {
-	draft, err := s.draft(ctx, &request)
+	ctx, at, closeRead, err := beginRuleRead(ctx, s.evidence, s.now)
+	if err != nil {
+		return RuleContributionReport{}, err
+	}
+	defer closeRead()
+	draft, err := s.draft(ctx, &request, at)
 	if err != nil {
 		return RuleContributionReport{}, err
 	}
@@ -198,7 +202,12 @@ func explainLocalNames(names []string) (reason, missing string) {
 func (s *RuleContributionService) Impact(
 	ctx context.Context, request RuleContributionRequest, patch *evidencerules.ContributionPatch,
 ) (RuleContributionImpact, LocalContributionResults, error) {
-	draft, err := s.draft(ctx, &request)
+	ctx, at, closeRead, err := beginRuleRead(ctx, s.evidence, s.now)
+	if err != nil {
+		return RuleContributionImpact{}, LocalContributionResults{}, err
+	}
+	defer closeRead()
+	draft, err := s.draft(ctx, &request, at)
 	if err != nil {
 		return RuleContributionImpact{}, LocalContributionResults{}, err
 	}
