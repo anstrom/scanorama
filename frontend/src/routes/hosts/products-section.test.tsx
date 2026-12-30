@@ -75,6 +75,37 @@ it("shows Talos Linux once and explains the certificate without repeating a gene
   expect(screen.queryByText("Conflicting evidence")).toBeNull();
 });
 
+it.each([
+  ["catalog", "tvOS", /catalog lists this operating system/],
+  ["snmp", "tvOS 18.4", /SNMP description/],
+  ["mdns.service", "tvOS 18.2", /model and system version over mDNS/],
+  ["mdns.device", "macOS 15", /model and system version over mDNS/],
+  ["ubiquiti.discovery", "UniFi AP firmware 6.5.12", /through UniFi discovery/],
+  ["hp.printer", "LaserJet Pro 4300 firmware 1.2.3", /through IPP/],
+] as const)("explains the OS from %s", async (source, label, explanation) => {
+  const base = identityCase("known-os-without-family");
+  const answer = {
+    ...base.os, source: source === "catalog" ? "catalog" : "observed",
+    shown: { ...base.os.shown, source, label },
+  };
+  get.mockResolvedValueOnce(ok({ id: "device", identity: { ...base, os: answer }, os_applicability: "embedded" }));
+  await open(os);
+  expect(screen.getByRole("button", { name: `OS ${label}` })).toBeVisible();
+  expect(screen.getByText(explanation)).toBeVisible();
+});
+
+it("explains a joined device's OS separately from the selected address", async () => {
+  const base = identityCase("known-os-without-family");
+  const answer = { ...base.os, source: "catalog", shown: { ...base.os.shown, source: "catalog", label: "DSM" } };
+  get.mockResolvedValueOnce(ok({
+    id: "device", ip_address: "192.0.2.12", address_identity: identity, identity: { ...base, os: answer },
+  }));
+  await open(os);
+  expect(screen.getByText(/catalog lists this operating system/)).toBeVisible();
+  expect(screen.getByText("For 192.0.2.12")).toBeVisible();
+  expect(screen.getByText("We don’t know yet.")).toBeVisible();
+});
+
 it("keeps the raw nmap match separate from the OS answer", async () => {
   get.mockResolvedValueOnce(ok({
     id: "device", ip_address: "192.0.2.10", identity,
