@@ -21,7 +21,7 @@ func TestScanKnowledge_IgnoresGuessedServices(t *testing.T) {
 	defer cleanup()
 	ctx := context.Background()
 
-	const ip = "127.10.38.5"
+	const ip = "127.93.38.5"
 	_, err := database.ExecContext(ctx, `DELETE FROM hosts WHERE ip_address = $1::inet`, ip)
 	require.NoError(t, err)
 	hostID := uuid.New()
