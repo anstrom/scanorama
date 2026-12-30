@@ -14,7 +14,7 @@ const result = (overrides = {}) =>
 const counts = (total: number, missing = {}, bands = {}) =>
   result({
     data: {
-      total,
+      total, os_general: 30, os_undetermined: 5,
       missing: { name: 24, os: 9, device_type: 30, mac: 0, ...missing },
       knowledge_score: { "0_25": 8, "25_50": 12, "50_75": 60, "75_100": 40, ...bands },
     },
@@ -40,9 +40,10 @@ beforeEach(() => {
 describe("CoveragePanel", () => {
   it("shows the count for each kind of data and score band", () => {
     renderPanel();
+    expect(screen.getByText(/OS applicability is undetermined for 5 hosts/)).toBeVisible();
     for (const name of [
       "Missing Name: 24 of 120 hosts",
-      "Missing OS family: 9 of 120 hosts",
+      "Missing OS: 9 of 30 hosts",
       "Missing Device type: 30 of 120 hosts",
       "Knowledge score 0–24: 8 of 120 hosts",
       "Knowledge score 75–100: 40 of 120 hosts",

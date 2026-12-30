@@ -745,7 +745,7 @@ describe("HostsPage", () => {
         data: { ...mockFullHost, identity: identityCase("one-entry-per-kind-and-subject") },
       }));
       const panel = await openPanel();
-      expect(within(panel).getByText("DSM")).toBeInTheDocument();
+      expect(within(panel).getByText("DSM 7.2")).toBeInTheDocument();
       expect(within(panel).queryByText("Linux 5.4")).not.toBeInTheDocument();
     });
 

@@ -913,7 +913,7 @@ describe("RunScanModal Smart", () => {
     await user.click(screen.getByRole("radio", { name: "Smart" }));
 
     expect(mockUseSuggestions).toHaveBeenLastCalledWith(true, "10.0.0.0/24");
-    expect(screen.getByText("No OS info")).toBeInTheDocument();
+    expect(screen.getByText("OS detection due")).toBeInTheDocument();
     expect(screen.getByText(/hosts will be queued/)).toHaveTextContent("Up to 3");
     expect(screen.queryByLabelText("Select profile")).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/OS fingerprint/i)).not.toBeInTheDocument();

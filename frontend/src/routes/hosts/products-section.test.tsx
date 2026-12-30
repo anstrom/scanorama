@@ -15,7 +15,7 @@ vi.mock("../../api/client", () => ({ api: { GET: get, POST: post, PUT: put } }))
 
 const request = (name: string) => fixtures.requests.find((item) => item.name === name)!;
 const ok = (data: unknown) => ({ data, response: new Response() });
-const products = catalog.products.map((p) => ({ ...p, source: p.origin }));
+const products = catalog.products.map((p) => ({ ...p, source: p.origin, firmware: p.id === "synology-dsm" }));
 let identity = identityCase("hint-only");
 let history: unknown;
 const user = userEvent.setup();
@@ -159,15 +159,25 @@ it("undoes a rejected answer", async () => {
   expect(posted()).toEqual({ action: "revoke", supersedes: ["d1"] });
 });
 
-it("requires an OS family even when the product is known", async () => {
+it("omits the empty OS row and keeps the fingerprint in technical details", async () => {
+  get.mockResolvedValueOnce(ok({ id: "device", identity, os_applicability: "embedded", os_detected: { name: "Lovebox" } }));
+  await open();
+  expect(screen.queryByRole("button", { name: os })).toBeNull();
+  expect(screen.queryByText(/Lovebox/)).toBeNull();
+  await click(technical);
+  expect(screen.getByText(/Nmap guess · Lovebox/)).toBeVisible();
+  await click("Set OS");
+  expect(screen.getByLabelText("Catalog product")).toBeVisible();
+});
+
+it("saves DSM without a kernel family", async () => {
   identity = identityCase("known-os-without-family");
   await open(os);
   await click("Choose another");
-  expect(screen.getByRole("button", { name: "Save OS" })).toBeDisabled();
-  await user.selectOptions(screen.getByLabelText("OS family"), "Linux");
+  await user.type(screen.getByLabelText(/Version/), "7.2");
   await click("Save OS");
   expect(posted()).toEqual({
-    action: "select", kind: "os", product_id: "synology-dsm", family: "Linux", scope: { type: "host" }, supersedes: [],
+    action: "select", kind: "os", product_id: "synology-dsm", version: "7.2", scope: { type: "host" }, supersedes: [],
   });
   expect(put).not.toHaveBeenCalled();
 });

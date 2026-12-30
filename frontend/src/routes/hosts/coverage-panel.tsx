@@ -57,14 +57,15 @@ export function CoveragePanel({ filters, activeFilter, enabled, onFilter }: Cove
       aria-label="Host coverage"
       className="grid gap-4 rounded-lg border border-border bg-surface p-3 lg:grid-cols-2"
     >
-      <CoverageGroup title="Missing data">
+      <CoverageGroup title="Missing data"
+        note={`OS coverage counts general hosts. OS applicability is undetermined for ${coverage.data.os_undetermined ?? 0} hosts.`}>
         {MISSING_DATA.map(({ key, label, condition }) => (
           <CountButton
             key={key}
             label={label}
             name={`Missing ${label}`}
             count={coverage.data?.missing?.[key] ?? 0}
-            total={total}
+            total={key === "os" ? coverage.data?.os_general ?? 0 : total}
             pressed={hasCondition(activeFilter, condition)}
             onClick={() => apply(toggleCondition(activeFilter, condition))}
           />

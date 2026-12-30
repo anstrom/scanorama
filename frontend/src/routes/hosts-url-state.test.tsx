@@ -59,7 +59,7 @@ vi.mock("../api/hooks/use-host-coverage", () => ({
   useHostCoverageDetails: vi.fn(() => ({ data: undefined, isError: false })),
   useHostCoverage: vi.fn(() => ({
     isError: false,
-    data: { total: 58, missing: { name: 24, os: 9, device_type: 30, mac: 5 }, knowledge_score: {} },
+    data: { total: 58, os_general: 30, missing: { name: 24, os: 9, device_type: 30, mac: 5 }, knowledge_score: {} },
   })),
 }));
 
@@ -1107,7 +1107,7 @@ describe("HostsPage coverage", () => {
     expect(urlState.search).toEqual({ view: "coverage", status: "up" });
     expect(useHostCoverage).toHaveBeenCalledWith({ status: "up" }, true);
 
-    await userEvent.click(screen.getByRole("button", { name: "Missing OS family: 9 of 58 hosts" }));
+    await userEvent.click(screen.getByRole("button", { name: "Missing OS: 9 of 30 hosts" }));
     expect(urlState.search).toEqual({ view: "coverage", status: "up", filter: hostsFilter(missingOS) });
     const filter = JSON.stringify({ op: "AND", conditions: [missingOS] });
     expect(mockUseHosts).toHaveBeenLastCalledWith(expect.objectContaining({ status: "up", filter }));

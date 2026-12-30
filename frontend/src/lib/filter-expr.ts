@@ -109,6 +109,13 @@ export interface FilterFieldMeta {
   values?: string[];
 }
 
+export const SMART_GAPS = [
+  { gap: "no_os_info", label: "OS detection due" },
+  { gap: "no_ports", label: "No open ports" },
+  { gap: "no_services", label: "No service banners" },
+  { gap: "stale", label: "Stale (>30 days)" },
+] as const;
+
 export const FILTER_FIELDS: FilterFieldMeta[] = [
   { field: "status", label: "Status", type: "enum", values: ["up", "down", "unknown", "gone"] },
   { field: "os_family", label: "OS Family", type: "text" },
@@ -120,7 +127,7 @@ export const FILTER_FIELDS: FilterFieldMeta[] = [
     values: ["name", "os", "device_type", "mac", "ports", "services"],
   },
   { field: "port_scan_age_days", label: "Port Scan Age (days)", type: "age" },
-  { field: "smart_gap", label: "Smart Scan Gap", type: "enum", values: ["no_os_info", "no_ports", "no_services", "stale"] },
+  { field: "smart_gap", label: "Smart Scan Gap", type: "enum", values: SMART_GAPS.map(({ gap }) => gap) },
   { field: "knowledge_score", label: "Knowledge Score", type: "number" },
   { field: "vendor", label: "Vendor", type: "text" },
   { field: "hostname", label: "Hostname", type: "text" },

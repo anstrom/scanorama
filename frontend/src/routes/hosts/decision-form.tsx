@@ -73,6 +73,9 @@ export function DecisionForm({ edit, softwareRows, onUndo, address, signedIn, pe
     ? !!label.trim() && catalog.isSuccess && !ambiguous
     : !!selected || (os && !product && !query));
 
+  const needsFamily = os && !selected?.firmware;
+  const canSave = validTarget && (!needsFamily || isOSFamily(family));
+
   function selectProduct(id: string) {
     setProduct(id);
     setUnlisted(false);
@@ -83,7 +86,7 @@ export function DecisionForm({ edit, softwareRows, onUndo, address, signedIn, pe
   }
 
   function save() {
-    if (blocked || !validTarget || (os && !isOSFamily(family))) return;
+    if (blocked || !canSave) return;
     onSave(decisionFor(edit.identity, {
       kind, action: "select", scope,
       ...(selected ? { product_id: selected.id } : unlisted ? { label: label.trim() } : {}),
@@ -122,8 +125,8 @@ export function DecisionForm({ edit, softwareRows, onUndo, address, signedIn, pe
             value={virtualHost} onChange={(e) => setVirtualHost(e.target.value)} /></label>
         </>)}
         {os && <label className="block">OS family
-          <select autoFocus required className={field} value={family} onChange={(e) => setFamily(e.target.value)}>
-            <option value="">Choose a family</option>
+          <select autoFocus required={needsFamily} className={field} value={family} onChange={(e) => setFamily(e.target.value)}>
+            <option value="">{needsFamily ? "Choose a family" : "No family"}</option>
             {OS_FAMILIES.map((f) => <option key={f}>{f}</option>)}
           </select>
         </label>}
@@ -187,7 +190,7 @@ export function DecisionForm({ edit, softwareRows, onUndo, address, signedIn, pe
           <input className={field} maxLength={MAX_OVERRIDE_REASON} value={reason} onChange={(e) => setReason(e.target.value)} />
         </label>}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" loading={pending} disabled={blocked || !validTarget || (os && !isOSFamily(family))}>
+          <Button type="submit" loading={pending} disabled={blocked || !canSave}>
             Save {kindName[kind]}
           </Button>
           <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>

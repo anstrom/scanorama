@@ -5,7 +5,7 @@ import { OS_FAMILIES } from "../../lib/os-families";
 
 // ── OS family filter options ───────────────────────────────────────────────
 
-/** The os filter value the API maps to hosts with no OS family. */
+/** The os filter value for general hosts without an OS group. */
 export const OS_UNKNOWN = "Unknown";
 
 /** The normalized OS families, offered while the stats summary is unavailable. */

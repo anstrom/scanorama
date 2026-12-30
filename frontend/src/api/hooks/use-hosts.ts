@@ -227,6 +227,7 @@ export type OSFamily = NonNullable<
 
 /** A manual OS, or "automatic" to hand the OS back to detection. */
 export type OSOverride =
+  | { name: string; version?: string; reason?: string; family?: never }
   | { family: OSFamily; name?: string; version?: string; reason?: string }
   | "automatic";
 
@@ -236,7 +237,7 @@ export type OSOverride =
  */
 export type HostOSChange =
   | "automatic"
-  | { confirm: true; family: string; name?: string; version?: string };
+  | { confirm: true; family?: string; name?: string; version?: string };
 
 function hostOSBody(os: HostOSChange) {
   if (os === "automatic") return { automatic: true };

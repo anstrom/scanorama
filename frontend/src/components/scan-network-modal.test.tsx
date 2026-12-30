@@ -553,7 +553,7 @@ describe("ScanNetworkModal How options", () => {
     render(<ScanNetworkModal network={mockNetwork} onClose={onClose} />);
     await user.click(screen.getByRole("radio", { name: "Smart" }));
     expect(mockUseSuggestions).toHaveBeenLastCalledWith(true, "192.168.1.0/24");
-    const list = screen.getByText("No OS info").closest("div.rounded-md") as HTMLElement;
+    const list = screen.getByText("OS detection due").closest("div.rounded-md") as HTMLElement;
     expect(within(list).getByText("No service banners")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Run Smart scan" }));

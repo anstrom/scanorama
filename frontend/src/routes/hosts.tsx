@@ -511,7 +511,7 @@ function HostsView() {
             )}
             <ExportButton
               basePath="/api/v1/hosts/export"
-              description="The OS column contains OS family. Product identities are omitted."
+              description="The OS column shows the family or a named platform."
               params={{ sort_by: sortBy, sort_order: sortOrder, ...filterParams }}
             />
             {!showCoverage && (

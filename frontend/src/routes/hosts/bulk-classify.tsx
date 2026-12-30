@@ -138,7 +138,7 @@ export function BulkDeviceTypeDialog({ scope, count, onClose, onDone }: BulkDial
 export function BulkOSDialog({ scope, count, onClose, onDone }: BulkDialogProps) {
   const { toast } = useToast();
   const { mutateAsync, isPending } = useBulkSetHostOS();
-  const [family, setFamily] = useState<OSFamily | typeof AUTOMATIC>(AUTOMATIC);
+  const [family, setFamily] = useState<OSFamily | "firmware" | typeof AUTOMATIC>(AUTOMATIC);
   const [name, setName] = useState("");
   const [version, setVersion] = useState("");
   const automatic = family === AUTOMATIC;
@@ -148,7 +148,7 @@ export function BulkOSDialog({ scope, count, onClose, onDone }: BulkDialogProps)
   async function apply() {
     const os = automatic
       ? AUTOMATIC
-      : { family, name: name.trim(), version: version.trim() };
+      : { ...(family !== "firmware" && { family }), name: name.trim(), version: version.trim() };
     try {
       const res = await mutateAsync({ scope, os });
       const n = res?.updated ?? count;
@@ -171,11 +171,12 @@ export function BulkOSDialog({ scope, count, onClose, onDone }: BulkDialogProps)
           value={family}
           onChange={(e) => {
             const v = e.target.value;
-            setFamily(isOSFamily(v) ? v : AUTOMATIC);
+            setFamily(v === "firmware" || isOSFamily(v) ? v : AUTOMATIC);
           }}
           className={cn(controlStyles.field, "flex-1")}
         >
           <option value={AUTOMATIC}>Automatic (use detected OS)</option>
+          <option value="firmware">Firmware without a family</option>
           {OS_FAMILIES.map((f) => (
             <option key={f} value={f}>
               {f}
@@ -190,7 +191,7 @@ export function BulkOSDialog({ scope, count, onClose, onDone }: BulkDialogProps)
             <input
               type="text"
               value={name}
-              placeholder="e.g. Shelly firmware"
+              placeholder={family === "firmware" ? "Catalog name, e.g. DSM" : "OS name"}
               onChange={(e) => setName(e.target.value)}
               className={cn(controlStyles.field, "flex-1")}
             />
@@ -212,7 +213,7 @@ export function BulkOSDialog({ scope, count, onClose, onDone }: BulkDialogProps)
         <Button variant="secondary" type="button" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="button" loading={isPending} disabled={tooLong} onClick={() => void apply()}>
+        <Button type="button" loading={isPending} disabled={tooLong || (family === "firmware" && !name.trim())} onClick={() => void apply()}>
           Apply to {hostCount(count)}
         </Button>
       </div>

@@ -7,8 +7,7 @@ import type { components } from "../../api/types";
 import { formatRelativeTime } from "../../lib/utils";
 import { PORT_SCAN_PRESET_DAYS } from "./coverage-filter";
 import { LOW_CONFIDENCE } from "./list-filters";
-import { hostIdentity } from "./identity";
-import { AnswerSummary } from "./answer-summary";
+import { bestGuess, hostIdentity } from "./identity";
 import type { HostResponse } from "./types";
 
 export type CoverageDetail = components["schemas"]["handlers.HostCoverageDetail"];
@@ -64,17 +63,10 @@ export function MACCell({ host }: { host: HostResponse }) {
 }
 
 export function OSCoverageCell({ host }: { host: HostResponse }) {
-  // Coverage and the missing filter count the stored family, even when
-  // the resolver has only a product (or no longer accepts a detection).
-  const os = hostIdentity(host).os;
-  return (
-    <div className="min-w-28 max-w-52">
-      {!host.os_family || host.os_family === "Unknown" ? <Missing /> : host.os_family}
-      {(os.label || os.suggestions.length || os.rejected.length || os.state === "disputed" ||
-        os.suggestion_state === "conflicting" || os.evidence?.state === "stale") ?
-        <AnswerSummary answer={os} countedFamily={host.os_family} /> : null}
-    </div>
-  );
+  const guess = bestGuess(hostIdentity(host).os);
+  if (guess) return <span>{guess.label}</span>;
+  if (host.os_family && host.os_family !== "Unknown") return <span>{host.os_family}</span>;
+  return host.os_applicability === "general" ? <Missing /> : <span className="text-text-muted">—</span>;
 }
 
 export function DeviceCell({ host, label }: { host: HostResponse; label: ReactNode }) {

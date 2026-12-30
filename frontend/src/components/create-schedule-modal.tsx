@@ -13,6 +13,7 @@ import { useNetwork, useNetworks } from "../api/hooks/use-networks";
 import { useProfiles } from "../api/hooks/use-profiles";
 import { useStatsSummary } from "../api/hooks/use-dashboard";
 import { useToast } from "./toast-provider";
+import { OS_FAMILIES } from "../lib/os-families";
 import { cn, describeCron } from "../lib/utils";
 import {
   DISCOVERY_METHODS,
@@ -231,7 +232,7 @@ export function ScheduleFormModal({
     new Set([
       ...(stats?.hosts_by_os_family ?? [])
         .map((f) => f.family)
-        .filter((f) => f && f.toLowerCase() !== "unknown"),
+        .filter((f) => f && OS_FAMILIES.some((family) => family.toLowerCase() === f.toLowerCase())),
       ...osFamilies,
     ]),
   ).sort((a, b) => a.localeCompare(b));
