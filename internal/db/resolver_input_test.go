@@ -225,6 +225,42 @@ func TestReportedFamilyPreservesModel(t *testing.T) {
 	}
 }
 
+func TestCurrentSystemReports(t *testing.T) {
+	rules := defaultRules(t)
+	now := time.Now().UTC()
+	resolver := (&ResolverPage{At: now}).Resolver(rules.Catalog.ProductInfo)
+	host := &resolverHost{}
+	host.Host.Address, host.Host.Period = "192.0.2.14", 3
+	e := &HostEvidence{}
+	e.SNMPSysDescr, e.SNMPObservedAt = "DSM 7.2.1", now
+	host.addSNMP(e, rules)
+	os := resolver.Resolve(&host.ResolverInput, now).Identity.OS
+	require.NotNil(t, os.Shown)
+	assert.Equal(t, "DSM 7.2.1", os.Shown.Label)
+	assert.Equal(t, "snmp", os.Shown.Source)
+	assert.Equal(t, identity.Endpoint{Address: host.Host.Address, Transport: ProtocolUDP, Port: 161},
+		host.Reports[0].Endpoint)
+
+	host.Host.Period++
+	assert.Nil(t, resolver.Resolve(&host.ResolverInput, now).Identity.OS.Shown)
+	const source = "ubiquiti.discovery"
+	o := probe.Observation{Source: source, ObservedAt: now}
+	o.Target.Endpoint = netip.MustParseAddrPort("192.0.2.14:10001")
+	o.Target.Protocol = "udp"
+	o.Facts = []capability.StoredFact{
+		{Source: source + ".platform", ParserRef: source + ".v1", Value: "BZ"},
+		{Source: source + ".component_firmware", ParserRef: source + ".v1", Value: "BZ.example.v6.5.12.1234"},
+	}
+	host.addReply(&o, "Ubiquiti", rules)
+	os = resolver.Resolve(&host.ResolverInput, now).Identity.OS
+	require.NotNil(t, os.Shown)
+	assert.Equal(t, "UniFi AP firmware 6.5.12", os.Shown.Label)
+	assert.Equal(t, source, os.Shown.Source)
+	host.Ports = []identity.PortState{{Period: host.Host.Period, ClosedAt: now,
+		Endpoint: identity.Endpoint{Address: host.Host.Address, Transport: "udp", Port: 10001}}}
+	assert.Nil(t, resolver.Resolve(&host.ResolverInput, now).Identity.OS.Shown)
+}
+
 func TestUniFiConsoleAnswer(t *testing.T) {
 	rules := defaultRules(t)
 	now := time.Now().UTC()
