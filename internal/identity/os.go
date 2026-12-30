@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/anstrom/scanorama/internal/lifecycle"
 	"github.com/anstrom/scanorama/internal/osfamily"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
@@ -89,21 +88,14 @@ func (c *Catalog) DetectedOS(in *ResolverInput, at time.Time, window time.Durati
 // DetectedDevice returns the hardware and unpinned OS from one pass.
 // It omits software and support assessments.
 func (find ProductLookup) DetectedDevice(in *ResolverInput, at time.Time, window time.Duration) HostIdentity {
-	return find.Device(in, at, window, false)
+	return find.Device(in, at, window, false).Identity
 }
 
 // Device resolves just the hardware and OS, including pins for inventory
 // and ignoring them when checking the underlying detection.
-func (find ProductLookup) Device(in *ResolverInput, at time.Time, window time.Duration, includePins bool) HostIdentity {
-	r := Resolver{
-		Products: find, Window: window,
-		Assess: func(lifecycle.Input) lifecycle.Result { return lifecycle.Result{} },
-	}
-	if includePins {
-		v := r.newView(in, at)
-		return HostIdentity{Hardware: v.hardware.Answer, OS: v.system()}
-	}
-	return r.detected(in, at)
+func (find ProductLookup) Device(in *ResolverInput, at time.Time, window time.Duration, includePins bool) Resolution {
+	r := Resolver{Products: find, Window: window}
+	return r.newView(in, at, includePins).result(nil)
 }
 
 // ShowsOS reports whether an answer is the OS that a client displayed. The client can

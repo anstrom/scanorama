@@ -123,6 +123,8 @@ func TestResolverInputHostFacts(t *testing.T) {
 	require.Len(t, page.Hosts, len(want), "a host that does not exist is left out")
 	for id, facts := range want {
 		got := page.Hosts[id].Host
+		resolver := page.Resolver(defaultRules(t).Catalog.ProductInfo)
+		got.Virtual = resolver.Resolve(page.Hosts[id], page.At).Identity.Form.Hardware == "virtual"
 		got.Period = 0
 		facts.DeviceType = "unknown"
 		if facts.Address == "192.0.2.7" {
@@ -136,6 +138,18 @@ func TestResolverInputHostFacts(t *testing.T) {
 	empty, err := NewIdentityRepository(f.db).ResolverInputs(f.ctx, nil, time.Now(), defaultRules(t))
 	require.NoError(t, err)
 	assert.Empty(t, empty.Hosts)
+}
+
+func TestResolverInputFormHostname(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	id := f.host("192.0.2.11")
+	rules := defaultRules(t)
+	for source, want := range map[string]string{
+		"mdns": "", "snmp": "", "ptr": "sample", "manual": "sample",
+	} {
+		f.exec(`UPDATE hosts SET hostname = 'sample', hostname_source = $2 WHERE id = $1`, id, source)
+		assert.Equal(t, want, f.input(id, rules).Form.Hostname, source)
+	}
 }
 
 // The name that a host gives over mDNS counts like its other replies. The columns of the
@@ -183,7 +197,7 @@ func TestResolverInputMDNSName(t *testing.T) {
 			g.exec(`UPDATE address_periods SET changed_at = $1`, now.Add(-60*24*time.Hour))
 			tc.store(&g, id, ip)
 			assert.Equal(t, tc.want, g.reported(id, defaultRules(t)))
-			assert.Equal(t, tc.guest, g.input(id, defaultRules(t)).Host.Virtual)
+			assert.Equal(t, tc.guest, g.resolve(id).Identity.Form.Hardware == "virtual")
 		})
 	}
 }
@@ -941,9 +955,9 @@ func TestResolverRejectedLinuxDoesNotEstablishVirtualHost(t *testing.T) {
 	os := rules.Catalog.DetectedOS(in, time.Now(), 0)
 	require.NotNil(t, os.NmapGuess)
 	assert.Equal(t, identity.AnswerUnidentified, os.State)
-	assert.False(t, in.Host.Virtual)
+	assert.NotEqual(t, "virtual", f.resolve(f.id).Identity.Form.Hardware)
 	f.exec(`UPDATE hosts SET os_source='manual', os_family='Linux' WHERE id=$1`, f.id)
-	assert.True(t, f.input(f.id, rules).Host.Virtual)
+	assert.Equal(t, "virtual", f.resolve(f.id).Identity.Form.Hardware)
 }
 
 func TestDeviceEvidenceAgainstOSGuess(t *testing.T) {
@@ -1003,8 +1017,12 @@ func TestGuestOSAndRelayedDevice(t *testing.T) {
 		OSConfidence: new(100), OSDetectedAt: &f.read, OSDetails: JSONB(`{"open_and_closed_tcp":true}`),
 	}))
 	got := f.resolve(f.id).Identity
+	assert.Nil(t, got.OS.Family, "the fingerprint cannot displace an embedded device")
+	assert.Equal(t, identity.AnswerAccepted, got.Hardware.State)
+	assert.Equal(t, new("wiim-pro"), got.Hardware.ProductID)
+	f.exec("UPDATE hosts SET hardware_override='virtual' WHERE id=$1", f.id)
+	got = f.resolve(f.id).Identity
 	require.Equal(t, new("Linux"), got.OS.Family)
-	assert.Equal(t, identity.AnswerSuggested, got.Hardware.State)
 	assert.Equal(t, []string{"wiim-pro"}, suggested(&got.Hardware))
 	f.exec(`UPDATE hosts SET hardware_override='physical' WHERE id=$1`, f.id)
 	assert.Equal(t, identity.AnswerAccepted, f.resolve(f.id).Identity.Hardware.State)
@@ -1028,5 +1046,7 @@ func TestGuestDescriptionOmitsAdapterVendor(t *testing.T) {
 	got := f.resolve(f.id).Identity
 	assert.Equal(t, identity.AnswerUnidentified, got.Hardware.State)
 	assert.Nil(t, got.Hardware.Label)
-	assert.Equal(t, new("Server"), got.Hardware.Description)
+	assert.Equal(t, new("Example Adapter · Server"), got.Hardware.Description)
+	f.exec("UPDATE hosts SET hardware_override='virtual' WHERE id=$1", f.id)
+	assert.Equal(t, new("Server"), f.resolve(f.id).Identity.Hardware.Description)
 }

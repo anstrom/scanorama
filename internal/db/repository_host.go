@@ -2255,12 +2255,12 @@ func (r *HostRepository) GetHostNetworks(ctx context.Context, hostID uuid.UUID) 
 
 // Embedded hosts and shared addresses have four applicable facts, each
 // worth a quarter of the score. A suggested family never earns OS points.
-func knowledgeWeights(a identity.OSAnswer) (osPoints, factWeight int) {
+func knowledgeWeights(a identity.EstablishedOS) (osPoints, factWeight int) {
 	const withOS, withoutOS = 100 / 5, 100 / 4
 	if a.Applicability == identity.OSEmbedded || a.Applicability == "" {
 		return 0, withoutOS
 	}
-	if a.HasOS() {
+	if a.Known {
 		return withOS, withOS
 	}
 	return 0, withOS
@@ -2273,7 +2273,7 @@ func (r *HostRepository) RecalculateKnowledgeScore(ctx context.Context, hostID u
 	if err != nil {
 		return err
 	}
-	osPoints, factWeight := knowledgeWeights(systems[hostID])
+	osPoints, factWeight := knowledgeWeights(systems[hostID].EstablishedOS)
 	// hostHasOpenPortSQL is fixed text; the host ID is bound as $1.
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	query := `

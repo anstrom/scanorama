@@ -47,6 +47,7 @@ func (find ProductLookup) Label(kind productcatalog.Kind, t Target) string {
 
 // ProductInfo is what the resolver needs to know about a product.
 type ProductInfo struct {
+	Model           bool
 	OSApplicability string
 	OSPlatform      string
 	Kind            productcatalog.Kind
@@ -65,13 +66,15 @@ func (c *Catalog) ProductInfo(id string) (ProductInfo, bool) {
 	if !ok {
 		return ProductInfo{}, false
 	}
-	return ProductInfo{Kind: p.Kind, Name: p.Name, Parent: p.Relations.Parent,
+	return ProductInfo{Model: p.Model != "", Kind: p.Kind, Name: p.Name, Parent: p.Relations.Parent,
 		OSApplicability: p.OSApplicability, OSPlatform: p.OSPlatform}, true
 }
 
 // ResolverInput is everything known about one host.
 type ResolverInput struct {
-	GuestCheck          *devicetype.HardwareSignals // unresolved hardware form without an OS
+	RoleSignals         *devicetype.Signals         // when refreshing the final role
+	Form                *devicetype.HardwareSignals // original clues, without a detected OS
+	FormOverride        string
 	Host                HostFacts
 	HardwareMaker       string // only for a physical candidate
 	HardwareDescription string // type, only for a host with no better answer
@@ -163,7 +166,8 @@ type PortState struct {
 
 // Resolution is the outcome for one host.
 type Resolution struct {
-	Identity HostIdentity
+	Identity    HostIdentity
+	Established Established
 	// States has the state of each decision except revocations. A decision is live
 	// if none of the decisions in the input ends it.
 	States map[string]DecisionState
@@ -171,37 +175,22 @@ type Resolution struct {
 
 // Resolve gives the identity of a host at a time. Later reports don't count.
 func (r *Resolver) Resolve(in *ResolverInput, at time.Time) Resolution {
-	v := r.newView(in, at)
+	v := r.newView(in, at, true)
 	subjects := v.softwareSubjects()
 	software := make([]SoftwareAnswer, 0, len(subjects))
 	for _, s := range subjects {
-		software = append(software, v.answer(s).software())
+		a := v.answer(s)
+		v.assess(a)
+		software = append(software, a.software())
 	}
-	return Resolution{
-		Identity: HostIdentity{
-			Hardware: v.hardware.Answer,
-			OS:       v.system(),
-			Software: software,
-		},
-		States: v.states,
-	}
+	return v.result(software)
 }
 
 // DetectedOS is the answer about the OS without the operator's pins, but without
 // rejected ones too. The OS can be confirmed only if the answer is accepted and
 // the requested family or firmware matches.
 func (r *Resolver) DetectedOS(in *ResolverInput, at time.Time) OSAnswer {
-	return r.detected(in, at).OS
-}
-
-func (r *Resolver) detected(in *ResolverInput, at time.Time) HostIdentity {
-	v := r.newView(in, at)
-	system := subject{kind: productcatalog.OS, scope: HostScope()}
-	if k := v.known(system); len(k.answers) > 0 {
-		k.answers = nil
-		v.os = nil
-	}
-	return HostIdentity{Hardware: v.hardware.Answer, OS: v.system()}
+	return r.newView(in, at, false).system()
 }
 
 // subject is a question that has one answer. target is set for software only,
@@ -221,20 +210,45 @@ type knowledge struct {
 
 // view is the input of one host, reduced to what counts at a time.
 type view struct {
+	role *devicetype.Result
 	*Resolver
 	at            time.Time
 	host          HostFacts
 	ports         map[Endpoint]PortState
 	subjects      map[subject]*knowledge
 	states        map[string]DecisionState
+	form          devicetype.HardwareResult
 	hardware      *answered
 	os            *answered
-	guess         *ObservedItem
+	fingerprint   *Report
 	fullOS        bool
 	applicability string
 }
 
-func (r *Resolver) newView(in *ResolverInput, at time.Time) *view {
+func (v *view) result(software []SoftwareAnswer) Resolution {
+	os := v.system()
+	return Resolution{
+		Identity: HostIdentity{Form: v.form, Hardware: v.hardware.Answer, OS: os, Software: software},
+		States:   v.states,
+		Established: Established{
+			Role: v.role, OS: os.establishedOS(), ModelAnswered: v.Products.modelAnswered(&v.hardware.Answer),
+		},
+	}
+}
+
+func (r *Resolver) newView(in *ResolverInput, at time.Time, includePins bool) *view {
+	v := r.evidence(in, at, includePins)
+	direct := v.independentOS()
+	v.form = resolveForm(in, direct, includePins)
+	v.host.Virtual = v.form.Hardware == devicetype.Virtual
+	v.resolveHardware(in)
+	v.finalize(direct, in.RoleSignals)
+	return v
+}
+
+// A. Ownership, independent role and form clues, and live decisions.
+// A confirmation read removes the pins before any derived answer uses them.
+func (r *Resolver) evidence(in *ResolverInput, at time.Time, includePins bool) *view {
 	v := &view{Resolver: r, at: at, host: in.Host, ports: make(map[Endpoint]PortState),
 		subjects: make(map[subject]*knowledge), states: make(map[string]DecisionState, len(in.Decisions))}
 	v.host.Address = canonicalAddress(in.Host.Address)
@@ -245,34 +259,58 @@ func (r *Resolver) newView(in *ResolverInput, at time.Time) *view {
 	}
 	v.addReports(in.Reports)
 	v.addDecisions(in.Decisions)
-	reports := v.filterOSGuesses()
-	// A guess checked against a device model must not then determine
-	// whether we trust that same model. Only an independently resolved
-	// OS can corroborate a virtual adapter.
-	if in.GuestCheck != nil {
-		v.os = v.answer(subject{kind: productcatalog.OS, scope: HostScope()})
-		if v.os.State == AnswerAccepted && (v.hardware == nil || v.os.Evidence.Source != NmapSource) {
-			signals := *in.GuestCheck
-			signals.OSFamily = v.os.release.Family
-			if devicetype.ClassifyHardware(signals).Hardware == devicetype.Virtual {
-				v.host.Virtual = true
-				v.hardware = nil // Reweigh any model used to rule out a mobile OS.
-			}
-		}
+	if !includePins {
+		v.known(osSubject).answers = nil
 	}
-	v.resolveHardware()
+	return v
+}
+
+var osSubject = subject{kind: productcatalog.OS, scope: HostScope()}
+
+// B. A fingerprint always waits for applicability and model checks. Do
+// not let it suppress a direct reply that could establish the guest form.
+func (v *view) independentOS() *answered {
+	k := v.known(osSubject)
+	raw := k.reports
+	if v.fingerprint != nil {
+		k.reports = slices.DeleteFunc(slices.Clone(raw), func(r *Report) bool { return r.Guess != nil })
+	}
+	a := v.answer(osSubject)
+	k.reports = raw
+	return a
+}
+
+// C. Only a direct answer or the operator can corroborate a shared NIC.
+func resolveForm(in *ResolverInput, direct *answered, includePins bool) devicetype.HardwareResult {
+	switch {
+	case in.Host.ClusterAddress:
+		return devicetype.HardwareResult{Hardware: devicetype.HardwareUnknown}
+	case in.FormOverride != "":
+		return devicetype.HardwareResult{Hardware: in.FormOverride}
+	case in.Host.Virtual:
+		return devicetype.HardwareResult{Hardware: devicetype.Virtual}
+	case in.Form == nil:
+		return devicetype.HardwareResult{Hardware: devicetype.HardwareUnknown}
+	}
+	signals := *in.Form
+	if !includePins || !signals.OSManual || direct.State != AnswerUnidentified {
+		signals.OSFamily = ""
+	}
+	if direct.State == AnswerAccepted {
+		signals.OSFamily = direct.release.Family
+		signals.OSManual = *direct.Source == SourceOperator
+	}
+	return devicetype.ClassifyHardware(signals)
+}
+
+// D. Weigh the device once, with the form fixed. Descriptions never
+// participate in the decision about applicability.
+func (v *view) resolveHardware(in *ResolverInput) {
+	s := subject{kind: productcatalog.Hardware, scope: HostScope()}
+	k := v.known(s)
+	k.reports = slices.DeleteFunc(k.reports, func(r *Report) bool { return !v.weigh(r) })
+	v.hardware = v.answer(s)
 	v.applicability = v.osApplicability()
-	if v.applicability == OSEmbedded {
-		k := v.known(subject{kind: productcatalog.OS, scope: HostScope()})
-		if reports != nil {
-			k.reports = reports
-		}
-		k.reports = slices.DeleteFunc(k.reports, func(r *Report) bool {
-			return r.Guess != nil || r.Target == (Target{})
-		})
-		v.os = nil
-	}
-	// Descriptions are for display only. They cannot validate an OS.
 	if !v.host.ClusterAddress && v.hardware.State == AnswerUnidentified {
 		description := in.HardwareDescription
 		if v.host.PhysicalCandidate() && in.HardwareMaker != "" {
@@ -280,29 +318,32 @@ func (r *Resolver) newView(in *ResolverInput, at time.Time) *view {
 		}
 		v.hardware.Description = nullable(description)
 	}
-	return v
 }
 
-// Mobile fingerprints need the hardware answer while they are being
-// checked. Other fingerprints leave it until the guest check is complete.
-func (v *view) resolveHardware() {
-	if v.hardware != nil {
-		return
+// E. Only now may a fingerprint compete with a direct answer. Discarded
+// answers are never assessed, including a direct reply replaced by a scan.
+func (v *view) finalize(direct *answered, role *devicetype.Signals) {
+	k := v.known(osSubject)
+	switch {
+	case v.applicability == OSEmbedded:
+		k.reports = slices.DeleteFunc(k.reports, func(r *Report) bool {
+			return r.Guess != nil || r.Target == (Target{})
+		})
+		v.os = v.answer(osSubject)
+	case v.fingerprint != nil:
+		v.filterOSGuesses()
+		v.os = v.answer(osSubject)
+	default:
+		v.os = direct
 	}
-	s := subject{kind: productcatalog.Hardware, scope: HostScope()}
-	k := v.known(s)
-	// A mobile guess may be ruled out by this answer. Keep the original
-	// reports in case independent evidence then establishes a guest.
-	raw := k.reports
-	k.reports = make([]*Report, 0, len(raw))
-	for _, report := range raw {
-		r := *report
-		if v.weigh(&r) {
-			k.reports = append(k.reports, &r)
-		}
+	if role != nil {
+		signals := *role
+		v.system().establishedOS().ApplyRoleEvidence(&signals)
+		result := devicetype.Classify(signals)
+		v.role = &result
 	}
-	v.hardware = v.answer(s)
-	k.reports = raw
+	v.assess(v.hardware)
+	v.assess(v.os)
 }
 
 func (v *view) known(s subject) *knowledge {
@@ -398,8 +439,8 @@ func (v *view) weigh(r *Report) bool {
 	if r.Strength == StrengthDevice || r.Strength == StrengthReported {
 		return v.weighDevice(r)
 	}
-	if r.Guess != nil && v.fresh(r.ObservedAt) {
-		v.guess = r.Guess
+	if r.Guess != nil {
+		v.fingerprint = r
 	}
 	if r.Strength == StrengthVendor {
 		if r.Target.ProductID == "" || !v.host.PhysicalCandidate() {

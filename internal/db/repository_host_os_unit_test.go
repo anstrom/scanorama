@@ -260,9 +260,8 @@ func TestConfirmOS_DBError(t *testing.T) {
 			mock.ExpectBegin()
 			rows := map[string]*sqlmock.Rows{
 				lock: sqlmock.NewRows([]string{"manual"}).AddRow(false),
-				host: sqlmock.NewRows([]string{"id", "address", "period", "floating", "vacated", "form", "mac",
-					"hostname", "shared_mac"}).
-					AddRow(id, "192.0.2.1", 1, false, false, "", "", "", false),
+				host: sqlmock.NewRows([]string{"id", "address", "period", "floating", "vacated", "mac", "shared_mac"}).
+					AddRow(id, "192.0.2.1", 1, false, false, "", false),
 				decisions: sqlmock.NewRows([]string{"host_id"}),
 				read: sqlmock.NewRows([]string{"host_id", "id", "address", "port", "transport", "virtual_host", "state",
 					"source", "observed_at", "evidence"}).

@@ -45,3 +45,23 @@ func TestShownHardwarePrecedence(t *testing.T) {
 	in.Decisions = []OperatorDecision{free}
 	assert.Equal(t, AnswerUnknown, check().State)
 }
+
+func TestModelAnswered(t *testing.T) {
+	catalog, err := DefaultCatalog()
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		answer Answer
+		want   bool
+	}{
+		{Answer{}, false},
+		{Answer{State: AnswerDisputed, DecisionIDs: []string{"choice"}}, true},
+		{Answer{State: AnswerSuggested}, false},
+		{Answer{State: AnswerAccepted, ProductID: new("hp-printers")}, false},
+		{Answer{State: AnswerAccepted, ProductID: new("ubiquiti-udr7")}, true},
+		{Answer{State: AnswerReported}, true},
+		{Answer{State: AnswerUnknown, Source: new(SourceOperator)}, true},
+		{Answer{State: AnswerAccepted, Source: new(SourceOperator)}, true},
+	} {
+		assert.Equal(t, tc.want, ProductLookup(catalog.ProductInfo).modelAnswered(&tc.answer), "%+v", tc.answer)
+	}
+}

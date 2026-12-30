@@ -280,7 +280,7 @@ func (h *HostHandler) identifiedHost(host *db.Host, view identity.HostIdentity) 
 		current.OSFamily, current.OSName, current.OSVersion = a.DisplayFamily(), a.Label, a.Version
 		current.OSConfidence = a.ScanAccuracy()
 	}
-	resp := h.hostToResponse(&current)
+	resp := h.resolvedResponse(&current, view.Form)
 	resp.Identity = view
 	resp.OSApplicability = a.Applicability
 	if g := a.NmapGuess; g != nil && (g.Name != "" || g.Family != "") {

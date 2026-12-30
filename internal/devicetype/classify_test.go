@@ -1304,7 +1304,8 @@ func TestClassify_VMGuests(t *testing.T) {
 		{"bare VMware guest", vm(vmware), Unknown},
 		{"ssh alone", vm(proxmox, tcp(22)), VirtualMachine},
 		{"http alone", vm(proxmox, tcp(80)), Unknown},
-		{"Linux family alone", Signals{Vendor: xen, OSFamily: "Linux"}, VirtualMachine},
+		{"guessed Linux family", Signals{Vendor: xen, OSFamily: "Linux"}, Unknown},
+		{"reported Linux family", Signals{Vendor: xen, OSFamily: "Linux", OSReported: true}, VirtualMachine},
 
 		// Other types keep winning, and a hint of one blocks the guess.
 		{"Roon server", Signals{Vendor: proxmox, OSFamily: "Linux", OpenPorts: ports(tcp(22), tcp(80)),
@@ -1410,7 +1411,7 @@ func TestClassify_KubernetesNodes(t *testing.T) {
 		{"physical Linux with ssh and node_exporter", linux(ssh, nodeExporter), Unknown},
 		{"Kubernetes ports without an OS guess", Signals{OpenPorts: ports(ssh, kubelet)}, Unknown},
 		{"container port alone", Signals{OpenPorts: ports(etcd)}, Unknown},
-		{"API server address on a VM's virtual NIC", with(linux(apiServer), proxmox), VirtualMachine},
+		{"API server address on a VM's virtual NIC", with(linux(apiServer), proxmox), Unknown},
 		// An accepted cost of the rule: "pc" alone (workstation 35) is below the
 		// threshold, so this desktop goes from unknown to server.
 		{"desktop with a weak name running k3s", with(linux(ssh, apiServer, kubelet), "", "anna-pc"), Server},

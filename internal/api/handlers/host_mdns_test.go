@@ -36,42 +36,43 @@ func TestMDNSImportRequest(t *testing.T) {
 	}
 }
 
-func TestHardwareUsesOnlyCurrentMDNS(t *testing.T) {
+func TestHostUsesOnlyCurrentMDNS(t *testing.T) {
 	h := new(HostHandler)
 	old := "AppleTV6,2"
 	host := &db.Host{ID: uuid.New(), MDNSModel: &old}
 	page := &hostPlatformPage{items: make(map[uuid.UUID]db.HostPlatform)}
 	stale := h.hostToResponse(page.currentHost(host))
 	require.Nil(t, stale.MDNSModel)
-	require.Equal(t, "unknown", stale.Hardware)
 	require.Equal(t, old, *host.MDNSModel)
 	host.MDNSModel = nil
 	page.items[host.ID] = db.HostPlatform{Structured: []structured.Reply{
 		{Source: "mdns.device", Fields: map[string]string{"model": "AppleTV18,1"}},
 	}}
 	fresh := h.hostToResponse(page.currentHost(host))
-	require.Equal(t, "physical", fresh.Hardware)
 	require.Equal(t, "AppleTV18,1", *fresh.MDNSModel)
 }
 
 // The name on display can be older than the evidence that counts.
-func TestHardwareUsesOnlyCurrentMDNSName(t *testing.T) {
+func TestHostUsesOnlyCurrentMDNSName(t *testing.T) {
 	name := "Galaxy-Z-Flip3-5G.local"
 	host := &db.Host{ID: uuid.New(), MDNSName: &name}
 	page := &hostPlatformPage{items: make(map[uuid.UUID]db.HostPlatform)}
-	h := new(HostHandler)
-	require.Equal(t, "unknown", h.hostToResponse(page.currentHost(host)).Hardware)
+	require.Empty(t, page.currentHost(host).CurrentMDNSName)
 	page.items[host.ID] = db.HostPlatform{MDNSName: name}
-	require.Equal(t, "physical", h.hostToResponse(page.currentHost(host)).Hardware)
-	require.Equal(t, "unknown", h.hostToResponse((*hostPlatformPage)(nil).currentHost(host)).Hardware)
+	require.Equal(t, name, page.currentHost(host).CurrentMDNSName)
+	require.Empty(t, (*hostPlatformPage)(nil).currentHost(host).CurrentMDNSName)
 }
 
-// So can the detected OS. The operator's OS counts without any evidence.
+func (h *HostHandler) hostToResponse(host *db.Host) HostResponse {
+	return h.resolvedResponse(host, devicetype.HardwareResult{})
+}
+
+// The handler renders the resolved form even if a different OS is shown.
 func TestHardwareUsesOnlyCurrentOS(t *testing.T) {
 	vendor, family, source := "Proxmox Server Solutions GmbH", "Linux", "manual"
 	host := &db.Host{ID: uuid.New(), Vendor: &vendor, OSFamily: &family}
 	h := new(HostHandler)
-	view := identity.HostIdentity{}
+	view := identity.HostIdentity{Form: devicetype.ClassifyHardware(devicetype.HardwareSignals{Vendor: vendor})}
 	evidence := func() (sources []string) {
 		response := h.identifiedHost(host, view)
 		for _, e := range response.HardwareEvidence {
@@ -81,27 +82,14 @@ func TestHardwareUsesOnlyCurrentOS(t *testing.T) {
 	}
 	require.Len(t, evidence(), 1, "only the vendor")
 	view.OS.State, view.OS.Family = identity.AnswerAccepted, &family
-	require.Contains(t, evidence(), string(devicetype.EvidenceOSGuess)+" Linux")
+	require.Len(t, evidence(), 1, "a displayed family is not form evidence")
 	view.OS.Family = new("Windows")
 	require.Len(t, evidence(), 1, "Windows is no guest system")
 	host.OSSource = &source
+	view.Form = devicetype.ClassifyHardware(devicetype.HardwareSignals{Vendor: vendor,
+		OSManual: true, OSFamily: family})
 	require.Contains(t, evidence(), string(devicetype.EvidenceOSManual)+" Linux")
 }
-
-func TestHardwareUsesNoHostnameOfAnAnswer(t *testing.T) {
-	name := "Galaxy-Z-Flip3-5G"
-	page := &hostPlatformPage{items: make(map[uuid.UUID]db.HostPlatform)}
-	for source, hardware := range map[string]string{
-		"mdns": "unknown", "snmp": "unknown", "ptr": "physical", "manual": "physical",
-	} {
-		host := &db.Host{ID: uuid.New(), Hostname: &name, HostnameSource: &source}
-		response := new(HostHandler).hostToResponse(page.currentHost(host))
-		require.Equal(t, hardware, response.Hardware, source)
-		require.Equal(t, name, response.Hostname, "stays on display")
-	}
-}
-
-// The name on display can also identify a product, but only while it counts.
 
 func TestHostListedTypes(t *testing.T) {
 	host := db.Host{ID: uuid.New()}

@@ -983,7 +983,7 @@ func (r *ScanRepository) projectResults(ctx context.Context, results []*ScanResu
 	for _, row := range results {
 		if a, ok := systems[row.HostID]; ok {
 			row.OSName, row.OSFamily, row.OSVersion = text(a.Label), text(a.Family), text(a.Version)
-			row.OSConfidence = a.ScanAccuracy()
+			row.OSConfidence = a.Accuracy
 		}
 	}
 	return nil

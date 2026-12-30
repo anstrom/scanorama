@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/anstrom/scanorama/internal/lifecycle"
+	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
 const (
@@ -72,10 +73,13 @@ type findingInput struct {
 // accepted, fresh, bundled product can open a finding. Losing evidence moves
 // an open finding to review. A rejection explicitly withdraws it.
 func (r *Resolver) Findings(in *ResolverInput, at time.Time, hostID string, previous []Finding) []Finding {
-	v := r.newView(in, at)
+	v := r.newView(in, at, true)
 	var current []findingInput
 	for s := range v.subjects {
 		a := v.answer(s)
+		if s.kind == productcatalog.Software {
+			v.assess(a)
+		}
 		location := Subject{Scope: "local", HostID: hostID, Address: s.scope.Address, Port: s.scope.Port,
 			Transport: s.scope.Transport, VirtualHost: s.scope.VirtualHost}
 		if a.State == AnswerDisputed {

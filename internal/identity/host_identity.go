@@ -7,15 +7,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/osfamily"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
 // HostIdentity is what a host is: the identity object of every host response.
 type HostIdentity struct {
-	Hardware Answer           `json:"hardware" validate:"required"`
-	OS       OSAnswer         `json:"os" validate:"required"`
-	Software []SoftwareAnswer `json:"software" validate:"required"` // one per product and endpoint
+	Form     devicetype.HardwareResult `json:"-"`
+	Hardware Answer                    `json:"hardware" validate:"required"`
+	OS       OSAnswer                  `json:"os" validate:"required"`
+	Software []SoftwareAnswer          `json:"software" validate:"required"` // one per product and endpoint
 }
 
 // AnswerState tells how well a subject is known.

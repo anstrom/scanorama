@@ -61,15 +61,17 @@ func (v *view) system() OSAnswer {
 		return answer
 	}
 	answer.Applicability = v.applicability
-	answer.NmapGuess = v.guess
-	answer.FingerprintAccepted = v.fullOS && answer.State == AnswerAccepted &&
-		answer.Evidence != nil && answer.Evidence.Source == NmapSource
+	if scan := v.fingerprint; scan != nil && v.fresh(scan.ObservedAt) {
+		answer.NmapGuess = scan.Guess
+		answer.FingerprintAccepted = v.fullOS && answer.State == AnswerAccepted &&
+			answer.Evidence != nil && answer.Evidence.Source == NmapSource
+	}
 	return answer
 }
 
 // Filter after replacement so that a poor match still retires the previous
 // scan. A rule matching the fingerprint itself is not independent evidence.
-func (v *view) filterOSGuesses() []*Report {
+func (v *view) filterOSGuesses() {
 	k := v.known(subject{kind: productcatalog.OS, scope: HostScope()})
 	// Only a direct OS observation can displace a fingerprint. A rule
 	// matching text from the same source still supplies just a suggestion.
@@ -80,21 +82,25 @@ func (v *view) filterOSGuesses() []*Report {
 	}
 	i := slices.IndexFunc(k.reports, func(r *Report) bool { return r.Guess != nil })
 	if i < 0 {
-		return nil
+		return
 	}
 	scan := k.reports[i]
+	// A stale match can date an operator's choice, but cannot displace a current reply.
+	if !v.fresh(scan.ObservedAt) {
+		if !v.keepGuess(scan) {
+			k.reports = slices.Delete(k.reports, i, i+1)
+		}
+		return
+	}
 	direct := slices.ContainsFunc(k.reports, func(r *Report) bool {
 		return r.Guess == nil && r.Strength == StrengthObserved && r.Source != "inventory-import" && eligible(r) &&
 			(r.Source != smbSource || !scan.Guess.ReplacesSMB(scan.ObservedAt, r.ObservedAt, r.Release.Family))
 	})
 	if direct || !eligible(scan) || !v.keepGuess(scan) {
 		k.reports = slices.Delete(k.reports, i, i+1)
-		return nil
+		return
 	}
-	// Restore SMB if the hardware answer rules out the newer fingerprint.
-	reports := slices.Clone(k.reports)
 	k.reports = slices.DeleteFunc(k.reports, func(r *Report) bool { return r.Source == smbSource && eligible(r) })
-	return reports
 }
 
 // ReplacesSMB lets a later exact fingerprint establish an OS change.
@@ -234,7 +240,6 @@ func (v *view) contradictsMobileOS(system, class string) bool {
 		(system == osfamily.IOS) != strings.HasPrefix(strings.ToLower(vendor), "apple") {
 		return true
 	}
-	v.resolveHardware()
 	if label := v.hardware.Label; label != nil {
 		return v.mobileConflict(system, v.hardware.ProductID, *label)
 	}

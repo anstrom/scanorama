@@ -357,6 +357,21 @@ func TestTiedOSReleases(t *testing.T) {
 	}
 }
 
+func TestOnlyFinalAnswersCanRenewSupport(t *testing.T) {
+	r, assessed := testResolver(t)
+	known := osReport(testUbuntu, "Linux", smbSource, time.Hour)
+	scan := nmapReport(t, `{"name":"Windows","family":"Windows","accuracy":100,"open_and_closed_tcp":true}`)
+	scan.ObservedAt = resolvedAt
+	in := testInput(known, scan)
+	in.Form = &devicetype.HardwareSignals{MAC: "52:54:00:00:00:01"}
+	got := r.Resolve(in, resolvedAt)
+	require.Equal(t, new("Windows"), got.Established.OS.Family)
+	assert.Equal(t, devicetype.Virtual, got.Identity.Form.Hardware, "the direct OS settles the form first")
+	for _, input := range *assessed {
+		assert.NotEqual(t, testUbuntu, input.Product)
+	}
+}
+
 func TestMobileGuessCannotSettleGuestHardware(t *testing.T) {
 	for _, reason := range []string{"expired", "rejected", "contradicts model"} {
 		t.Run(reason, func(t *testing.T) {
@@ -364,7 +379,7 @@ func TestMobileGuessCannotSettleGuestHardware(t *testing.T) {
 			linux := osReport("ubuntu", "Linux", "inventory-import", time.Hour)
 			hardware := hardwareReport("apple-mac", "mdns.device", StrengthDevice)
 			in := testInput(scan, linux, hardware)
-			in.GuestCheck = &devicetype.HardwareSignals{MAC: "52:54:00:00:00:01"}
+			in.Form = &devicetype.HardwareSignals{MAC: "52:54:00:00:00:01"}
 			switch reason {
 			case "expired":
 				in.Reports[0].ObservedAt = resolvedAt.Add(-90 * 24 * time.Hour)
@@ -375,7 +390,14 @@ func TestMobileGuessCannotSettleGuestHardware(t *testing.T) {
 			}
 			r, _ := testResolver(t)
 			got := r.Resolve(in, resolvedAt).Identity
-			require.Equal(t, new("Linux"), got.OS.Family)
+			assert.Equal(t, devicetype.Virtual, got.Form.Hardware)
+			if reason == "contradicts model" {
+				// The relayed model is only a hint. It cannot veto Android.
+				assert.Nil(t, got.OS.Family)
+				assert.Equal(t, SuggestionsConflicting, got.OS.SuggestionState)
+			} else {
+				require.Equal(t, new("Linux"), got.OS.Family)
+			}
 			assert.Equal(t, AnswerSuggested, got.Hardware.State)
 			if reason == "expired" {
 				assert.Nil(t, got.OS.NmapGuess)

@@ -39,7 +39,11 @@ func outdatedDeviceTypes(hosts map[uuid.UUID]*HostSignals) []inferredDeviceType 
 		if !devicetype.ShouldApply(host.Source) {
 			continue
 		}
-		res := devicetype.Classify(host.Signals)
+		res := host.role
+		if res == nil {
+			independent := devicetype.Classify(host.Signals)
+			res = &independent
+		}
 		var stored []devicetype.Evidence
 		if host.Source == string(devicetype.SourceInferred) && host.Type == res.Type &&
 			host.confidence.Valid && int(host.confidence.Int64) == res.Confidence &&
