@@ -346,14 +346,14 @@ func TestPrepareImport_RejectsASnapshotThisServerDidNotGiveWithoutCreatingAJob(t
 	}
 }
 
-// loopbackReportXML is a scan of this machine with one open port, which the
-// test listens on.
+// loopbackReportXML describes a local listener. Use a service with a passive
+// banner grab so the positive control can run under the race detector.
 const loopbackReportXML = `<?xml version="1.0"?>
 <nmaprun scanner="nmap" args="nmap -sT -Pn 127.0.0.1" start="1767225600" version="7.95">
 <host starttime="1767225600" endtime="1767225603"><status state="up" reason="user-set" reason_ttl="0"/>
 <address addr="127.0.0.1" addrtype="ipv4"/><ports>
 <port protocol="tcp" portid="%d"><state state="open" reason="syn-ack" reason_ttl="0"/>
-<service name="http"/></port>
+<service name="smtp" method="probed"/></port>
 </ports></host>
 <runstats><finished time="1767225612" elapsed="12.50" exit="success"/>
 <hosts up="1" down="0" total="1"/></runstats></nmaprun>`
