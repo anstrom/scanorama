@@ -127,6 +127,10 @@ func (s *storedInventory) portState(id uuid.UUID, port int, state string, at tim
 	s.exec(`INSERT INTO port_scans(job_id,host_id,port,protocol,state,scanned_at,origin)
 		SELECT $1,id,$3,'tcp',$4,$5,ROW(ip_address,mac_address,$5,address_period(ip_address))::evidence_origin
 		FROM hosts WHERE id=$2`, job, id, port, state, at)
+	// This fixture stores a representative result from a regular port scan.
+	s.exec(`UPDATE hosts SET regular_port_scan = ROW(ip_address,mac_address,$2::timestamptz,
+		address_period(ip_address))::evidence_origin
+		WHERE id=$1 AND (regular_port_scan).observed_at IS NULL`, id, at)
 }
 
 func (s *storedInventory) began(at time.Time) db.EvidenceRead {

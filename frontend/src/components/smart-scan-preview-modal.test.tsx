@@ -101,7 +101,7 @@ describe("BatchSmartScanPreviewModal groups", () => {
       expect(url.searchParams.get("net")).toBe("192.168.1.0/24");
       expect(url.searchParams.get("filter")).toBe(hostsFilter({ field: "smart_gap", cmp: "is", value: gap! }));
     }
-    expect(screen.queryByRole("link", { name: /No open ports/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Needs port scan/ })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("link", { name: /OS detection due/ }));
     expect(onClose).toHaveBeenCalled();

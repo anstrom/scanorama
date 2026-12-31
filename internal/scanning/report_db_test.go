@@ -634,3 +634,46 @@ func TestPrepareImport_DropsALateReportOfAnUncertainOwner(t *testing.T) {
 		})
 	}
 }
+
+func TestImportRecordsCoverageForSummarizedPorts(t *testing.T) {
+	database := setupTestDB(t)
+	for _, tc := range []struct {
+		name, ip, hostAttr string
+		want               bool
+	}{
+		{name: "finished", ip: "192.0.2.231", want: true},
+		{name: "timed out", ip: "192.0.2.232", hostAttr: ` timedout="true"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkImportedCoverage(t, database, tc.ip, tc.hostAttr, tc.want)
+		})
+	}
+}
+
+func checkImportedCoverage(t *testing.T, database *db.DB, ip, hostAttr string, want bool) {
+	t.Helper()
+	ctx := t.Context()
+	t.Cleanup(func() { _, _ = database.ExecContext(context.Background(), "DELETE FROM hosts WHERE ip_address=$1", ip) })
+	config := remoteScanConfig()
+	config.Targets, config.Ports = []string{ip}, "1-1000"
+	start := time.Now().Add(-time.Minute).Unix()
+	report := fmt.Sprintf(`<nmaprun scanner="nmap" start="%[1]d">
+		<host starttime="%[1]d" endtime="%[2]d"%[4]s><status state="up" reason="arp-response"/>
+		<address addr="%[3]s" addrtype="ipv4"/><ports><extraports state="closed" count="1000"/></ports></host>
+		<runstats><finished time="%[2]d" elapsed="1" exit="success"/>
+		<hosts up="1" down="0" total="1"/></runstats></nmaprun>`, start, start+1, ip, hostAttr)
+	imported, err := PrepareImport(ctx, database, config, []byte(report), scanSnapshot(t, database))
+	require.NoError(t, err)
+	deleteImportedJob(t, database, imported)
+	_, err = imported.store(ctx)
+	require.NoError(t, err)
+	var rows int
+	require.NoError(t, database.QueryRowContext(ctx,
+		"SELECT count(*) FROM port_scans WHERE job_id=$1", imported.JobID).Scan(&rows))
+	assert.Zero(t, rows)
+	var recorded bool
+	require.NoError(t, database.QueryRowContext(ctx, `SELECT
+		((regular_port_scan).period = address_period(ip_address) AND regular_port_scan_no_open) IS TRUE
+		FROM hosts WHERE ip_address=$1`, ip).Scan(&recorded))
+	assert.Equal(t, want, recorded)
+}

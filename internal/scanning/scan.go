@@ -802,10 +802,11 @@ func convertNmapHost(h *nmap.Host, folded ...foldedPorts) *Host {
 	}
 
 	host := &Host{
-		Address: canonicalAddress(h.Addresses[0].Addr),
-		Status:  hostStatusFromNmap(h),
-		Ports:   make([]Port, 0, len(h.Ports)),
-		folded:  folded,
+		Address:  canonicalAddress(h.Addresses[0].Addr),
+		Status:   hostStatusFromNmap(h),
+		Ports:    make([]Port, 0, len(h.Ports)),
+		folded:   folded,
+		timedOut: h.TimedOut,
 	}
 
 	// Capture the DNS name used as the scan target (type="user") or the
@@ -1049,6 +1050,7 @@ func storeResults(
 	for i := range result.Hosts {
 		host := &result.Hosts[i]
 		host.pluginPorts = pluginPorts
+		host.storeCoverage = !host.timedOut
 		host.recordOSAttempt(config.OSDetection)
 	}
 	storedHosts, observations, err := storeHostResults(ctx, database, jobID, result.Hosts)
@@ -1748,7 +1750,7 @@ func storeHostResults(
 		dbHost, portScans, hostErr := processHostForScan(ctx, database, hostRepo, host, jobID)
 		if dbHost != nil {
 			read := host.evidenceRead(host.answeredAt)
-			held, err := portRepo.CreateBatch(ctx, dbHost.ID, host.Address, read, portScans)
+			held, err := storeHostPortRead(ctx, portRepo, jobID, dbHost.ID, host, read, portScans)
 			switch {
 			case err != nil:
 				hostErr = stderrors.Join(hostErr, fmt.Errorf("failed to store port scan results for host %s: %w",
@@ -1783,6 +1785,16 @@ func storeHostResults(
 		storeErr = stderrors.Join(storeErr, fmt.Errorf("host result storage interrupted: %w", err))
 	}
 	return storedHosts, observations, storeErr
+}
+
+func storeHostPortRead(
+	ctx context.Context, repo *db.PortScanRepository, job, id uuid.UUID, host *Host,
+	read db.EvidenceRead, scans []*db.PortScan,
+) (bool, error) {
+	if host.storeCoverage {
+		return repo.StoreRegularScan(ctx, id, host.Address, read, scans, job, host.PortCount)
+	}
+	return repo.CreateBatch(ctx, id, host.Address, read, scans)
 }
 
 // recordPortScan notes a host's port scan, unless it probed no ports: nmap

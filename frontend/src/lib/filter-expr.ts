@@ -112,7 +112,7 @@ export interface FilterFieldMeta {
 
 export const SMART_GAPS = [
   { gap: "no_os_info", label: "OS detection due" },
-  { gap: "no_ports", label: "No open ports" },
+  { gap: "no_ports", label: "Needs port scan" },
   { gap: "no_services", label: "No service banners" },
   { gap: "stale", label: "Stale (>30 days)" },
 ] as const;

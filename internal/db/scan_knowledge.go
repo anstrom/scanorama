@@ -36,6 +36,7 @@ type ScanKnowledge struct {
 	Period                    int64
 	History                   StageHistory
 	HasOpenPorts, HasServices bool
+	NeedsRegularPortScan      bool
 }
 
 // HasOS accepts a detection with a name alone, even without a family.
@@ -98,6 +99,12 @@ func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID, net
 			OR os.checked_at < ` + due + `)) AS os_due,
 		hosts.id IN (SELECT p.host_id FROM current_ports p WHERE p.state = 'open'
 			AND p.observed_at > ` + since + ` AND p.observed_at <= ` + until + ports + `) AS has_ports,
+		((hosts.regular_port_scan).address = hosts.ip_address
+			AND (hosts.regular_port_scan).period = held.period
+			AND NOT hosts.ip_vacated AND (` + noMACConflictSQL + `)
+			AND (hosts.regular_port_scan).observed_at <= ` + until + `
+			AND (hosts.is_vip OR ((hosts.regular_port_scan).mac <> hosts.mac_address) IS NOT TRUE))
+			IS NOT TRUE AS needs_regular_port_scan,
 		hosts.id IN (SELECT pb.host_id FROM port_banners pb
 			JOIN hosts ON hosts.id = pb.host_id
 			JOIN address_periods held ON held.ip_address = hosts.ip_address
@@ -121,7 +128,7 @@ func (s *scanHost) read(rows *sql.Rows) error {
 		&h.DeviceType, &h.DeviceTypeSource, &h.DeviceTypeConfidence,
 		&s.Period, &s.resolveOS, &s.excluded,
 		&s.Evidence.Vendor, &s.pluginSignal, &s.priorReply,
-		&s.Family, &s.Name, &s.OSDue, &s.HasOpenPorts, &s.HasServices)
+		&s.Family, &s.Name, &s.OSDue, &s.HasOpenPorts, &s.NeedsRegularPortScan, &s.HasServices)
 }
 
 // Knowledge reads the same facts as the gap projection, limited to a batch.
@@ -287,10 +294,12 @@ func (s *scanHost) apply(facts identity.Established) {
 }
 
 // MatchesScope is shared by schedule selection and its skipped-host count.
-func (k ScanKnowledge) MatchesScope(h *Host, score int, cutoff *time.Time, fillGaps bool) bool {
+func (k ScanKnowledge) MatchesScope(h *Host, score int, cutoff *time.Time, fillGaps bool, now time.Time) bool {
 	if h.KnowledgeScore < score || cutoff != nil && h.LastSeen.Before(*cutoff) {
 		return true
 	}
 	at, active := k.History.Last(StageOS, "")
-	return fillGaps && (k.OSDue && at.IsZero() && !active || len(k.identificationVariants(h)) > 0)
+	return fillGaps && (k.OSDue && at.IsZero() && !active || len(k.identificationVariants(h)) > 0 ||
+		k.HasOpenPorts && k.NeedsRegularPortScan && DecideScan(
+			ScanRequest{Intent: IntentAuto, Now: now}, h, k, k.History, false).Stage == StagePorts)
 }

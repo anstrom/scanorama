@@ -314,7 +314,9 @@ type Host struct {
 	folded []foldedPorts
 	// pluginPorts marks endpoints whose summarized closures matter
 	// even before the first plugin observation has been written.
-	pluginPorts []probe.Endpoint
+	pluginPorts   []probe.Endpoint
+	storeCoverage bool
+	timedOut      bool
 	// OSName is the detected operating system name, if available
 	OSName string
 	// OSFamily is the normalized operating system family, one of the

@@ -31,6 +31,7 @@ const (
 	ReasonComplete          = "nothing left to check"
 	ReasonFirmware          = "nothing left to check: the device runs its own firmware, so it needs no OS scan"
 	ReasonSharedAddress     = "nothing left to check: a shared address has no OS of its own"
+	ReasonRegularPorts      = "no regular port scan recorded for this address"
 	ReasonNoTimingSample    = "no completed scan timing sample yet"
 	ReasonSmallTimingSample = "latest scan timing sample has too few ports"
 )
@@ -134,6 +135,9 @@ func DecideScan(r ScanRequest, h *Host, k ScanKnowledge, history StageHistory, e
 		r.Stage = StageSample
 	}
 	d := r.choose(history, k.candidates(r, h))
+	if d.Stage == StagePorts && k.HasOpenPorts && k.NeedsRegularPortScan {
+		d.Reason = ReasonRegularPorts
+	}
 	if d.Reason == ReasonComplete && k.NoOSScan != "" {
 		d.Reason = k.NoOSScan
 	}
@@ -147,7 +151,7 @@ type scanCandidate struct {
 
 func (k ScanKnowledge) candidates(r ScanRequest, h *Host) []scanCandidate {
 	candidates := []scanCandidate{
-		{StagePorts, "", !k.HasOpenPorts},
+		{StagePorts, "", !k.HasOpenPorts || k.NeedsRegularPortScan},
 		{StageServices, "", k.HasOpenPorts && !k.HasServices},
 		{StageIdentity, "", !HasUsableHostName(h)},
 	}

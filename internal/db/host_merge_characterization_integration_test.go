@@ -29,6 +29,7 @@ var mergedColumns = map[string]string{
 	"vip_origin": fromAddress, "kubernetes_role": fromAddress, "kubernetes_group": fromAddress,
 	"kubernetes_seen_at": fromAddress, "kubernetes_platform": fromAddress, "vip_reason": fromAddress,
 	"timeout_count": fromAddress, "last_timeout_at": fromAddress,
+	"regular_port_scan": fromAddress, "regular_port_scan_no_open": fromAddress,
 	"status_changed_at": fromStatus, "previous_status": fromStatus,
 	"mac_address": fromAddress, "mac_source": fromAddress, "vendor": fromAddress,
 	"hostname": fromTarget, "hostname_source": fromTarget, "custom_name": fromTarget,
@@ -90,6 +91,9 @@ func TestMergeHosts_EveryColumn(t *testing.T) {
 				if adopts {
 					f.set(target, gone)
 				}
+				f.exec(`UPDATE hosts SET regular_port_scan = ROW(ip_address, mac_address, now(),
+					address_period(ip_address))::evidence_origin, regular_port_scan_no_open = (id = $1)
+					WHERE id IN ($1,$2)`, target, source)
 				from, to := f.row(t, source), f.row(t, target)
 				require.Equal(t, sortedKeys(mergedColumns), sortedKeys(to), "each column needs a merge rule")
 				f.merge(t, target, source)

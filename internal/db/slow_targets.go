@@ -103,7 +103,8 @@ func (r *HostRepository) BatchSkips(
 	if len(ids) == 0 {
 		return skips, nil
 	}
-	hosts, err := r.db.scanHosts(ctx, r.db.evidenceWindow(InventoryTime(ctx)), ids, "")
+	now := InventoryTime(ctx)
+	hosts, err := r.db.scanHosts(ctx, r.db.evidenceWindow(now), ids, "")
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +113,8 @@ func (r *HostRepository) BatchSkips(
 		if h == nil {
 			continue
 		}
-		if (score > 0 || staleBefore != nil) && !h.MatchesScope(&h.host, score, staleBefore, f.FillGaps) {
+		if (score > 0 || staleBefore != nil) &&
+			!h.MatchesScope(&h.host, score, staleBefore, f.FillGaps, now) {
 			continue
 		}
 		if f.OSFamily != "" && (h.Family == nil || !osfamily.Equal(*h.Family, f.OSFamily)) {

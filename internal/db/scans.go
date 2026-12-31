@@ -213,6 +213,24 @@ func inPortOrder(scans []*PortScan) []*PortScan {
 func (r *PortScanRepository) CreateBatch(
 	ctx context.Context, hostID uuid.UUID, ip string, read EvidenceRead, scans []*PortScan,
 ) (bool, error) {
+	return r.storeHostPorts(ctx, hostID, ip, read, scans, uuid.Nil, 0)
+}
+
+// RegularPortScanMinPorts distinguishes a broad scan from a targeted probe
+// when the stored Smart Scan stage does not establish broad coverage.
+const RegularPortScanMinPorts = 100
+
+// StoreRegularScan records coverage if this job probed enough ports or is a
+// regular Smart Scan stage. Port count includes results summarized by nmap.
+func (r *PortScanRepository) StoreRegularScan(
+	ctx context.Context, hostID uuid.UUID, ip string, read EvidenceRead, scans []*PortScan, job uuid.UUID, probed int,
+) (bool, error) {
+	return r.storeHostPorts(ctx, hostID, ip, read, scans, job, probed)
+}
+
+func (r *PortScanRepository) storeHostPorts(
+	ctx context.Context, hostID uuid.UUID, ip string, read EvidenceRead, scans []*PortScan, job uuid.UUID, probed int,
+) (bool, error) {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return false, sanitizeDBError("begin transaction", err)
@@ -227,10 +245,32 @@ func (r *PortScanRepository) CreateBatch(
 	if err := insertPortScans(ctx, tx, hostID, origin, scans); err != nil {
 		return false, err
 	}
+	if job != uuid.Nil && probed > 0 && origin.Valid {
+		noOpen := !slices.ContainsFunc(scans, func(p *PortScan) bool { return p.State == PortStateOpen })
+		if err := recordRegularScan(ctx, tx, hostID, origin, job, probed, noOpen); err != nil {
+			return false, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return false, sanitizeDBError("commit transaction", err)
 	}
 	return true, nil
+}
+
+func recordRegularScan(
+	ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID, origin sql.NullString, job uuid.UUID, probed int, noOpen bool,
+) error {
+	const query = `
+		UPDATE hosts h SET regular_port_scan=$2::evidence_origin, regular_port_scan_no_open=$5
+		FROM scan_jobs j WHERE h.id=$1 AND j.id=$3
+		  AND $4::int > 0
+		  AND (j.smart_stage IN ('` + StagePorts + `','` + StageFullTCP + `')
+		    OR ($4 >= $6 AND COALESCE(j.smart_stage, '') NOT IN
+		      ('` + StageOS + `','` + StageIdentity + `','` + StageIdentify + `','` + StageServices + `')))
+		  AND ((h.regular_port_scan).observed_at IS NULL
+		    OR (h.regular_port_scan).observed_at < ($2::evidence_origin).observed_at)`
+	_, err := tx.ExecContext(ctx, query, hostID, origin, job, probed, noOpen, RegularPortScanMinPorts)
+	return sanitizeDBError("record regular port scan", err)
 }
 
 // insertPortScans stores the results of one host. The statement is planned once, because

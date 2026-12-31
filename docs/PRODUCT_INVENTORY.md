@@ -140,6 +140,16 @@ need no OS scan settles it for all of them. Port and service checks never detect
 OS, even if the profile they use does. You can still request an OS scan for
 selected hosts.
 
+Smart Scan looks for regular port coverage in the address's current ownership
+period. It records coverage when the host's results are stored. Port expansion
+and full TCP scans count when at least one port was probed. Other scans count
+when they checked at least 100 ports, except for OS detection, identity,
+device identification, and service scans. A timed-out host does not establish
+coverage. Coverage survives scan history cleanup. After upgrading, an address
+may get a port scan if its old history could not establish coverage. Schedules
+that fill gaps include addresses that need this scan even when their scores
+are high.
+
 Smart Scan chooses the next check after the host's running checks finish. Full
 TCP scans and timing samples run in the background and don't hold it back.
 
