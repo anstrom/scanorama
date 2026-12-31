@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 
 	"github.com/anstrom/scanorama/internal/nmapexec"
 	"github.com/google/uuid"
@@ -279,21 +279,21 @@ func TestCheckRoute(t *testing.T) {
 }
 
 func TestProbedInSilence(t *testing.T) {
-	run := func(exit string, up, down, total int) *nmap.Run {
-		return &nmap.Run{Stats: nmap.Stats{
+	run := func(exit string, up, down, total int) *nmapexec.Report {
+		return &nmapexec.Report{Run: nmap.Run{Stats: nmap.Stats{
 			Finished: nmap.Finished{Exit: exit}, Hosts: nmap.HostStats{Up: up, Down: down, Total: total},
-		}}
+		}}}
 	}
 	tests := []struct {
 		name     string
-		run      *nmap.Run
+		run      *nmapexec.Report
 		warnings []string
 		want     bool
 	}{
 		{"every target down", run("success", 0, 6, 6), nil, true},
 		{"unrelated warning", run("success", 0, 6, 6), []string{"RTTVAR has grown to over 2.3 seconds"}, true},
 		{"no result", nil, nil, false},
-		{"no statistics", &nmap.Run{}, nil, false},
+		{"no statistics", &nmapexec.Report{}, nil, false},
 		{"nmap reported an error", run("error", 0, 6, 6), nil, false},
 		{"a host is up", run("success", 1, 5, 6), nil, false},
 		{"targets without a route", run("success", 0, 2, 2), nil, false},

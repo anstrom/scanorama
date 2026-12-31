@@ -10,12 +10,12 @@ import (
 	"time"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
-	"github.com/Ullaakut/nmap/v3"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
 // silentSweepXML is the report of a sweep of 10.0.5.0/29 that nobody
@@ -310,8 +310,8 @@ func TestImportReport_ReportsAnOutcomeThatCouldNotBeSaved(t *testing.T) {
 }
 
 func TestImportIsPartial(t *testing.T) {
-	reportOf := func(total int) *nmap.Run {
-		run := &nmap.Run{}
+	reportOf := func(total int) *nmapexec.Report {
+		run := &nmapexec.Report{}
 		run.Stats.Hosts.Total = total
 		return run
 	}

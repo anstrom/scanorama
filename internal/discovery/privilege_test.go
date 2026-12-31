@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -126,7 +126,10 @@ printf '%s' '`+xml+`'`)
 // The unprivileged retry gets what is left of the run's timeout, not a
 // fresh one.
 func TestNmapDiscoveryWithTargets_RetrySharesTimeout(t *testing.T) {
-	writeFakeNmap(t, `case " $* " in
+	calls := filepath.Join(t.TempDir(), "calls")
+	t.Setenv("SCANORAMA_RETRY_ARGS", calls)
+	writeFakeNmap(t, `printf '%s\n' "$*" >> "$SCANORAMA_RETRY_ARGS"
+case " $* " in
 *" --privileged "*)
   sleep 1
   echo "Couldn't open a raw socket. Error: Operation not permitted (1)" >&2
@@ -142,6 +145,15 @@ exec sleep 30`)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, nmap.ErrScanTimeout)
 	assert.Less(t, time.Since(start), 3500*time.Millisecond, "both runs fit in one timeout")
+	args := readArgs(t, calls)
+	require.Len(t, args, 2)
+	first, err := time.ParseDuration(hostTimeoutArg(strings.Fields(args[0])))
+	require.NoError(t, err)
+	retry, err := time.ParseDuration(hostTimeoutArg(strings.Fields(args[1])))
+	require.NoError(t, err)
+	assert.Equal(t, 2*time.Second, first)
+	assert.Positive(t, retry)
+	assert.Less(t, retry, first)
 }
 
 // Any other failure of a privileged run is the discovery's error; it is not

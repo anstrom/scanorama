@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -75,7 +75,7 @@ esac
 func TestMixedFamilyScanSharesDeadline(t *testing.T) {
 	var deadline time.Time
 	calls := 0
-	nmapexec.SetForTest(t, func(ctx context.Context, _ string, _ ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(ctx context.Context, _ string, _ ...nmap.Option) (*nmapexec.Report, []string, error) {
 		calls++
 		gotDeadline, ok := ctx.Deadline()
 		require.True(t, ok)
@@ -102,7 +102,7 @@ func TestMixedFamilyScanStopsBeforeSecondRun(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	calls := 0
-	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
 		calls++
 		stop()
 		return oneDownHost(), nil, nil

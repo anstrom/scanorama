@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/DATA-DOG/go-sqlmock v1.5.2
-	github.com/Ullaakut/nmap/v3 v3.1.0
+	github.com/Ullaakut/nmap/v4 v4.0.1
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/go-playground/validator/v10 v10.30.6

@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
@@ -209,12 +209,12 @@ func TestRunScanWithContext_StoppedScheduledScanIsRecorded(t *testing.T) {
 	database := setupTestDB(t)
 	cases := []struct {
 		name    string
-		run     *nmap.Run
+		run     *nmapexec.Report
 		nmapErr error
 		cancel  bool
 	}{
 		{"cancelled while nmap runs", nil, nmap.ErrScanInterrupt, true},
-		{"cancelled as nmap finishes", &nmap.Run{}, nil, true},
+		{"cancelled as nmap finishes", &nmapexec.Report{}, nil, true},
 		{"nmap halted", nil, nmapexec.ErrHalted, false},
 	}
 	for _, tc := range cases {

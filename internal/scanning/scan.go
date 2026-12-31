@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
@@ -307,7 +307,7 @@ func cancelledAfterScan(ctx context.Context, err error) bool {
 
 func finishScan(
 	ctx context.Context, database *db.DB, config *ScanConfig, result *ScanResult,
-	runs []*nmap.Run, skipped, stale nmapexec.Skipped, scanErr error, scannerMACs map[string]string,
+	runs []*nmapexec.Report, skipped, stale nmapexec.Skipped, scanErr error, scannerMACs map[string]string,
 ) (*ScanResult, error) {
 	for _, run := range runs {
 		var batch ScanResult
@@ -349,7 +349,7 @@ func applyScannerMACs(hosts []Host, macs map[string]string) {
 // recordScanResults counts the work done by a local scan, even if storage
 // later fails. Use the corrected summary: down hosts may have no host entry
 // and a target assumed up by -Pn may have been reclassified as unknown.
-func recordScanResults(scanType string, stats HostStats, run *nmap.Run) {
+func recordScanResults(scanType string, stats HostStats, run *nmapexec.Report) {
 	m := metrics.GetGlobalMetrics()
 	m.IncrementHostsScanned(scanType, db.HostStatusUp, stats.Up)
 	m.IncrementHostsScanned(scanType, db.HostStatusDown, stats.Down)
@@ -576,7 +576,7 @@ func buildScanOptions(config *ScanConfig) []nmap.Option {
 	}
 
 	if timeout := config.hostTimeout(); timeout > 0 {
-		options = append(options, nmap.WithHostTimeout(timeout))
+		options = append(options, nmap.WithHostTimeout(nmapexec.HostTimeoutDuration(timeout)))
 	}
 
 	// Add host discovery options for better reliability and useful scanning options
@@ -621,7 +621,7 @@ func profileTuningOptions(config *ScanConfig) []nmap.Option {
 		options = append(options, nmap.WithMaxRate(config.MaxRatePPS))
 	}
 	if config.ScanDelay > 0 {
-		options = append(options, nmap.WithScanDelay(config.ScanDelay))
+		options = append(options, nmap.WithScanDelay(config.ScanDelay.Truncate(time.Millisecond)))
 	}
 	return options
 }
@@ -649,7 +649,7 @@ func buildTimingOption(timing string) nmap.Option {
 }
 
 // convertNmapResults converts nmap results to our internal format.
-func convertNmapResults(result *nmap.Run, scanResult *ScanResult) {
+func convertNmapResults(result *nmapexec.Report, scanResult *ScanResult) {
 	scanResult.NmapVersion = result.Version
 
 	// Convert stats

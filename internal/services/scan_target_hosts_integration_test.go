@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
@@ -91,8 +91,8 @@ func TestQueuedHostOwnershipAfterRestart(t *testing.T) {
 		})
 		t.Cleanup(func() { scanning.SetPostScanHook(nil) })
 	} else {
-		nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
-			run := &nmap.Run{}
+		nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
+			run := &nmapexec.Report{}
 			run.Stats.Hosts.Total = 3
 			run.Stats.Hosts.Down = run.Stats.Hosts.Total
 			return run, nil, nil
@@ -116,7 +116,7 @@ func TestQueuedHostOwnershipAfterRestart(t *testing.T) {
 		require.Equal(t, addr(i+1), target.Target)
 		require.Contains(t, target.Reason, "selected host")
 	}
-	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
 		return nil, nil, &nmapexec.NoTargetsError{
 			Skipped: nmapexec.SkippedTargets([]string{`Failed to resolve "missing.invalid".`}),
 		}
@@ -130,7 +130,7 @@ func TestQueuedHostOwnershipAfterRestart(t *testing.T) {
 	require.NotNil(t, rejectedScan.ErrorMessage)
 	require.Contains(t, *rejectedScan.ErrorMessage, "missing.invalid (host name does not resolve)")
 	require.Contains(t, *rejectedScan.ErrorMessage, addr(2)+" (selected host")
-	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
 		t.Fatal("nmap called for a vacated address")
 		return nil, nil, nil
 	})
@@ -164,7 +164,7 @@ func TestOversizedIPv6CreatesNoJob(t *testing.T) {
 func TestOversizedStoredIPv6JobFails(t *testing.T) {
 	database, closeDB := setupTestDB(t)
 	t.Cleanup(closeDB)
-	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
 		t.Fatal("stored IPv6 targets reached nmap")
 		return nil, nil, nil
 	})

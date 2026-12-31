@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
@@ -128,7 +128,9 @@ func TestDiscoveryStop_EventsAgreeWithRow(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			started := make(chan struct{})
 			runs := 0
-			nmapexec.SetForTest(t, func(ctx context.Context, _ string, _ ...nmap.Option) (*nmap.Run, []string, error) {
+			nmapexec.SetForTest(t, func(
+				ctx context.Context, _ string, _ ...nmap.Option,
+			) (*nmapexec.Report, []string, error) {
 				runs++
 				close(started)
 				if tt.stop == stopDuringRun {
@@ -138,7 +140,9 @@ func TestDiscoveryStop_EventsAgreeWithRow(t *testing.T) {
 				if tt.nmapErr != nil {
 					return nil, nil, tt.nmapErr
 				}
-				return &nmap.Run{Stats: nmap.Stats{Hosts: nmap.HostStats{Down: 1, Total: 1}}}, nil, nil
+				return &nmapexec.Report{
+					Run: nmap.Run{Stats: nmap.Stats{Hosts: nmap.HostStats{Down: 1, Total: 1}}},
+				}, nil, nil
 			})
 
 			_, network, err := net.ParseCIDR("192.0.2.0/30")
@@ -288,8 +292,10 @@ func TestDiscoveryJobExecute_RowEndedWhileFinishing(t *testing.T) {
 		{name: "failed run", nmapErr: errors.New("nmap broke")},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
-				return &nmap.Run{Stats: nmap.Stats{Hosts: nmap.HostStats{Down: 1, Total: 1}}}, nil, tt.nmapErr
+			nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
+				return &nmapexec.Report{
+					Run: nmap.Run{Stats: nmap.Stats{Hosts: nmap.HostStats{Down: 1, Total: 1}}},
+				}, nil, tt.nmapErr
 			})
 			store := mocks.NewMockDiscoveryStore(gomock.NewController(t))
 			if tt.nmapErr != nil {

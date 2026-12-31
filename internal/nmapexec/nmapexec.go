@@ -1,16 +1,8 @@
 // Package nmapexec runs the system nmap binary and makes sure no nmap
 // process outlives the scan, or the scanorama process, that started it.
 //
-// It stands in for Ullaakut/nmap's Scanner.Run, keeping that library's
-// option builders and XML types: Run builds the arguments with
-// nmap.NewScanner, executes nmap itself and parses the output with
-// nmap.Parse. Running nmap itself is what allows:
-//
-//   - a parent-death signal on Linux, so nmap is killed when scanorama dies,
-//     even by SIGKILL or a crash (the library's WithCustomSysProcAttr hook is
-//     handed a nil SysProcAttr in v3.1.0 and cannot set one);
-//   - tracking every running nmap process, so Halt can kill them all on a
-//     graceful shutdown even when the scan's own context is never canceled.
+// It keeps Ullaakut/nmap's options and XML types and owns process execution,
+// including the Linux parent-death signal and the registry used by Halt.
 package nmapexec
 
 import (
@@ -25,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 )
 
 const (
@@ -52,7 +44,7 @@ var ErrHalted = fmt.Errorf("%w: nmap processes are being stopped", nmap.ErrScanI
 // nmap's warnings. Canceling ctx, or calling Halt, kills the nmap process;
 // Run returns only after it has exited.
 //
-// Errors match the ones Ullaakut/nmap's Scanner.Run returns: ErrScanTimeout
+// Errors are Ullaakut/nmap's, checked with errors.Is: ErrScanTimeout
 // when ctx's deadline passed, ErrScanInterrupt when ctx was cancelled (or
 // ErrHalted, which wraps it), ErrRequiresRoot and ErrMallocFailed from
 // nmap's stderr, the *exec.ExitError of a failed nmap, ErrParseOutput, and
@@ -67,7 +59,7 @@ var ErrHalted = fmt.Errorf("%w: nmap processes are being stopped", nmap.ErrScanI
 // Scanner itself (WithBinaryPath, WithFilterHost, WithFilterPort,
 // WithCustomSysProcAttr, streaming and progress) have no effect. Use
 // RunBinary to run an nmap other than the one in PATH.
-func Run(ctx context.Context, options ...nmap.Option) (*nmap.Run, []string, error) {
+func Run(ctx context.Context, options ...nmap.Option) (*Report, []string, error) {
 	return RunBinary(ctx, "", options...)
 }
 
@@ -76,18 +68,18 @@ func Run(ctx context.Context, options ...nmap.Option) (*nmap.Run, []string, erro
 //
 // In a test binary it runs the Runner set by SetForTest; without one it
 // refuses to start nmap (see ErrDisabledInTests).
-func RunBinary(ctx context.Context, binary string, options ...nmap.Option) (*nmap.Run, []string, error) {
+func RunBinary(ctx context.Context, binary string, options ...nmap.Option) (*Report, []string, error) {
 	return (*current.Load())(ctx, binary, options...)
 }
 
 // execNmap runs the nmap executable at binary, or the one in PATH when
 // binary is "".
-func execNmap(ctx context.Context, binary string, options ...nmap.Option) (*nmap.Run, []string, error) {
+func execNmap(ctx context.Context, binary string, options ...nmap.Option) (*Report, []string, error) {
 	if binary != "" {
 		// Keeps NewScanner from requiring an nmap in PATH.
 		options = append(slices.Clip(options), nmap.WithBinaryPath(binary))
 	}
-	scanner, err := nmap.NewScanner(ctx, options...)
+	scanner, err := nmap.NewScanner(options...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -134,7 +126,7 @@ func execute(ctx context.Context, binary string, args []string) (stdout, stderr 
 // of precedence as Ullaakut/nmap: stderr errors, then context, then exit
 // status, then the XML report. A report without scanned hosts is an error when
 // stderr says that nmap rejected a target (see NoTargetsError).
-func parseResult(ctx context.Context, stdout, stderr []byte, runErr error) (*nmap.Run, []string, error) {
+func parseResult(ctx context.Context, stdout, stderr []byte, runErr error) (*Report, []string, error) {
 	warnings := stderrWarnings(stderr)
 	if err := stderrError(warnings); err != nil {
 		return nil, warnings, err

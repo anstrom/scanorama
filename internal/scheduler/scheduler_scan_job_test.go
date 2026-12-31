@@ -10,7 +10,7 @@ import (
 	"time"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
@@ -238,7 +238,7 @@ func TestProcessHostsForScanning_GetByIDError(t *testing.T) {
 func TestProcessHostsForScanning_ContextCancelledWaitingSemaphore(t *testing.T) {
 	// Each scan holds the semaphore until the context ends, as a slow nmap
 	// would, without touching the network.
-	nmapexec.SetForTest(t, func(ctx context.Context, _ string, _ ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(ctx context.Context, _ string, _ ...nmap.Option) (*nmapexec.Report, []string, error) {
 		<-ctx.Done()
 		return nil, nil, ctx.Err()
 	})
@@ -763,7 +763,7 @@ func TestAddScanJob_CreateScheduledJobError(t *testing.T) {
 // network; the test only cares that the semaphore and WaitGroup work.
 func TestProcessHostsForScanning_WaitGroupCompletes(t *testing.T) {
 	var nmapRuns atomic.Int64
-	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
 		nmapRuns.Add(1)
 		return nil, nil, errors.New("stubbed nmap failure")
 	})
@@ -775,7 +775,7 @@ func TestProcessHostsForScanning_WaitGroupCompletes(t *testing.T) {
 // before wg.Done.
 func TestProcessHostsForScanning_CountsPanickedScans(t *testing.T) {
 	var nmapRuns atomic.Int64
-	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
 		nmapRuns.Add(1)
 		panic("stubbed nmap panic")
 	})

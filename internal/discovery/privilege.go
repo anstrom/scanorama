@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 )
 
 // Linux capability numbers and vfs_cap_data layout (linux/capability.h).

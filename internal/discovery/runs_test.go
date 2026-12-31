@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -40,11 +40,15 @@ func TestDiscover_StopDuringCompletion(t *testing.T) {
 			}
 			mock.ExpectExec(discoverJobInsert).WillReturnResult(sqlmock.NewResult(0, rows))
 			started, release := make(chan struct{}), make(chan struct{})
-			nmapexec.SetForTest(t, func(ctx context.Context, _ string, _ ...nmap.Option) (*nmap.Run, []string, error) {
+			nmapexec.SetForTest(t, func(
+				ctx context.Context, _ string, _ ...nmap.Option,
+			) (*nmapexec.Report, []string, error) {
 				close(started)
 				select {
 				case <-release:
-					return &nmap.Run{Stats: nmap.Stats{Hosts: nmap.HostStats{Down: 1, Total: 1}}}, nil, nil
+					return &nmapexec.Report{
+						Run: nmap.Run{Stats: nmap.Stats{Hosts: nmap.HostStats{Down: 1, Total: 1}}},
+					}, nil, nil
 				case <-ctx.Done():
 					return nil, nil, nmap.ErrScanInterrupt
 				}

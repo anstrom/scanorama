@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -39,10 +39,12 @@ func TestRunScanWithContext_StoresServiceTextAfterNmapDeadline(t *testing.T) {
 			Product: "device\xff\x00" + strings.Repeat("ø", 249),
 		},
 	}
-	nmapexec.SetForTest(t, func(scanCtx context.Context, _ string, _ ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(
+		scanCtx context.Context, _ string, _ ...nmap.Option,
+	) (*nmapexec.Report, []string, error) {
 		<-scanCtx.Done()
 		require.ErrorIs(t, scanCtx.Err(), context.DeadlineExceeded)
-		return &nmap.Run{Hosts: []nmap.Host{storageTestHost(ip, port)}}, nil, nil
+		return &nmapexec.Report{Run: nmap.Run{Hosts: []nmap.Host{storageTestHost(ip, port)}}}, nil, nil
 	})
 
 	_, err := RunScanWithContext(ctx, &ScanConfig{
@@ -85,11 +87,11 @@ func TestRunScanWithContext_PortWriteFailureKeepsOtherHosts(t *testing.T) {
 	failedBatchPort.Scripts = []nmap.Script{{ID: nseScriptBanner, Output: "rolled back banner"}}
 	// PostgreSQL rejects port zero after inserting the first port for badIP.
 	badPort := nmap.Port{Protocol: goodPort.Protocol, State: goodPort.State}
-	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
-		return &nmap.Run{Hosts: []nmap.Host{
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
+		return &nmapexec.Report{Run: nmap.Run{Hosts: []nmap.Host{
 			storageTestHost(badIP, failedBatchPort, badPort),
 			storageTestHost(goodIP, goodPort),
-		}}, nil, nil
+		}}}, nil, nil
 	})
 
 	_, err := RunScanWithContext(ctx, &ScanConfig{

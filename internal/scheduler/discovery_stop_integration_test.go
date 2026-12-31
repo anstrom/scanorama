@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
@@ -57,14 +57,14 @@ func receive[T any](t *testing.T, ch <-chan T) T {
 
 type probe struct {
 	ctx    context.Context
-	result chan *nmap.Run
+	result chan *nmapexec.Report
 }
 
 func controlledProbes(t *testing.T, abort <-chan struct{}) <-chan probe {
 	t.Helper()
 	calls := make(chan probe)
-	nmapexec.SetForTest(t, func(ctx context.Context, _ string, _ ...nmap.Option) (*nmap.Run, []string, error) {
-		p := probe{ctx, make(chan *nmap.Run, 1)}
+	nmapexec.SetForTest(t, func(ctx context.Context, _ string, _ ...nmap.Option) (*nmapexec.Report, []string, error) {
+		p := probe{ctx, make(chan *nmapexec.Report, 1)}
 		select {
 		case calls <- p:
 		case <-abort:
@@ -156,9 +156,9 @@ func TestScheduledDiscoveryStop(t *testing.T) {
 			assert.NoError(t, hosts.DeleteHost(ctx, host.ID))
 		}
 	})
-	answer := &nmap.Run{Hosts: []nmap.Host{{
+	answer := &nmapexec.Report{Run: nmap.Run{Hosts: []nmap.Host{{
 		Status: nmap.Status{State: "up"}, Addresses: []nmap.Address{{Addr: ip, AddrType: "ipv4"}},
-	}}}
+	}}}}
 	firstID, first := start(scheduled)
 	secondID, second := start(beforeScan)
 
@@ -195,14 +195,16 @@ func TestStoredDiscoveryScheduleWithDetectOSCompletes(t *testing.T) {
 	s.discovery = discovery.NewEngine(database)
 	var cfg DiscoveryJobConfig
 	require.NoError(t, json.Unmarshal([]byte(`{"network":"2001:db8::42/128","method":"tcp","detect_os":true}`), &cfg))
-	nmapexec.SetForTest(t, func(ctx context.Context, _ string, opts ...nmap.Option) (*nmap.Run, []string, error) {
-		scanner, err := nmap.NewScanner(ctx, append(opts, nmap.WithBinaryPath("/bin/true"))...)
+	nmapexec.SetForTest(t, func(
+		ctx context.Context, _ string, opts ...nmap.Option,
+	) (*nmapexec.Report, []string, error) {
+		scanner, err := nmap.NewScanner(append(opts, nmap.WithBinaryPath("/bin/true"))...)
 		if err != nil {
 			return nil, nil, err
 		}
 		assert.Contains(t, scanner.Args(), "-6")
 		assert.NotContains(t, scanner.Args(), "-O")
-		return &nmap.Run{Stats: nmap.Stats{Hosts: nmap.HostStats{Down: 1, Total: 1}}}, nil, nil
+		return &nmapexec.Report{Run: nmap.Run{Stats: nmap.Stats{Hosts: nmap.HostStats{Down: 1, Total: 1}}}}, nil, nil
 	})
 	t.Cleanup(func() {
 		_, err := database.ExecContext(context.Background(),

@@ -8,12 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
 func TestSweepReportVendorEncoding(t *testing.T) {
@@ -232,15 +233,15 @@ func TestSweepStart(t *testing.T) {
 	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 	earlier := now.Add(-10 * time.Minute)
 
-	start, err := sweepStart(&nmap.Run{Start: nmap.Timestamp(earlier)}, now)
+	start, err := sweepStart(&nmapexec.Report{Run: nmap.Run{Start: nmap.Timestamp(earlier)}}, now)
 	require.NoError(t, err)
 	assert.Equal(t, earlier, start)
-	start, err = sweepStart(&nmap.Run{Start: nmap.Timestamp(now.Add(time.Hour))}, now)
+	start, err = sweepStart(&nmapexec.Report{Run: nmap.Run{Start: nmap.Timestamp(now.Add(time.Hour))}}, now)
 	require.NoError(t, err)
 	assert.Equal(t, now, start, "the sender's clock is ahead")
 
-	_, err = sweepStart(&nmap.Run{Start: nmap.Timestamp(now.Add(-48 * time.Hour))}, now)
+	_, err = sweepStart(&nmapexec.Report{Run: nmap.Run{Start: nmap.Timestamp(now.Add(-48 * time.Hour))}}, now)
 	assert.True(t, errors.IsCode(err, errors.CodeValidation), "a report sent long after its sweep: %v", err)
-	_, err = sweepStart(&nmap.Run{}, now)
+	_, err = sweepStart(&nmapexec.Report{}, now)
 	assert.True(t, errors.IsCode(err, errors.CodeValidation), "a report without a start time: %v", err)
 }

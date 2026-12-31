@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -66,7 +66,7 @@ func TestConnectScanCoverageExcludesUDPPorts(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = database.ExecContext(context.Background(), "DELETE FROM hosts WHERE ip_address=$1", address)
 	})
-	nmapexec.SetForTest(t, func(_ context.Context, _ string, opts ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(_ context.Context, _ string, opts ...nmap.Option) (*nmapexec.Report, []string, error) {
 		args := scanArgs(t, opts)
 		i := slices.Index(args, "-p")
 		require.GreaterOrEqual(t, i, 0)

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -219,12 +219,14 @@ func TestRemoveExcludedHosts_KeepsHostsNoExclusionCovers(t *testing.T) {
 
 func TestRunReport_ReturnsNmapsReportUnchanged(t *testing.T) {
 	var ranWith []string
-	nmapexec.SetForTest(t, func(ctx context.Context, _ string, opts ...nmap.Option) (*nmap.Run, []string, error) {
-		scanner, err := nmap.NewScanner(ctx, append(opts, nmap.WithBinaryPath("/bin/true"))...)
+	nmapexec.SetForTest(t, func(
+		ctx context.Context, _ string, opts ...nmap.Option,
+	) (*nmapexec.Report, []string, error) {
+		scanner, err := nmap.NewScanner(append(opts, nmap.WithBinaryPath("/bin/true"))...)
 		require.NoError(t, err)
 		ranWith = scanner.Args()
-		run := &nmap.Run{}
-		require.NoError(t, nmap.Parse([]byte(reportXML), run))
+		run, parseErr := nmapexec.Parse([]byte(reportXML))
+		require.NoError(t, parseErr)
 		return run, nil, nil
 	})
 	config := &ScanConfig{

@@ -13,7 +13,7 @@ import (
 	"time"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
@@ -66,7 +66,7 @@ func expectRunStart(mock sqlmock.Sqlmock) {
 // test. Call it after expecting Discover's own insert.
 func stubBackgroundRun(t *testing.T, mock sqlmock.Sqlmock) (wait func()) {
 	t.Helper()
-	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
 		return nil, nil, errors.New("stubbed nmap failure")
 	})
 	expectRunStart(mock)
@@ -162,7 +162,7 @@ func TestDiscover_ValidSmallNetwork_StartsJob(t *testing.T) {
 }
 
 func TestDiscover_BackgroundRunDoesNotChangeReturnedJob(t *testing.T) {
-	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
 		return nil, nil, fmt.Errorf("nmap failed")
 	})
 	database, mock := newMockDB(t)
@@ -1032,7 +1032,7 @@ func TestConvertNmapResults_RTT_Populated(t *testing.T) {
 	engine := &Engine{}
 
 	// SRTT = "4000" means 4000 µs = 4 ms.
-	nmapResult := &nmap.Run{
+	nmapResult := &nmapexec.Report{Run: nmap.Run{
 		Hosts: []nmap.Host{
 			{
 				Addresses: []nmap.Address{
@@ -1042,7 +1042,7 @@ func TestConvertNmapResults_RTT_Populated(t *testing.T) {
 				Times:  nmap.Times{SRTT: "4000"},
 			},
 		},
-	}
+	}}
 
 	results := engine.convertNmapResultsToDiscovery(nmapResult, "ping")
 	require.Len(t, results, 1)
@@ -1053,7 +1053,7 @@ func TestConvertNmapResults_RTT_ZeroWhenMissing(t *testing.T) {
 	engine := &Engine{}
 
 	// Empty SRTT string → ResponseTime stays zero.
-	nmapResult := &nmap.Run{
+	nmapResult := &nmapexec.Report{Run: nmap.Run{
 		Hosts: []nmap.Host{
 			{
 				Addresses: []nmap.Address{
@@ -1063,7 +1063,7 @@ func TestConvertNmapResults_RTT_ZeroWhenMissing(t *testing.T) {
 				Times:  nmap.Times{SRTT: ""},
 			},
 		},
-	}
+	}}
 
 	results := engine.convertNmapResultsToDiscovery(nmapResult, "ping")
 	require.Len(t, results, 1)
@@ -1073,7 +1073,7 @@ func TestConvertNmapResults_RTT_ZeroWhenMissing(t *testing.T) {
 func TestConvertNmapResults_VendorAndMAC_Populated(t *testing.T) {
 	engine := &Engine{}
 
-	nmapResult := &nmap.Run{
+	nmapResult := &nmapexec.Report{Run: nmap.Run{
 		Hosts: []nmap.Host{
 			{
 				Addresses: []nmap.Address{
@@ -1083,7 +1083,7 @@ func TestConvertNmapResults_VendorAndMAC_Populated(t *testing.T) {
 				Status: nmap.Status{State: "up"},
 			},
 		},
-	}
+	}}
 
 	results := engine.convertNmapResultsToDiscovery(nmapResult, "arp")
 	require.Len(t, results, 1)
@@ -1095,7 +1095,7 @@ func TestConvertNmapResults_MAC_NoVendor(t *testing.T) {
 	engine := &Engine{}
 
 	// MAC address present but Vendor is empty — MACAddress should be set, Vendor stays "".
-	nmapResult := &nmap.Run{
+	nmapResult := &nmapexec.Report{Run: nmap.Run{
 		Hosts: []nmap.Host{
 			{
 				Addresses: []nmap.Address{
@@ -1105,7 +1105,7 @@ func TestConvertNmapResults_MAC_NoVendor(t *testing.T) {
 				Status: nmap.Status{State: "up"},
 			},
 		},
-	}
+	}}
 
 	results := engine.convertNmapResultsToDiscovery(nmapResult, "arp")
 	require.Len(t, results, 1)
@@ -1325,11 +1325,11 @@ func TestClassifyDiscoveredHosts_ClassifiesVendorHost(t *testing.T) {
 
 func TestLocalSweepBoundary(t *testing.T) {
 	var probe time.Time
-	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
 		probe = time.Now()
-		return &nmap.Run{Hosts: []nmap.Host{{
+		return &nmapexec.Report{Run: nmap.Run{Hosts: []nmap.Host{{
 			Addresses: []nmap.Address{{Addr: "192.0.2.1", AddrType: "ipv4"}}, Status: nmap.Status{State: "up"},
-		}}}, nil, nil
+		}}}}, nil, nil
 	})
 	before := time.Now()
 	found, err := NewEngine(nil).discoverHosts(t.Context(), uuid.New(),

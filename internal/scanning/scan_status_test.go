@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -69,9 +69,9 @@ func TestRunScanWithContext_ResultMetrics(t *testing.T) {
 	// only in the summary, and one host has only summarized ports.
 	xml := "<nmaprun>" + pnXMLOneOpen + pnXMLFilteredOnly + pnXMLClosedExtraports +
 		`<runstats><hosts up="3" down="1" total="4"/></runstats></nmaprun>`
-	var run nmap.Run
-	require.NoError(t, nmap.Parse([]byte(xml), &run))
-	installFakeRun(t, &run, nil, nil)
+	run, parseErr := nmapexec.Parse([]byte(xml))
+	require.NoError(t, parseErr)
+	installFakeRun(t, run, nil, nil)
 
 	hosts := func(status string) float64 {
 		return helpers.MetricCount(t, "scanorama_scan_hosts_total",
@@ -114,7 +114,7 @@ func TestRunScanWithContext_CompletionStatus(t *testing.T) {
 			installFakeRun(t, nil, nmap.ErrScanInterrupt, cancel)
 		}, "cancelled"},
 		{"interrupted as nmap finishes", func(t *testing.T, cancel context.CancelFunc) {
-			installFakeRun(t, &nmap.Run{}, nil, cancel)
+			installFakeRun(t, &nmapexec.Report{}, nil, cancel)
 		}, "cancelled"},
 	}
 	for _, tc := range cases {
@@ -201,9 +201,9 @@ func TestRunScanWithContext_FailureBeforeNmap(t *testing.T) {
 
 // installFakeRun makes nmapexec return run and err, calling cancel first when
 // given, as a stop or shutdown would.
-func installFakeRun(t *testing.T, run *nmap.Run, err error, cancel context.CancelFunc) {
+func installFakeRun(t *testing.T, run *nmapexec.Report, err error, cancel context.CancelFunc) {
 	t.Helper()
-	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
 		if cancel != nil {
 			cancel()
 		}

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -38,15 +38,17 @@ type fakeNmap struct {
 func useFakeNmap(t *testing.T) *fakeNmap {
 	t.Helper()
 	fake := &fakeNmap{}
-	nmapexec.SetForTest(t, func(ctx context.Context, _ string, opts ...nmap.Option) (*nmap.Run, []string, error) {
-		scanner, err := nmap.NewScanner(ctx, append(opts, nmap.WithBinaryPath("/bin/true"))...)
+	nmapexec.SetForTest(t, func(
+		ctx context.Context, _ string, opts ...nmap.Option,
+	) (*nmapexec.Report, []string, error) {
+		scanner, err := nmap.NewScanner(append(opts, nmap.WithBinaryPath("/bin/true"))...)
 		require.NoError(t, err)
 		fake.runs = append(fake.runs, scanner.Args())
 		if fake.err != nil {
 			return nil, nil, fake.err
 		}
-		run := &nmap.Run{}
-		require.NoError(t, nmap.Parse([]byte(localReport), run))
+		run, parseErr := nmapexec.Parse([]byte(localReport))
+		require.NoError(t, parseErr)
 		return run, nil, nil
 	})
 	return fake
@@ -421,7 +423,7 @@ func TestScanLocal_DoesNotSaveTheReportOfAScanStillBeingStored(t *testing.T) {
 // An interrupt stops nmap, and nothing is sent.
 func TestScanLocal_AnInterruptStopsNmap(t *testing.T) {
 	started := make(chan struct{})
-	nmapexec.SetForTest(t, func(ctx context.Context, _ string, _ ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(ctx context.Context, _ string, _ ...nmap.Option) (*nmapexec.Report, []string, error) {
 		close(started)
 		select {
 		case <-ctx.Done():
@@ -685,16 +687,18 @@ func TestScanLocal_SaysWhichTargetsTheServerExcludes(t *testing.T) {
 func TestLocalScanUploadsPartialReport(t *testing.T) {
 	api, client := newFakeImportAPI(t)
 	api.scanStatuses = []apiScan{{ID: "scan-1", Status: "failed"}}
-	nmapexec.SetForTest(t, func(ctx context.Context, _ string, opts ...nmap.Option) (*nmap.Run, []string, error) {
-		scanner, err := nmap.NewScanner(ctx, append(opts, nmap.WithBinaryPath("/bin/true"))...)
+	nmapexec.SetForTest(t, func(
+		ctx context.Context, _ string, opts ...nmap.Option,
+	) (*nmapexec.Report, []string, error) {
+		scanner, err := nmap.NewScanner(append(opts, nmap.WithBinaryPath("/bin/true"))...)
 		require.NoError(t, err)
 		for _, arg := range scanner.Args() {
 			if arg == "-6" {
 				return nil, nil, errors.New("IPv6 unavailable")
 			}
 		}
-		run := &nmap.Run{}
-		require.NoError(t, nmap.Parse([]byte(localReport), run))
+		run, parseErr := nmapexec.Parse([]byte(localReport))
+		require.NoError(t, parseErr)
 		return run, nil, nil
 	})
 	api.overrides["POST /scans/import"] = func(w http.ResponseWriter, _ *http.Request) {

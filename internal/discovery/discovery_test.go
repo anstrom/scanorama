@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -555,7 +555,7 @@ func TestSetTimeout(t *testing.T) {
 func TestNmapDiscoveryWithTargetsError(t *testing.T) {
 	// nmapexec reports a scan whose context was canceled as ErrScanInterrupt.
 	var gotCtxErr error
-	nmapexec.SetForTest(t, func(ctx context.Context, _ string, _ ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(ctx context.Context, _ string, _ ...nmap.Option) (*nmapexec.Report, []string, error) {
 		gotCtxErr = ctx.Err()
 		return nil, nil, nmap.ErrScanInterrupt
 	})
@@ -771,7 +771,7 @@ func TestConvertNmapResultsEdgeCases(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		nmapResult *nmap.Run
+		nmapResult *nmapexec.Report
 		method     string
 		expected   int
 	}{
@@ -783,20 +783,20 @@ func TestConvertNmapResultsEdgeCases(t *testing.T) {
 		},
 		{
 			name: "host with no addresses",
-			nmapResult: &nmap.Run{
+			nmapResult: &nmapexec.Report{Run: nmap.Run{
 				Hosts: []nmap.Host{
 					{
 						Addresses: []nmap.Address{},
 						Status:    nmap.Status{State: "up"},
 					},
 				},
-			},
+			}},
 			method:   "tcp",
 			expected: 0,
 		},
 		{
 			name: "host with invalid IP",
-			nmapResult: &nmap.Run{
+			nmapResult: &nmapexec.Report{Run: nmap.Run{
 				Hosts: []nmap.Host{
 					{
 						Addresses: []nmap.Address{
@@ -805,13 +805,13 @@ func TestConvertNmapResultsEdgeCases(t *testing.T) {
 						Status: nmap.Status{State: "up"},
 					},
 				},
-			},
+			}},
 			method:   "tcp",
 			expected: 0,
 		},
 		{
 			name: "host down (filtered out)",
-			nmapResult: &nmap.Run{
+			nmapResult: &nmapexec.Report{Run: nmap.Run{
 				Hosts: []nmap.Host{
 					{
 						Addresses: []nmap.Address{
@@ -820,13 +820,13 @@ func TestConvertNmapResultsEdgeCases(t *testing.T) {
 						Status: nmap.Status{State: "down"},
 					},
 				},
-			},
+			}},
 			method:   "tcp",
 			expected: 0, // Down hosts are filtered out
 		},
 		{
 			name: "host with OS info",
-			nmapResult: &nmap.Run{
+			nmapResult: &nmapexec.Report{Run: nmap.Run{
 				Hosts: []nmap.Host{
 					{
 						Addresses: []nmap.Address{
@@ -840,7 +840,7 @@ func TestConvertNmapResultsEdgeCases(t *testing.T) {
 						},
 					},
 				},
-			},
+			}},
 			method:   "tcp",
 			expected: 1,
 		},
@@ -935,7 +935,7 @@ func TestConvertNmapResultsToDiscovery(t *testing.T) {
 	engine := &Engine{}
 
 	// Create mock nmap result
-	nmapResult := &nmap.Run{
+	nmapResult := &nmapexec.Report{Run: nmap.Run{
 		Hosts: []nmap.Host{
 			{
 				Addresses: []nmap.Address{
@@ -950,7 +950,7 @@ func TestConvertNmapResultsToDiscovery(t *testing.T) {
 				Status: nmap.Status{State: "up"},
 			},
 		},
-	}
+	}}
 
 	results := engine.convertNmapResultsToDiscovery(nmapResult, "tcp")
 

@@ -6,8 +6,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/Ullaakut/nmap/v3"
 )
 
 const (
@@ -150,7 +148,7 @@ func (e *NoTargetsError) Error() string {
 // noTargetsError returns a NoTargetsError when nmap scanned nothing and
 // rejected a target. A run that scanned nothing because its targets were all
 // excluded rejected none, and is not a failure.
-func noTargetsError(result *nmap.Run, warnings []string) error {
+func noTargetsError(result *Report, warnings []string) error {
 	if result.Stats.Hosts.Total > 0 || len(result.Hosts) > 0 {
 		return nil
 	}

@@ -128,8 +128,8 @@ func applyRunOptions(cfg *ScanConfig, opts *db.ScanRunOptions) {
 	cfg.MaxRetries = opts.MaxRetries
 	cfg.MaxRatePPS = opts.MaxRatePPS
 	if opts.HostTimeout > 0 {
-		// The nmap binding truncates to milliseconds. Never turn a positive
-		// timeout from an older profile into 0ms (no timeout).
+		// nmap counts in milliseconds. Never turn a positive timeout from an
+		// older profile into 0 (no timeout).
 		cfg.HostTimeout = min(max(opts.HostTimeout, time.Millisecond), MaxProfileHostTimeout)
 	}
 	if d, err := time.ParseDuration(opts.ScanDelay); err == nil && d > 0 {

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -153,11 +153,11 @@ func TestDiscoveryEvaluatesOfflineAlertsAfterPersistingGoneHost(t *testing.T) {
 		`INSERT INTO hosts (id, ip_address, status) VALUES ($1, $2, 'up')`, hostID, missing)
 	require.NoError(t, err)
 	svc, delivered := newHostAlertService(t, database, hostID, db.AlertTriggerOffline)
-	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
-		return &nmap.Run{Hosts: []nmap.Host{{
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
+		return &nmapexec.Report{Run: nmap.Run{Hosts: []nmap.Host{{
 			Status:    nmap.Status{State: "up", Reason: "syn-ack"},
 			Addresses: []nmap.Address{{Addr: responding, AddrType: "ipv4"}},
-		}}}, nil, nil
+		}}}}, nil, nil
 	})
 	engine := discovery.NewEngine(database)
 	engine.SetResultsStoredHook(svc.EvaluateRecentAlerts)

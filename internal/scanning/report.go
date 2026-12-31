@@ -2,16 +2,13 @@ package scanning
 
 import (
 	"context"
-	"encoding/xml"
 	stderrors "errors"
 	"fmt"
-	"io"
 	"net/netip"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
@@ -58,7 +55,7 @@ func RunReport(ctx context.Context, config *ScanConfig) ([]byte, error) {
 	if len(runs) == 0 || runCancelled(ctx) {
 		return nil, runErr
 	}
-	report, err := scanReportXML(runs, runErr)
+	report, err := nmapexec.CombineReports(runs, runErr)
 	if err != nil {
 		return nil, fmt.Errorf("read nmap report: %w", err)
 	}
@@ -66,58 +63,6 @@ func RunReport(ctx context.Context, config *ScanConfig) ([]byte, error) {
 		return nil, errors.NewScanError(errors.CodeScanFailed, "nmap returned no report")
 	}
 	return report, runErr
-}
-
-// scanReportXML preserves the original XML for single-family scans. For
-// mixed scans it keeps the original host elements, including nmap attributes
-// the library doesn't decode, and emits one report with combined statistics.
-func scanReportXML(runs []*nmap.Run, runErr error) ([]byte, error) {
-	if len(runs) == 1 && runErr == nil {
-		return io.ReadAll(runs[0].ToReader())
-	}
-
-	type hostXML struct {
-		Attrs []xml.Attr `xml:",any,attr"`
-		Body  string     `xml:",innerxml"`
-	}
-	report := struct {
-		XMLName xml.Name       `xml:"nmaprun"`
-		Scanner string         `xml:"scanner,attr"`
-		Version string         `xml:"version,attr"`
-		Start   nmap.Timestamp `xml:"start,attr"`
-		Hosts   []hostXML      `xml:"host"`
-		Stats   nmap.Stats     `xml:"runstats"`
-		Failure string         `xml:"scanorama_failure,attr,omitempty"`
-	}{
-		Scanner: runs[0].Scanner,
-		Version: runs[0].Version,
-		Start:   runs[0].Start,
-		Stats:   runs[len(runs)-1].Stats,
-	}
-	report.Stats.Hosts = nmap.HostStats{}
-	report.Stats.Finished.Summary = ""
-	report.Stats.Finished.Elapsed = 0
-	if runErr != nil {
-		report.Failure = runErr.Error()
-	}
-	for _, run := range runs {
-		raw, err := io.ReadAll(run.ToReader())
-		if err != nil {
-			return nil, err
-		}
-		var batch struct {
-			Hosts []hostXML `xml:"host"`
-		}
-		if err := xml.Unmarshal(raw, &batch); err != nil {
-			return nil, err
-		}
-		report.Hosts = append(report.Hosts, batch.Hosts...)
-		report.Stats.Hosts.Up += run.Stats.Hosts.Up
-		report.Stats.Hosts.Down += run.Stats.Hosts.Down
-		report.Stats.Hosts.Total += run.Stats.Hosts.Total
-		report.Stats.Finished.Elapsed += run.Stats.Finished.Elapsed
-	}
-	return xml.Marshal(report)
 }
 
 // NeedsRawSockets reports whether nmap needs raw-socket rights (root or
@@ -148,14 +93,12 @@ func parseReportAt(report []byte, now time.Time) (*ScanResult, error) {
 	result := &ScanResult{}
 	convertNmapResults(run, result)
 
-	var metadata struct {
-		Failure string `xml:"scanorama_failure,attr"`
-	}
-	if err := xml.Unmarshal(report, &metadata); err != nil {
+	failure, err := run.Failure()
+	if err != nil {
 		return nil, errors.WrapScanError(errors.CodeValidation, "the report is not nmap XML", err)
 	}
-	if metadata.Failure != "" {
-		result.Error = fmt.Errorf("%.4096s", metadata.Failure)
+	if failure != "" {
+		result.Error = fmt.Errorf("%.4096s", failure)
 	}
 
 	// The scanner's clock may be a little ahead of this one; a start in the

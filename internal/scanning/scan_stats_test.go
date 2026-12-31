@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
-	"github.com/Ullaakut/nmap/v3"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,11 +18,11 @@ import (
 func TestConvertNmapResults_NmapVersion(t *testing.T) {
 	doc := `<?xml version="1.0"?><nmaprun scanner="nmap" args="nmap -sT" version="7.94SVN">` +
 		`<runstats><finished time="1"/><hosts up="0" down="0" total="0"/></runstats></nmaprun>`
-	var run nmap.Run
-	require.NoError(t, nmap.Parse([]byte(doc), &run))
+	run, parseErr := nmapexec.Parse([]byte(doc))
+	require.NoError(t, parseErr)
 
 	res := &ScanResult{}
-	convertNmapResults(&run, res)
+	convertNmapResults(run, res)
 
 	assert.Equal(t, "7.94SVN", res.NmapVersion)
 }
