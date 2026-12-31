@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/anstrom/scanorama/internal/api/requestid"
@@ -309,6 +310,10 @@ func TestRateLimitMiddleware(t *testing.T) {
 					require.NoError(t, err)
 
 					assert.Equal(t, "Rate limit exceeded", response["error"])
+					retry, err := strconv.Atoi(w.Header().Get("Retry-After"))
+					require.NoError(t, err)
+					assert.Positive(t, retry)
+					assert.Equal(t, float64(retry), response["retry_after"])
 					assert.Contains(t, response["message"], fmt.Sprintf("%d requests", tt.requests))
 				}
 			}
@@ -746,5 +751,35 @@ func TestAPIKeySecurityBehaviors(t *testing.T) {
 
 		assert.Equal(t, numRequests, successCount,
 			"All concurrent requests with valid API key should succeed")
+	})
+}
+
+func TestRateLimitRetryAfterUsesRemainingWindowRoundedUp(t *testing.T) {
+	handler := RateLimit(1, 10*time.Second, createTestLogger())(http.HandlerFunc(
+		func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) },
+	))
+	synctest.Test(t, func(t *testing.T) {
+		send := func() *httptest.ResponseRecorder {
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/scans", nil))
+			return w
+		}
+		require.Equal(t, http.StatusOK, send().Code)
+		time.Sleep(7200 * time.Millisecond)
+		w := send()
+		require.Equal(t, http.StatusTooManyRequests, w.Code)
+		assert.Equal(t, "3", w.Header().Get("Retry-After"))
+		var body struct {
+			RetryAfter int `json:"retry_after"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+		assert.Equal(t, 3, body.RetryAfter)
+
+		time.Sleep(2700 * time.Millisecond)
+		w = send()
+		require.Equal(t, http.StatusTooManyRequests, w.Code)
+		assert.Equal(t, "1", w.Header().Get("Retry-After"))
+		time.Sleep(100 * time.Millisecond)
+		assert.Equal(t, http.StatusOK, send().Code)
 	})
 }

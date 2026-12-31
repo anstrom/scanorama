@@ -80,6 +80,13 @@ func NewRateLimiter(limit int, window time.Duration) *RateLimiter {
 
 // Allow checks if a request from the given IP is allowed.
 func (rl *RateLimiter) Allow(ip string) bool {
+	allowed, _ := rl.Check(ip)
+	return allowed
+}
+
+// Check reports whether the request fits in the window and, if not, when a
+// slot becomes available without any further accepted requests.
+func (rl *RateLimiter) Check(ip string) (bool, time.Duration) {
 	rl.mutex.Lock()
 	defer rl.mutex.Unlock()
 
@@ -103,14 +110,17 @@ func (rl *RateLimiter) Allow(ip string) bool {
 	// Check if we're under the limit
 	if len(filtered) >= rl.limit {
 		rl.requests[ip] = filtered
-		return false
+		if len(filtered) == 0 {
+			return false, rl.window
+		}
+		return false, filtered[0].Add(rl.window).Sub(now)
 	}
 
 	// Add current request
 	filtered = append(filtered, now)
 	rl.requests[ip] = filtered
 
-	return true
+	return true, 0
 }
 
 // Cleanup removes old entries from the rate limiter.
@@ -390,6 +400,14 @@ func isRateLimitExempt(path string) bool {
 	return false
 }
 
+// SetRetryAfter sets a whole-second delay and returns the same value for
+// responses that describe the delay in their body.
+func SetRetryAfter(w http.ResponseWriter, delay time.Duration) int {
+	seconds := int((delay-1)/time.Second) + 1
+	w.Header().Set("Retry-After", strconv.Itoa(seconds))
+	return seconds
+}
+
 // RateLimit creates a rate limiting middleware. Requests to the health,
 // liveness and version endpoints are exempt.
 func RateLimit(requests int, window time.Duration, logger *slog.Logger) func(http.Handler) http.Handler {
@@ -413,7 +431,7 @@ func RateLimit(requests int, window time.Duration, logger *slog.Logger) func(htt
 
 			clientIP := getClientIP(r)
 
-			if !limiter.Allow(clientIP) {
+			if allowed, delay := limiter.Check(clientIP); !allowed {
 				logger.Warn("Rate limit exceeded",
 					"request_id", GetRequestID(r),
 					"client_ip", clientIP,
@@ -424,6 +442,7 @@ func RateLimit(requests int, window time.Duration, logger *slog.Logger) func(htt
 				w.Header().Set("Content-Type", contentTypeJSON)
 				w.Header().Set("X-RateLimit-Limit", strconv.Itoa(requests))
 				w.Header().Set("X-RateLimit-Window", window.String())
+				retryAfter := SetRetryAfter(w, delay)
 				w.WriteHeader(http.StatusTooManyRequests)
 
 				response := map[string]interface{}{
@@ -431,7 +450,7 @@ func RateLimit(requests int, window time.Duration, logger *slog.Logger) func(htt
 					respKeyMessage:   fmt.Sprintf("Maximum %d requests per %s", requests, window),
 					respKeyRequestID: GetRequestID(r),
 					respKeyTimestamp: time.Now().UTC(),
-					"retry_after":    window.Seconds(),
+					"retry_after":    retryAfter,
 				}
 				_ = json.NewEncoder(w).Encode(response)
 				return

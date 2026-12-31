@@ -35,7 +35,7 @@ const (
 	scanStatusCompleted = "completed"
 	scanStatusFailed    = "failed"
 
-	// profileTestPollInterval is how often a test scan's status is read.
+	// profileTestPollInterval is the initial interval between status checks.
 	profileTestPollInterval = 2 * time.Second
 	// profileTestTimeout bounds how long `profiles test` waits for the scan.
 	profileTestTimeout = 10 * time.Minute
@@ -220,12 +220,6 @@ func profilesShow(client *APIClient, out io.Writer, nameOrID string) error {
 	return nil
 }
 
-// scanWait says how often and for how long to poll a running scan.
-type scanWait struct {
-	interval time.Duration
-	timeout  time.Duration
-}
-
 func profilesTest(client *APIClient, out io.Writer, nameOrID, target string, dryRun bool, wait scanWait) error {
 	if err := nmapexec.RejectZoneID(target); err != nil {
 		return err
@@ -254,11 +248,12 @@ func profilesTest(client *APIClient, out io.Writer, nameOrID, target string, dry
 	}
 	outf(out, "Scan %s started; waiting for it to finish...\n", printable(scanID))
 
-	if err := waitForScan(client, scanID, wait); err != nil {
+	deadline := time.Now().Add(wait.timeout)
+	if err := waitForScanUntil(client, scanID, deadline, wait); err != nil {
 		return err
 	}
 
-	results, err := fetchScanResults(client, scanID)
+	results, err := fetchScanResults(client, scanID, deadline, wait.interval)
 	if err != nil {
 		return err
 	}
@@ -294,14 +289,21 @@ func createAndStartScan(client *APIClient, body map[string]interface{}) (string,
 
 // fetchScanResults returns every result row of a scan. The endpoint pages
 // without saying how many pages there are, so a short page ends the read.
-func fetchScanResults(client *APIClient, scanID string) (*apiScanResults, error) {
+func fetchScanResults(
+	client *APIClient, scanID string, deadline time.Time, interval time.Duration,
+) (*apiScanResults, error) {
 	var all apiScanResults
 	for page := 1; ; page++ {
 		query := url.Values{}
 		query.Set("page", strconv.Itoa(page))
 		query.Set("page_size", strconv.Itoa(scanResultsPageSize))
 
-		resp, err := client.Get(scansEndpoint + "/" + url.PathEscape(scanID) + "/results?" + query.Encode())
+		endpoint := scansEndpoint + "/" + url.PathEscape(scanID) + "/results?" + query.Encode()
+		resp, err := getResultPage(client, endpoint, deadline, interval)
+		if errors.Is(err, errPollDeadline) {
+			return nil, fmt.Errorf("scan %s completed, but its results could not be read before the wait ended",
+				printable(scanID))
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -335,33 +337,23 @@ func waitForScan(client *APIClient, scanID string, wait scanWait) error {
 }
 
 // waitForScanUntil is waitForScan with a deadline several scans can share.
-// A scan that has finished is reported also after the deadline.
 func waitForScanUntil(client *APIClient, scanID string, deadline time.Time, wait scanWait) error {
-	for {
-		resp, err := client.Get(scansEndpoint + "/" + url.PathEscape(scanID))
-		if err != nil {
-			return err
-		}
+	endpoint := scansEndpoint + "/" + url.PathEscape(scanID)
+	read := func(resp *APIResponse) (string, error) {
 		var scan apiScan
 		if err := decodeBody(resp, &scan); err != nil {
-			return err
+			return "", err
 		}
-		switch scan.Status {
-		case scanStatusCompleted:
-			return nil
-		case scanStatusFailed:
+		if scan.Status == scanStatusFailed {
 			reason := "no reason given"
 			if scan.ErrorMessage != nil && *scan.ErrorMessage != "" {
 				reason = *scan.ErrorMessage
 			}
-			return &scanFailedError{scanID: scanID, reason: reason}
+			return scan.Status, &scanFailedError{scanID: scanID, reason: reason}
 		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("scan %s is still %s after %s; it keeps running on the server (see Scans in the web UI)",
-				printable(scanID), printable(scan.Status), wait.timeout)
-		}
-		time.Sleep(wait.interval)
+		return scan.Status, nil
 	}
+	return waitForJob(client, endpoint, "scan "+printable(scanID), deadline, wait, read)
 }
 
 // fetchProfiles returns every profile, following the API's pagination.

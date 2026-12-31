@@ -228,38 +228,36 @@ func sweepNotTaken(err error) error {
 func waitOutServerDiscovery(
 	client *APIClient, out io.Writer, cidr string, busy scanWait, deadline time.Time,
 ) (waited bool, err error) {
-	for {
-		running, err := discoveryRunning(client, cidr)
-		if err != nil {
-			return waited, fmt.Errorf("the server refused the report, and its running discoveries "+
-				"could not be read: %w", err)
-		}
-		if !running {
-			return waited, nil
-		}
-		if time.Now().After(deadline) {
-			return waited, fmt.Errorf("the server is still running its own discovery of %s after %v; "+
-				"run the command again when it has finished", cidr, busy.timeout)
-		}
-		if !waited {
-			outf(out, "The server is running its own discovery of %s; "+
-				"the report is sent when that has finished (waiting up to %v)...\n", cidr, busy.timeout)
-		}
-		waited = true
-		time.Sleep(busy.interval)
+	query := url.Values{}
+	query.Set("status", "running")
+	query.Set("page_size", strconv.Itoa(runningDiscoveriesPageSize))
+	err = pollUntil(client, discoveryEndpoint+"?"+query.Encode(), deadline, busy.interval,
+		func(resp *APIResponse) (bool, error) {
+			running, readErr := discoveryRunning(resp, cidr)
+			if readErr != nil || !running {
+				return !running, readErr
+			}
+			if !waited {
+				outf(out, "The server is running its own discovery of %s; "+
+					"the report is sent when that has finished (waiting up to %v)...\n", cidr, busy.timeout)
+			}
+			waited = true
+			return false, nil
+		})
+	if errors.Is(err, errPollDeadline) && waited {
+		return waited, fmt.Errorf("the server is still running its own discovery of %s after %v; "+
+			"run the command again when it has finished", cidr, busy.timeout)
 	}
+	if err != nil {
+		return waited, fmt.Errorf("the server refused the report, and its running discoveries "+
+			"could not be read: %w", err)
+	}
+	return waited, nil
 }
 
 // discoveryRunning reports whether the server has a running discovery job
 // of exactly the network cidr.
-func discoveryRunning(client *APIClient, cidr string) (bool, error) {
-	query := url.Values{}
-	query.Set("status", "running")
-	query.Set("page_size", strconv.Itoa(runningDiscoveriesPageSize))
-	resp, err := client.Get(discoveryEndpoint + "?" + query.Encode())
-	if err != nil {
-		return false, err
-	}
+func discoveryRunning(resp *APIResponse, cidr string) (bool, error) {
 	var page struct {
 		Data []struct {
 			Networks []string `json:"networks"`

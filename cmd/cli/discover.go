@@ -675,32 +675,26 @@ func startDiscovery(
 
 // waitForDiscovery polls the job until it completes, fails or the wait ends.
 func waitForDiscovery(client *APIClient, jobID string, wait scanWait) (*apiDiscoveryJob, error) {
-	deadline := time.Now().Add(wait.timeout)
-	for {
-		resp, err := client.Get(discoveryEndpoint + "/" + url.PathEscape(jobID))
-		if err != nil {
-			return nil, err
-		}
-		var job apiDiscoveryJob
+	endpoint := discoveryEndpoint + "/" + url.PathEscape(jobID)
+	label := "job " + printable(jobID)
+	var job apiDiscoveryJob
+	read := func(resp *APIResponse) (string, error) {
+		job = apiDiscoveryJob{}
 		if err := decodeBody(resp, &job); err != nil {
-			return nil, err
+			return "", err
 		}
-		switch job.Status {
-		case scanStatusCompleted:
-			return &job, nil
-		case scanStatusFailed:
-			// The API does not report why a job failed.
+		if job.Status == scanStatusFailed {
 			if job.LastError != "" {
-				return nil, fmt.Errorf("job %s failed: %s", jobID, job.LastError)
+				return job.Status, fmt.Errorf("%s failed: %s", label, printable(job.LastError))
 			}
-			return nil, fmt.Errorf("job %s failed; the server log has the reason", jobID)
+			return job.Status, fmt.Errorf("%s failed; the server log has the reason", label)
 		}
-		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("job %s is still %s after %v; it keeps running on the server", jobID, job.Status,
-				wait.timeout)
-		}
-		time.Sleep(wait.interval)
+		return job.Status, nil
 	}
+	if err := waitForJob(client, endpoint, label, time.Now().Add(wait.timeout), wait, read); err != nil {
+		return nil, err
+	}
+	return &job, nil
 }
 
 // showDiscoveryChanges prints what the run changed. The summary is extra, so

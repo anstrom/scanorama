@@ -5,6 +5,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -106,7 +107,8 @@ type APIError struct {
 
 	// noAPIKey marks a 401 for a request sent without a key: Message then
 	// says how to configure one, instead of repeating the server's reason.
-	noAPIKey bool
+	noAPIKey   bool
+	retryAfter string
 }
 
 // Error implements the error interface
@@ -271,6 +273,12 @@ func (c *APIClient) DeleteWithBody(endpoint string, payload interface{}) (*APIRe
 
 // request performs the actual HTTP request with authentication
 func (c *APIClient) request(method, endpoint string, payload interface{}) (*APIResponse, error) {
+	return c.requestWithContext(context.Background(), method, endpoint, payload)
+}
+
+func (c *APIClient) requestWithContext(
+	ctx context.Context, method, endpoint string, payload interface{},
+) (*APIResponse, error) {
 	reqURL := c.baseURL + endpoint
 
 	// Validate URL scheme to prevent SSRF against unexpected protocols (G704)
@@ -293,7 +301,7 @@ func (c *APIClient) request(method, endpoint string, payload interface{}) (*APIR
 	}
 
 	// Create HTTP request
-	req, err := http.NewRequest(method, reqURL, requestBody)
+	req, err := http.NewRequestWithContext(ctx, method, reqURL, requestBody)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create HTTP request: %w", err)
 	}
@@ -387,6 +395,7 @@ func (c *APIClient) apiError(resp *http.Response, body *APIResponse) *APIError {
 		RequestID:  requestID,
 		Response:   body,
 		noAPIKey:   noAPIKey,
+		retryAfter: resp.Header.Get("Retry-After"),
 	}
 }
 
