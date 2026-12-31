@@ -1,0 +1,113 @@
+name: Package Install
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/package-install.yml'
+      - '.github/actions/release-setup/**'
+      - '.github/actions/docker-mirror/**'
+      - '.goreleaser.yml'
+      - '.nvmrc'
+      - 'Makefile'
+      - 'deploy/**'
+      - 'frontend/**'
+      - 'docs/DEPLOYMENT.md'
+      - 'go.mod'
+      - 'go.sum'
+      - 'cmd/cli/setup*'
+      - 'internal/db/bootstrap*'
+      - 'internal/db/migrat*'
+      - 'internal/db/migrations/**'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: ${{ matrix.scenario }} (${{ matrix.package }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [deb, rpm]
+        scenario: [fresh, upgrade]
+    env:
+      SCENARIO: ${{ matrix.scenario }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up the release toolchain
+        uses: ./.github/actions/release-setup
+        with:
+          build-images: 'false'
+
+      - name: Build packages with the embedded web UI
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --snapshot --clean --skip=docker
+
+      - name: Download the published alpha.1 package
+        if: matrix.scenario == 'upgrade'
+        env:
+          PACKAGE_FORMAT: ${{ matrix.package }}
+        run: |
+          curl --fail --silent --show-error --location --max-time 120 \
+            --output "dist/alpha1.$PACKAGE_FORMAT" \
+            "https://github.com/anstrom/scanorama/releases/download/v1.0.0-alpha.1/scanorama_1.0.0-alpha.1_linux_amd64.$PACKAGE_FORMAT"
+
+      - name: Install the Debian package on the runner
+        if: matrix.package == 'deb'
+        run: |
+          version=$(jq -er .version dist/metadata.json)
+          commit=$(jq -er .commit dist/metadata.json)
+          previous=()
+          if [[ "$SCENARIO" == upgrade ]]; then
+            alpha_commit=$(git rev-parse 'v1.0.0-alpha.1^{commit}')
+            previous=("$PWD/dist/alpha1.deb" "$alpha_commit")
+          fi
+          sudo ./deploy/test-package-install.sh "$PWD"/dist/*_linux_amd64.deb "$version" "$commit" "${previous[@]}"
+
+      - name: Install the RPM in a Rocky Linux 9 systemd container
+        if: matrix.package == 'rpm'
+        run: |
+          version=$(jq -er .version dist/metadata.json)
+          commit=$(jq -er .commit dist/metadata.json)
+          .github/actions/docker-mirror/pull.sh docker pull rockylinux/rockylinux:9-ubi-init
+          docker run --detach --name scanorama-package-test --privileged --cgroupns=host \
+            --tmpfs /run --volume /sys/fs/cgroup:/sys/fs/cgroup:rw \
+            rockylinux/rockylinux:9-ubi-init /usr/sbin/init
+          # A container can have unrelated failed units. Require a live systemd
+          # and let the test assert the state of PostgreSQL and Scanorama.
+          # systemctl fails until systemd has opened its bus, so keep asking.
+          docker exec scanorama-package-test timeout 60 bash -c \
+            'until [[ "$(systemctl is-system-running 2>/dev/null)" =~ ^(running|degraded)$ ]]; do sleep 1; done'
+          docker exec scanorama-package-test dnf -y install jq
+          docker exec scanorama-package-test mkdir -p /tmp/smoke/deploy /tmp/smoke/internal/db
+          docker cp deploy/test-package-install.sh scanorama-package-test:/tmp/smoke/deploy/
+          docker cp internal/db/migrations scanorama-package-test:/tmp/smoke/internal/db/
+          docker cp dist/*_linux_amd64.rpm scanorama-package-test:/tmp/scanorama.rpm
+          previous=()
+          if [[ "$SCENARIO" == upgrade ]]; then
+            alpha_commit=$(git rev-parse 'v1.0.0-alpha.1^{commit}')
+            docker cp dist/alpha1.rpm scanorama-package-test:/tmp/alpha1.rpm
+            previous=(/tmp/alpha1.rpm "$alpha_commit")
+          fi
+          docker exec --workdir /tmp/smoke scanorama-package-test \
+            bash deploy/test-package-install.sh /tmp/scanorama.rpm "$version" "$commit" "${previous[@]}"
+
+      - name: Remove the Rocky Linux container
+        if: always() && matrix.package == 'rpm'
+        run: |
+          if docker container inspect scanorama-package-test >/dev/null 2>&1; then
+            docker rm --force --volumes scanorama-package-test
+          fi
