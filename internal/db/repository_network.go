@@ -44,19 +44,25 @@ func NewNetworkRepository(db *DB) *NetworkRepository {
 // NetworkTx adds networks and exclusions that are stored together or not at
 // all.
 type NetworkTx struct {
-	tx queryExecer
+	tx      queryExecer
+	recount bool
 }
 
-// InTx runs fn in a transaction. It commits when fn returns nil, and otherwise
-// stores nothing and returns fn's error.
-func (r *NetworkRepository) InTx(ctx context.Context, fn func(*NetworkTx) error) error {
+// InTx runs fn in a transaction. Set recount if fn can create a network or
+// change its CIDR, so the host inventory is locked before any network rows.
+func (r *NetworkRepository) InTx(ctx context.Context, recount bool, fn func(*NetworkTx) error) error {
 	tx, err := r.db.BeginTx(ctx)
 	if err != nil {
 		return sanitizeDBError("begin network transaction", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if err := fn(&NetworkTx{tx: tx}); err != nil {
+	if recount {
+		if err := lockHostInventoryForNetworkCounts(ctx, tx); err != nil {
+			return err
+		}
+	}
+	if err := fn(&NetworkTx{tx: tx, recount: recount}); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -474,7 +480,16 @@ func (r *NetworkRepository) InsertNetwork(
 	isActive, scanEnabled bool,
 	gatewayIP string,
 ) (*Network, error) {
-	return insertNetwork(ctx, r.db, name, cidr, description, method, isActive, scanEnabled, gatewayIP)
+	var network *Network
+	err := r.InTx(ctx, true, func(tx *NetworkTx) error {
+		var err error
+		network, err = tx.InsertNetwork(ctx, name, cidr, description, method, isActive, scanEnabled, gatewayIP)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return network, nil
 }
 
 // InsertNetwork is NetworkRepository.InsertNetwork as part of the transaction.
@@ -484,6 +499,9 @@ func (t *NetworkTx) InsertNetwork(
 	isActive, scanEnabled bool,
 	gatewayIP string,
 ) (*Network, error) {
+	if !t.recount {
+		return nil, fmt.Errorf("inserting a network requires a host-count transaction")
+	}
 	return insertNetwork(ctx, t.tx, name, cidr, description, method, isActive, scanEnabled, gatewayIP)
 }
 
@@ -581,9 +599,70 @@ func (r *NetworkRepository) UpdateNetwork(
 	active, scanEnabled bool,
 	gatewayIP *string,
 ) (*Network, error) {
-	// Always recount hosts for the network's CIDR in the same statement. The
-	// update_network_host_counts trigger only fires on hosts changes, so a
-	// CIDR edit would otherwise keep the old range's counts.
+	before, err := readNetworkCIDR(ctx, r.db, id, false)
+	if err != nil {
+		return nil, err
+	}
+
+	var network *Network
+	err = r.InTx(ctx, before != cidr, func(tx *NetworkTx) error {
+		current, err := readNetworkCIDR(ctx, tx.tx, id, true)
+		if err != nil {
+			return err
+		}
+		if current != before {
+			return apierrors.ErrConflictWithReason("network", "Network range changed. Reload it and retry.")
+		}
+		network, err = updateNetwork(ctx, tx.tx, id, name, cidr, description, method, active, scanEnabled, gatewayIP)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return network, nil
+}
+
+func readNetworkCIDR(ctx context.Context, tx queryExecer, id uuid.UUID, lock bool) (string, error) {
+	query := `SELECT cidr::text FROM networks WHERE id = $1`
+	if lock {
+		query += ` FOR NO KEY UPDATE`
+	}
+	var cidr string
+	err := tx.QueryRowContext(ctx, query, id).Scan(&cidr)
+	if err == sql.ErrNoRows {
+		return "", apierrors.ErrNotFoundWithID("network", id.String())
+	}
+	return cidr, sanitizeDBError("read network range", err)
+}
+
+// ErrNetworkHostCountBusy tells the caller to try again after a host writer finishes.
+var ErrNetworkHostCountBusy = apierrors.ErrConflictWithReason(
+	"network", "Host inventory is busy. Retry the network change.",
+)
+
+// Lock before taking any network row, and recount from the next statement's
+// snapshot. A row lock cannot wait for a host insert that is still invisible.
+// EXCLUSIVE also waits for writers that lock host rows before their first DML.
+func lockHostInventoryForNetworkCounts(ctx context.Context, tx execer) error {
+	if _, err := tx.ExecContext(ctx, `SET LOCAL lock_timeout = '500ms'`); err != nil {
+		return sanitizeDBError("set host inventory lock timeout", err)
+	}
+	if _, err := tx.ExecContext(ctx, `LOCK TABLE hosts IN EXCLUSIVE MODE`); err != nil {
+		if pg := pq.As(err); pg != nil && pg.Code == pqerror.LockNotAvailable {
+			return ErrNetworkHostCountBusy
+		}
+		return sanitizeDBError("lock host inventory for network counts", err)
+	}
+	_, err := tx.ExecContext(ctx, `SET LOCAL lock_timeout = DEFAULT`)
+	return sanitizeDBError("restore lock timeout", err)
+}
+
+func updateNetwork(
+	ctx context.Context, tx queryExecer, id uuid.UUID, name, cidr, description, method string,
+	active, scanEnabled bool, gatewayIP *string,
+) (*Network, error) {
+	// A CIDR edit recounts under the host inventory lock. Metadata-only
+	// changes preserve the counts maintained by the host write triggers.
 	query := `
 		UPDATE networks
 		SET
@@ -594,13 +673,13 @@ func (r *NetworkRepository) UpdateNetwork(
 			is_active = $6,
 			scan_enabled = $7,
 			gateway_ip = CASE WHEN $8 THEN NULLIF($9, '')::inet ELSE gateway_ip END,
-			host_count = (
+			host_count = CASE WHEN cidr = $3::cidr THEN host_count ELSE (
 				SELECT COUNT(*) FROM hosts WHERE NOT ip_vacated AND ip_address <<= $3::cidr
-			),
-			active_host_count = (
+			) END,
+			active_host_count = CASE WHEN cidr = $3::cidr THEN active_host_count ELSE (
 				SELECT COUNT(*) FROM hosts
 				WHERE NOT ip_vacated AND ip_address <<= $3::cidr AND status = 'up'
-			),
+			) END,
 			updated_at = NOW()
 		WHERE id = $1
 		RETURNING
@@ -614,7 +693,7 @@ func (r *NetworkRepository) UpdateNetwork(
 	if gatewayIP != nil {
 		gateway = *gatewayIP
 	}
-	err := r.db.QueryRowContext(ctx, query,
+	err := tx.QueryRowContext(ctx, query,
 		id, name, cidr, description, method, active, scanEnabled, setGateway, gateway,
 	).Scan(
 		&network.ID,

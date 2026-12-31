@@ -5,6 +5,7 @@ package services
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -78,4 +79,30 @@ func TestApplyDiscoveryConfig_Integration(t *testing.T) {
 			`UPDATE network_exclusions SET enabled = false WHERE excluded_cidr = '203.0.113.226'`)
 		require.NoError(t, err)
 	}
+}
+
+func TestApplyDiscoveryConfig_ExistingNetworkDoesNotWaitForHostInventory(t *testing.T) {
+	database, closeDB := setupTestDB(t)
+	t.Cleanup(closeDB)
+	ctx := t.Context()
+	svc := NewNetworkService(database)
+	cfg := &config.DiscoveryConfig{
+		AutoSeed: true,
+		Networks: []config.NetworkConfig{{Name: "seed-lock-test", CIDR: "203.0.113.192/28", Method: "ping"}},
+	}
+	require.NoError(t, svc.ApplyDiscoveryConfig(ctx, cfg))
+	t.Cleanup(func() {
+		_, err := database.ExecContext(context.Background(), `DELETE FROM networks WHERE name = 'seed-lock-test'`)
+		assert.NoError(t, err)
+	})
+
+	tx, err := database.BeginTx(ctx)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.ExecContext(ctx, `LOCK TABLE hosts IN ROW SHARE MODE`)
+	require.NoError(t, err)
+
+	applyCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	require.NoError(t, svc.ApplyDiscoveryConfig(applyCtx, cfg))
 }

@@ -279,10 +279,11 @@ func TestNetworksAdd_OmitsEmptyDescription(t *testing.T) {
 
 func TestNetworksAdd_Errors(t *testing.T) {
 	tests := map[string]struct {
-		status  int
-		wantMsg string
+		status int
+		msg    string
 	}{
-		"duplicate":    {http.StatusConflict, "network with name 'office' or CIDR '10.0.0.0/24' already exists"},
+		"duplicate":    {http.StatusConflict, "a network with that name or CIDR already exists"},
+		"busy":         {http.StatusConflict, "Host inventory is busy. Retry the network change."},
 		"bad request":  {http.StatusBadRequest, "cidr is invalid"},
 		"server error": {http.StatusInternalServerError, "cidr is invalid"},
 	}
@@ -290,14 +291,14 @@ func TestNetworksAdd_Errors(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			api, client := newFakeNetworksAPI(t)
 			api.routes["POST /networks"] = func(w http.ResponseWriter, _ *http.Request) {
-				writeTestError(w, tt.status, "cidr is invalid")
+				writeTestError(w, tt.status, tt.msg)
 			}
 			var out bytes.Buffer
 
 			err := networksAdd(client, &out, &networkAddOptions{Name: "office", CIDR: "10.0.0.0/24", Method: "ping"})
 
 			require.Error(t, err)
-			assert.Contains(t, err.Error(), tt.wantMsg)
+			assert.Contains(t, err.Error(), tt.msg)
 			assert.Empty(t, out.String())
 		})
 	}
@@ -411,13 +412,14 @@ func TestNetworksRename(t *testing.T) {
 func TestNetworksRename_Errors(t *testing.T) {
 	api, client := newFakeNetworksAPI(t, testNetwork("id-1", "office", "10.0.0.0/24", true))
 	api.routes["PUT /networks/id-1/rename"] = func(w http.ResponseWriter, _ *http.Request) {
-		writeTestError(w, http.StatusConflict, "duplicate")
+		writeTestError(w, http.StatusConflict, "Network range changed. Reload it and retry.")
 	}
 	var out bytes.Buffer
 
 	err := networksRename(client, &out, "office", "lab")
 	require.Error(t, err)
-	assert.Equal(t, "network with name 'lab' already exists", err.Error())
+	assert.ErrorContains(t, err, "Network range changed. Reload it and retry.")
+	assert.NotContains(t, err.Error(), "already exists")
 
 	err = networksRename(client, &out, "missing", "lab")
 	require.Error(t, err)

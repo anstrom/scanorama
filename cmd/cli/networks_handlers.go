@@ -144,9 +144,6 @@ func networksAdd(client *APIClient, out io.Writer, opts *networkAddOptions) erro
 
 	resp, err := client.Post(networksEndpoint, payload)
 	if err != nil {
-		if isAPIStatus(err, StatusConflict) {
-			return fmt.Errorf("network with name '%s' or CIDR '%s' already exists", opts.Name, opts.CIDR)
-		}
 		return err
 	}
 	var created apiNetwork
@@ -239,9 +236,6 @@ func networksRename(client *APIClient, out io.Writer, currentName, newName strin
 	}
 	payload := map[string]string{"new_name": newName}
 	if _, err := client.Put(networkEndpoint(network.ID)+"/rename", payload); err != nil {
-		if isAPIStatus(err, StatusConflict) {
-			return fmt.Errorf("network with name '%s' already exists", newName)
-		}
 		return err
 	}
 	outf(out, "Network '%s' renamed to '%s' successfully\n", currentName, newName)
