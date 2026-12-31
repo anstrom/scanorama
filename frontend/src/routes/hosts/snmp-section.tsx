@@ -77,7 +77,8 @@ export function InterfacesSection({ host: h }: { host: HostWithDetails }) {
                 Network Interfaces ({h.snmp_data?.if_count ?? interfaces.length})
               </h3>
               <div className="overflow-x-auto -mx-1">
-                <table className="w-full text-xs border-collapse">
+                {/* The panel lets text break anywhere; this table scrolls instead. */}
+                <table className="w-full text-xs border-collapse whitespace-nowrap">
                   <thead>
                     <tr className="text-left text-text-muted border-b border-border">
                       <th className="pb-2 pr-3 font-medium">Name</th>

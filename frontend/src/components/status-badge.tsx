@@ -15,7 +15,8 @@ export function StatusBadge({ status, className }: StatusBadgeProps) {
   return (
     <span
       className={cn(
-        "inline-flex items-center px-2 py-0.5 rounded text-xs font-medium",
+        // Stays on one line where the text around it may break anywhere.
+        "inline-flex shrink-0 items-center px-2 py-0.5 rounded text-xs font-medium whitespace-nowrap",
         style,
         className,
       )}

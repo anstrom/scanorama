@@ -185,13 +185,13 @@ function CandidateRow({
         {candidate.usable === false ? (
           <NameStatus candidate={candidate} />
         ) : winning ? (
-          <span className="text-success text-[11px]">selected</span>
+          <span className="whitespace-nowrap text-success text-[11px]">selected</span>
         ) : onUse && (
           <button
             type="button"
             onClick={onUse}
             disabled={busy}
-            className="text-[11px] text-accent hover:underline disabled:text-text-muted"
+            className="whitespace-nowrap text-[11px] text-accent hover:underline disabled:text-text-muted"
           >
             use
           </button>
@@ -206,7 +206,7 @@ function SourceBadge({ source }: { source: string }) {
   return (
     <span
       className={cn(
-        "inline-block px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wide",
+        "inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wide",
         source === "dns_zone" ? "bg-accent/10 text-accent" : "bg-surface text-text-muted",
       )}
     >
