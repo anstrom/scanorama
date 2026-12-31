@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ApiError } from "../../api/errors";
 import { useHostRules, useLocalRules } from "../../api/hooks/use-local-rules";
 import { useClientPagination } from "../../hooks/use-pagination";
 import { Button, PaginationBar, Skeleton, useToast } from "../../components";
@@ -40,7 +41,9 @@ export function LocalRules({ hostId }: { hostId?: string }) {
         <h3 className="font-medium text-text-primary">Local rules</h3>
         <Button loading={isFetching} variant="secondary" onClick={() => void refetch()}>Reload rules</Button>
       </div>
-      {error && <p role="alert">{ruleError(error)}</p>}
+      {error && <p role="alert">{error instanceof ApiError && error.status === 503
+        ? "Could not open local rules. Check the local rules directory and reload rules."
+        : ruleError(error)}</p>}
       {data && (
         <>
           <p>Local rules suggest products on this installation. Saved decisions take priority.</p>

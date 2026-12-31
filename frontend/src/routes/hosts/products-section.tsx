@@ -3,6 +3,7 @@ import { ApiError, getErrorMessage, isConflict } from "../../api/errors";
 import { useDecideIdentity, type DecisionRequest } from "../../api/hooks/use-host-decisions";
 import { useSetHostOS, type HostOSChange } from "../../api/hooks/use-hosts";
 import { Button } from "../../components";
+import { Diagnostics } from "../products/rule-results";
 import { useAuth } from "../../lib/auth";
 import { useCan } from "../../lib/permissions";
 import { ChevronDown, ChevronRight } from "lucide-react";
@@ -164,6 +165,7 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
   return (
     <section aria-label="Products" className="text-xs text-text-secondary wrap-anywhere">
       <h3 ref={heading} tabIndex={-1} className="sr-only">Products</h3>
+      <Diagnostics items={identity.diagnostics ?? []} />
       {retry && <div role="alert">
         Could not refresh the current answers. <Button variant="secondary" onClick={retry}>Reload host</Button>
       </div>}

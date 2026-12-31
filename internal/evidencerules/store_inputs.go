@@ -102,6 +102,7 @@ func (in *storeInputs) startup() Snapshot {
 		return Snapshot{
 			Catalog: newCatalog(in.bundle, in.admin), Private: in.state.Rules, Revision: in.revision,
 			CanRollback: in.state.Previous != nil, Diagnostics: append(in.notices, layerFailure(source, err)),
+			OmittedLayer: source,
 		}
 	}
 	private := applyLayer(in.bundle, in.admin, in.state.Rules, SourcePrivate, in.state.Rules)

@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -244,6 +245,9 @@ func TestHostIdentityReadFallback(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, identity.AnswerAccepted, found[id].Hardware.State, "the decision still counts")
 	assert.Equal(t, "local-player", *found[id].Hardware.ProductID)
+	body, err := json.Marshal(found[id])
+	require.NoError(t, err)
+	assert.Contains(t, string(body), "Local rules were not applied.")
 
 	_, err = service.Decide(t.Context(), id, hardwareChoice("apple-iphone-15"))
 	require.ErrorIs(t, err, ErrIdentityCatalogUnavailable)

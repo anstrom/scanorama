@@ -13,10 +13,11 @@ import (
 
 // HostIdentity is what a host is: the identity object of every host response.
 type HostIdentity struct {
-	Form     devicetype.HardwareResult `json:"-"`
-	Hardware Answer                    `json:"hardware" validate:"required"`
-	OS       OSAnswer                  `json:"os" validate:"required"`
-	Software []SoftwareAnswer          `json:"software" validate:"required"` // one per product and endpoint
+	Form        devicetype.HardwareResult       `json:"-"`
+	Hardware    Answer                          `json:"hardware" validate:"required"`
+	OS          OSAnswer                        `json:"os" validate:"required"`
+	Software    []SoftwareAnswer                `json:"software" validate:"required"` // one per product and endpoint
+	Diagnostics []productcatalog.RuleDiagnostic `json:"diagnostics,omitempty"`
 }
 
 // AnswerState tells how well a subject is known.

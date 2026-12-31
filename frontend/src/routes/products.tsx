@@ -5,6 +5,7 @@ import { isNotFound } from "../api/errors";
 import { useCatalog, useCatalogProduct, useProductCounts, type CatalogProduct } from "../api/hooks/use-catalog";
 import { Recognition, ShortList } from "./products/recognition";
 import { LocalRules } from "./products/local-rules";
+import { Diagnostics } from "./products/rule-results";
 import { showPagination } from "../lib/pagination";
 import { Button, PaginationBar, Skeleton } from "../components";
 import { DetailDrawer } from "../components/detail-drawer";
@@ -65,6 +66,7 @@ function ProductDetails({ id, close, products, selectLocal, count }: {
             : "Could not load product details."}</p>
         ) : product && data && (
           <>
+            <Diagnostics items={data.diagnostics ?? []} />
             <p><HostCount product={product} count={count} detail /></p>
             <Recognition paths={data.recognition} local={product.source !== "bundled"} />
             <dl className="space-y-3 border-t border-border pt-3">
@@ -165,6 +167,7 @@ function CatalogView() {
 
   return (
     <div className="space-y-3">
+      <Diagnostics items={data?.diagnostics ?? []} />
       {sessionKnown && !signedIn && (
         <p className="rounded border border-border bg-surface p-3 text-xs text-text-secondary">
           Authentication is off. Only bundled products are available. Local rules and contributions require sign-in.

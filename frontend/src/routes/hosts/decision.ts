@@ -2,7 +2,7 @@ import type { CatalogProduct } from "../../api/hooks/use-catalog";
 import type { DecisionRequest } from "../../api/hooks/use-host-decisions";
 import type { Answer, Identity, Scope, Target } from "./identity";
 
-export type Kind = keyof Identity;
+export type Kind = keyof Pick<Identity, "hardware" | "os" | "software">;
 export const kindName = { hardware: "hardware", os: "OS", software: "software" };
 
 export function targetFields(target: Target) {

@@ -101,7 +101,7 @@ func (s *Server) setupCatalogRoutes(api *mux.Router, rules ruleAccessor) {
 		h.Catalog = func() (handlers.CatalogReader, error) {
 			svc, err := rules()
 			if err != nil {
-				return nil, err
+				return services.CatalogWithoutLocalRules()
 			}
 			return svc.ActiveCatalog()
 		}

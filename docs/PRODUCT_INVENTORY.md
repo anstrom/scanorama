@@ -1209,7 +1209,8 @@ and use the saved product ID as their label.
 
 **If something is unavailable.** Host responses keep working when the
 [local rules](LOCAL_RULES.md) can't be opened. `identity` then uses the bundled catalog,
-and a local product has its ID as its label. Decisions and their history answer 503
+reports the omission in `diagnostics`, and uses the saved ID as the label for a decision
+about a local product. Decisions and their history answer 503
 until the rules can be read again. If only a rule file is rejected, the
 [last valid rules](LOCAL_RULES.md#files) stay in use, also for decisions, and choosing a
 product that they don't have is a 400. The file is read again at most every 10 seconds.

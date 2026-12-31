@@ -35,6 +35,12 @@ for a missing host or product, 409 for a stale revision, unavailable rollback or
 or changed preview, 413 for an oversized body, 429 for too many live previews and 503 for an
 unavailable store, catalog or inventory. After a 409, list the rules and preview again.
 
+If the rule directory cannot be opened, the product catalog and host matching use the bundled rules.
+Catalog lists, product details and host identities report omitted local rules in `diagnostics`.
+Repair the directory and reload rules to restore access to the local rules and allow saving again.
+If a reload fails after a successful load, the last valid rules remain active and writes are refused
+until the files and directories are valid.
+
 ## What a rule can do
 
 A match is only ever a **suggestion**. Its source is `administrator` or `private`, and both have the same strength. It

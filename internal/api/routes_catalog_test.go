@@ -181,14 +181,28 @@ func TestCatalogRouteConfirmation(t *testing.T) {
 func TestCatalogRoutesRetryOpen(t *testing.T) {
 	srv, dir, _ := catalogRouteServer(t, true, true)
 	require.NoError(t, os.WriteFile(dir, []byte("invalid directory"), 0o600))
-	for _, path := range []string{localPath, productPath} {
+	for _, path := range []string{productPath, productPath + "/wiim-pro"} {
 		rec := catalogRouteRequest(t, srv, http.MethodGet, path, configCatalogKey, nil)
+		body := routeObject(t, rec)
+		assert.Contains(t, rec.Body.String(), "Local rules were not applied.")
+		assert.NotEmpty(t, body["diagnostics"])
+		assert.Contains(t, rec.Body.String(), "wiim-pro")
+		assert.NotContains(t, rec.Body.String(), dir)
+	}
+	for _, path := range []string{localPath, localPath + "/confirm"} {
+		method := http.MethodGet
+		if path != localPath {
+			method = http.MethodPost
+		}
+		rec := catalogRouteRequest(t, srv, method, path, configCatalogKey, nil)
 		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
 		assert.NotContains(t, rec.Body.String(), dir)
 	}
 	assert.Equal(t, http.StatusOK, catalogRouteRequest(t, srv, http.MethodGet, "/api/v1/version", "", nil).Code)
 	require.NoError(t, os.Remove(dir))
 	assert.Equal(t, http.StatusOK, catalogRouteRequest(t, srv, http.MethodGet, localPath, configCatalogKey, nil).Code)
+	recovered := catalogRouteRequest(t, srv, http.MethodGet, productPath, configCatalogKey, nil)
+	assert.NotContains(t, routeObject(t, recovered), "diagnostics")
 	assert.NoDirExists(t, dir)
 }
 

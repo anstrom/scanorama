@@ -1544,7 +1544,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "With authentication disabled only bundled products are visible.",
+                "description": "With authentication disabled only bundled products are visible.\nDiagnostics identify any unreadable local rules omitted from the catalog.",
                 "produces": [
                     "application/json"
                 ],
@@ -1599,6 +1599,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
+                "description": "Diagnostics identify any unreadable local rules omitted from the catalog.",
                 "produces": [
                     "application/json"
                 ],
@@ -19464,6 +19465,12 @@ const docTemplate = `{
                 "software"
             ],
             "properties": {
+                "diagnostics": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/productcatalog.RuleDiagnostic"
+                    }
+                },
                 "hardware": {
                     "$ref": "#/definitions/identity.Answer"
                 },
@@ -20217,6 +20224,29 @@ const docTemplate = `{
                 }
             }
         },
+        "productcatalog.RuleDiagnostic": {
+            "type": "object",
+            "required": [
+                "message",
+                "source"
+            ],
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "recovery": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string",
+                    "enum": [
+                        "bundled",
+                        "administrator",
+                        "private"
+                    ]
+                }
+            }
+        },
         "productcatalog.Source": {
             "type": "object",
             "properties": {
@@ -20422,6 +20452,12 @@ const docTemplate = `{
                 "structured_rules"
             ],
             "properties": {
+                "diagnostics": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/productcatalog.RuleDiagnostic"
+                    }
+                },
                 "product": {
                     "$ref": "#/definitions/services.CatalogProduct"
                 },
@@ -20455,6 +20491,12 @@ const docTemplate = `{
                 "revision"
             ],
             "properties": {
+                "diagnostics": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/productcatalog.RuleDiagnostic"
+                    }
+                },
                 "products": {
                     "type": "array",
                     "items": {
