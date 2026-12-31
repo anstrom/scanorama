@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { isConflict } from "../../api/errors";
 import {
   useConfirmRules, usePreviewRules,
-  type LocalRule, type Proposal, type RuleList, type RuleRequest,
+  type LocalRule, type RuleList, type RuleRequest, type TimedProposal,
 } from "../../api/hooks/use-local-rules";
 import { Button } from "../../components";
 import { useDialogDismiss } from "../../hooks/use-dialog-dismiss";
@@ -71,30 +71,44 @@ function RuleFields({ rule, setRule, editing, list }: {
   );
 }
 
+function previewMinutesLeft(deadline: number) {
+  const remaining = deadline - performance.now();
+  return remaining <= 0 ? 0 : Math.max(1, Math.round(remaining / 60_000));
+}
+
 function Review({ proposal, canSave, busy, confirm }: {
-  proposal: Proposal;
+  proposal: TimedProposal;
   canSave: boolean;
   busy: boolean;
   confirm: () => void;
 }) {
-  const expires = Date.parse(proposal.expires_at);
-  const [expired, setExpired] = useState(() => !(expires > Date.now()));
+  const { deadline } = proposal;
+  const [minutesLeft, setMinutesLeft] = useState(() => deadline === undefined ? undefined : previewMinutesLeft(deadline));
   useEffect(() => {
-    const timer = setTimeout(() => setExpired(true), Math.max(0, expires - Date.now()));
+    if (deadline === undefined) return;
+    let timer: ReturnType<typeof setTimeout>;
+    function update(expires: number) {
+      setMinutesLeft(previewMinutesLeft(expires));
+      const remaining = expires - performance.now();
+      if (remaining > 0) timer = setTimeout(() => update(expires), Math.min(1_000, remaining));
+    }
+    update(deadline);
     return () => clearTimeout(timer);
-  }, [expires]);
+  }, [deadline]);
 
   return (
     <>
       <RuleResults proposal={proposal} />
-      {expired ? (
+      {minutesLeft === 0 ? (
         <p role="alert">This preview expired. Preview again to check the latest changes.</p>
       ) : canSave && proposal.changes.length > 0 && (
         <>
-          <p>Preview expires at <time dateTime={proposal.expires_at}>{new Date(expires).toLocaleTimeString()}</time>.</p>
+          {minutesLeft !== undefined && (
+            <p>Preview expires in about {minutesLeft} {minutesLeft === 1 ? "minute" : "minutes"}.</p>
+          )}
           <Button type="button" loading={busy} onClick={() => {
-            if (expires > Date.now()) confirm();
-            else setExpired(true);
+            if (deadline === undefined || performance.now() < deadline) confirm();
+            else setMinutesLeft(0);
           }}>Confirm and save</Button>
         </>
       )}
@@ -102,13 +116,14 @@ function Review({ proposal, canSave, busy, confirm }: {
   );
 }
 
-export function RuleDialog({ change, list, hostId, saveNotice, reload, onClose }: {
+export function RuleDialog({ change, list, hostId, saveNotice, reload, onClose, returnFocusTo }: {
   change: Change;
   list: RuleList;
   hostId?: string;
   saveNotice?: string;
   reload: () => Promise<unknown>;
   onClose: (saved: boolean) => void;
+  returnFocusTo: string;
 }) {
   const { action, rule: original, rule_id } = change;
   const title = original ? "Edit local rule" : titles[action];
@@ -116,25 +131,37 @@ export function RuleDialog({ change, list, hostId, saveNotice, reload, onClose }
   const [rule, setRule] = useState<LocalRule>({
     id: original?.id ?? "", yaml: original?.yaml ?? "", override: original?.override,
   });
-  const [proposal, setProposal] = useState<Proposal>();
+  const [proposal, setProposal] = useState<TimedProposal>();
   const [failure, setFailure] = useState("");
+  const [reloadFailed, setReloadFailed] = useState(false);
   const submitting = useRef(false);
   const [busy, setBusy] = useState(false);
   const preview = usePreviewRules();
   const save = useConfirmRules();
-  const dismiss = useDialogDismiss(() => { if (!busy) onClose(false); });
+  const dismiss = useDialogDismiss(() => { if (!busy) onClose(false); }, { returnFocusTo });
   const heading = useRef<HTMLHeadingElement>(null);
   const duplicate = !original && action === "upsert" && list.rules.some((r) => r.id === rule.id);
   const latest = original && list.rules.find((r) => r.id === original.id);
   const stale = proposal && proposal.revision !== list.revision;
 
-  async function submit(confirm: boolean) {
+  async function reloadRules() {
+    try {
+      await reload();
+      setReloadFailed(false);
+    } catch {
+      setReloadFailed(true);
+    }
+  }
+
+  async function submit(step: "preview" | "confirm" | "reload") {
     if (submitting.current) return;
     submitting.current = true;
     setBusy(true);
-    setFailure("");
+    if (step !== "reload") setFailure("");
     try {
-      if (confirm && proposal) {
+      if (step === "reload") {
+        await reloadRules();
+      } else if (step === "confirm" && proposal) {
         await save.mutateAsync(proposal.handle);
         onClose(true);
       } else {
@@ -147,7 +174,7 @@ export function RuleDialog({ change, list, hostId, saveNotice, reload, onClose }
     } catch (error) {
       setProposal(undefined);
       setFailure(ruleError(error));
-      if (isConflict(error)) await reload();
+      if (isConflict(error)) await reloadRules();
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -164,7 +191,13 @@ export function RuleDialog({ change, list, hostId, saveNotice, reload, onClose }
         </h2>
         {saveNotice && <p>{saveNotice}</p>}
         {failure && <p role="alert" className="text-danger">{failure}</p>}
-        {failure && original && (
+        {reloadFailed && (
+          <div>
+            <p role="alert" className="text-danger">Could not reload rules. Try again.</p>
+            <Button variant="secondary" loading={busy} onClick={() => void submit("reload")}>Retry reload</Button>
+          </div>
+        )}
+        {failure && original && !reloadFailed && (
           <details>
             <summary className="cursor-pointer text-accent">Current saved rule</summary>
             {latest ? <RuleText rule={latest} /> : <p>This rule no longer exists. Saving will recreate it.</p>}
@@ -172,9 +205,12 @@ export function RuleDialog({ change, list, hostId, saveNotice, reload, onClose }
         )}
         {stale && <p role="alert">The rules changed. Preview again.</p>}
         {proposal && !stale ? (
-          <Review proposal={proposal} canSave={!saveNotice} busy={busy} confirm={() => void submit(true)} />
+          <Review proposal={proposal} canSave={!saveNotice} busy={busy} confirm={() => void submit("confirm")} />
         ) : (
-          <form autoComplete="off" onSubmit={(e) => { e.preventDefault(); void submit(false); }}>
+          <form autoComplete="off" onSubmit={(e) => {
+            e.preventDefault();
+            if (!reloadFailed) void submit("preview");
+          }}>
             <fieldset disabled={busy} className="min-w-0 space-y-3">
               {action === "upsert" && (
                 <RuleFields list={list} rule={rule} setRule={setRule} editing={!!original} />
@@ -183,7 +219,7 @@ export function RuleDialog({ change, list, hostId, saveNotice, reload, onClose }
               {action === "rollback" && <p>This restores the previous set of local rules.</p>}
               {action === "disable-all" && <p>Administrator rules will stay active.</p>}
               <p>A preview checks all hosts without saving anything.</p>
-              <Button type="submit" loading={busy} disabled={duplicate}>Preview changes</Button>
+              <Button type="submit" loading={busy} disabled={duplicate || reloadFailed}>Preview changes</Button>
             </fieldset>
           </form>
         )}

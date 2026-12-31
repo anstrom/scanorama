@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ApiError } from "../../api/errors";
 import { useHostRules, useLocalRules } from "../../api/hooks/use-local-rules";
 import { useClientPagination } from "../../hooks/use-pagination";
@@ -25,6 +25,7 @@ export function LocalRules({ hostId }: { hostId?: string }) {
   const { data, error, isLoading, isFetching, refetch } = useLocalRules();
   const allowed = useCan("POST", "/local-rules/confirm");
   const [change, setChange] = useState<Change>();
+  const headingId = useId();
   const { toast } = useToast();
   const { rows, pagination } = useClientPagination(data?.rules ?? []);
   if (isLoading) return <Skeleton className="h-16 w-full" />;
@@ -38,7 +39,7 @@ export function LocalRules({ hostId }: { hostId?: string }) {
   return (
     <section aria-label="Local rules" className="space-y-3 rounded-lg border border-border bg-surface p-3 text-xs wrap-anywhere">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-medium text-text-primary">Local rules</h3>
+        <h3 id={headingId} tabIndex={-1} className="font-medium text-text-primary">Local rules</h3>
         <Button loading={isFetching} variant="secondary" onClick={() => void refetch()}>Reload rules</Button>
       </div>
       {error && <p role="alert">{error instanceof ApiError && error.status === 503
@@ -96,7 +97,8 @@ export function LocalRules({ hostId }: { hostId?: string }) {
           {pagination && <PaginationBar {...pagination} />}
           {change && (
             <RuleDialog change={change} list={data} hostId={hostId} saveNotice={saveNotice}
-              reload={refetch} onClose={(saved) => {
+              returnFocusTo={`[id="${headingId}"]`}
+              reload={() => refetch({ throwOnError: true })} onClose={(saved) => {
                 setChange(undefined);
                 if (saved) toast.success("Local rules saved.");
               }} />
