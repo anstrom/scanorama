@@ -195,7 +195,7 @@ func (h *nameHint) paths() []RecognitionPath {
 	if h.RequiredOpenPort != "" {
 		return []RecognitionPath{path("name", false, label,
 			condition("open_port", exactMatch, h.RequiredOpenPort),
-			condition(adapterMaker, "if_known_brand", h.brand))}
+			condition(adapterMaker, "if_known_brand", append([]string{h.brand}, h.AdapterVendors...)...))}
 	}
 	base := path("name", !h.ConfirmFamily, label)
 	if len(h.AdapterVendors) > 0 {

@@ -499,10 +499,14 @@ func (v *view) addReports(reports []Report) {
 	}
 	type reporter struct {
 		source, service string
+		// A plain name hint cannot replace a report with an independent listener.
+		portName bool
 		subject
 		Endpoint
 	}
-	by := func(r *Report) reporter { return reporter{r.Source, r.Service, subjectOf(r), r.Endpoint} }
+	by := func(r *Report) reporter {
+		return reporter{r.Source, r.Service, r.portName != nil, subjectOf(r), r.Endpoint}
+	}
 	newest := make(map[reporter]*Report)
 	current = slices.DeleteFunc(current, func(r *Report) bool {
 		if v.closedSince(r.Endpoint, r.ObservedAt) {
@@ -606,7 +610,15 @@ func (r *Report) compareAge(other *Report) int {
 func compareReports(a, b *Report) int {
 	return cmp.Or(b.ObservedAt.Compare(a.ObservedAt), strings.Compare(a.shownSource(), b.shownSource()),
 		strings.Compare(a.Target.ProductID, b.Target.ProductID), strings.Compare(a.Target.Label, b.Target.Label),
-		strings.Compare(a.Release.Family, b.Release.Family), a.AdapterSeen.Compare(b.AdapterSeen))
+		strings.Compare(a.Release.Family, b.Release.Family), a.AdapterSeen.Compare(b.AdapterSeen),
+		strings.Compare(b.requiredOpenPort(), a.requiredOpenPort()))
+}
+
+func (r *Report) requiredOpenPort() string {
+	if r.portName != nil {
+		return r.portName.RequiredOpenPort
+	}
+	return ""
 }
 
 // shownSource never names a private rule.

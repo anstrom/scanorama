@@ -206,3 +206,93 @@ func TestPortNameDoesNotOverrideHardwareDecisionsOrScope(t *testing.T) {
 		})
 	}
 }
+
+func TestPlayStationNameAndRemotePlayPort(t *testing.T) {
+	const (
+		address   = "192.0.2.42"
+		port      = 9295
+		ps4       = "PS4-Z9Q2T7.example"
+		azureWave = "AzureWave Technology"
+		mac       = "00:00:5e:00:53:42"
+		sony      = "Sony Interactive Entertainment Inc."
+	)
+	for _, tc := range []struct {
+		label, name, vendor, mac string
+		open, closed, accepted   bool
+		newerHint, equalHint     bool
+	}{
+		{label: "PS4 with module", name: ps4, vendor: azureWave, mac: mac, open: true, accepted: true},
+		{label: "PS4 with Sony both rules", name: ps4, vendor: sony, mac: mac, open: true, accepted: true},
+		{label: "PS4 both rules with port closed", name: ps4, vendor: sony, mac: mac, open: true, closed: true},
+		{label: "PS4 newer name-only hint", name: ps4, vendor: sony, mac: mac,
+			open: true, accepted: true, newerHint: true},
+		{label: "PS4 same-time name-only hint", name: ps4, vendor: sony, mac: mac,
+			open: true, accepted: true, equalHint: true},
+		{label: "PS4 with unlisted maker", name: ps4, vendor: "Example Networks", mac: mac, open: true},
+		{label: "PS4 without listener", name: ps4, vendor: azureWave, mac: mac},
+		{label: "PS4 with closed port", name: ps4, vendor: azureWave, mac: mac, open: true, closed: true},
+		{label: "non-default name", name: "ps4-backup-server", vendor: azureWave, mac: mac, open: true},
+		{label: "port and maker without name", name: "lab-console", vendor: azureWave, mac: mac, open: true},
+		{label: "PS5 with short suffix", name: "ps5-12", vendor: azureWave, mac: mac, open: true},
+		{label: "PS5 with long suffix", name: "ps5-1234", vendor: azureWave, mac: mac, open: true},
+		{label: "PS5 with AzureWave module", name: "ps5-307", vendor: "AzureWave Technologies (Shanghai) Inc.",
+			mac: mac, open: true, accepted: true},
+		{label: "PS5 with Hon Hai module", name: "ps5-428", vendor: "Hon Hai Precision Ind.",
+			mac: mac, open: true, accepted: true},
+		{label: "PS5 with Foxconn module", name: "ps5-428", vendor: "FOXCONN INTERCONNECT TECHNOLOGY",
+			mac: mac, open: true, accepted: true},
+		{label: "randomized MAC", name: ps4, vendor: "Example Networks", mac: "02:00:5e:00:53:42",
+			open: true, accepted: true},
+		{label: "missing MAC", name: ps4, vendor: "Example Networks", open: true, accepted: true},
+		{label: "unknown maker", name: ps4, vendor: "Unknown", mac: mac, open: true, accepted: true},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			rules := defaultRules(t)
+			id, now := uuid.New(), time.Now().UTC()
+			h := &resolverHost{}
+			h.Host.Address, h.Host.Period = address, 2
+			e := &HostEvidence{}
+			e.Address, e.Period = address, h.Host.Period
+			e.Adapter = AdapterSighting{Vendor: tc.vendor, MAC: tc.mac, ObservedAt: now}
+			e.ReverseNames = []ObservedName{{Name: tc.name, ObservedAt: now}}
+			e.Hostnames = []string{tc.name}
+			if tc.newerHint || tc.equalHint {
+				hint := ObservedName{Name: "ps4-livingroom", ObservedAt: now}
+				if tc.newerHint {
+					hint.ObservedAt = now.Add(time.Second)
+				}
+				e.ReverseNames = append(e.ReverseNames, hint)
+			}
+			if tc.open {
+				e.Listeners = []Listener{{EvidenceEndpoint: EvidenceEndpoint{
+					Address: address, Transport: ProtocolTCP, Port: port, Source: SourcePortScan, ObservedAt: now,
+				}}}
+				e.OpenPorts = []devicetype.Port{{Number: port, Protocol: ProtocolTCP}}
+			}
+			if tc.closed {
+				h.Ports = []identity.PortState{{
+					Endpoint: identity.Endpoint{Address: address, Transport: ProtocolTCP, Port: port},
+					Period:   h.Host.Period, ClosedAt: now.Add(time.Second),
+				}}
+			}
+			require.NoError(t, (resolverHosts{id: h}).addEvidence(map[uuid.UUID]*HostEvidence{id: e}, rules, true))
+			at := now.Add(time.Minute)
+			result := (&ResolverPage{At: at}).Resolver(rules.Catalog.ProductInfo).Resolve(&h.ResolverInput, at)
+			if !tc.accepted {
+				assert.Nil(t, result.Identity.Hardware.ProductID)
+				if tc.vendor == sony {
+					require.Len(t, result.Identity.Hardware.Suggestions, 1)
+					assert.Equal(t, "sony-playstation", *result.Identity.Hardware.Suggestions[0].ProductID)
+				}
+				return
+			}
+			require.NotNil(t, result.Identity.Hardware.ProductID)
+			assert.Equal(t, "sony-playstation", *result.Identity.Hardware.ProductID)
+			require.NotNil(t, result.Identity.Hardware.Evidence)
+			assert.Equal(t, "9295/tcp", result.Identity.Hardware.Evidence.OpenPort)
+			assert.Equal(t, now, result.Identity.Hardware.Evidence.ObservedAt)
+			require.NotNil(t, result.Established.Role)
+			assert.Equal(t, devicetype.GameConsole, result.Established.Role.Type)
+		})
+	}
+}
