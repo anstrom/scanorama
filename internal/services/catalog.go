@@ -27,24 +27,27 @@ type CatalogProduct struct {
 }
 
 type CatalogList struct {
-	Revision string           `json:"revision" validate:"required"`
-	Products []CatalogProduct `json:"products" validate:"required"`
+	Revision    string                          `json:"revision" validate:"required"`
+	Products    []CatalogProduct                `json:"products" validate:"required"`
+	Diagnostics []productcatalog.RuleDiagnostic `json:"diagnostics,omitempty"`
 }
 
 type CatalogDetail struct {
-	Recognition     []identity.RecognitionPath `json:"recognition" validate:"required"`
-	Revision        string                     `json:"revision" validate:"required"`
-	Product         CatalogProduct             `json:"product" validate:"required"`
-	Rules           []evidencerules.Rule       `json:"rules" validate:"required"`
-	StructuredRules []identity.ProductRule     `json:"structured_rules" validate:"required"`
+	Recognition     []identity.RecognitionPath      `json:"recognition" validate:"required"`
+	Revision        string                          `json:"revision" validate:"required"`
+	Product         CatalogProduct                  `json:"product" validate:"required"`
+	Rules           []evidencerules.Rule            `json:"rules" validate:"required"`
+	StructuredRules []identity.ProductRule          `json:"structured_rules" validate:"required"`
+	Diagnostics     []productcatalog.RuleDiagnostic `json:"diagnostics,omitempty"`
 }
 
 // CatalogView serves a single revision, with no access to stored evidence.
 type CatalogView struct {
-	revision   string
-	catalog    *evidencerules.Catalog
-	structured *identity.Catalog
-	devices    *identity.DeviceRecognition
+	revision    string
+	catalog     *evidencerules.Catalog
+	structured  *identity.Catalog
+	devices     *identity.DeviceRecognition
+	diagnostics []productcatalog.RuleDiagnostic
 }
 
 // BundledCatalog does not access any installation files.
@@ -56,11 +59,43 @@ func BundledCatalog() (*CatalogView, error) {
 	return newCatalogView(c, c.BundledRevision())
 }
 
+// CatalogWithoutLocalRules is the authenticated catalog when the store cannot open.
+func CatalogWithoutLocalRules() (*CatalogView, error) {
+	view, err := BundledCatalog()
+	if err != nil {
+		return nil, err
+	}
+	view.diagnostics = unavailableRuleDiagnostics()
+	return view, nil
+}
+
+func unavailableRuleDiagnostics() []productcatalog.RuleDiagnostic {
+	return []productcatalog.RuleDiagnostic{{
+		Source: string(evidencerules.SourcePrivate), Message: "Local rules were not applied.",
+		Recovery: "Check the local rules directory and reload rules.",
+	}}
+}
+
+func omittedRuleDiagnostics(layer evidencerules.Source) []productcatalog.RuleDiagnostic {
+	if layer == "" {
+		return nil
+	}
+	return []productcatalog.RuleDiagnostic{{
+		Source: string(layer), Message: "Some local rules were not applied.",
+		Recovery: "Check the local rules and reload them.",
+	}}
+}
+
 // ActiveCatalog uses the same snapshot as local rule lookups. Listing local
 // rules reloads the files, and a successful confirmation replaces the snapshot.
 func (s *LocalRuleService) ActiveCatalog() (*CatalogView, error) {
 	snapshot := s.store.Snapshot()
-	return newCatalogView(snapshot.Catalog, snapshot.Revision)
+	view, err := newCatalogView(snapshot.Catalog, snapshot.Revision)
+	if err != nil {
+		return nil, err
+	}
+	view.diagnostics = omittedRuleDiagnostics(snapshot.OmittedLayer)
+	return view, nil
 }
 
 func newCatalogView(c *evidencerules.Catalog, revision string) (*CatalogView, error) {
@@ -87,7 +122,9 @@ func (v *CatalogView) SupportCatalog(ctx context.Context, public bool) (db.Suppo
 
 func (v *CatalogView) List() CatalogList {
 	entries := v.catalog.Products()
-	list := CatalogList{Revision: v.revision, Products: make([]CatalogProduct, len(entries))}
+	list := CatalogList{
+		Revision: v.revision, Products: make([]CatalogProduct, len(entries)), Diagnostics: v.diagnostics,
+	}
 	for i := range entries {
 		list.Products[i] = v.summary(&entries[i])
 	}
@@ -100,7 +137,7 @@ func (v *CatalogView) Detail(id string) (CatalogDetail, bool) {
 		return CatalogDetail{}, false
 	}
 	detail := CatalogDetail{Revision: v.revision, Product: v.summary(&entry),
-		Rules: v.catalog.BundledRules(id), StructuredRules: v.structured.ProductRules(id)}
+		Rules: v.catalog.BundledRules(id), StructuredRules: v.structured.ProductRules(id), Diagnostics: v.diagnostics}
 	detail.Recognition = v.structured.RecognitionPaths(id, detail.StructuredRules)
 	if entry.Product.Kind == productcatalog.Hardware {
 		detail.Recognition = append(detail.Recognition, v.devices.RecognitionPaths(id)...)

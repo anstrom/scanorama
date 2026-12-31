@@ -5002,6 +5002,10 @@ definitions:
     type: object
   identity.HostIdentity:
     properties:
+      diagnostics:
+        items:
+          $ref: '#/definitions/productcatalog.RuleDiagnostic'
+        type: array
       hardware:
         $ref: '#/definitions/identity.Answer'
       os:
@@ -5527,6 +5531,22 @@ definitions:
           type: string
         type: array
     type: object
+  productcatalog.RuleDiagnostic:
+    properties:
+      message:
+        type: string
+      recovery:
+        type: string
+      source:
+        enum:
+        - bundled
+        - administrator
+        - private
+        type: string
+    required:
+    - message
+    - source
+    type: object
   productcatalog.Source:
     properties:
       provider:
@@ -5672,6 +5692,10 @@ definitions:
     type: object
   services.CatalogDetail:
     properties:
+      diagnostics:
+        items:
+          $ref: '#/definitions/productcatalog.RuleDiagnostic'
+        type: array
       product:
         $ref: '#/definitions/services.CatalogProduct'
       recognition:
@@ -5697,6 +5721,10 @@ definitions:
     type: object
   services.CatalogList:
     properties:
+      diagnostics:
+        items:
+          $ref: '#/definitions/productcatalog.RuleDiagnostic'
+        type: array
       products:
         items:
           $ref: '#/definitions/services.CatalogProduct'
@@ -7367,7 +7395,9 @@ paths:
       - Catalog
   /catalog/products:
     get:
-      description: With authentication disabled only bundled products are visible.
+      description: |-
+        With authentication disabled only bundled products are visible.
+        Diagnostics identify any unreadable local rules omitted from the catalog.
       operationId: listCatalogProducts
       parameters:
       - description: ETag of a previous list
@@ -7402,6 +7432,8 @@ paths:
       - Catalog
   /catalog/products/{id}:
     get:
+      description: Diagnostics identify any unreadable local rules omitted from the
+        catalog.
       operationId: getCatalogProduct
       parameters:
       - description: Canonical product ID

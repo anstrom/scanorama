@@ -12,6 +12,7 @@ import (
 	scanerrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/evidencerules"
 	"github.com/anstrom/scanorama/internal/identity"
+	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
 // What the host identities depend on can be unavailable. Nothing is stored then.
@@ -23,8 +24,9 @@ var (
 // IdentityCatalog is the catalog in use: which products there are, and what the
 // evidence says about them.
 type IdentityCatalog struct {
-	Products identity.ProductLookup
-	Rules    db.ResolverRules
+	Products    identity.ProductLookup
+	Rules       db.ResolverRules
+	Diagnostics []productcatalog.RuleDiagnostic
 	// PublicOnly also hides stored targets that are absent from the bundled
 	// catalog. Their IDs can name private products even after a rule is gone.
 	PublicOnly bool
@@ -151,6 +153,11 @@ func (s *HostIdentityService) readCatalog(ctx context.Context) (*IdentityCatalog
 	catalog, err := s.ready(ctx)
 	if errors.Is(err, ErrIdentityCatalogUnavailable) && s.fallback != nil {
 		catalog, err = s.readyWith(ctx, s.fallback)
+		if err == nil {
+			view := *catalog
+			view.Diagnostics = unavailableRuleDiagnostics()
+			catalog = &view
+		}
 	}
 	return catalog, err
 }
@@ -162,7 +169,9 @@ func (s *HostIdentityService) SupportCatalog(ctx context.Context) (db.SupportCat
 	if err != nil {
 		return db.SupportCatalog{}, err
 	}
-	return db.SupportCatalog{Rules: catalog.Rules, Products: catalog.Products, Hidden: catalog.hidden}, nil
+	return db.SupportCatalog{
+		Rules: catalog.Rules, Products: catalog.Products, Hidden: catalog.hidden, Diagnostics: catalog.Diagnostics,
+	}, nil
 }
 
 // PreviewHostDecision uses the same rules and visibility as an inventory read.

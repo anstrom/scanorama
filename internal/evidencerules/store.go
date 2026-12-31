@@ -27,6 +27,9 @@ type Snapshot struct {
 	Private     []LocalRule
 	Diagnostics []Diagnostic
 	CanRollback bool
+	// OmittedLayer identifies a layer missing from this catalog since startup.
+	// A failed reload keeps the previous catalog and its OmittedLayer.
+	OmittedLayer Source
 }
 
 // Preview is an immutable proposal tied to a revision and the store that made it.

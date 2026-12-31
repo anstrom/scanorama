@@ -278,9 +278,12 @@ func TestHostIdentityWithoutLocalRules(t *testing.T) {
 				w := broken.serve(http.MethodGet, url, identityTestKey, nil)
 				assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
 				assert.Contains(t, w.Body.String(), `"identity":{"hardware":{"shown":null,"state":"unidentified"`)
+				assert.Contains(t, w.Body.String(), `"diagnostics":[{"source":"private"`)
+				assert.Contains(t, w.Body.String(), "Local rules were not applied.")
 			}
 			w := broken.serve(http.MethodPut, path, identityTestKey, map[string]string{"hostname": "sensor"})
 			assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.Contains(t, w.Body.String(), "Local rules were not applied.")
 			for _, w := range []*httptest.ResponseRecorder{
 				broken.serve(http.MethodGet, path+decisions, identityTestKey, nil),
 				broken.serve(http.MethodPost, path+decisions, identityTestKey, decisionBody("unknown", "")),
@@ -295,9 +298,46 @@ func TestHostIdentityWithoutLocalRules(t *testing.T) {
 	invalid := t.TempDir()
 	saveLocalRule(t, invalid, "local-lab-sensor", localSensorRule)
 	require.NoError(t, os.WriteFile(filepath.Join(invalid, "products.d", "rules.json"), []byte("{"), 0o600))
-	hardware := hardwareOf(t, a.withServer(t, true, invalid).
-		serve(http.MethodPost, path+decisions, identityTestKey, decisionBody("unknown", "")))
+	rec := a.withServer(t, true, invalid).
+		serve(http.MethodPost, path+decisions, identityTestKey, decisionBody("unknown", ""))
+	hardware := hardwareOf(t, rec)
 	assert.Equal(t, "unknown", hardware["state"])
+	assert.Contains(t, rec.Body.String(), "Some local rules were not applied.")
+}
+
+func TestBundledMatchingWithBrokenLocalRuleDirectory(t *testing.T) {
+	a := newIdentityAPI(t)
+	dir := t.TempDir()
+	saveLocalRule(t, dir, "local-lab-sensor", localSensorRule)
+	server := a.withServer(t, true, dir)
+	const ip = "192.0.2.29"
+	host := server.addHost(t, ip)
+	path := "/hosts/" + host.String()
+	local := server.addHost(t, "192.0.2.30")
+	localHost := "/hosts/" + local.String()
+	hardwareOf(t, server.serve(http.MethodPost, localHost+"/identity/decisions", identityTestKey,
+		decisionBody("select", "local-lab-sensor")))
+	rec := server.serve(http.MethodPost, "/admin/identity"+path+"/observations", identityTestKey, identity.Observation{
+		Subject: identity.Subject{Address: ip}, ObservedAt: time.Now().Truncate(time.Microsecond),
+		Evidence: []identity.Evidence{{Signal: "hardware", Name: "iPhone 6"}},
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	require.NoError(t, os.Chmod(filepath.Join(dir, "products.d"), 0o755))
+	broken := a.withServer(t, true, dir)
+	const bundled = "apple-iphone-6"
+	rec = broken.serve(http.MethodGet, path, identityTestKey, nil)
+	assert.Equal(t, bundled, hardwareOf(t, rec)["product_id"])
+	assert.Contains(t, rec.Body.String(), "Local rules were not applied.")
+	rec = broken.serve(http.MethodGet, localHost, identityTestKey, nil)
+	assert.Equal(t, "local-lab-sensor", hardwareOf(t, rec)["product_id"])
+	assert.Contains(t, rec.Body.String(), "Local rules were not applied.")
+	assert.Equal(t, float64(1), broken.requestProductJSON(t, http.MethodGet, "/catalog/product-counts", nil)[bundled])
+
+	require.NoError(t, os.Chmod(filepath.Join(dir, "products.d"), 0o700))
+	rec = broken.serve(http.MethodGet, localHost, identityTestKey, nil)
+	assert.Equal(t, "Lab sensor", hardwareOf(t, rec)["label"])
+	assert.NotContains(t, rec.Body.String(), "diagnostics")
 }
 
 // Every answer with a host has its identity, also the answer to a change.

@@ -11,7 +11,7 @@ export function Diagnostics({ items }: { items: RuleList["diagnostics"] }) {
       ? "space-y-1 rounded border border-warning/30 bg-warning/10 p-2" : "text-text-secondary"}>
       {items.map((d, i) => (
         <li key={i}>
-          <span className="capitalize">{d.source}</span> · {d.message}
+          <span className="capitalize">{d.source}</span> · <span>{d.message}</span>
           {d.recovery && <p className="font-medium">{d.recovery}</p>}
         </li>
       ))}

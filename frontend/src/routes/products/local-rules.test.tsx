@@ -224,7 +224,7 @@ it("shows loading and read failures", async () => {
   expect(container.querySelector(".animate-pulse")).toBeInTheDocument();
   rules.mockReturnValue({ error: new ApiError(503, {}), refetch: reload });
   await renderWithRouter(<LocalRules />);
-  expect(screen.getByRole("alert")).toHaveTextContent(/Try again later/);
+  expect(screen.getByRole("alert")).toHaveTextContent(/Check the local rules directory/);
   await userEvent.click(button("Reload rules"));
   expect(reload).toHaveBeenCalledOnce();
 });

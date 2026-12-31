@@ -12,6 +12,7 @@ import (
 	scanerrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/evidencerules"
 	"github.com/anstrom/scanorama/internal/identity"
+	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
 // ErrInvalidLocalRuleAction marks an invalid preview action or arguments.
@@ -41,11 +42,7 @@ type LocalRuleRequest struct {
 
 // LocalRuleDiagnostic is safe to show to authorized callers. Without a recovery
 // it is only a notice.
-type LocalRuleDiagnostic struct {
-	Source   evidencerules.Source `json:"source" validate:"required" enums:"bundled,administrator,private"`
-	Message  string               `json:"message" validate:"required"`
-	Recovery string               `json:"recovery,omitempty"`
-}
+type LocalRuleDiagnostic = productcatalog.RuleDiagnostic
 
 // LocalRuleList is the stored private rules and the products that rules can
 // name, for authorized callers only.
@@ -147,7 +144,9 @@ func (s *LocalRuleService) List() LocalRuleList {
 func localRuleDiagnostics(diagnostics []evidencerules.Diagnostic) []LocalRuleDiagnostic {
 	safe := make([]LocalRuleDiagnostic, 0, len(diagnostics))
 	for _, d := range diagnostics {
-		safe = append(safe, LocalRuleDiagnostic{Source: d.Source, Message: d.SafeMessage(), Recovery: d.Recovery})
+		safe = append(safe, LocalRuleDiagnostic{
+			Source: string(d.Source), Message: d.SafeMessage(), Recovery: d.Recovery,
+		})
 	}
 	return safe
 }
@@ -237,6 +236,7 @@ func (s *LocalRuleService) Lookup(ctx context.Context, hostID uuid.UUID) (LocalR
 	if err != nil {
 		return LocalRuleLookup{}, err
 	}
+	answer.Diagnostics = omittedRuleDiagnostics(snapshot.OmittedLayer)
 	return LocalRuleLookup{
 		Revision: snapshot.Revision, Identity: answer, Matches: result.Matches,
 		Candidates: result.Candidates, Shared: result.Shared,

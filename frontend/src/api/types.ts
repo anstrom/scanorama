@@ -435,6 +435,7 @@ export interface paths {
         /**
          * List scoped products
          * @description With authentication disabled only bundled products are visible.
+         *     Diagnostics identify any unreadable local rules omitted from the catalog.
          */
         get: operations["listCatalogProducts"];
         put?: never;
@@ -452,7 +453,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a scoped product and its bundled recognition rules */
+        /**
+         * Get a scoped product and its bundled recognition rules
+         * @description Diagnostics identify any unreadable local rules omitted from the catalog.
+         */
         get: operations["getCatalogProduct"];
         put?: never;
         post?: never;
@@ -6043,6 +6047,7 @@ export interface components {
             version?: string;
         };
         "identity.HostIdentity": {
+            diagnostics?: components["schemas"]["productcatalog.RuleDiagnostic"][];
             hardware: components["schemas"]["identity.Answer"];
             os: components["schemas"]["identity.OSAnswer"];
             /** @description one per product and endpoint */
@@ -6233,6 +6238,12 @@ export interface components {
             runs_on?: string[];
             ships_with?: string[];
         };
+        "productcatalog.RuleDiagnostic": {
+            message: string;
+            recovery?: string;
+            /** @enum {string} */
+            source: "bundled" | "administrator" | "private";
+        };
         "productcatalog.Source": {
             provider?: string;
             revision?: string;
@@ -6320,6 +6331,7 @@ export interface components {
             vacated?: number;
         };
         "services.CatalogDetail": {
+            diagnostics?: components["schemas"]["productcatalog.RuleDiagnostic"][];
             product: components["schemas"]["services.CatalogProduct"];
             recognition: components["schemas"]["identity.RecognitionPath"][];
             revision: string;
@@ -6327,6 +6339,7 @@ export interface components {
             structured_rules: components["schemas"]["identity.ProductRule"][];
         };
         "services.CatalogList": {
+            diagnostics?: components["schemas"]["productcatalog.RuleDiagnostic"][];
             products: components["schemas"]["services.CatalogProduct"][];
             revision: string;
         };

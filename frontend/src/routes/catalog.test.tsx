@@ -30,6 +30,16 @@ const renderPage = () => renderWithRouter(<><ProductsPage /><Location />
   <Link to="/products" search={{ id: "synology-dsm" }}>Shared entry</Link>
 </>, { path: "/products" });
 
+it("shows why the catalog only has bundled products", async () => {
+  catalog.mockReturnValue({ data: { ...list, diagnostics: [{
+    source: "private", message: "Local rules were not applied.",
+    recovery: "Check the local rules directory and reload rules.",
+  }] } });
+  await renderPage();
+  expect(screen.getByText("Local rules were not applied.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "iPhone 6" })).toBeVisible();
+});
+
 it("filters and sorts locally, keeping typed names out of the URL", async () => {
   const user = userEvent.setup();
   await renderPage();

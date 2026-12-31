@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/identity"
+	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
 var ErrInvalidIdentity = errors.New("invalid product identity change")
@@ -24,9 +25,10 @@ type IdentityRepository struct {
 // SupportCatalog binds evidence rules and visibility to the same revision
 // used for the host inventory. Private decisions stay out of public answers.
 type SupportCatalog struct {
-	Rules    ResolverRules
-	Products identity.ProductLookup
-	Hidden   func(identity.OperatorDecision) bool
+	Rules       ResolverRules
+	Products    identity.ProductLookup
+	Hidden      func(identity.OperatorDecision) bool
+	Diagnostics []productcatalog.RuleDiagnostic
 }
 
 func (r *IdentityRepository) supportCatalog(ctx context.Context) (SupportCatalog, error) {

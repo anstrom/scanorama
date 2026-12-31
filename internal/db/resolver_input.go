@@ -74,6 +74,7 @@ func (p *ResolverPage) eachResolution(catalog SupportCatalog, visit func(uuid.UU
 			input.Decisions = slices.DeleteFunc(input.Decisions, catalog.Hidden)
 		}
 		host := resolver.Resolve(input, p.At)
+		host.Identity.Diagnostics = catalog.Diagnostics
 		visit(id, &host)
 	}
 }

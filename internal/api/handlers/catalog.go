@@ -68,6 +68,7 @@ func (h *CatalogHandler) reader(w http.ResponseWriter, r *http.Request) CatalogR
 //
 // @Summary List scoped products
 // @Description With authentication disabled only bundled products are visible.
+// @Description Diagnostics identify any unreadable local rules omitted from the catalog.
 // @Tags Catalog
 // @Produce json
 // @Param If-None-Match header string false "ETag of a previous list"
@@ -155,6 +156,7 @@ var catalogID = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 // Product returns a product and only its public rules.
 //
 // @Summary Get a scoped product and its bundled recognition rules
+// @Description Diagnostics identify any unreadable local rules omitted from the catalog.
 // @Tags Catalog
 // @Produce json
 // @Param id path string true "Canonical product ID"
@@ -216,7 +218,8 @@ func (h *CatalogHandler) local(
 	svc, err := h.Rules()
 	if err != nil || svc == nil {
 		slog.ErrorContext(r.Context(), "Open local rules", "cause", evidencerules.FailureReason(err))
-		writeError(w, r, http.StatusServiceUnavailable, errors.New("local rule store unavailable"))
+		writeError(w, r, http.StatusServiceUnavailable,
+			errors.New("could not open local rules. Check the local rules directory and reload rules"))
 		return nil, ""
 	}
 	return svc, caller

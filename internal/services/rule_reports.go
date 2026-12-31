@@ -55,7 +55,13 @@ func (s *LocalRuleService) Reports(ctx context.Context, ids []uuid.UUID, at time
 // repository supplies each evidence window from its own snapshot and sets the
 // address period on the reports. A match never needs another database read.
 func (s *LocalRuleService) IdentityCatalog(ctx context.Context) (*IdentityCatalog, error) {
-	return identityCatalog(ctx, s.store.Snapshot().Catalog)
+	snapshot := s.store.Snapshot()
+	catalog, err := identityCatalog(ctx, snapshot.Catalog)
+	if err != nil {
+		return nil, err
+	}
+	catalog.Diagnostics = omittedRuleDiagnostics(snapshot.OmittedLayer)
+	return catalog, nil
 }
 
 func hostRuleMatcher(ctx context.Context, catalog *evidencerules.Catalog) db.RuleMatcher {
