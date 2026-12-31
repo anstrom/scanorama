@@ -19,9 +19,9 @@ import {
   type SmartScope,
 } from "./scan-how";
 import { ScanHowFields, SmartPanel } from "./scan-how-fields";
-import type { components } from "../api/types";
+import type { DbNetwork } from "../api/generated";
 
-type NetworkResponse = components["schemas"]["db.Network"];
+type NetworkResponse = DbNetwork;
 
 /** The server's default ports for a network scan without a profile. */
 const DEFAULT_NETWORK_PORTS = "1-1024";

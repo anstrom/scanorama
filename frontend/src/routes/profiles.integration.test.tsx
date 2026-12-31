@@ -3,20 +3,25 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { createQueryWrapper, renderWithRouter } from "../test/utils";
 import { ProfilesPage } from "./profiles";
+import { api } from "../test/api";
 
-const { get, fetchApi } = vi.hoisted(() => ({ get: vi.fn(), fetchApi: vi.fn() }));
-vi.mock("../api/client", () => ({ api: { GET: get }, apiFetch: fetchApi }));
+const { fetchApi } = vi.hoisted(() => ({ fetchApi: vi.fn() }));
+vi.mock("../api/client", async () => ({
+  ...(await import("../test/api")),
+  apiFetch: fetchApi,
+}));
+const { GET: get } = api;
 vi.mock("../lib/permissions", () => ({ useCan: () => true }));
 
 // Closing the original and opening its clone are two navigations in a row.
 it("opens a clone in the editor", async () => {
   const profiles = [{ id: "lab", name: "Lab", scan_type: "connect", ports: "22" }];
   const ok = (data: unknown) => ({ data, response: new Response() });
-  get.mockImplementation(async (path: string, options?: { params: { path?: { profileId: string } } }) => {
+  get.mockImplementation(async (path: string) => {
     if (path === "/profiles") {
       return ok({ data: [...profiles], pagination: { page: 1, page_size: 25, total_items: 1, total_pages: 1 } });
     }
-    return ok(profiles.find((p) => p.id === options?.params.path?.profileId));
+    return ok(profiles.find((p) => path === `/profiles/${p.id}`));
   });
   fetchApi.mockImplementation(async (path: string) => {
     if (!path.endsWith("/profiles/lab/clone")) return Response.json({});

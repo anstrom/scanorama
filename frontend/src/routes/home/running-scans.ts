@@ -1,8 +1,8 @@
 // Which networks on the map a running scan is working on.
 import type { AddressMapNetwork } from "../../api/hooks/use-overview";
-import type { components } from "../../api/types";
+import type { HandlersScanResponse } from "../../api/generated";
 
-type Scan = components["schemas"]["handlers.ScanResponse"];
+type Scan = HandlersScanResponse;
 
 const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/;
 const IPV4_BITS = 32;

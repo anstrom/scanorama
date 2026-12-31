@@ -20,11 +20,11 @@ import { tableStyles } from "../lib/table-styles";
 import { formatRelativeTime, formatAbsoluteTime, shownPageCount, cn, overLimit } from "../lib/utils";
 import { copyName, MAX_NEW_PROFILE_NAME } from "../lib/profile-name";
 import { LengthError } from "../components/length-error";
-import type { components } from "../api/types";
+import type { HandlersProfileResponse } from "../api/generated";
 import { ColumnToggle } from "../components/column-toggle";
 import type { ColumnDef } from "../components/column-toggle";
 
-type ProfileResponse = components["schemas"]["handlers.ProfileResponse"] & {
+type ProfileResponse = HandlersProfileResponse & {
   /** true when this is a built-in template profile (read-only, cannot be edited or deleted) */
   default?: boolean;
 };

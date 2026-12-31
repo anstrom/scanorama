@@ -8,11 +8,9 @@ import {
   useTriggerSmartScanFiltered,
 } from "./use-smart-scan";
 
-vi.mock("../client", () => ({
-  api: { GET: vi.fn(), POST: vi.fn() },
-}));
+vi.mock("../client", () => import("../../test/api"));
 
-import { api } from "../client";
+import { api } from "../../test/api";
 const mockGet = vi.mocked(api.GET);
 const mockPost = vi.mocked(api.POST);
 
@@ -54,7 +52,7 @@ describe("useSmartScanSuggestions", () => {
     const { result } = renderHookWithQuery(() => useSmartScanSuggestions());
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data?.total_hosts).toBe(7);
-    expect(mockGet).toHaveBeenCalledWith("/smart-scan/suggestions", undefined);
+    expect(mockGet).toHaveBeenCalledWith("/smart-scan/suggestions");
   });
 
   it("passes network_cidr when given", async () => {
@@ -64,7 +62,7 @@ describe("useSmartScanSuggestions", () => {
     );
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(mockGet).toHaveBeenCalledWith("/smart-scan/suggestions", {
-      params: { query: { network_cidr: "10.0.0.0/24" } },
+      params: { network_cidr: "10.0.0.0/24" },
     });
   });
 
@@ -94,9 +92,7 @@ describe("useTriggerSmartScan", () => {
     await actHook(async () => {
       await result.current.mutateAsync("host-1");
     });
-    expect(mockPost).toHaveBeenCalledWith("/smart-scan/hosts/{id}/trigger", {
-      params: { path: { id: "host-1" } },
-    });
+    expect(mockPost).toHaveBeenCalledWith("/smart-scan/hosts/host-1/trigger");
     expect(invalidate).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: ["hosts"] }),
     );
@@ -152,7 +148,7 @@ describe("useTriggerSmartScanFiltered", () => {
       await result.current.mutateAsync({ scope: { hostIds: ["a", "b"] } });
     });
     expect(mockPost).toHaveBeenLastCalledWith("/smart-scan/trigger-filtered", {
-      params: { query: {} },
+      params: {},
       body: { host_ids: ["a", "b"], stage: undefined },
     });
   });
@@ -164,7 +160,7 @@ describe("useTriggerSmartScanFiltered", () => {
       await result.current.mutateAsync({ scope: { filters: { status: "up" } }, stage: "refresh" });
     });
     expect(mockPost).toHaveBeenLastCalledWith("/smart-scan/trigger-filtered", {
-      params: { query: { status: "up" } },
+      params: { status: "up" },
       body: { all_matching: true, stage: "refresh" },
     });
   });

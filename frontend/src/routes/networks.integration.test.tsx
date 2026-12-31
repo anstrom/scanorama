@@ -3,9 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { createQueryWrapper, deferred, renderWithRouter } from "../test/utils";
 import { NetworksPage } from "./networks";
+import { api } from "../test/api";
 
-const { get, post, put } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }));
-vi.mock("../api/client", () => ({ api: { GET: get, POST: post, PUT: put } }));
+vi.mock("../api/client", () => import("../test/api"));
+const { GET: get, POST: post, PUT: put } = api;
 vi.mock("../lib/permissions", () => ({ useCan: () => true }));
 vi.mock("./networks/schedules-section", () => ({ SchedulesSection: () => null }));
 vi.mock("./networks/discovery-section", () => ({ DiscoverySection: () => null }));
@@ -23,14 +24,14 @@ it("keeps a disabled network open in the panel and does not enable it on edit", 
         const rows = network.is_active ? [{ ...network }] : [];
         return ok({ data: rows, pagination: { page: 1, page_size: 25, total_items: rows.length, total_pages: 1 } });
       }
-      case "/networks/{networkId}":
+      case "/networks/lab":
         return ok({ ...network });
       default:
         return ok({ data: [] });
     }
   });
   post.mockImplementation(async (path: string) => {
-    if (path !== "/networks/{networkId}/disable") throw new Error(`Unexpected POST ${path}`);
+    if (path !== "/networks/lab/disable") throw new Error(`Unexpected POST ${path}`);
     network.is_active = false;
     return ok({ ...network });
   });
@@ -69,7 +70,7 @@ it("notifies for a network with no suggestions and waits for a fresh result on e
     switch (path) {
       case "/networks":
         return ok({ data: [network], pagination: { page: 1, page_size: 25, total_items: 1, total_pages: 1 } });
-      case "/networks/{networkId}":
+      case "/networks/lab":
         return ok(network);
       case "/smart-scan/suggestions":
         return suggestions(options);
@@ -89,7 +90,7 @@ it("notifies for a network with no suggestions and waits for a fresh result on e
 
   await user.click(button);
 
-  expect(suggestions).toHaveBeenCalledExactlyOnceWith({ params: { query: { network_cidr: network.cidr } } });
+  expect(suggestions).toHaveBeenCalledExactlyOnceWith({ params: { network_cidr: network.cidr } });
   expect(await notifications.findByRole("alert")).toHaveTextContent("No Smart Scan suggestions for this network.");
   expect(screen.queryByRole("dialog", { name: "Smart Scan batch preview" })).not.toBeInTheDocument();
   expect(panel).toBeInTheDocument();

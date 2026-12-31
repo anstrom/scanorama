@@ -1,13 +1,34 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { usePollInterval } from "../poll";
-import { api, apiFetch } from "../client";
+import { apiFetch } from "../client";
+import {
+  createGlobalExclusion,
+  createNetwork,
+  createNetworkExclusion,
+  deleteExclusion,
+  deleteNetwork,
+  disableNetwork,
+  enableNetwork,
+  getNetwork,
+  getNetworkStats,
+  listGlobalExclusions,
+  listNetworkExclusions,
+  listNetworks,
+  renameNetwork,
+  startNetworkDiscovery,
+  updateNetwork,
+  type DbNetwork,
+  type HandlersCreateExclusionRequest,
+  type HandlersCreateNetworkRequest,
+  type HandlersDiscoveryResponse,
+  type HandlersPaginationInfo,
+  type HandlersUpdateNetworkRequest,
+} from "../generated";
 import { ApiError } from "../errors";
-import type { components } from "../types";
 
-type CreateNetworkRequest = components["schemas"]["handlers.CreateNetworkRequest"];
-type UpdateNetworkRequest = components["schemas"]["handlers.UpdateNetworkRequest"];
-type CreateExclusionRequest =
-  components["schemas"]["handlers.CreateExclusionRequest"];
+type CreateNetworkRequest = HandlersCreateNetworkRequest;
+type UpdateNetworkRequest = HandlersUpdateNetworkRequest;
+type CreateExclusionRequest = HandlersCreateExclusionRequest;
 
 // Not in the generated types: vacuum, the OpenAPI linter, takes an enum value
 // "name" for a duplicate of the name parameter.
@@ -28,9 +49,7 @@ export function useNetworks(params: NetworkListParams = {}) {
   return useQuery({
     queryKey: ["networks", params],
     queryFn: async () => {
-      const { data, error } = await api.GET("/networks", {
-        params: { query: params },
-      });
+      const { data, error } = await listNetworks(params);
       if (error) throw error;
       return data;
     },
@@ -44,13 +63,9 @@ export function useAllNetworks() {
   return useQuery({
     queryKey: ["networks", "all"],
     queryFn: async () => {
-      const networks: components["schemas"]["db.Network"][] = [];
+      const networks: DbNetwork[] = [];
       for (let page = 1; ; page++) {
-        const { data, error } = await api.GET("/networks", {
-          params: {
-            query: { page, page_size: ALL_NETWORKS_PAGE_SIZE, show_inactive: true },
-          },
-        });
+        const { data, error } = await listNetworks({ page, page_size: ALL_NETWORKS_PAGE_SIZE, show_inactive: true });
         if (error) throw error;
         networks.push(...(data?.data ?? []));
         if (page >= (data?.pagination?.total_pages ?? 1)) return networks;
@@ -63,9 +78,7 @@ export function useNetwork(id: string) {
   return useQuery({
     queryKey: ["networks", id],
     queryFn: async () => {
-      const { data, error } = await api.GET("/networks/{networkId}", {
-        params: { path: { networkId: id } },
-      });
+      const { data, error } = await getNetwork(id);
       if (error) throw error;
       return data;
     },
@@ -77,7 +90,7 @@ export function useNetworkStats() {
   return useQuery({
     queryKey: ["networks", "stats"],
     queryFn: async () => {
-      const { data, error } = await api.GET("/networks/stats");
+      const { data, error } = await getNetworkStats();
       if (error) throw error;
       return data;
     },
@@ -89,12 +102,7 @@ export function useNetworkExclusions(networkId: string) {
   return useQuery({
     queryKey: ["networks", networkId, "exclusions"],
     queryFn: async () => {
-      const { data, error } = await api.GET(
-        "/networks/{networkId}/exclusions",
-        {
-          params: { path: { networkId } },
-        },
-      );
+      const { data, error } = await listNetworkExclusions(networkId);
       if (error) throw error;
       return data;
     },
@@ -106,7 +114,7 @@ export function useGlobalExclusions() {
   return useQuery({
     queryKey: ["exclusions", "global"],
     queryFn: async () => {
-      const { data, error } = await api.GET("/exclusions");
+      const { data, error } = await listGlobalExclusions();
       if (error) throw error;
       return data;
     },
@@ -119,7 +127,7 @@ export function useCreateNetwork() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (body: CreateNetworkRequest) => {
-      const { data, error } = await api.POST("/networks", { body });
+      const { data, error } = await createNetwork(body);
       if (error) {
         const apiError = error as { message?: string; error?: string };
         throw new Error(
@@ -138,9 +146,7 @@ export function useDeleteNetwork() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (networkId: string) => {
-      const { error } = await api.DELETE("/networks/{networkId}", {
-        params: { path: { networkId } },
-      });
+      const { error } = await deleteNetwork(networkId);
       if (error) {
         const apiError = error as { message?: string; error?: string };
         throw new Error(
@@ -162,9 +168,7 @@ export function useEnableNetwork() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (networkId: string) => {
-      const { data, error } = await api.POST("/networks/{networkId}/enable", {
-        params: { path: { networkId } },
-      });
+      const { data, error } = await enableNetwork(networkId);
       if (error) {
         const apiError = error as { message?: string; error?: string };
         throw new Error(
@@ -183,9 +187,7 @@ export function useDisableNetwork() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (networkId: string) => {
-      const { data, error } = await api.POST("/networks/{networkId}/disable", {
-        params: { path: { networkId } },
-      });
+      const { data, error } = await disableNetwork(networkId);
       if (error) {
         const apiError = error as { message?: string; error?: string };
         throw new Error(
@@ -210,10 +212,7 @@ export function useRenameNetwork() {
       networkId: string;
       newName: string;
     }) => {
-      const { data, error } = await api.PUT("/networks/{networkId}/rename", {
-        params: { path: { networkId } },
-        body: { new_name: newName },
-      });
+      const { data, error } = await renameNetwork(networkId, { new_name: newName });
       if (error) {
         const apiError = error as { message?: string; error?: string };
         throw new Error(
@@ -239,13 +238,7 @@ export function useCreateNetworkExclusion() {
       networkId: string;
       body: CreateExclusionRequest;
     }) => {
-      const { data, error } = await api.POST(
-        "/networks/{networkId}/exclusions",
-        {
-          params: { path: { networkId } },
-          body,
-        },
-      );
+      const { data, error } = await createNetworkExclusion(networkId, body);
       if (error) {
         const apiError = error as { message?: string; error?: string };
         throw new Error(
@@ -266,7 +259,7 @@ export function useCreateGlobalExclusion() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (body: CreateExclusionRequest) => {
-      const { data, error } = await api.POST("/exclusions", { body });
+      const { data, error } = await createGlobalExclusion(body);
       if (error) {
         const apiError = error as { message?: string; error?: string };
         throw new Error(
@@ -291,10 +284,7 @@ export function useUpdateNetwork() {
       networkId: string;
       body: UpdateNetworkRequest;
     }) => {
-      const { data, error } = await api.PUT("/networks/{networkId}", {
-        params: { path: { networkId } },
-        body,
-      });
+      const { data, error } = await updateNetwork(networkId, body);
       if (error) {
         const apiError = error as { message?: string; error?: string };
         throw new Error(
@@ -314,9 +304,7 @@ export function useDeleteExclusion() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (exclusionId: string) => {
-      const { error } = await api.DELETE("/exclusions/{exclusionId}", {
-        params: { path: { exclusionId } },
-      });
+      const { error } = await deleteExclusion(exclusionId);
       if (error) {
         const apiError = error as { message?: string; error?: string };
         throw new Error(
@@ -335,9 +323,7 @@ export function useStartNetworkDiscovery() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (networkId: string) => {
-      const { data, error } = await api.POST("/networks/{networkId}/discover", {
-        params: { path: { networkId } },
-      });
+      const { data, error } = await startNetworkDiscovery(networkId);
       if (error) {
         const apiError = error as { message?: string; error?: string };
         throw new Error(
@@ -379,8 +365,8 @@ export function useNetworkDiscoveryJobs(
         });
       }
       return resp.json() as Promise<{
-        data?: components["schemas"]["handlers.DiscoveryResponse"][];
-        pagination?: components["schemas"]["handlers.PaginationInfo"];
+        data?: HandlersDiscoveryResponse[];
+        pagination?: HandlersPaginationInfo;
       }>;
     },
     enabled: !!networkId,

@@ -1,6 +1,6 @@
-import type { components } from "../api/types";
+import type { HandlersScanResponse } from "../api/generated";
 
-type Scan = components["schemas"]["handlers.ScanResponse"];
+type Scan = HandlersScanResponse;
 
 export type ScanOrigin = "manual" | "scheduled" | "smart" | "network" | "remote";
 

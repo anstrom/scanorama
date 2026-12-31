@@ -12,16 +12,9 @@ import {
   useSyncDNSZone,
 } from "./use-dns-zones";
 
-vi.mock("../client", () => ({
-  api: {
-    GET: vi.fn(),
-    POST: vi.fn(),
-    PUT: vi.fn(),
-    DELETE: vi.fn(),
-  },
-}));
+vi.mock("../client", () => import("../../test/api"));
 
-import { api } from "../client";
+import { api } from "../../test/api";
 const mockGet = vi.mocked(api.GET);
 const mockPost = vi.mocked(api.POST);
 const mockPut = vi.mocked(api.PUT);
@@ -70,9 +63,7 @@ describe("useDNSZones", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(result.current.data).toEqual([zone]);
-    expect(mockGet).toHaveBeenCalledWith("/dns-zones", {
-      params: { query: {} },
-    });
+    expect(mockGet).toHaveBeenCalledWith("/dns-zones", { params: {} });
   });
 
   it("filters by network", async () => {
@@ -81,9 +72,7 @@ describe("useDNSZones", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual([]);
-    expect(mockGet).toHaveBeenCalledWith("/dns-zones", {
-      params: { query: { network_id: "net-1" } },
-    });
+    expect(mockGet).toHaveBeenCalledWith("/dns-zones", { params: { network_id: "net-1" } });
   });
 
   it("returns an empty list when the body has no zones", async () => {
@@ -107,9 +96,7 @@ describe("useDNSZone", () => {
     const { result } = renderHookWithQuery(() => useDNSZone("zone-1"));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data?.zone_name).toBe("lab.local");
-    expect(mockGet).toHaveBeenCalledWith("/dns-zones/{id}", {
-      params: { path: { id: "zone-1" } },
-    });
+    expect(mockGet).toHaveBeenCalledWith("/dns-zones/zone-1");
   });
 
   it("does not fetch without an id", () => {
@@ -144,9 +131,7 @@ describe("useDNSZoneRecords", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data?.data?.[0]?.fqdn).toBe("nas.lab.local");
-    expect(mockGet).toHaveBeenCalledWith("/dns-zones/{id}/records", {
-      params: { path: { id: "zone-1" }, query: params },
-    });
+    expect(mockGet).toHaveBeenCalledWith("/dns-zones/zone-1/records", { params });
   });
 
   it("surfaces an error", async () => {
@@ -229,10 +214,7 @@ describe("zone mutations", () => {
 
     await result.current.mutateAsync({ id: "zone-1", body });
 
-    expect(mockPut).toHaveBeenCalledWith("/dns-zones/{id}", {
-      params: { path: { id: "zone-1" } },
-      body,
-    });
+    expect(mockPut).toHaveBeenCalledWith("/dns-zones/zone-1", { body });
     expect(spy).toHaveBeenCalledWith({ queryKey: ["dns-zones"] });
     expect(spy).toHaveBeenCalledWith({ queryKey: ["hosts"] });
   });
@@ -254,9 +236,7 @@ describe("zone mutations", () => {
 
     await result.current.mutateAsync("zone-1");
 
-    expect(mockDelete).toHaveBeenCalledWith("/dns-zones/{id}", {
-      params: { path: { id: "zone-1" } },
-    });
+    expect(mockDelete).toHaveBeenCalledWith("/dns-zones/zone-1");
     expect(spy).toHaveBeenCalledWith({ queryKey: ["dns-zones"] });
     expect(spy).toHaveBeenCalledWith({ queryKey: ["hosts"] });
   });
@@ -282,9 +262,7 @@ describe("useSyncDNSZone", () => {
     const got = await result.current.mutateAsync("zone-1");
 
     expect(got).toEqual(summary);
-    expect(mockPost).toHaveBeenCalledWith("/dns-zones/{id}/sync", {
-      params: { path: { id: "zone-1" } },
-    });
+    expect(mockPost).toHaveBeenCalledWith("/dns-zones/zone-1/sync");
     await waitFor(() =>
       expect(spy).toHaveBeenCalledWith({ queryKey: ["dns-zones"] }),
     );

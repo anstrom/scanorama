@@ -15,10 +15,9 @@ import { AddExclusionModal } from "../components/add-exclusion-modal";
 import { useCan } from "../lib/permissions";
 import { useToast } from "../components/toast-provider";
 import { formatAbsoluteTime, formatRelativeTime, cn } from "../lib/utils";
-import type { components } from "../api/types";
+import type { DbNetworkExclusion } from "../api/generated";
 
-type NetworkExclusionResponse =
-  components["schemas"]["db.NetworkExclusion"];
+type NetworkExclusionResponse = DbNetworkExclusion;
 
 // ── Skeleton rows ─────────────────────────────────────────────────────────────
 

@@ -1,4 +1,4 @@
-import type { components } from "../api/types";
+import type { DbNetwork } from "../api/generated";
 
 /**
  * A discovery method name, shared by networks, discovery jobs and schedules.
@@ -6,7 +6,7 @@ import type { components } from "../api/types";
  * returns only these canonical names.
  */
 export type DiscoveryMethod = NonNullable<
-  components["schemas"]["db.Network"]["discovery_method"]
+  DbNetwork["discovery_method"]
 >;
 
 /** The discovery methods every method picker offers, in the API's order. */

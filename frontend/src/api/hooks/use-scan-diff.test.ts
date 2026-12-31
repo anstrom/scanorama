@@ -3,13 +3,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHookWithQuery } from "../../test/utils";
 import { useScanDiff } from "./use-scan-diff";
 
-vi.mock("../client", () => ({
-  api: {
-    GET: vi.fn(),
-  },
-}));
+vi.mock("../client", () => import("../../test/api"));
 
-import { api } from "../client";
+import { api } from "../../test/api";
 const mockGet = vi.mocked(api.GET);
 
 const ok = (data: unknown): Awaited<ReturnType<typeof mockGet>> =>

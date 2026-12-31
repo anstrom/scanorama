@@ -1,10 +1,10 @@
 import { act, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../../test/api";
 import { renderHookWithQuery } from "../../test/utils";
 import { useRefresh, type RefreshStatus } from "./use-refresh";
 
-const api = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn(), DELETE: vi.fn() }));
-vi.mock("../client", () => ({ api }));
+vi.mock("../client", () => import("../../test/api"));
 
 const ok = (data: RefreshStatus, status = 200) =>
   ({ data, error: undefined, response: new Response(null, { status }) });

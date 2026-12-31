@@ -10,14 +10,9 @@ import {
   useRerunDiscovery,
 } from "./use-discovery";
 
-vi.mock("../client", () => ({
-  api: {
-    GET: vi.fn(),
-    POST: vi.fn(),
-  },
-}));
+vi.mock("../client", () => import("../../test/api"));
 
-import { api } from "../client";
+import { api } from "../../test/api";
 const mockGet = vi.mocked(api.GET);
 const mockPost = vi.mocked(api.POST);
 
@@ -132,10 +127,7 @@ describe("useDiscoveryJobs", () => {
     const { result } = renderHookWithQuery(() => useDiscoveryJobs());
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith(
-      "/discovery",
-      expect.objectContaining({ params: { query: {} } }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/discovery", expect.objectContaining({ params: {} }));
   });
 
   it("forwards page and page_size as query params", async () => {
@@ -146,12 +138,9 @@ describe("useDiscoveryJobs", () => {
     );
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith(
-      "/discovery",
-      expect.objectContaining({
-        params: { query: { page: 2, page_size: 10 } },
-      }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/discovery", expect.objectContaining({
+      params: { page: 2, page_size: 10 },
+    }));
   });
 
   it("returns an empty list when the API returns no jobs", async () => {
@@ -227,12 +216,7 @@ describe("useDiscoveryJob", () => {
     const { result } = renderHookWithQuery(() => useDiscoveryJob("job-1"));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith(
-      "/discovery/{discoveryId}",
-      expect.objectContaining({
-        params: { path: { discoveryId: "job-1" } },
-      }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/discovery/job-1");
   });
 
   it("caches the result under the ['discovery', id] query key", async () => {
@@ -399,12 +383,7 @@ describe("useStartDiscovery", () => {
       await result.current.mutateAsync("job-1");
     });
 
-    expect(mockPost).toHaveBeenCalledWith(
-      "/discovery/{discoveryId}/start",
-      expect.objectContaining({
-        params: { path: { discoveryId: "job-1" } },
-      }),
-    );
+    expect(mockPost).toHaveBeenCalledWith("/discovery/job-1/start");
   });
 
   it("forwards a different discovery id as the path param", async () => {
@@ -416,12 +395,7 @@ describe("useStartDiscovery", () => {
       await result.current.mutateAsync("job-2");
     });
 
-    expect(mockPost).toHaveBeenCalledWith(
-      "/discovery/{discoveryId}/start",
-      expect.objectContaining({
-        params: { path: { discoveryId: "job-2" } },
-      }),
-    );
+    expect(mockPost).toHaveBeenCalledWith("/discovery/job-2/start");
   });
 
   it("throws a descriptive error when api.POST returns an error", async () => {
@@ -510,12 +484,7 @@ describe("useStopDiscovery", () => {
       await result.current.mutateAsync("job-2");
     });
 
-    expect(mockPost).toHaveBeenCalledWith(
-      "/discovery/{discoveryId}/stop",
-      expect.objectContaining({
-        params: { path: { discoveryId: "job-2" } },
-      }),
-    );
+    expect(mockPost).toHaveBeenCalledWith("/discovery/job-2/stop");
   });
 
   it("forwards a different discovery id as the path param", async () => {
@@ -527,12 +496,7 @@ describe("useStopDiscovery", () => {
       await result.current.mutateAsync("job-1");
     });
 
-    expect(mockPost).toHaveBeenCalledWith(
-      "/discovery/{discoveryId}/stop",
-      expect.objectContaining({
-        params: { path: { discoveryId: "job-1" } },
-      }),
-    );
+    expect(mockPost).toHaveBeenCalledWith("/discovery/job-1/stop");
   });
 
   it("throws a descriptive error when api.POST returns an error", async () => {
@@ -639,10 +603,7 @@ describe("useRerunDiscovery", () => {
     );
     expect(mockPost).toHaveBeenNthCalledWith(
       2,
-      "/discovery/{discoveryId}/start",
-      expect.objectContaining({
-        params: { path: { discoveryId: "job-new" } },
-      }),
+      "/discovery/job-new/start",
     );
   });
 

@@ -1,10 +1,14 @@
-import type { components } from "../../api/types";
+import type {
+  DbNetwork,
+  DbNetworkExclusion,
+  HandlersDiscoveryResponse,
+  HandlersScheduleResponse,
+} from "../../api/generated";
 
-export type NetworkResponse = components["schemas"]["db.Network"];
-export type NetworkExclusionResponse =
-  components["schemas"]["db.NetworkExclusion"];
-export type DiscoveryJobResponse = components["schemas"]["handlers.DiscoveryResponse"];
-export type ScheduleResponse = components["schemas"]["handlers.ScheduleResponse"];
+export type NetworkResponse = DbNetwork;
+export type NetworkExclusionResponse = DbNetworkExclusion;
+export type DiscoveryJobResponse = HandlersDiscoveryResponse;
+export type ScheduleResponse = HandlersScheduleResponse;
 
 export const DISCOVERY_PAGE_SIZE = 10;
 

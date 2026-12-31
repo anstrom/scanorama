@@ -1,14 +1,20 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { usePollingPaused } from "../poll";
-import { api, apiFetch } from "../client";
+import { apiFetch } from "../client";
+import {
+  createDiscoveryJob,
+  getDiscoveryJob,
+  listDiscoveryJobs,
+  startDiscovery,
+  stopDiscovery,
+  type HandlersDiscoveryRequest,
+} from "../generated";
 import { ApiError } from "../errors";
 
 const BASE = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
-import type { components } from "../types";
 import type { DiscoveryMethod } from "../../lib/discovery-methods";
 
-type CreateDiscoveryJobRequest =
-  components["schemas"]["handlers.DiscoveryRequest"];
+type CreateDiscoveryJobRequest = HandlersDiscoveryRequest;
 
 interface DiscoveryListParams {
   page?: number;
@@ -49,9 +55,7 @@ export function useDiscoveryJobs(params: DiscoveryListParams = {}) {
   return useQuery({
     queryKey: ["discovery", params],
     queryFn: async () => {
-      const { data, error } = await api.GET("/discovery", {
-        params: { query: params },
-      });
+      const { data, error } = await listDiscoveryJobs(params);
       if (error) throw error;
       return data;
     },
@@ -71,9 +75,7 @@ export function useDiscoveryJob(id: string) {
   return useQuery({
     queryKey: ["discovery", id],
     queryFn: async () => {
-      const { data, error } = await api.GET("/discovery/{discoveryId}", {
-        params: { path: { discoveryId: id } },
-      });
+      const { data, error } = await getDiscoveryJob(id);
       if (error) throw error;
       return data;
     },
@@ -87,7 +89,7 @@ export function useCreateDiscoveryJob() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (body: CreateDiscoveryJobRequest) => {
-      const { data, error } = await api.POST("/discovery", { body });
+      const { data, error } = await createDiscoveryJob(body);
       if (error) {
         const apiError = error as { message?: string; error?: string };
         throw new Error(
@@ -108,9 +110,7 @@ export function useStartDiscovery() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (discoveryId: string) => {
-      const { data, error } = await api.POST("/discovery/{discoveryId}/start", {
-        params: { path: { discoveryId } },
-      });
+      const { data, error } = await startDiscovery(discoveryId);
       if (error) {
         const apiError = error as { message?: string; error?: string };
         throw new Error(
@@ -133,9 +133,7 @@ export function useStopDiscovery() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (discoveryId: string) => {
-      const { data, error } = await api.POST("/discovery/{discoveryId}/stop", {
-        params: { path: { discoveryId } },
-      });
+      const { data, error } = await stopDiscovery(discoveryId);
       if (error) {
         const apiError = error as { message?: string; error?: string };
         throw new Error(
@@ -207,16 +205,11 @@ export function useRerunDiscovery() {
       method?: string;
       name?: string;
     }) => {
-      const { data: created, error: createError } = await api.POST(
-        "/discovery",
-        {
-          body: {
+      const { data: created, error: createError } = await createDiscoveryJob({
             networks: job.networks ?? [],
             method: (job.method ?? "tcp") as DiscoveryMethod,
             name: job.name ? `${job.name} (rerun)` : undefined,
-          },
-        },
-      );
+          });
       if (createError) {
         const apiError = createError as { message?: string; error?: string };
         throw new Error(
@@ -226,12 +219,7 @@ export function useRerunDiscovery() {
         );
       }
       if (!created?.id) throw new Error("No job ID returned");
-      const { error: startError } = await api.POST(
-        "/discovery/{discoveryId}/start",
-        {
-          params: { path: { discoveryId: created.id } },
-        },
-      );
+      const { error: startError } = await startDiscovery(created.id);
       if (startError) {
         const apiError = startError as { message?: string; error?: string };
         throw new Error(

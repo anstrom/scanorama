@@ -1,22 +1,28 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "../client";
+import {
+  evaluateHostStage,
+  getSmartScanSuggestions,
+  triggerSmartScan,
+  triggerSmartScanBatch,
+  triggerSmartScanFiltered,
+  type HandlersTriggerBatchRequest,
+  type HandlersTriggerFilteredRequest,
+  type ServicesBatchResult,
+  type ServicesScanStage,
+  type ServicesSuggestionSummary,
+} from "../generated";
 import { ApiError } from "../errors";
 import { bulkScope, type BulkHostScope } from "./use-hosts";
-import type { components } from "../types";
 
-export type ScanStage = components["schemas"]["services.ScanStage"];
-export type SuggestionSummary =
-  components["schemas"]["services.SuggestionSummary"];
-export type BatchResult = components["schemas"]["services.BatchResult"];
+export type ScanStage = ServicesScanStage;
+export type SuggestionSummary = ServicesSuggestionSummary;
+export type BatchResult = ServicesBatchResult;
 
 export function useSmartScanStage(hostId: string, enabled = true) {
   return useQuery({
     queryKey: ["smart-scan", "stage", hostId],
     queryFn: async () => {
-      const { data, error, response } = await api.GET(
-        "/smart-scan/hosts/{id}/stage",
-        { params: { path: { id: hostId } } },
-      );
+      const { data, error, response } = await evaluateHostStage(hostId);
       if (error) throw new ApiError(response.status, error);
       return data as ScanStage;
     },
@@ -33,11 +39,8 @@ export function useSmartScanSuggestions(enabled = true, networkCidr?: string) {
   return useQuery({
     queryKey: ["smart-scan", "suggestions", networkCidr ?? ""],
     queryFn: async () => {
-      const { data, error, response } = await api.GET(
-        "/smart-scan/suggestions",
-        networkCidr
-          ? { params: { query: { network_cidr: networkCidr } } }
-          : undefined,
+      const { data, error, response } = await getSmartScanSuggestions(
+        networkCidr ? { network_cidr: networkCidr } : undefined,
       );
       if (error) throw new ApiError(response.status, error);
       return data as SuggestionSummary;
@@ -58,10 +61,7 @@ export function useTriggerSmartScan() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (hostId: string) => {
-      const { data, error, response } = await api.POST(
-        "/smart-scan/hosts/{id}/trigger",
-        { params: { path: { id: hostId } } },
-      );
+      const { data, error, response } = await triggerSmartScan(hostId);
       if (error) throw new ApiError(response.status, error);
       return data as TriggerHostResponse;
     },
@@ -78,12 +78,9 @@ export function useTriggerSmartScanBatch() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (
-      body: components["schemas"]["handlers.triggerBatchRequest"],
+      body: HandlersTriggerBatchRequest,
     ) => {
-      const { data, error, response } = await api.POST(
-        "/smart-scan/trigger-batch",
-        { body },
-      );
+      const { data, error, response } = await triggerSmartScanBatch(body);
       if (error) throw new ApiError(response.status, error);
       return data as BatchResult;
     },
@@ -105,13 +102,10 @@ export function useTriggerSmartScanFiltered() {
       stage,
     }: {
       scope: BulkHostScope;
-      stage?: components["schemas"]["handlers.triggerFilteredRequest"]["stage"];
+      stage?: HandlersTriggerFilteredRequest["stage"];
     }) => {
       const { body, query } = bulkScope(scope);
-      const { data, error, response } = await api.POST("/smart-scan/trigger-filtered", {
-        params: { query },
-        body: { ...body, stage },
-      });
+      const { data, error, response } = await triggerSmartScanFiltered({ ...body, stage }, query);
       if (error) throw new ApiError(response.status, error);
       return data as BatchResult;
     },
