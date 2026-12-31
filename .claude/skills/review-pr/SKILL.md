@@ -42,8 +42,8 @@ Pass this context to both Phase A agents so they know:
 ## Pre-flight (run before Phase A — report results immediately)
 
 ### Swagger drift check
-Run `make docs` and then `git diff --exit-code docs/swagger/ frontend/src/api/types.ts`.
-- Non-empty diff = **blocker**. List the files that changed and tell the author to commit them.
+Run `make docs` and then `./scripts/docs-drift.sh`.
+- Any reported drift = **blocker**. List the files that changed and tell the author to commit them.
 - This is the authoritative swagger check — agents do not need to repeat it.
 
 ### Codecov annotations (if a PR exists and CI has run)
@@ -142,7 +142,8 @@ For every new feature in this PR, trace the complete path from frontend to datab
 verify each layer agrees with the next. Do not assume a layer is correct because it compiles.
 
 1. FRONTEND → BACKEND CONTRACT
-   - What URL and HTTP method does the hook call? (check api.GET/POST path)
+   - What URL and HTTP method does the hook call? (check the generated function in
+     frontend/src/api/generated.ts)
    - What query params or request body does it send? (check the hook's params object)
    - What response shape does it expect? (check how the hook reads data fields)
    - Does this match: the route registered in internal/api/routes.go, the handler's param
