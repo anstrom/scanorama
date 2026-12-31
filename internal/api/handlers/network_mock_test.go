@@ -211,6 +211,22 @@ func TestNetworkHandler_CreateNetwork_Mock(t *testing.T) {
 		assert.NotContains(t, w.Body.String(), "pq:")
 	})
 
+	t.Run("returns a retryable conflict when host counts are busy", func(t *testing.T) {
+		h, svc, ctrl := newNetworkHandlerWithMock(t)
+		defer ctrl.Finish()
+		svc.EXPECT().
+			CreateNetwork(gomock.Any(), "Lab", "192.0.2.0/24", "", "ping", true, true, "").
+			Return(nil, db.ErrNetworkHostCountBusy)
+
+		body := `{"name":"Lab","cidr":"192.0.2.0/24","discovery_method":"ping"}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/networks", bytes.NewBufferString(body))
+		w := httptest.NewRecorder()
+		h.CreateNetwork(w, req)
+
+		assert.Equal(t, http.StatusConflict, w.Code)
+		assert.Contains(t, w.Body.String(), "Retry the network change")
+	})
+
 	t.Run("returns 409 on conflict", func(t *testing.T) {
 		h, svc, ctrl := newNetworkHandlerWithMock(t)
 		defer ctrl.Finish()

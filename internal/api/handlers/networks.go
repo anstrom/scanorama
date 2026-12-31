@@ -535,7 +535,7 @@ func (h *NetworkHandler) CreateNetwork(w http.ResponseWriter, r *http.Request) {
 		r.Context(), req.Name, req.CIDR, description, req.DiscoveryMethod, isActive, scanEnabled, gatewayIP,
 	)
 	if err != nil {
-		if errors.IsConflict(err) {
+		if errors.IsConflict(err) && !stderrors.Is(err, db.ErrNetworkHostCountBusy) {
 			writeError(w, r, http.StatusConflict,
 				fmt.Errorf("a network with that name or CIDR already exists"))
 			return

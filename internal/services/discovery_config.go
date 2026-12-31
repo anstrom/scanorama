@@ -2,8 +2,10 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -18,16 +20,35 @@ const (
 	configNetworkExclusionReason = "Config file: discovery.networks"
 )
 
+// hostCountBusyPause is the wait before the config's networks are tried again
+// while another transaction holds the host inventory.
+const hostCountBusyPause = 250 * time.Millisecond
+
 // ApplyDiscoveryConfig stores the exclusions and networks of the config file's
 // discovery section in the database, where every discovery and scan looks them
 // up. Global exclusions are always stored, networks only with auto_seed. It
 // adds what is missing, also what a user has deleted since, and never changes or
 // removes a stored entry. On an error nothing is stored, so a network never
-// appears without its exclusions.
+// appears without its exclusions. While the host inventory is busy it keeps
+// trying until ctx ends.
 //
 // The caller must not run discoveries or scans after an error: an exclusion
 // the operator configured may be missing.
 func (s *NetworkService) ApplyDiscoveryConfig(ctx context.Context, cfg *config.DiscoveryConfig) error {
+	for {
+		err := s.applyDiscoveryConfig(ctx, cfg)
+		if !errors.Is(err, db.ErrNetworkHostCountBusy) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(hostCountBusyPause):
+		}
+	}
+}
+
+func (s *NetworkService) applyDiscoveryConfig(ctx context.Context, cfg *config.DiscoveryConfig) error {
 	networks := cfg.Networks
 	if !cfg.AutoSeed {
 		warnUnseededExclusions(networks)
@@ -45,7 +66,7 @@ func (s *NetworkService) ApplyDiscoveryConfig(ctx context.Context, cfg *config.D
 		}
 	}
 	var added additions
-	err := s.repo.InTx(ctx, func(tx *db.NetworkTx) error {
+	err := s.repo.InTx(ctx, configAddsNetwork(networks, known), func(tx *db.NetworkTx) error {
 		if err := added.exclusions(ctx, tx, nil, cfg.GlobalExclusions, configGlobalExclusionReason); err != nil {
 			return fmt.Errorf("discovery.global_exclusions: %w", err)
 		}
@@ -124,6 +145,32 @@ func splitExclusions(network *db.Network, entry *config.NetworkConfig) (inside, 
 	return inside, outside
 }
 
+// Config only adds entries. Decide before starting the transaction whether
+// any entry can insert a network, so the inventory lock is always first.
+func configAddsNetwork(entries []config.NetworkConfig, known []*db.Network) bool {
+	for i := range entries {
+		entry := &entries[i]
+		_, cidr, err := net.ParseCIDR(entry.CIDR)
+		if err == nil && findConfigNetwork(known, entry.Name, cidr.String()) == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func findConfigNetwork(known []*db.Network, name, cidr string) *db.Network {
+	var sameName *db.Network
+	for _, n := range known {
+		if n.CIDR.String() == cidr {
+			return n
+		}
+		if n.Name == name {
+			sameName = n
+		}
+	}
+	return sameName
+}
+
 // network returns the known network with entry's CIDR, or else its name, and
 // creates the network when there is neither.
 func (a *additions) network(
@@ -133,19 +180,13 @@ func (a *additions) network(
 	if err != nil {
 		return nil, fmt.Errorf("invalid CIDR %s: %w", entry.CIDR, err)
 	}
-	var sameName *db.Network
-	for _, n := range known {
-		if n.CIDR.String() == ipNet.String() {
-			return n, nil
+	if stored := findConfigNetwork(known, entry.Name, ipNet.String()); stored != nil {
+		if stored.CIDR.String() != ipNet.String() {
+			logging.Warn(
+				"Network in the config file is already registered with another CIDR; keeping the registered one",
+				"network", entry.Name, "config_cidr", ipNet.String(), "registered_cidr", stored.CIDR.String())
 		}
-		if n.Name == entry.Name {
-			sameName = n
-		}
-	}
-	if sameName != nil {
-		logging.Warn("Network in the config file is already registered with another CIDR; keeping the registered one",
-			"network", entry.Name, "config_cidr", ipNet.String(), "registered_cidr", sameName.CIDR.String())
-		return sameName, nil
+		return stored, nil
 	}
 
 	method := entry.Method

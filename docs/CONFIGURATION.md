@@ -493,6 +493,10 @@ If the section cannot be stored, none of it is: the server does not start, and a
 
 > **Note:** `schedule` and `ports` (per network and under `defaults`) and `defaults.timeout` have no effect. Create discovery schedules in the web UI or with the CLI.
 
+When startup or reload adds a network, Scanorama retries if host writes hold up
+the initial count. A network creation or range edit through the API can return
+a conflict asking you to retry after host writes finish.
+
 #### Top-Level Settings
 
 | Setting | YAML Key | Type | Default | Description |

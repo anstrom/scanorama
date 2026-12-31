@@ -11,10 +11,13 @@ import (
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
+	"github.com/lib/pq/pqerror"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/config"
+	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/logging"
 )
 
@@ -22,6 +25,13 @@ const (
 	ensureExclusionSQL = `INSERT INTO network_exclusions .* ON CONFLICT DO NOTHING`
 	listNetworksSQL    = `SELECT .* FROM networks\s+ORDER BY name`
 )
+
+func expectNetworkCountTx(mock sqlmock.Sqlmock) {
+	mock.ExpectBegin()
+	mock.ExpectExec(`SET LOCAL lock_timeout = '500ms'`).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`LOCK TABLE hosts IN EXCLUSIVE MODE`).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`SET LOCAL lock_timeout = DEFAULT`).WillReturnResult(sqlmock.NewResult(0, 0))
+}
 
 func discoveryNetworkRow(id uuid.UUID, name, cidr, method string, active bool) *sqlmock.Rows {
 	now := time.Now()
@@ -68,6 +78,47 @@ func TestApplyDiscoveryConfig_Empty(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestApplyDiscoveryConfig_RetriesHostInventoryLockTimeout(t *testing.T) {
+	svc, mock, cleanup := newMockService(t)
+	defer cleanup()
+
+	for range 4 {
+		mock.ExpectQuery(listNetworksSQL).WillReturnRows(sqlmock.NewRows(networkColumns))
+		mock.ExpectBegin()
+		mock.ExpectExec(`SET LOCAL lock_timeout`).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectExec(`LOCK TABLE hosts`).WillReturnError(&pq.Error{Code: pqerror.LockNotAvailable})
+		mock.ExpectRollback()
+	}
+
+	mock.ExpectQuery(listNetworksSQL).WillReturnRows(sqlmock.NewRows(networkColumns))
+	expectNetworkCountTx(mock)
+	expectNetworkCreated(mock, uuid.New(), "lan", "192.0.2.0/24", "", "ping", true)
+	mock.ExpectCommit()
+
+	require.NoError(t, svc.ApplyDiscoveryConfig(context.Background(), &config.DiscoveryConfig{
+		AutoSeed: true, Networks: []config.NetworkConfig{{Name: "lan", CIDR: "192.0.2.0/24"}},
+	}))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestApplyDiscoveryConfig_StopsWaitingWithItsContext(t *testing.T) {
+	svc, mock, cleanup := newMockService(t)
+	defer cleanup()
+	ctx, cancel := context.WithTimeout(t.Context(), hostCountBusyPause/2)
+	defer cancel()
+
+	mock.ExpectQuery(listNetworksSQL).WillReturnRows(sqlmock.NewRows(networkColumns))
+	mock.ExpectBegin()
+	mock.ExpectExec(`SET LOCAL lock_timeout`).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`LOCK TABLE hosts`).WillReturnError(&pq.Error{Code: pqerror.LockNotAvailable})
+	mock.ExpectRollback()
+
+	require.ErrorIs(t, svc.ApplyDiscoveryConfig(ctx, &config.DiscoveryConfig{
+		AutoSeed: true, Networks: []config.NetworkConfig{{Name: "lan", CIDR: "192.0.2.0/24"}},
+	}), db.ErrNetworkHostCountBusy)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestApplyDiscoveryConfig_CreatesMissingNetworks(t *testing.T) {
 	svc, mock, cleanup := newMockService(t)
 	defer cleanup()
@@ -75,7 +126,7 @@ func TestApplyDiscoveryConfig_CreatesMissingNetworks(t *testing.T) {
 	lan, dmz, disabled := uuid.New(), uuid.New(), false
 
 	mock.ExpectQuery(listNetworksSQL).WillReturnRows(sqlmock.NewRows(networkColumns))
-	mock.ExpectBegin()
+	expectNetworkCountTx(mock)
 	expectNetworkCreated(mock, lan, "lan", "192.0.2.0/24", "Office", "arp", true)
 	mock.ExpectExec(ensureExclusionSQL).WithArgs(&lan, "192.0.2.1/32", configNetworkExclusionReason).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -107,7 +158,7 @@ func TestApplyDiscoveryConfig_ExclusionFails_StoresNothing(t *testing.T) {
 	boom := errors.New("boom")
 
 	mock.ExpectQuery(listNetworksSQL).WillReturnRows(sqlmock.NewRows(networkColumns))
-	mock.ExpectBegin()
+	expectNetworkCountTx(mock)
 	expectNetworkCreated(mock, uuid.New(), "lan", "192.0.2.0/24", "", "ping", true)
 	mock.ExpectExec(ensureExclusionSQL).WillReturnError(boom)
 	mock.ExpectRollback()
@@ -199,7 +250,7 @@ func TestApplyDiscoveryConfig_Errors(t *testing.T) {
 			cfg:  seed(lan),
 			expect: func(m sqlmock.Sqlmock) {
 				m.ExpectQuery(listNetworksSQL).WillReturnRows(sqlmock.NewRows(networkColumns))
-				m.ExpectBegin()
+				expectNetworkCountTx(m)
 				m.ExpectQuery(`INSERT INTO networks`).WillReturnError(boom)
 				m.ExpectRollback()
 			},
