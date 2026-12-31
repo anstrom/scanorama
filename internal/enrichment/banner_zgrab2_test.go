@@ -605,7 +605,7 @@ func TestProbeUnknown_HTTP_StopsAfterSuccess(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	target := BannerTarget{HostID: uuid.New(), IP: host}
-	g.probeUnknown(context.Background(), target, port, tlsData{}, "", false)
+	g.probeUnknown(context.Background(), target, port, &pendingBannerGrab{})
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -637,7 +637,7 @@ func TestProbeUnknown_HTTPS_StopsAfterSuccess(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	target := BannerTarget{HostID: uuid.New(), IP: host}
-	g.probeUnknown(context.Background(), target, port, tlsData{}, "", false)
+	g.probeUnknown(context.Background(), target, port, &pendingBannerGrab{})
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -666,7 +666,7 @@ func TestProbeUnknown_SSH_StopsAfterSuccess(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	target := BannerTarget{HostID: uuid.New(), IP: host}
-	g.probeUnknown(context.Background(), target, port, tlsData{}, "", false)
+	g.probeUnknown(context.Background(), target, port, &pendingBannerGrab{})
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -850,7 +850,7 @@ func TestProbeUnknown_NoServer_SetsFlag(t *testing.T) {
 	parsePort(portStr, &port)
 
 	target := BannerTarget{HostID: uuid.New(), IP: "127.0.0.1"}
-	g.probeUnknown(ctx, target, port, tlsData{}, "", false)
+	g.probeUnknown(ctx, target, port, &pendingBannerGrab{})
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -1039,7 +1039,7 @@ func TestProbeUnknown_PlainBannerOverIPv6(t *testing.T) {
 	mock.ExpectExec("INSERT INTO port_banners .*extended_probe_done").WillReturnResult(sqlmock.NewResult(1, 1))
 	g := NewBannerGrabber(db.NewBannerRepository(database), newTestLogger(), "")
 
-	g.probeUnknown(context.Background(), BannerTarget{HostID: uuid.New(), IP: "::1"}, port, tlsData{}, "", false)
+	g.probeUnknown(context.Background(), BannerTarget{HostID: uuid.New(), IP: "::1"}, port, &pendingBannerGrab{})
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }

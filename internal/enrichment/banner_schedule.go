@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/anstrom/scanorama/internal/db"
 )
 
 // Nmap excludes printer ports. The industrial endpoints also require
@@ -61,7 +63,10 @@ type pendingBannerGrab struct {
 	target    BannerTarget
 	addr      string
 	stored    tlsData
+	extended  db.ExtendedProbe
 	attempted string
+	triedHTTP bool // HTTP was also tried after a TLS handshake showed that the port speaks another protocol
+	triedSSH  bool
 	canProbe  bool
 	silent    bool
 	keepKnown bool

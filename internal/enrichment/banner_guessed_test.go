@@ -405,6 +405,14 @@ func TestDoneSilentPortWaitsForReopening(t *testing.T) {
 	require.Len(t, received, 1)
 	assert.Empty(t, <-received)
 
+	h.reopenPort(t, port)
+	_, web := splitAddr(t, startPlainHTTP(servePage)(t))
+	h.grabFrom(pi, web)
+	h.requireReplaced(t, port, serviceHTTP)
+}
+
+func (h *tlsHost) reopenPort(t *testing.T, port int) {
+	t.Helper()
 	_, err := h.database.ExecContext(t.Context(), `
 		INSERT INTO address_ports (ip_address, port, transport, period, state, observed_at, report_id, closed_at)
 		VALUES ($1, $2, 'tcp', address_period($1), 'closed', clock_timestamp(), $3, clock_timestamp())`,
@@ -419,10 +427,220 @@ func TestDoneSilentPortWaitsForReopening(t *testing.T) {
 		UPDATE address_ports SET state = 'open', opened_at = clock_timestamp(), observed_at = clock_timestamp()
 		WHERE ip_address = $1 AND port = $2`, h.target.IP, port)
 	require.NoError(t, err)
+}
 
-	_, web := splitAddr(t, startPlainHTTP(servePage)(t))
-	h.grabFrom(pi, web)
-	h.requireReplaced(t, port, serviceHTTP)
+func TestReopenedHTTPSReplacesTLSDataAfterInconclusiveHandshake(t *testing.T) {
+	for _, service := range []string{serviceHTTP, serviceSSH} {
+		t.Run(service, func(t *testing.T) {
+			h := newTLSHost(t)
+			pi := PortInfo{Number: 8006, ServiceMethod: "table", AllowExtendedProbe: true}
+			_, initial := splitAddr(t, startTLSSniffingPage(t, "Old page"))
+			h.grabFrom(pi, initial)
+			cert, _ := h.storedPort(t, pi.Number)
+			require.NotNil(t, cert)
+			h.reopenPort(t, pi.Number)
+
+			address := startHTTPUnlessTLS(func(net.Conn) {})(t)
+			if service == serviceSSH {
+				address = startSSHWithoutTLS(t)
+			}
+			_, listener := splitAddr(t, address)
+			h.grabFrom(pi, listener)
+			h.requireReplaced(t, pi.Number, service)
+		})
+	}
+}
+
+func TestReopenedHTTPSRefreshesAfterAmbiguousHTTPResponse(t *testing.T) {
+	h := newTLSHost(t)
+	pi := PortInfo{Number: 8006, ServiceMethod: "table", Service: guessedTestService, AllowExtendedProbe: true}
+	_, initial := splitAddr(t, startTLSSniffingPage(t, "old.example.test"))
+	h.grabFrom(pi, initial)
+	cert, banner := h.storedPort(t, pi.Number)
+	require.NotNil(t, cert)
+	require.NotNil(t, banner)
+	h.reopenPort(t, pi.Number)
+
+	_, ambiguous := splitAddr(t, startConnServer(replyBadRequestToPlainClient)(t))
+	h.grabFrom(pi, ambiguous)
+	keptCert, keptBanner := h.storedPort(t, pi.Number)
+	assert.Equal(t, cert, keptCert)
+	assert.Equal(t, banner, keptBanner)
+	status, err := h.repo.ExtendedProbeStatus(t.Context(), h.target.HostID, h.target.IP, pi.Number)
+	require.NoError(t, err)
+	assert.True(t, status.Reopened)
+	assert.Equal(t, serviceHTTPS, status.Service)
+
+	const renewed = "renewed.example.test"
+	_, listener := splitAddr(t, startTLSSniffingPage(t, renewed))
+	h.grabFrom(pi, listener)
+	cert, banner = h.storedPort(t, pi.Number)
+	require.NotNil(t, cert)
+	require.NotNil(t, cert.SubjectCN)
+	assert.Equal(t, renewed, *cert.SubjectCN)
+	require.NotNil(t, banner)
+	require.NotNil(t, banner.HTTPTitle)
+	assert.Equal(t, renewed, *banner.HTTPTitle)
+	status, err = h.repo.ExtendedProbeStatus(t.Context(), h.target.HostID, h.target.IP, pi.Number)
+	require.NoError(t, err)
+	assert.Equal(t, db.ExtendedProbe{Done: true, Service: serviceHTTPS}, status)
+}
+
+func TestTLSProbeTransitions(t *testing.T) {
+	const port = 8006
+	inconclusive := func(net.Conn) {}
+	plain := startPlainHTTP(servePage)
+	ambiguous := startConnServer(replyBadRequestToPlainClient)
+	for _, tc := range []struct {
+		name, stored, previous, guess string
+		reopened                      bool
+		start                         func(*testing.T) string
+		want                          string
+	}{
+		{name: "reopened HTTPS with no connection", stored: "both", previous: serviceHTTPS, reopened: true,
+			start: closedBannerListener},
+		{name: "reopened probe record only with ambiguous HTTP", previous: serviceHTTPS, reopened: true,
+			start: ambiguous},
+		{name: "reopened HTTPS with ambiguous HTTP", stored: "both", previous: serviceHTTPS, reopened: true,
+			start: ambiguous},
+		{name: "reopened HTTPS with inconclusive TLS and no other response", stored: "both",
+			previous: serviceHTTPS, reopened: true, start: startConnServer(inconclusive)},
+		{name: "reopened HTTPS confirmed again", stored: "both", previous: serviceHTTPS, reopened: true,
+			start: startHTTPSServer, want: serviceHTTPS},
+		{name: "live HTTPS with incomplete TLS", stored: "both", previous: serviceHTTPS,
+			start: ambiguous},
+		{name: "reopened HTTPS now serves HTTP", stored: "both", previous: serviceHTTPS, reopened: true,
+			start: startHTTPUnlessTLS(inconclusive), want: serviceHTTP},
+		{name: "reopened HTTPS now serves SSH", stored: "both", previous: serviceHTTPS, reopened: true,
+			start: startSSHWithoutTLS, want: serviceSSH},
+		{name: "live HTTPS listener now gives an SSH greeting", stored: "both", previous: serviceHTTPS,
+			start: startSSHServer, want: serviceSSH},
+		{name: "certificate only with guessed SSH now serves HTTP", stored: "certificate", guess: serviceSSH,
+			start: plain, want: serviceHTTP},
+		{name: "HTTPS banner only now serves HTTP", stored: "banner", start: plain, want: serviceHTTP},
+		{name: "unclassified listener serves HTTP", start: plain, want: serviceHTTP},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTLSHost(t)
+			seedTLSProbeState(t, h, port, tc.stored, tc.previous)
+			if tc.reopened {
+				h.reopenPort(t, port)
+			}
+			cert, banner := h.storedPort(t, port)
+			address := tc.start(t)
+			var dials atomic.Int32
+			g := NewBannerGrabber(h.repo, newTestLogger(), "")
+			g.mapAddr = func(string) string {
+				dials.Add(1)
+				return address
+			}
+			g.grabOne(t.Context(), h.target, PortInfo{
+				Number: port, Service: tc.guess, ServiceMethod: "table", AllowExtendedProbe: true,
+			})
+			assert.Positive(t, dials.Load())
+			assert.LessOrEqual(t, dials.Load(), int32(6))
+			status, err := h.repo.ExtendedProbeStatus(t.Context(), h.target.HostID, h.target.IP, port)
+			require.NoError(t, err)
+			switch tc.want {
+			case "":
+				actualCert, actualBanner := h.storedPort(t, port)
+				assert.Equal(t, cert, actualCert)
+				assert.Equal(t, banner, actualBanner)
+				assert.Equal(t, tc.previous, status.Service)
+				assert.Equal(t, tc.reopened, status.Reopened)
+			case serviceHTTPS:
+				actualCert, actualBanner := h.storedPort(t, port)
+				require.NotNil(t, actualCert)
+				require.NotNil(t, actualBanner)
+				assert.Equal(t, db.ExtendedProbe{Done: true, Service: serviceHTTPS}, status)
+				assert.True(t, actualCert.ScannedAt.After(cert.ScannedAt))
+			default:
+				h.requireReplaced(t, port, tc.want)
+				if tc.previous != "" {
+					assert.Equal(t, db.ExtendedProbe{Done: true, Service: tc.want}, status)
+				}
+			}
+		})
+	}
+}
+
+func seedTLSProbeState(t *testing.T, h *tlsHost, port int, stored, previous string) {
+	t.Helper()
+	switch stored {
+	case "both":
+		h.storeOldTLSData(t, port)
+	case "certificate":
+		h.storeNSECertificate(t, port)
+	case "banner":
+		service := serviceHTTPS
+		held, err := h.repo.UpsertPortBanner(t.Context(), h.target.IP, &db.PortBanner{
+			HostID: h.target.HostID, Port: port, Protocol: db.ProtocolTCP, Service: &service,
+		})
+		require.NoError(t, err)
+		require.True(t, held)
+	}
+	if previous != "" {
+		read, err := h.repo.BeginRead(t.Context())
+		require.NoError(t, err)
+		held, err := h.repo.RecordExtendedProbe(t.Context(), h.target.HostID, h.target.IP, port, read, previous)
+		require.NoError(t, err)
+		require.True(t, held)
+	}
+}
+
+func closedBannerListener(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	require.NoError(t, ln.Close())
+	return ln.Addr().String()
+}
+
+func startSSHWithoutTLS(t *testing.T) string {
+	t.Helper()
+	ssh := startSSHServer(t)
+	return startConnServer(func(conn net.Conn) {
+		reader := bufio.NewReader(conn)
+		prefix, err := reader.Peek(4)
+		if err != nil || string(prefix) != "SSH-" {
+			return
+		}
+		upstream, err := net.DialTimeout("tcp", ssh, time.Second)
+		if err != nil {
+			return
+		}
+		defer func() { _ = upstream.Close() }()
+		go func() { _, _ = io.Copy(upstream, reader) }()
+		_, _ = io.Copy(conn, upstream)
+	})(t)
+}
+
+func TestTLSRecheckDoesNotRepeatPlainHTTPRequest(t *testing.T) {
+	h := newTLSHost(t)
+	pi := PortInfo{Number: 8006, AllowExtendedProbe: true}
+	_, initial := splitAddr(t, startTLSSniffingPage(t, "Old page"))
+	h.grabFrom(pi, initial)
+	var requests atomic.Int32
+	addr := startConnServer(func(conn net.Conn) {
+		_ = conn.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+		prefix, err := bufio.NewReader(conn).Peek(4)
+		if err != nil {
+			return
+		}
+		switch {
+		case prefix[0] == 0x16:
+			_, _ = io.WriteString(conn, "This listener does not speak TLS\r\n")
+		case string(prefix) == "GET ":
+			requests.Add(1)
+		}
+	})(t)
+	_, listener := splitAddr(t, addr)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	g := NewBannerGrabber(h.repo, newTestLogger(), "")
+	g.mapAddr = func(string) string { return net.JoinHostPort("127.0.0.1", strconv.Itoa(listener)) }
+	g.grabOne(ctx, h.target, pi)
+	assert.EqualValues(t, 1, requests.Load())
 }
 
 func TestDiscoveredHTTPRefreshesAndCanBeRechecked(t *testing.T) {
