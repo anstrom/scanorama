@@ -41,8 +41,8 @@ git init -q -b main "$main"
 mkdir -p "$main/.githooks" "$main/frontend/src/api" "$main/docs/swagger"
 cp "$repo"/.githooks/* "$main/.githooks/"
 mkdir "$main/scripts"
-cp "$repo/scripts/check-subject.sh" "$main/scripts/" # commit-msg calls it
-touch "$main/frontend/src/api/types.ts" "$main/docs/swagger/swagger.json"
+cp "$repo/scripts/check-subject.sh" "$repo/scripts/docs-drift.sh" "$main/scripts/" # the hooks call them
+touch "$main/frontend/src/api/generated.ts" "$main/docs/swagger/swagger.json"
 touch "$main/frontend/a.ts" "$main/docs/a.md" "$main/a.go" "$main/README.md"
 git -C "$main" add -A
 git -C "$main" commit -qm "chore: start"
@@ -80,7 +80,8 @@ check "deletion only" "" "$(pre_push $zero)"
 check "Go change" "backend,docs" "$(pre_push "$(commit a.go)")"
 check "frontend change" "frontend" "$(pre_push "$(commit frontend/a.ts)")"
 check "Node version change" "frontend" "$(pre_push "$(commit .nvmrc)")"
-check "generated types change" "docs,frontend" "$(pre_push "$(commit frontend/src/api/types.ts)")"
+check "generated client change" "docs,frontend" "$(pre_push "$(commit frontend/src/api/generated.ts)")"
+check "generator config change" "docs,frontend" "$(pre_push "$(commit frontend/orval.config.ts)")"
 check "shipped config change" "backend" "$(pre_push "$(commit deploy/config.example.yaml)")"
 check "test data change" "backend" "$(pre_push "$(commit internal/x/testdata/a.json)")"
 check "deploy script change" "backend" "$(pre_push "$(commit deploy/a.sh)")"
@@ -107,6 +108,26 @@ for call in "make --no-print-directory test-unit:a.go:backend" "npm run lint --s
     check "refuses when '$FAIL' fails" "$area,refused" "$(pre_push "$(commit "$file")")"
 done
 FAIL=''
+
+# drift COMMAND...: runs COMMAND in the worktree in place of make docs, then the hook.
+drift() {
+    local result
+    git -C "$wt" checkout -q --detach origin/main
+    (cd "$wt" && "$@")
+    result=$(pre_push "$(git -C "$wt" rev-parse origin/main)")
+    (cd "$wt" && rm -f docs/swagger/new.json frontend/src/api/generated.new.ts && git checkout -q HEAD -- .)
+    echo "$result"
+}
+remote_ref=refs/tags/v1 # runs the drift check without a change to push
+all="backend,docs,frontend"
+check "generated files as committed" "$all" "$(drift true)"
+check "generated file changed" "$all,refused" "$(drift sh -c 'echo x >>frontend/src/api/generated.ts')"
+check "generated file changed and staged" "$all,refused" \
+    "$(drift sh -c 'echo x >>frontend/src/api/generated.ts && git add frontend/src/api/generated.ts')"
+check "generated file missing" "$all,refused" "$(drift rm frontend/src/api/generated.ts)"
+check "generated file added" "$all,refused" "$(drift touch frontend/src/api/generated.new.ts)"
+check "Swagger file added" "$all,refused" "$(drift touch docs/swagger/new.json)"
+remote_ref=refs/heads/x
 
 first=$(commit a.go)
 echo x >>"$wt/README.md"

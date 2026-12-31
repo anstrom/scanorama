@@ -113,8 +113,11 @@ jobs:
               - 'tools/go.sum'
               - 'frontend/package.json'
               - 'frontend/package-lock.json'
+              - 'frontend/orval.config.ts'
+              - 'frontend/src/api/client.ts' # Orval reads request() from it
               # Generated: an edit by hand must fail the drift check.
-              - 'frontend/src/api/types.ts'
+              - 'frontend/src/api/generated*'
+              - 'scripts/docs-drift.sh'
               - 'Makefile'
               - '.github/workflows/**'
 
@@ -248,7 +251,7 @@ jobs:
           "$SEMGREP_IMAGE"
           semgrep scan --config /rules --metrics=off --error --disable-version-check
 
-  # Regenerates the OpenAPI spec and frontend types and fails if the committed
+  # Regenerates the OpenAPI spec and frontend API client and fails if the committed
   # files differ. Lives here rather than in docs.yml so CI OK can require it.
   swagger-drift:
     name: Swagger Drift
@@ -284,14 +287,8 @@ jobs:
 
       - name: Check for swagger drift
         run: |
-          if ! git diff --exit-code docs/swagger/ frontend/src/api/types.ts; then
-            echo ""
-            echo "::error::Swagger spec is out of sync with code annotations."
-            echo "Run 'make docs' locally and commit the updated files:"
-            echo "  docs/swagger/swagger.json"
-            echo "  docs/swagger/swagger.yaml"
-            echo "  docs/swagger/docs.go"
-            echo "  frontend/src/api/types.ts"
+          if ! ./scripts/docs-drift.sh; then
+            echo "::error::Swagger spec or API client is out of sync with code annotations."
             exit 1
           fi
 
