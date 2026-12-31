@@ -54,8 +54,12 @@ func (r *HostRepository) HostCoverage(ctx context.Context, filters *HostFilters)
 			`+devices.sort(filterColDeviceType)+` AS device_type,
  `+devices.field("h.id", "HasMAC", "boolean", "h.mac_address IS NOT NULL")+` AS has_mac,
  `+devices.sort("h.last_port_scan_at")+` AS last_port_scan_at,
- `+devices.sort("h.knowledge_score")+` AS knowledge_score
+ `+scoreColumn+` AS knowledge_score
 		FROM hosts h `+where, params)
+	if err != nil {
+		return nil, err
+	}
+	selection, err = r.db.bindScore(ctx, selection, params, !filters.AddressesOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -115,22 +119,25 @@ type HostCoverageDetail struct {
 // 161/udp. The scan's service name alone does not count, because without version
 // detection nmap takes it from its own port table.
 //
-// Only what may say what runs there now counts, as in the service inventory (see
-// serviceObsCTE). selected is a query for the IDs of the hosts, empty for all of them, and
+// Coverage counts current listeners and applies the evidence window to their
+// identification. selected is a query for the IDs of the hosts, empty for all of them, and
 // since and until are the placeholders of the evidenceWindow.
 func portCoverageSQL(selected, since, until string) string {
-	cluster := kubernetesService("hosts", "cps.protocol", "cps.port", recognizedService("hosts", "cps"))
-	identified := `(` + cluster + ` IS NOT NULL
-			OR (cps.identifies AND COALESCE(BTRIM(cps.service_product), '') <> '')
-			OR (NOT COALESCE(pb.service_guessed, FALSE) AND COALESCE(BTRIM(pb.service), '') <> '')
-			OR ` + snmpAnswersSQL("cps", since, until) + `)`
+	scan := "cps.identifies AND cps.scan_observed_at > " + since + " AND cps.scan_observed_at <= " + until
+	detected := scan + " AND COALESCE(BTRIM(cps.service_product), '') <> ''"
+	banner := "NOT COALESCE(pb.service_guessed, FALSE) AND COALESCE(BTRIM(pb.service), '') <> ''"
+	service := "CASE WHEN " + detected + " THEN cps.service_name WHEN " + banner + " THEN pb.service END"
+	cluster := kubernetesService("hosts", "cps.protocol", "cps.port", service)
+	identified := "(" + cluster + " IS NOT NULL OR (" + detected + ") OR (" + banner +
+		") OR " + snmpAnswersSQL("cps", since, until) + ")"
+
 	return `
 		SELECT cps.host_id, COUNT(*) AS open_ports,
 			COUNT(*) FILTER (WHERE ` + identified + `) AS identified_ports,
 			COUNT(*) FILTER (WHERE NOT ` + identified + `
-				AND ((cps.identifies AND COALESCE(NULLIF(LOWER(BTRIM(cps.service_name)), 'unknown'), '') <> '')
+				AND ((` + scan + ` AND COALESCE(NULLIF(LOWER(BTRIM(cps.service_name)), 'unknown'), '') <> '')
 					OR COALESCE(BTRIM(pb.service), '') <> '')) AS guessed_ports
-		FROM ` + selectedPortsSQL(selected, "service_name", "service_product") + ` cps
+		FROM ` + portRowsSQL(selected, true, "service_name", "service_product") + ` cps
 		JOIN hosts ON hosts.id = cps.host_id
 		LEFT JOIN address_periods held ON held.ip_address = hosts.ip_address
 		` + portBannersSQL("pb", "origin", "cps", since, until) + `

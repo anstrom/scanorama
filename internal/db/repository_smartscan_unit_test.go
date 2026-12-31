@@ -148,6 +148,11 @@ func TestSmartScanRepository_FailUnqueuedScan(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func expectEmptyScoreInputs(mock sqlmock.Sqlmock) {
+	cols := []string{"id", "device_type", "regular_scan", "no_open_found", "open_ports", "identified_ports"}
+	mock.ExpectQuery("AS regular_scan").WillReturnRows(sqlmock.NewRows(cols))
+}
+
 func TestSmartScanRepository_Knowledge(t *testing.T) {
 	database, mock := newMockDB(t)
 	repo := NewSmartScanRepository(database)
@@ -157,10 +162,11 @@ func TestSmartScanRepository_Knowledge(t *testing.T) {
 			ids[i] = uuid.New()
 		}
 		mock.ExpectBegin()
-		mock.ExpectQuery("WHERE hosts.id = ANY").WillReturnRows(sqlmock.NewRows(make([]string, 28)).
-			AddRow(ids[0], "up", false, false, 0, time.Now(), false,
+		mock.ExpectQuery("WHERE hosts.id = ANY").WillReturnRows(sqlmock.NewRows(make([]string, 27)).
+			AddRow(ids[0], "up", false, false, time.Now(), false,
 				nil, nil, nil, nil, nil, nil, nil, nil,
 				0, false, false, "Example", false, false, "Linux", nil, false, true, true, "{443}", false))
+		expectEmptyScoreInputs(mock)
 		mock.ExpectQuery("FROM scan_jobs sj").WillReturnRows(sqlmock.NewRows([]string{"id"}))
 		mock.ExpectRollback()
 		got, err := repo.Knowledge(t.Context(), ids)

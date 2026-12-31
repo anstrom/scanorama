@@ -24,6 +24,8 @@ type InventoryRead struct {
 	hosts              map[uuid.UUID]*identity.Resolution
 	facts              map[uuid.UUID]probe.Evidence
 	systems            osProjection
+	scores             map[uuid.UUID]int
+	allScores          bool
 	products           map[string][]uuid.UUID
 	gapFilter          bool
 	groups             deviceGroups
@@ -94,6 +96,7 @@ func (v *InventoryRead) Close() {
 		_ = v.tx.Rollback()
 		v.hosts, v.facts, v.products, v.systems = nil, nil, nil, nil
 		v.groups, v.devices, v.serviceProjections = nil, nil, nil
+		v.scores, v.allScores = nil, false
 	}
 }
 
@@ -161,6 +164,9 @@ func (v *InventoryRead) FinishExportPage() {
 	if v.systems == nil && !v.gapFilter {
 		clear(v.hosts)
 		clear(v.facts)
+		if !v.allScores {
+			clear(v.scores)
+		}
 	}
 }
 

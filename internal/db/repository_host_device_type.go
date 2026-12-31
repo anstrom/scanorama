@@ -628,15 +628,19 @@ func (r *HostRepository) listHostIDs(
 	if none {
 		return []uuid.UUID{}, nil
 	}
+	params := &sqlArgs{values: args}
 	if len(index) > 0 && !filters.AddressesOnly {
-		params := &sqlArgs{values: args}
 		d, err := index.bind(params)
 		if err != nil {
 			return nil, err
 		}
 		whereClause = "WHERE " + d.id("h.id") + " IN (SELECT h.id FROM hosts h " + d.selectRows(whereClause) + ")"
-		args = params.values
 	}
+	whereClause, err = r.db.bindScore(ctx, whereClause, params, !filters.AddressesOnly)
+	if err != nil {
+		return nil, err
+	}
+	args = params.values
 	if extra != "" {
 		whereClause = appendWhere(whereClause, extra)
 	}

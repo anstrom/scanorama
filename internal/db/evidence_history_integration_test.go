@@ -49,8 +49,7 @@ func (f *retentionFixture) services() []string {
 	return out
 }
 
-// openEverywhere checks that every view of the only host shows the same open ports
-// and returns them.
+// openEverywhere compares the inventory and host views and checks live coverage separately.
 func (f *retentionFixture) openEverywhere(id uuid.UUID) []int {
 	f.t.Helper()
 	hosts := NewHostRepository(f.db)
@@ -79,10 +78,11 @@ func (f *retentionFixture) openEverywhere(id uuid.UUID) []int {
 	assert.Equal(f.t, len(host.Ports), list[0].ObservedPorts, "host list")
 	details, err := hosts.HostCoverageDetails(f.ctx, []uuid.UUID{id})
 	require.NoError(f.t, err)
-	assert.Equal(f.t, len(open), details[0].OpenPorts, "coverage details")
+	live := f.count("SELECT COUNT(*) FROM current_ports WHERE host_id=$1 AND state='open'", id)
+	assert.Equal(f.t, live, details[0].OpenPorts, "coverage details")
 	coverage, err := hosts.HostCoverage(f.ctx, nil)
 	require.NoError(f.t, err)
-	assert.Equal(f.t, len(open) > 0, coverage.WithOpenPorts == 1, "coverage")
+	assert.Equal(f.t, live > 0, coverage.WithOpenPorts == 1, "coverage")
 	return open
 }
 
@@ -198,33 +198,33 @@ func TestDeletedScanLeavesTheCurrentState(t *testing.T) {
 	assert.Equal(t, []string{"80/tcp unknown "}, f.services())
 }
 
-// serviceView is what each view says of the port 8080 that a scan identified.
-func (f *retentionFixture) serviceView(id uuid.UUID) (identified bool) {
+// assertServiceViews keeps the historical inventory behavior and live
+// coverage assertions separate. The missing-service filter follows coverage.
+func (f *retentionFixture) assertServiceViews(id uuid.UUID, inventoryKnown, live, coverageKnown bool) {
 	f.t.Helper()
 	hosts := NewHostRepository(f.db)
 	services := f.services()
-	require.Len(f.t, services, 1, "the port stays listed")
-	identified = services[0] == "8080/tcp http Example"
-	if !identified {
+	require.Len(f.t, services, 1, "the port stays listed in the service inventory")
+	if inventoryKnown {
+		assert.Equal(f.t, "8080/tcp http Example", services[0])
+	} else {
 		assert.Equal(f.t, "8080/tcp unknown ", services[0])
 	}
 	details, err := hosts.HostCoverageDetails(f.ctx, []uuid.UUID{id})
 	require.NoError(f.t, err)
-	assert.Equal(f.t, 1, details[0].OpenPorts)
-	assert.Equal(f.t, identified, details[0].IdentifiedPorts == 1, "coverage details")
+	require.Len(f.t, details, 1)
+	assert.Equal(f.t, live, details[0].OpenPorts == 1, "coverage details")
+	assert.Equal(f.t, coverageKnown, details[0].IdentifiedPorts == 1, "coverage identification")
 	assert.Zero(f.t, details[0].GuessedPorts)
 	coverage, err := hosts.HostCoverage(f.ctx, nil)
 	require.NoError(f.t, err)
-	assert.Equal(f.t, identified, coverage.MissingServices == 0, "coverage")
+	assert.Equal(f.t, live && !coverageKnown, coverage.MissingServices == 1, "coverage")
 	_, missing, err := hosts.ListHosts(f.ctx, &HostFilters{
 		Expr: &FilterExpr{Field: "missing", Cmp: "is", Value: MissingServices}}, 0, 1)
 	require.NoError(f.t, err)
-	assert.Equal(f.t, identified, missing == 0, "the filter")
-	return identified
+	assert.Equal(f.t, live && !coverageKnown, missing == 1, "the filter")
 }
 
-// The inventory, coverage and the filter for missing services share one condition for
-// what may name a service, whether a scan, a banner or an SNMP answer said it.
 func TestServiceViewsShareTheirCondition(t *testing.T) {
 	const mac, otherMAC = "02:00:00:00:00:0a", "02:00:00:00:00:0b"
 	ago := func(d time.Duration) time.Time { return time.Now().Add(-d).Truncate(time.Microsecond) }
@@ -243,25 +243,28 @@ func TestServiceViewsShareTheirCondition(t *testing.T) {
 		"scan": scan, "banner": banner,
 	} {
 		for _, tc := range []struct {
-			name  string
-			age   time.Duration
-			event func(f *retentionFixture, id uuid.UUID)
-			known bool
+			name       string
+			age        time.Duration
+			event      func(f *retentionFixture, id uuid.UUID)
+			known      bool
+			historical bool
 		}{
 			{name: "current", known: true},
 			{name: "over 30 days old", age: month + time.Hour, known: source == "scan"},
-			{name: "a pending MAC conflict", event: func(f *retentionFixture, id uuid.UUID) {
+			{name: "a pending MAC conflict", historical: true, event: func(f *retentionFixture, id uuid.UUID) {
 				f.exec(`INSERT INTO host_mac_conflicts(host_id,reported_mac) VALUES($1,$2)`, id, otherMAC)
 			}},
 			{name: "a floating address in conflict", known: true, event: func(f *retentionFixture, id uuid.UUID) {
 				f.exec(`UPDATE hosts SET is_vip = true, mac_address = $2 WHERE id = $1`, id, otherMAC)
 				f.exec(`INSERT INTO host_mac_conflicts(host_id,reported_mac) VALUES($1,$2)`, id, mac)
 			}},
-			{name: "another device", event: func(f *retentionFixture, id uuid.UUID) {
+			{name: "another device", historical: true, event: func(f *retentionFixture, id uuid.UUID) {
 				f.exec(`UPDATE hosts SET mac_address = $2 WHERE id = $1`, id, otherMAC)
 			}},
-			{name: "the address changed hands", event: func(f *retentionFixture, id uuid.UUID) { f.reclaim(id) }},
-			{name: "vacated", event: func(f *retentionFixture, id uuid.UUID) {
+			{name: "the address changed hands", historical: true, event: func(f *retentionFixture, id uuid.UUID) {
+				f.reclaim(id)
+			}},
+			{name: "vacated", historical: true, event: func(f *retentionFixture, id uuid.UUID) {
 				f.exec(`UPDATE hosts SET ip_vacated = true WHERE id = $1`, id)
 			}},
 			{name: "closed and open again", event: func(f *retentionFixture, id uuid.UUID) {
@@ -278,9 +281,10 @@ func TestServiceViewsShareTheirCondition(t *testing.T) {
 				if tc.event != nil {
 					tc.event(f, id)
 				}
-				assert.Equal(t, tc.known, f.serviceView(id))
+				coverageKnown := tc.known && tc.age == 0
+				f.assertServiceViews(id, tc.known, !tc.historical, coverageKnown)
 				f.purge(RetentionLimits{MaxAgeDays: 1})
-				assert.Equal(t, tc.known, f.serviceView(id), "after the purge")
+				f.assertServiceViews(id, tc.known, !tc.historical, coverageKnown)
 			})
 		}
 	}
@@ -296,19 +300,19 @@ func TestSNMPAnswerIdentifiesItsPort(t *testing.T) {
 		VALUES($1,$2,161,'udp','open',`+
 		`(SELECT ROW(ip_address, mac_address, $3::timestamptz, address_period(ip_address))::evidence_origin
 		FROM hosts WHERE id=$2), $3)`, f.job("completed", 0, ""), id, now.Add(-time.Hour))
-	identified := func() int {
+	identified := func(open int) int {
 		t.Helper()
 		details, err := NewHostRepository(f.db).HostCoverageDetails(f.ctx, []uuid.UUID{id})
 		require.NoError(t, err)
-		require.Equal(t, 1, details[0].OpenPorts)
+		require.Equal(t, open, details[0].OpenPorts)
 		return details[0].IdentifiedPorts
 	}
-	assert.Zero(t, identified())
+	assert.Zero(t, identified(1))
 	f.snmp(id, ip, now.Add(-time.Minute))
-	assert.Equal(t, 1, identified())
+	assert.Equal(t, 1, identified(1))
 	assert.Equal(t, []string{"161/udp snmp "}, f.services())
 	f.reclaim(id)
-	assert.Zero(t, identified())
+	assert.Zero(t, identified(0))
 	assert.Equal(t, []string{"161/udp unknown "}, f.services())
 }
 

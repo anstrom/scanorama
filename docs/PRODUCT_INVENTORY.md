@@ -396,18 +396,24 @@ platform hints use only these states. A state has no age limit, but both use it
 only within the observation window, like other evidence. Deleting a scan changes the
 history, not the state it found.
 
-Host lists, host details, coverage, port filters and the service inventory show the
+Host lists, host details, port filters and the service inventory show the
 same ports, with this state. A port that has none in the current period, or whose host
 has a pending MAC conflict, keeps the last state in the scan history.
 
-What a scan found to run on a port has no age limit in the service inventory and in
-coverage. It counts as long as the period lasts, the host has the same MAC and no
-conflict is pending, and the port was not found closed since. After that the port
-stays listed, with the service `unknown`. Banners and SNMP answers count there by the
-rules above. The Services list uses the same catalog product and version shown
-for an endpoint in the service reports. Scan results that combine a product and
-version in one token, such as `nginx/1.26.3`, count with results that report
-the same product and version separately.
+What a scan found to run on a port has no age limit in the service
+inventory. It counts as long as the period lasts, the host has the same MAC
+and no conflict is pending, and the port was not found closed since. After
+that the port stays listed, with the service `unknown`. Banners and SNMP
+answers count there by the rules above. The Services list uses the same
+catalog product and version shown for an endpoint in the service reports.
+Scan results that combine a product and version in one token, such as
+`nginx/1.26.3`, count with results that report the same product and version
+separately.
+
+Coverage and the missing-service filter count only live listeners of the
+current owner. A version scan, banner or SNMP answer must also be within
+the evidence window to identify a service for coverage and the knowledge
+score.
 
 A filtered port or a scan that misses the port does not end evidence. Neither
 does retiring another address of the host. Evidence that no longer counts
@@ -797,10 +803,30 @@ If only SSH is open and an nmap guess
 is the only reason to call the host a Linux server, it stays in the
 undetermined count.
 
-For embedded hosts and shared Kubernetes addresses, the knowledge score
-gives 25 points each for open ports, named services, recent activity and
-banner or SNMP data. Other hosts get 20 points for each of those facts
-and 20 for a known OS. Editing type or hardware refreshes the score immediately.
+### Knowledge score
+
+The knowledge score measures what the inventory knows about an address.
+
+| Points | What earns them |
+| --- | --- |
+| 25 | A known device type |
+| 10 or 20 | A known hardware manufacturer earns 10. A known model or an accepted hardware product earns 20 total. |
+| 20 | A regular port scan in this address period, including a scan that found no open ports |
+| Up to 25 | The share of current open ports with an identified service, rounded down. If none are open now, the latest regular scan earns all 25 only if it found none open. |
+| 10 | A known OS, or an embedded device for which the OS does not matter |
+
+A check that only probes the OS detection ports does not earn the regular
+scan points. An undetermined OS applicability with no known OS earns zero
+OS points. A recent sighting earns no points. Services count when Scanorama
+has evidence that identified them. A name from a port number alone earns
+no service credit.
+
+The score reflects the current inventory, including decisions made by a user,
+changes in address ownership, and evidence that has expired. A device shown
+with several addresses uses the highest score of its addresses. Schedules
+compare the threshold with the score of the address being considered. On
+upgrade, older scan records earn credit when the retained dates and scan
+details establish that the scan qualifies.
 
 A display name confidence, a device type confidence and an operator's answer
 measure different things. Never compare them.

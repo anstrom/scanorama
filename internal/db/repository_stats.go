@@ -53,14 +53,17 @@ func NewStatsRepository(db *DB) *StatsRepository {
 
 // The same representative and summary fields as the list. Port counts
 // retain individual endpoints until COUNT(DISTINCT device).
-func (db *DB) statsSource(ctx context.Context, params *sqlArgs) (string, error) {
+func (db *DB) statsSource(ctx context.Context, params *sqlArgs, withScore bool) (string, error) {
 	d, where, err := db.deviceSelection(ctx, params, "")
-	if err != nil || d == "" {
+	if err != nil || d == "" && (!withScore || db.inventory(ctx) == nil) {
 		return "hosts", err
 	}
-	return "(SELECT h.id," + d.sort(filterColStatus) + " AS status," + d.sort(filterColDeviceType) +
-		" AS device_type," + d.sort(filterColLastSeen) + " AS last_seen," + d.sort("h.knowledge_score") +
-		" AS knowledge_score FROM hosts h " + where + ")", nil
+	columns := "(SELECT h.id," + d.sort(filterColStatus) + " AS status," + d.sort(filterColDeviceType) +
+		" AS device_type," + d.sort(filterColLastSeen) + " AS last_seen"
+	if withScore {
+		columns += "," + scoreColumn + " AS knowledge_score"
+	}
+	return db.bindScore(ctx, columns+" FROM hosts h "+where+")", params, true)
 }
 
 func (db *DB) distinctDevices(ctx context.Context, query string, params *sqlArgs) (string, error) {
@@ -113,7 +116,7 @@ func (r *StatsRepository) HostsByOSFamily(ctx context.Context) ([]OSFamilyCount,
 	defer cancel()
 
 	params := &sqlArgs{}
-	from, err := r.db.statsSource(ctx, params)
+	from, err := r.db.statsSource(ctx, params, false)
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +154,7 @@ func (r *StatsRepository) HostsByDeviceType(ctx context.Context) ([]DeviceTypeCo
 	defer cancel()
 
 	params := &sqlArgs{}
-	from, err := r.db.statsSource(ctx, params)
+	from, err := r.db.statsSource(ctx, params, false)
 	if err != nil {
 		return nil, err
 	}
@@ -236,7 +239,7 @@ func (r *StatsRepository) StaleHostCount(ctx context.Context) (int, error) {
 
 	var count int
 	params := &sqlArgs{}
-	from, err := r.db.statsSource(ctx, params)
+	from, err := r.db.statsSource(ctx, params, false)
 	if err != nil {
 		return 0, err
 	}
@@ -277,7 +280,7 @@ func (r *StatsRepository) KnowledgeScoreStats(ctx context.Context) (KnowledgeSco
 	var avg sql.NullFloat64
 	var stats KnowledgeScoreStats
 	params := &sqlArgs{}
-	from, err := r.db.statsSource(ctx, params)
+	from, err := r.db.statsSource(ctx, params, true)
 	if err != nil {
 		return stats, err
 	}

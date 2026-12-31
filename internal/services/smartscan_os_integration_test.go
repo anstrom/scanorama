@@ -118,8 +118,8 @@ func TestSmartScanOSPlanning(t *testing.T) {
 	assert.ElementsMatch(t, want, queue(BatchFilter{Stage: stageOSDetection}))
 	assert.ElementsMatch(t, []uuid.UUID{current, due}, queue(BatchFilter{OSFamily: "linux"}))
 	assert.ElementsMatch(t, []uuid.UUID{manual, confirmed}, queue(BatchFilter{OSFamily: "windows"}))
-	schedule := BatchFilter{Source: db.ScanSourceScheduled, ScoreThreshold: 80}
-	assert.Empty(t, queue(schedule), "an explicit threshold stays strict")
+	schedule := BatchFilter{Source: db.ScanSourceScheduled, ScoreThreshold: 25}
+	assert.Empty(t, queue(schedule), "each fixture already has a known device type")
 	schedule.FillGaps = true
 	s.exec(`UPDATE hosts SET exclude_scheduled_scans=true WHERE id=$1`, expired)
 	assert.ElementsMatch(t, []uuid.UUID{due, unknown, conflict}, queue(schedule))

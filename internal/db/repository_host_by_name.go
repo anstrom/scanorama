@@ -76,6 +76,10 @@ func (r *HostRepository) ListHostNames(ctx context.Context, filters *HostFilters
 	if err != nil {
 		return nil, err
 	}
+	where, err = r.db.bindScore(ctx, where, params, true)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := queryHostIdentities(ctx, r.db, where, params.values...)
 	if v := r.db.inventory(ctx); v != nil {
 		if err := v.devices.loadPage(ctx, r.db, rows); err != nil {
@@ -107,6 +111,9 @@ func (r *HostRepository) ListHostsByID(ctx context.Context, ids []uuid.UUID) ([]
 			return nil, err
 		}
 		v.devices.apply(hosts)
+		if err := v.applyScores(ctx, hosts, true); err != nil {
+			return nil, err
+		}
 	}
 	return hosts, nil
 }

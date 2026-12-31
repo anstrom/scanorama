@@ -1054,6 +1054,14 @@ func (r *HostRepository) ListHosts(
 			args = params.values
 		}
 	}
+	score, err := r.db.listScoreKey(ctx, params, whereClause, filters)
+	if err != nil {
+		return nil, 0, err
+	}
+	if strings.Contains(whereClause, scoreColumn) {
+		whereClause = strings.ReplaceAll(whereClause, scoreColumn, score)
+		args = params.values
+	}
 	total, err := r.getHostCount(ctx, whereClause, args, devices)
 	if err != nil {
 		return nil, 0, err
@@ -1061,6 +1069,7 @@ func (r *HostRepository) ListHosts(
 	fullQuery := listHostPageSQL(whereClause, filters.SortBy, filters.SortOrder,
 		params.add(window.since), params.add(window.until), params.add(limit), params.add(offset), family, devices)
 
+	fullQuery = strings.ReplaceAll(fullQuery, scoreColumn, score)
 	return r.readHostPage(ctx, fullQuery, params, window, systems, total, filters.AddressesOnly)
 }
 
@@ -1092,8 +1101,13 @@ func (r *HostRepository) readHostPage(ctx context.Context, fullQuery string, par
 		return nil, 0, err
 	}
 
-	if v := r.db.inventory(ctx); v != nil && !addressesOnly {
-		v.devices.apply(hosts)
+	if v := r.db.inventory(ctx); v != nil {
+		if !addressesOnly {
+			v.devices.apply(hosts)
+		}
+		if err := v.applyScores(ctx, hosts, !addressesOnly); err != nil {
+			return nil, 0, err
+		}
 	}
 	return hosts, total, nil
 }
@@ -1459,6 +1473,11 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 
 	if err := r.db.projectPage(ctx, []*Host{host}, window, nil); err != nil {
 		return nil, err
+	}
+	if v := r.db.inventory(ctx); v != nil {
+		if err := v.applyScores(ctx, []*Host{host}, false); err != nil {
+			return nil, err
+		}
 	}
 	return host, nil
 }
@@ -2407,62 +2426,36 @@ func (r *HostRepository) GetHostNetworks(ctx context.Context, hostID uuid.UUID) 
 	return networks, r.db.networkCounts(ctx, networks)
 }
 
-// Embedded hosts and shared addresses have four applicable facts, each
-// worth a quarter of the score. A suggested family never earns OS points.
-func knowledgeWeights(a identity.EstablishedOS) (osPoints, factWeight int) {
-	const withOS, withoutOS = 100 / 5, 100 / 4
-	if a.Applicability == identity.OSEmbedded || a.Applicability == "" {
-		return 0, withoutOS
-	}
-	if a.Known {
-		return withOS, withOS
-	}
-	return 0, withOS
-}
-
-// RecalculateKnowledgeScore scores open ports, named services, freshness,
-// enrichment and, where applicable, the OS.
+// RecalculateKnowledgeScore refreshes the legacy column for callers that
+// inspect stored host rows. Inventory and scheduling use the live snapshot.
 func (r *HostRepository) RecalculateKnowledgeScore(ctx context.Context, hostID uuid.UUID) error {
 	return r.recalculateScores(ctx, []uuid.UUID{hostID})
 }
 
-// A committed edit still stands if refreshing the derived score fails.
 func (r *HostRepository) scoreAfterEdit(ctx context.Context, ids []uuid.UUID) {
 	if err := r.recalculateScores(ctx, ids); err != nil {
 		slog.WarnContext(ctx, "knowledge score refresh after edit failed", "hosts", len(ids), "error", err)
 	}
 }
 
-// Resolve a bulk edit at one time and update the affected hosts together.
 func (r *HostRepository) recalculateScores(ctx context.Context, ids []uuid.UUID) error {
-	systems, err := r.db.loadSystems(ctx, r.db.evidenceWindow(time.Now()), ids, true)
+	v, err := NewIdentityRepository(r.db).BeginInventory(ctx)
 	if err != nil {
 		return err
 	}
-	osPoints, factWeight := make([]int, len(ids)), make([]int, len(ids))
-	for i, id := range ids {
-		osPoints[i], factWeight[i] = knowledgeWeights(systems[id].EstablishedOS)
+	defer v.Close()
+	if err := v.addressScores(v.Context(ctx), ids); err != nil {
+		return err
 	}
-	// hostHasOpenPortSQL is fixed text. IDs and weights are bound parameters.
-	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	query := `
-		UPDATE hosts h
-		SET knowledge_score = weights.os_points + weights.fact_weight * (
-			CASE WHEN ` + hostHasOpenPortSQL + ` THEN 1 ELSE 0 END +
-			CASE WHEN EXISTS(
-				SELECT 1 FROM port_banners pb
-				WHERE pb.host_id = h.id AND pb.service IS NOT NULL AND NOT pb.service_guessed
-			) THEN 1 ELSE 0 END +
-			CASE WHEN h.last_seen > NOW() - INTERVAL '7 days' THEN 1 ELSE 0 END +
-			CASE WHEN (
-				EXISTS(SELECT 1 FROM port_banners pb2 WHERE pb2.host_id = h.id) OR
-				EXISTS(SELECT 1 FROM host_snmp_data sd WHERE sd.host_id = h.id)
-			) THEN 1 ELSE 0 END
-		)
-		FROM unnest($1::uuid[], $2::int[], $3::int[]) AS weights(id, os_points, fact_weight)
-		WHERE h.id = weights.id AND h.id IN (` + orderedHostIDsForUpdateSQL + `)
-	`
-	_, err = r.db.ExecContext(ctx, query, pq.Array(ids), pq.Array(osPoints), pq.Array(factWeight))
+	scores := make([]int, len(ids))
+	for i, id := range ids {
+		scores[i] = v.scores[id]
+	}
+	v.Close()
+	_, err = r.db.ExecContext(ctx, `
+		UPDATE hosts h SET knowledge_score = scores.value
+		FROM unnest($1::uuid[], $2::int[]) AS scores(id, value) WHERE h.id = scores.id AND h.id IN (`+orderedHostIDsForUpdateSQL+`)`,
+		pq.Array(ids), pq.Array(scores))
 	if err != nil {
 		return sanitizeDBError("recalculate knowledge score", err)
 	}
