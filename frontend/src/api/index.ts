@@ -1,4 +1,3 @@
-export { api } from "./client";
 export {
   ApiError,
   isNotFound,

@@ -11,7 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "generate-types": "swagger2openapi ../docs/swagger/swagger.json -o .openapi3.json && openapi-typescript .openapi3.json -o src/api/types.ts && rm -f .openapi3.json && orval"
+    "generate-types": "orval"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "6.0.1",
@@ -19,7 +19,6 @@
     "@tanstack/react-router": "1.172.1",
     "clsx": "2.1.1",
     "lucide-react": "1.96.0",
-    "openapi-fetch": "0.17.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "recharts": "3.11.3",
@@ -44,9 +43,7 @@
     "eslint-plugin-react-refresh": "0.5.8",
     "globals": "17.15.1",
     "jsdom": "31.3.0",
-    "openapi-typescript": "7.13.0",
     "orval": "8.57.0",
-    "swagger2openapi": "7.0.8",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
     "typescript-eslint": "8.77.0",

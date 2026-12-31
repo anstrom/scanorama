@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { hostDisplayName, identitySourceLabel, parseRankOrder } from "./identity-sources";
-import type { components } from "../api/types";
+import type { HandlersHostResponse } from "../api/generated";
 
-type Source = NonNullable<components["schemas"]["handlers.HostResponse"]["display_name_source"]>;
+type Source = NonNullable<HandlersHostResponse["display_name_source"]>;
 
 describe("identitySourceLabel", () => {
   // Record makes the type check fail when the API gains a source without a label here.
