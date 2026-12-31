@@ -219,9 +219,9 @@ type HostResponse struct {
 	Groups     []db.HostGroupSummary `json:"groups,omitempty"`
 	Status     string                `json:"status" enums:"up,down,unknown,gone"`
 	MACAddress string                `json:"mac_address,omitempty"`
-	// MACSource says how the MAC was learned: arp on the scanner's segment,
-	// arp_router from a gateway's ARP table; omitted when unrecorded.
-	MACSource string        `json:"mac_source,omitempty" enums:"arp,arp_router"`
+	// MACSource describes where the MAC was read: the scanner's own network
+	// interface, its local segment via ARP or ND, or a gateway's ARP table.
+	MACSource string        `json:"mac_source,omitempty" enums:"arp,arp_router,interface"`
 	Ports     []db.PortInfo `json:"ports,omitempty"`
 	FirstSeen time.Time     `json:"first_seen"`
 	LastSeen  *time.Time    `json:"last_seen,omitempty"`

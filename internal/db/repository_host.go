@@ -26,9 +26,10 @@ import (
 
 // HostRepository handles host operations.
 type HostRepository struct {
-	db           *DB
-	scanSnapshot string
-	selectedHost uuid.UUID
+	localInterfaceMAC bool
+	db                *DB
+	scanSnapshot      string
+	selectedHost      uuid.UUID
 	// remoteScan holds a host whose MAC contradicts the scan's, and one that
 	// is known more recently than the scan saw it (ForRemoteScan).
 	remoteScan bool
@@ -242,6 +243,12 @@ func (r *HostRepository) UpsertForScanWithPTR(
 	return r.upsertForScan(ctx, ipAddr, status, ptrName, HostnameSourcePTR, seenMAC, observedAt)
 }
 
+// WithLocalInterfaceMAC marks the next host upsert as an interface observation.
+func (r HostRepository) WithLocalInterfaceMAC() *HostRepository {
+	r.localInterfaceMAC = true
+	return &r
+}
+
 // keepHostnameSQL holds when a scan leaves the stored hostname as it is: the
 // scan has no name, or the stored one has a known source other than ptr.
 const keepHostnameSQL = `EXCLUDED.hostname IS NULL
@@ -253,12 +260,12 @@ const keepHostnameSQL = `EXCLUDED.hostname IS NULL
 const upsertForScanSQL = `
 		WITH eligible AS MATERIALIZED (
 			SELECT owner FROM scan_sighting_owner(
-				$1::inet, NULLIF($7, '')::pg_snapshot, $8, $4::macaddr, $11, $10, $9)
+				$1::inet, NULLIF($7, '')::pg_snapshot, $8, $4::macaddr, $11, $10, $9, $12)
 		), stored AS (
 		INSERT INTO hosts (ip_address, status, hostname, hostname_source, last_observed_at, last_seen,
 			mac_address, mac_source, vendor)
 		SELECT $1, $2, NULLIF($3, ''), CASE WHEN $3 <> '' THEN NULLIF($5, '') END, $6::timestamptz,
-			COALESCE($10::timestamptz, NOW()), $4::macaddr, CASE WHEN $4 IS NOT NULL THEN 'arp' END, $11
+			COALESCE($10::timestamptz, NOW()), $4::macaddr, CASE WHEN $4 IS NOT NULL THEN $12::varchar END, $11
 		FROM eligible
 		ON CONFLICT (ip_address) WHERE NOT ip_vacated
 		DO UPDATE SET
@@ -284,7 +291,8 @@ const upsertForScanSQL = `
 			-- Only a host without a MAC learns the one that answered.
 			mac_address = COALESCE(hosts.mac_address, EXCLUDED.mac_address),
 			mac_source = CASE WHEN hosts.mac_address IS NULL OR
-				(hosts.mac_source IS NULL AND hosts.mac_address = EXCLUDED.mac_address)
+				(hosts.mac_address = EXCLUDED.mac_address
+					AND (hosts.mac_source IS NULL OR EXCLUDED.mac_source = 'interface'))
 				THEN EXCLUDED.mac_source ELSE hosts.mac_source END,
 			vendor = CASE WHEN hosts.mac_address IS NULL AND EXCLUDED.mac_address IS NOT NULL
 				THEN EXCLUDED.vendor ELSE hosts.vendor END
@@ -352,9 +360,13 @@ func (r *HostRepository) upsertForScan(
 		}
 	}
 
+	source := MACSourceARP
+	if r.localInterfaceMAC {
+		source = MACSourceInterface
+	}
 	err := r.db.QueryRowContext(ctx, upsertForScanSQL,
 		ipAddr.String(), status, hostname, mac, hostnameSource, observed, r.scanSnapshot, r.selectedHost,
-		r.remoteScan, seen, macVendor,
+		r.remoteScan, seen, macVendor, source,
 	).Scan(
 		&host.ID,
 		&ipAddrStr,

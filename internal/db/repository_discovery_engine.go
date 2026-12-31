@@ -22,6 +22,8 @@ type DiscoveredHost struct {
 	MACAddress     string
 	ResponseTimeMS int
 	SweepStarted   time.Time // start of the local or imported sweep
+	// LocalInterfaceMAC is direct evidence from the scanner even in a DNS sweep.
+	LocalInterfaceMAC bool
 }
 
 // args returns the statement arguments shared by the insert and the update.
@@ -36,14 +38,21 @@ func (h *DiscoveredHost) args() []any {
 	if h.ResponseTimeMS > 0 {
 		rtt = h.ResponseTimeMS
 	}
-	return []any{h.IPAddress, h.Status, h.Method, vendor, mac, rtt, h.observed()}
+	return []any{h.IPAddress, h.Status, h.Method, vendor, mac, rtt, h.observed(), h.macSource()}
+}
+
+func (h *DiscoveredHost) macSource() string {
+	if h.LocalInterfaceMAC {
+		return MACSourceInterface
+	}
+	return MACSourceARP
 }
 
 // observed reports whether the sighting is an answer from the host itself. A
-// DNS sweep only finds a PTR record, which can outlive the device that had the
-// address, so it says the address is in use and not that the host answered.
+// DNS sweep finds a PTR record that can outlive the device. Only an exact
+// local interface address supplies direct evidence during that sweep.
 func (h *DiscoveredHost) observed() bool {
-	return h.Status == HostStatusUp && h.Method != DiscoveryMethodDNS
+	return h.Status == HostStatusUp && (h.Method != DiscoveryMethodDNS || h.LocalInterfaceMAC)
 }
 
 // responseTimeStatsSQL is the part of an UPDATE of hosts that records the
@@ -180,7 +189,9 @@ const updateDiscoveredHostSQL = `
 			discovery_count = COALESCE(discovery_count, 0) + 1,
 			` + discoveredVendorSQL + `
 			mac_address = COALESCE($5::macaddr, mac_address),
-			mac_source = CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' ELSE mac_source END,
+			mac_source = CASE WHEN $5::macaddr IS NULL THEN mac_source
+				WHEN mac_address = $5::macaddr AND mac_source = 'interface' THEN mac_source
+				ELSE $8::varchar END,
 			timeout_count = 0,
 			` + sightingObservedSQL + `,
 			` + responseTimeStatsSQL
@@ -201,7 +212,7 @@ const insertDiscoveredHostSQL = `
 		                   response_time_ms, response_time_min_ms, response_time_max_ms, response_time_avg_ms,
 		                   response_time_count, response_time_sum_ms, last_observed_at)
 		VALUES ($1, $2, $3, NOW(), NOW(), 1, $4, $5::macaddr,
-		        CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' END, $6, $6, $6, $6,
+		        CASE WHEN $5::macaddr IS NOT NULL THEN $8::varchar END, $6, $6, $6, $6,
 		        CASE WHEN $6::integer IS NULL THEN 0 ELSE 1 END, COALESCE($6::integer, 0),
 		        ` + sightingObservedAtSQL + `)`
 

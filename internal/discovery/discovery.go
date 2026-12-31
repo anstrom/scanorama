@@ -20,6 +20,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	internaldns "github.com/anstrom/scanorama/internal/dns"
+	"github.com/anstrom/scanorama/internal/localiface"
 	"github.com/anstrom/scanorama/internal/metrics"
 	"github.com/anstrom/scanorama/internal/nmapexec"
 	"github.com/anstrom/scanorama/internal/oui"
@@ -76,6 +77,7 @@ var ErrJobNotRunning = stderrors.New("discovery job is no longer running")
 
 // Engine handles network discovery operations.
 type Engine struct {
+	localInterfaces localiface.List // test override for the scanner's own interfaces
 	db              *db.DB
 	runs            Runs
 	concurrency     int
@@ -115,14 +117,15 @@ type Config struct {
 
 // Result represents a discovery result for a single host.
 type Result struct {
-	IPAddress    net.IP        `json:"ip_address"`
-	Status       string        `json:"status"`
-	ResponseTime time.Duration `json:"response_time"`
-	OSInfo       string        `json:"os_info"`
-	Method       string        `json:"method"`
-	Error        string        `json:"error,omitempty"`
-	Vendor       string        `json:"vendor,omitempty"`      // from MAC address OUI lookup
-	MACAddress   string        `json:"mac_address,omitempty"` // raw MAC address string
+	IPAddress         net.IP        `json:"ip_address"`
+	Status            string        `json:"status"`
+	ResponseTime      time.Duration `json:"response_time"`
+	OSInfo            string        `json:"os_info"`
+	Method            string        `json:"method"`
+	Error             string        `json:"error,omitempty"`
+	Vendor            string        `json:"vendor,omitempty"`      // from MAC address OUI lookup
+	MACAddress        string        `json:"mac_address,omitempty"` // raw MAC address string
+	localInterfaceMAC bool
 }
 
 // NewEngine creates a new discovery engine with the given database.
@@ -232,7 +235,7 @@ type RunSummary struct {
 	// HostsSaved excludes skipped sightings and failed writes.
 	HostsSaved int
 	// Unprivileged is set when nmap ran without raw sockets, so the run sent
-	// TCP connect probes only and collected no MAC addresses.
+	// TCP connect probes only and collected no MAC addresses from the network.
 	Unprivileged bool
 }
 
@@ -308,6 +311,8 @@ func (e *Engine) recordResults(
 		if err != nil {
 			return 0, err
 		}
+	} else if len(found) > 0 {
+		e.applyScannerMACs(found, result.scannerMACs)
 	}
 	var saved int
 	var newIPs []net.IP
@@ -513,6 +518,8 @@ type sweep struct {
 	// follows reaches out to the hosts from here.
 	remote  bool
 	started time.Time // start of either a local or an imported sweep
+	// scannerMACs are the local address assignments before probing.
+	scannerMACs map[string]string
 	// silent is set when nmap finished normally and could probe every target,
 	// and none of them answered. Without it, a sweep with no hosts has failed.
 	silent bool
@@ -549,6 +556,7 @@ func (e *Engine) discoverHosts(
 		return sweep{}, fmt.Errorf("failed to load exclusions: %w", err)
 	}
 
+	scannerMACs := localiface.MACs(e.localInterfaces)
 	if cfg.Method == methodDNS {
 		stage = methodDNS
 		result.hosts, err = e.dnsScan(ctx, ipnet, maxHosts, excluded)
@@ -557,6 +565,7 @@ func (e *Engine) discoverHosts(
 		result, err = e.nmapScan(ctx, ipnet, maxHosts, cfg, excluded)
 	}
 	result.started = start
+	result.scannerMACs = scannerMACs
 	result.excluded = excluded
 	return result, err
 }
@@ -1226,11 +1235,29 @@ func responseTimeMS(d time.Duration) int {
 	return max(1, int(d.Milliseconds()))
 }
 
-func sweepIPsWithoutMAC(results []Result) []string {
+func (e *Engine) applyScannerMACs(results []Result, before map[string]string) {
+	macs := localiface.StillAssigned(before, e.localInterfaces)
+	for i := range results {
+		result := &results[i]
+		if result.Status != db.HostStatusUp || result.MACAddress != "" {
+			continue
+		}
+		if mac := macs[result.IPAddress.String()]; mac != "" {
+			result.MACAddress = mac
+			result.Vendor = oui.VendorFor(mac)
+			result.localInterfaceMAC = true
+		}
+	}
+}
+
+// sweepIPsWithoutMoveEvidence includes local interface addresses, whose
+// shared hardware cannot establish that a different address was vacated.
+func sweepIPsWithoutMoveEvidence(results []Result) []string {
 	ips := make([]string, 0)
 	for i := range results {
-		if results[i].IPAddress != nil && normalizeSweepMAC(results[i].MACAddress) == "" {
-			ips = append(ips, results[i].IPAddress.String())
+		result := &results[i]
+		if result.IPAddress != nil && (result.localInterfaceMAC || normalizeSweepMAC(result.MACAddress) == "") {
+			ips = append(ips, result.IPAddress.String())
 		}
 	}
 	return ips
@@ -1248,7 +1275,7 @@ func (e *Engine) saveDiscoveredHostsInNetwork(
 	}
 
 	macCounts := countSweepMACs(results)
-	ambiguousIPs := sweepIPsWithoutMAC(results)
+	ambiguousIPs := sweepIPsWithoutMoveEvidence(results)
 
 	var saveErrors []string
 	var saved int
@@ -1265,15 +1292,16 @@ func (e *Engine) saveDiscoveredHostsInNetwork(
 		}
 		result := results[i]
 		host := &db.DiscoveredHost{
-			IPAddress:      result.IPAddress.String(),
-			SweepStarted:   started,
-			Status:         result.Status,
-			Method:         result.Method,
-			Vendor:         result.Vendor,
-			MACAddress:     normalizeSweepMAC(result.MACAddress),
-			ResponseTimeMS: responseTimeMS(result.ResponseTime),
+			IPAddress:         result.IPAddress.String(),
+			SweepStarted:      started,
+			Status:            result.Status,
+			Method:            result.Method,
+			Vendor:            result.Vendor,
+			MACAddress:        normalizeSweepMAC(result.MACAddress),
+			LocalInterfaceMAC: result.localInterfaceMAC,
+			ResponseTimeMS:    responseTimeMS(result.ResponseTime),
 		}
-		allowMove := isEligibleMoveMAC(result.MACAddress, macCounts)
+		allowMove := result.canMoveByMAC(macCounts)
 		outcome, err := repo.RecordDiscoveredHost(ctx, host, sweepCIDR, ambiguousIPs, allowMove)
 		if err != nil {
 			slog.Warn("failed to save discovered host", "ip", result.IPAddress, "error", err)

@@ -276,15 +276,17 @@ func recordSightingAtOccupiedIP(
 
 	// Unknown or ineligible conflicting MAC: keep incumbent untouched and record conflict.
 	const upsertConflict = `
-		INSERT INTO host_mac_conflicts (host_id, reported_mac, vendor, mac_source, first_seen, last_seen)
-		VALUES ($1, $2::macaddr, NULLIF($3, ''), $4, $5, $5)
+		INSERT INTO host_mac_conflicts (host_id, reported_mac, vendor, mac_source, discovered, first_seen, last_seen)
+		VALUES ($1, $2::macaddr, NULLIF($3, ''), $4, true, $5, $5)
 		ON CONFLICT (host_id, reported_mac) DO UPDATE SET
 			last_seen  = EXCLUDED.last_seen,
+			discovered = true,
 			vendor     = COALESCE(NULLIF(EXCLUDED.vendor, ''), host_mac_conflicts.vendor),
 			-- A MAC seen locally is local, whoever reported it first.
-			mac_source = EXCLUDED.mac_source`
+			mac_source = CASE WHEN host_mac_conflicts.mac_source = 'interface'
+			                     THEN host_mac_conflicts.mac_source ELSE EXCLUDED.mac_source END`
 	if _, err := tx.ExecContext(ctx, upsertConflict,
-		incumbent.id, incomingMAC, h.Vendor, MACSourceARP, h.SweepStarted); err != nil {
+		incumbent.id, incomingMAC, h.Vendor, h.macSource(), h.SweepStarted); err != nil {
 		return SightingOutcome{}, sanitizeDBError("record host mac conflict", err)
 	}
 	return SightingOutcome{RecordedConflict: true}, nil
@@ -457,11 +459,11 @@ func moveHostToIP(
 			discovery_count = COALESCE(discovery_count, 0) + 1,
 			` + discoveredVendorSQL + `
 			mac_address = COALESCE($5::macaddr, mac_address),
-			mac_source = CASE WHEN $5::macaddr IS NOT NULL THEN 'arp' ELSE mac_source END,
+			mac_source = CASE WHEN $5::macaddr IS NOT NULL THEN $8::varchar ELSE mac_source END,
 			timeout_count = 0,
 			` + sightingObservedSQL + `,
 			` + responseTimeStatsSQL + `
-		WHERE id = $8`
+		WHERE id = $9`
 	if _, err := tx.ExecContext(ctx, moveQuery, append(h.args(), hostID)...); err != nil {
 		return sanitizeDBError("move host to new ip", err)
 	}

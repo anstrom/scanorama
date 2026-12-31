@@ -386,7 +386,7 @@ type Host struct {
 	IPAddress            IPAddr                           `db:"ip_address" json:"ip_address"`
 	Hostname             *string                          `db:"hostname" json:"hostname,omitempty"`
 	MACAddress           *MACAddr                         `db:"mac_address" json:"mac_address,omitempty"`
-	// MACSource says how MACAddress was learned: MACSourceARP on the scanner's
+	// MACSource says how MACAddress was learned: MACSourceInterface on the scanner itself, MACSourceARP on its
 	// segment, MACSourceRouterARP from a gateway's ARP table; nil for MACs
 	// stored before sources were recorded, which were all seen locally.
 	MACSource    *string    `db:"mac_source" json:"mac_source,omitempty"`
@@ -640,6 +640,8 @@ type DiscoveryCompareDiff struct {
 const (
 	// MACSourceARP is a MAC seen on the scanner's own segment (ARP or ND).
 	MACSourceARP = "arp"
+	// MACSourceInterface is a MAC read from the scanner's own network interface.
+	MACSourceInterface = "interface"
 	// MACSourceRouterARP is a MAC read from a gateway's ARP table over SNMP.
 	MACSourceRouterARP = "arp_router"
 )

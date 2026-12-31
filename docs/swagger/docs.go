@@ -16615,11 +16615,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "mac_source": {
-                    "description": "MACSource says how the MAC was learned: arp on the scanner's segment,\narp_router from a gateway's ARP table; omitted when unrecorded.",
+                    "description": "MACSource describes where the MAC was read: the scanner's own network\ninterface, its local segment via ARP or ND, or a gateway's ARP table.",
                     "type": "string",
                     "enum": [
                         "arp",
-                        "arp_router"
+                        "arp_router",
+                        "interface"
                     ]
                 },
                 "mdns_model": {

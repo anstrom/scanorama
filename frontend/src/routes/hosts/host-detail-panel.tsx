@@ -392,6 +392,14 @@ export function HostDetailPanel({
                     h.mac_address ? (
                       <span>
                         <span className="font-mono">{h.mac_address}</span>
+                        {h.mac_source === "interface" && (
+                          <span
+                            className="ml-1.5 text-text-muted"
+                            title="Read from the scanner's own network interface"
+                          >
+                            (scanner interface)
+                          </span>
+                        )}
                         {h.mac_source === "arp_router" && (
                           <span
                             className="ml-1.5 text-text-muted"

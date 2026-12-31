@@ -221,3 +221,51 @@ func TestScanOwnershipConcurrentChange(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveScannerInterfaceConflictTracksDiscovery(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		count int
+	}{{"scan only", 0}, {"also discovered", 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := setupTestDB(t)
+			ctx := t.Context()
+			const ip, mac = "192.0.2.59", "bc:24:11:00:59:01"
+			job, incumbent := uuid.New(), uuid.New()
+			createScanJobForTest(t, ctx, database, job, ip+"/32")
+			_, err := database.ExecContext(ctx, `INSERT INTO hosts (id,ip_address,status,mac_address)
+				VALUES ($1,$2,'up','bc:24:11:00:59:02')`, incumbent, ip)
+			require.NoError(t, err)
+			repo := db.NewHostRepository(database)
+			snapshot, err := repo.ScanSnapshot(ctx)
+			require.NoError(t, err)
+			found := Host{Address: ip, MACAddress: mac, Status: db.HostStatusUp,
+				ownershipSnapshot: snapshot, answeredAt: time.Now(), localInterfaceMAC: true}
+			stored, _, err := storeHostResults(ctx, database, job, []Host{found})
+			require.NoError(t, err)
+			require.Empty(t, stored)
+			found.localInterfaceMAC = false
+			_, _, err = storeHostResults(ctx, database, job, []Host{found})
+			require.NoError(t, err)
+			if tc.count == 1 {
+				_, err = db.NewDiscoveryRepository(database).RecordDiscoveredHost(ctx, &db.DiscoveredHost{
+					IPAddress: ip, MACAddress: mac, Status: db.HostStatusUp, Method: db.DiscoveryMethodARP,
+				}, "", nil, false)
+				require.NoError(t, err)
+			}
+			var source string
+			require.NoError(t, database.GetContext(ctx, &source,
+				"SELECT mac_source FROM host_mac_conflicts WHERE host_id=$1 AND reported_mac=$2", incumbent, mac))
+			require.Equal(t, db.MACSourceInterface, source)
+
+			newHost, err := repo.ResolveHostMACConflict(ctx, incumbent, mac, db.MACConflictActionNewHost)
+			require.NoError(t, err)
+			require.NotNil(t, newHost.NewHostID)
+			var count int
+			require.NoError(t, database.QueryRowContext(ctx,
+				"SELECT mac_source, discovery_count FROM hosts WHERE id=$1", *newHost.NewHostID).Scan(&source, &count))
+			require.Equal(t, db.MACSourceInterface, source)
+			require.Equal(t, tc.count, count)
+		})
+	}
+}

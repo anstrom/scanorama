@@ -261,6 +261,9 @@ Range scans skip the network and broadcast addresses of registered IPv4 networks
 shorter than /31. To scan one of those addresses, enter it as a separate target. The automatic
 skips do not appear in the list of user exclusions.
 
+For discovery and port scans run by the server, an address that stays assigned to an active local
+interface can supply the scanner's MAC address and vendor. Imported reports use the evidence in the report.
+
 #### Scanning from another machine (remote scans)
 
 The server can only scan what it can reach. `scan --local` runs nmap on the machine you are at,
