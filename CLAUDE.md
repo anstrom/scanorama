@@ -212,8 +212,13 @@ Run `make docs` after any handler, route, or type change. Swagger drift is a CI 
 
 ```bash
 make docs
-git diff --exit-code docs/swagger/ frontend/src/api/types.ts  # must be empty
+./scripts/docs-drift.sh  # must report nothing
 ```
+
+This also runs Orval (`frontend/orval.config.ts`), which writes the typed functions and types in
+`frontend/src/api/generated.ts`. They send every request through `request()` in `api/client.ts`, the one
+place for the base URL, sign-in handling, query strings and answers. The functions return
+`{ data, error, response }` and reject only without a usable answer.
 
 The pre-push hook catches this locally. A CI failure here means the hook was skipped.
 
@@ -254,11 +259,17 @@ assert.Equal(t, "[]\n", w.Body.String())
 
 ### Frontend (TypeScript)
 
-**Hooks** — test via `renderHookWithQuery` from `test/utils`. Mock `api.GET/POST/PUT/DELETE` at the module level. Provide `ok()` and `fail()` helpers for clean response construction:
+**Hooks** — test via `renderHookWithQuery` from `test/utils`. Hooks call the generated functions; tests keep those real and replace `client.ts` below them with `test/api`, which has one stub per HTTP method. A stub gets the filled-in path and, if there are any, `{ params, body, cache, headers, signal }`. Provide `ok()` and `fail()` helpers for clean response construction:
 
 ```ts
+vi.mock("../client", () => import("../../test/api"))
+import { api } from "../../test/api"
+
 const ok = (data: unknown) => Promise.resolve({ data, error: undefined, response: new Response() })
 const fail = (msg = "error") => Promise.resolve({ data: undefined, error: { message: msg }, response: new Response() })
+
+api.GET.mockReturnValue(ok({ id: "h1" }))
+expect(api.GET).toHaveBeenCalledWith("/hosts/h1", { cache: "no-store" })
 ```
 
 Cover: loading state, success with real data assertions, error state.
@@ -311,7 +322,8 @@ internal/
   config/ dns/ errors/ logging/ metrics/
 frontend/src/
   api/hooks/      — React Query hooks
-  api/types.ts    — generated from swagger (never edit manually)
+  api/generated.ts — functions and types generated from swagger by Orval (never edit manually)
+  api/client.ts   — request(): the one place that fetches for them
   routes/         — page components
   components/     — shared UI
 docs/
@@ -329,7 +341,7 @@ test/             — end-to-end tests (skipped under -short); DB tests in inter
 | `make dist` / `sudo make install` | Binary with embedded UI / install it as the systemd service (deploy/install.sh) |
 | `make test-unit` | Go unit tests, no DB |
 | `make test` | All Go tests incl. `-tags=integration`; starts the test DB on **port 5433** |
-| `make ci` | Local mirror of CI (fmt, vet, lint, tidy, tests, frontend, swagger drift); regenerates swagger + `types.ts` |
+| `make ci` | Local mirror of CI (fmt, vet, lint, tidy, tests, frontend, swagger drift); regenerates swagger + `generated.ts` |
 | `npm --prefix frontend test` / `run lint` / `run build` | Frontend tests (vitest), eslint, type-check + build |
 
 - The dev DB (Docker) listens on **5432**, matching `config/environments/config.dev.yaml` (`scanorama_dev`). A host Postgres on

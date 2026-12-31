@@ -148,8 +148,8 @@ Every change in behavior comes with tests.
   `json` tags are caught.
 - **Services and repositories**: `go-sqlmock` for unit tests; tests that need a real database
   carry the `integration` build tag and run under `make test`.
-- **Frontend hooks**: `renderHookWithQuery` with the `api` module mocked; cover loading, success
-  and error states.
+- **Frontend hooks**: `renderHookWithQuery` with `src/api/client.ts` replaced by `src/test/api.ts`;
+  cover loading, success and error states.
 - **Frontend pages**: `renderWithRouter` with every hook the page uses mocked.
 - **End-to-end**: `test/` holds tests against a running database; they are skipped under `-short`.
 
@@ -157,14 +157,14 @@ Name test files after the behavior they cover, not after a coverage target.
 
 ## API changes
 
-Swagger annotations are the source of the OpenAPI spec and of `frontend/src/api/types.ts`. After
-changing a handler, route or request/response type:
+Swagger annotations are the source of the OpenAPI spec and of `frontend/src/api/generated.ts`.
+After changing a handler, route or request/response type:
 
 ```bash
 make docs
 ```
 
-Commit the regenerated files under `docs/swagger/` and `frontend/src/api/types.ts`. Never edit
+Commit the regenerated files under `docs/swagger/` and `frontend/src/api/generated.ts`. Never edit
 them by hand; CI fails on drift.
 
 Methods that return a slice for JSON encoding return `make([]T, 0)`, never `nil`, so the wire
