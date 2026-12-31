@@ -158,8 +158,8 @@ func TestStoreScanResults_NilScanID_Mock_Success(t *testing.T) {
 			sqlmock.AnyArg(), // source
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"created_at"}).AddRow(now))
-	mock.ExpectExec(`SET status = 'completed'`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery(`SELECT count\(\*\) FROM completed`).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 
 	err := storeScanResults(ctx, database, config, result, nil)
 	require.NoError(t, err)
@@ -207,8 +207,8 @@ func TestStoreScanResults_NilScanID_Mock_NetworkNotFound(t *testing.T) {
 			sqlmock.AnyArg(), // source
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"created_at"}).AddRow(now))
-	mock.ExpectExec(`SET status = 'completed'`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery(`SELECT count\(\*\) FROM completed`).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 
 	err := storeScanResults(ctx, database, config, result, nil)
 	require.NoError(t, err)

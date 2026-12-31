@@ -84,10 +84,18 @@ func (r *DiscoveryRepository) SaveDiscoveryJob(ctx context.Context, job *Discove
 		return err
 	}
 	query := `
+		WITH target AS MATERIALIZED (
+			SELECT COALESCE($2::uuid, (SELECT id FROM networks WHERE cidr = $3::cidr)) AS id
+		), locked_networks AS MATERIALIZED (
+			SELECT id FROM networks WHERE id = (SELECT id FROM target)
+				OR id = (SELECT network_id FROM discovery_jobs WHERE id = $1)
+			ORDER BY id FOR NO KEY UPDATE
+		)
 		INSERT INTO discovery_jobs (id, network_id, network, method, status, created_at, completed_at,
 			hosts_discovered, hosts_responsive, error_message, unprivileged, remote)
-		VALUES ($1, COALESCE($2::uuid, (SELECT id FROM networks WHERE cidr = $3::cidr)),
-		        $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		SELECT $1, target.id, $3, $4, $5, $6::timestamptz, $7::timestamptz,
+		       $8::integer, $9::integer, $10, $11::boolean, $12::boolean FROM target
+		WHERE (SELECT count(*) FROM locked_networks) >= 0
 		ON CONFLICT (id) DO UPDATE SET
 			status = EXCLUDED.status,
 			completed_at = EXCLUDED.completed_at,

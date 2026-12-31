@@ -67,13 +67,14 @@ func RecoverStaleJobs(ctx context.Context, database *DB) (RecoveryResult, error)
 	}
 
 	// ── discovery_jobs ─────────────────────────────────────────────────────
-	discRes, err := database.ExecContext(ctx, `
+	lockNetworks := lockDiscoveryNetworkPrefix + "status = 'running'" + lockDiscoveryNetworkSuffix
+	discRes, err := database.ExecContext(ctx, lockNetworks+`
 		UPDATE discovery_jobs
 		SET    status        = 'failed',
 		       completed_at  = NOW(),
 		       error_message = $1
 		WHERE  status = 'running'
-	`, staleJobMessage)
+	`+discoveryNetworksLockedSQL, staleJobMessage)
 	if err != nil {
 		return result, fmt.Errorf("recover stale discovery jobs: %w", err)
 	}

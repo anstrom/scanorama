@@ -295,14 +295,12 @@ func (r *DiscoveryRepository) UpdateDiscoveryJob(
 
 	args = append(args, id)
 
-	var queryBuilder strings.Builder
-	queryBuilder.WriteString("UPDATE discovery_jobs SET ")
-	queryBuilder.WriteString(strings.Join(setParts, ", "))
-	queryBuilder.WriteString(" WHERE id = $" + strconv.Itoa(argIndex))
-	queryBuilder.WriteString(input.statusGuard())
-	queryBuilder.WriteString(" RETURNING " + discoveryJobColumns)
-
-	job, err := scanDiscoveryJob(r.db.QueryRowContext(ctx, queryBuilder.String(), args...))
+	jobID := "id = $" + strconv.Itoa(argIndex)
+	query := "UPDATE discovery_jobs SET " + strings.Join(setParts, ", ") + " WHERE " + jobID + input.statusGuard()
+	if input.Status != nil {
+		query = lockDiscoveryNetworkPrefix + jobID + lockDiscoveryNetworkSuffix + query + discoveryNetworksLockedSQL
+	}
+	job, err := scanDiscoveryJob(r.db.QueryRowContext(ctx, query+" RETURNING "+discoveryJobColumns, args...))
 	if err != nil {
 		return nil, sanitizeDBError("update discovery job", err)
 	}
@@ -439,13 +437,25 @@ func (r *DiscoveryRepository) ListDiscoveryJobsByNetwork(
 	return jobs, total, nil
 }
 
+// Discovery status changes can stamp the network from a job trigger. Consume
+// this CTE before updating the job so network deletion can take the same order.
+const lockDiscoveryNetworkPrefix = `WITH locked_networks AS MATERIALIZED (
+	SELECT id FROM networks
+	WHERE id IN (SELECT network_id FROM discovery_jobs WHERE `
+
+const lockDiscoveryNetworkSuffix = `)
+	ORDER BY id FOR NO KEY UPDATE
+) `
+
+const discoveryNetworksLockedSQL = ` AND (SELECT count(*) FROM locked_networks) >= 0`
+
 // StopDiscoveryJob ends a running discovery job as failed and records why,
 // for example "stopped by user" or the error the run ended with.
 func (r *DiscoveryRepository) StopDiscoveryJob(ctx context.Context, id uuid.UUID, reason string) error {
-	query := `
+	query := lockDiscoveryNetworkPrefix + "id = $1" + lockDiscoveryNetworkSuffix + `
 		UPDATE discovery_jobs
 		SET status = 'failed', completed_at = NOW(), error_message = NULLIF($2, '')
-		WHERE id = $1 AND status = 'running'`
+		WHERE id = $1 AND status = 'running'` + discoveryNetworksLockedSQL
 
 	result, err := r.db.ExecContext(ctx, query, id, reason)
 	if err != nil {

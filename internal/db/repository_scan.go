@@ -1195,29 +1195,33 @@ func (r *ScanRepository) CompleteScanAt(ctx context.Context, id uuid.UUID, ended
 }
 
 func (r *ScanRepository) completeScan(ctx context.Context, id uuid.UUID, endedAt *time.Time) error {
-	// The CTE stamps the scanned network's last_scan in the same statement,
-	// when the scan targeted the network itself. $2 is when a remote scan
-	// ended, and NULL for a scan that ends now.
-	result, err := r.db.ExecContext(ctx, `
-		WITH stamp AS (
+	// The completion must consume the network lock before touching the job.
+	// Stamp only after winning the status transition.
+	var rowsAffected int
+	err := r.db.QueryRowContext(ctx, `
+		WITH locked_network AS MATERIALIZED (
+			SELECT id FROM networks
+			WHERE id = (SELECT network_id FROM scan_jobs WHERE id = $1 AND status = 'running')
+			FOR NO KEY UPDATE
+		), completed AS (
+			UPDATE scan_jobs
+			SET status = 'completed', completed_at = CASE WHEN $2::timestamptz IS NULL THEN NOW()
+				ELSE GREATEST(LEAST($2::timestamptz, NOW()), started_at) END
+			WHERE id = $1 AND status = 'running'
+			  AND (SELECT count(*) FROM locked_network) >= 0
+			RETURNING id
+		), stamp AS (
 			UPDATE networks SET last_scan = CASE WHEN $2::timestamptz IS NULL THEN NOW()
 				ELSE GREATEST(last_scan, LEAST($2::timestamptz, NOW())) END
 			WHERE `+networkTargetedByJobSQL+`
-			  AND EXISTS (SELECT 1 FROM scan_jobs WHERE id = $1 AND status = 'running')
+			  AND EXISTS (SELECT FROM completed)
 		)
-		UPDATE scan_jobs
-		SET status = 'completed', completed_at = CASE WHEN $2::timestamptz IS NULL THEN NOW()
-			ELSE GREATEST(LEAST($2::timestamptz, NOW()), started_at) END
-		WHERE id = $1 AND status = 'running'
-	`, id, endedAt)
+		SELECT count(*) FROM completed
+	`, id, endedAt).Scan(&rowsAffected)
 	if err != nil {
 		return sanitizeDBError("complete scan", err)
 	}
 
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("failed to get rows affected: %w", err)
-	}
 	if rowsAffected == 0 {
 		var currentStatus string
 		queryErr := r.db.QueryRowContext(ctx,
