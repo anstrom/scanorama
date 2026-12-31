@@ -68,17 +68,22 @@ nfpms:
       - rpm
     # Binary lands at /usr/bin/scanorama — matches ExecStart in the unit.
     bindir: /usr/bin
-    # nmap is the scan engine; PostgreSQL is the datastore. The package targets a
-    # local-Postgres install (peer auth, no passwords), so the DB server is a hard
-    # dependency. The package name differs per distro, hence the format overrides.
+    # On Debian, configure the local server before the Scanorama postinstall.
+    # The versioned client provides the unversioned virtual postgresql-client
+    # before the server is ready. Require the actual client metapackage when
+    # opting out of a local server (0 is not a server-version constraint).
     dependencies:
       - nmap
-      - postgresql
+      - libcap2-bin
+      - postgresql | postgresql-client (>= 0)
     overrides:
       rpm:
         dependencies:
           - nmap
+          - libcap
+        recommends:
           - postgresql-server
+          - postgresql-contrib
     contents:
       - src: internal/productrules/LICENSE.home-assistant
         dst: /usr/share/doc/scanorama/LICENSE.home-assistant
