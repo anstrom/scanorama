@@ -355,7 +355,17 @@ func (h *ProfileHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Update profile in database
-	profile, err := h.service.UpdateProfile(r.Context(), profileID, h.requestToUpdateProfile(&req, fields))
+	input := h.requestToUpdateProfile(&req, fields)
+	invalid, err = h.validateProfilePortUpdate(r.Context(), profileID, input)
+	if err != nil {
+		h.writeProfileUpdateError(w, r, err)
+		return
+	}
+	if invalid != nil {
+		writeError(w, r, http.StatusBadRequest, invalid)
+		return
+	}
+	profile, err := h.service.UpdateProfile(r.Context(), profileID, input)
 	if err != nil {
 		h.writeProfileUpdateError(w, r, err)
 		return
@@ -368,6 +378,33 @@ func (h *ProfileHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	if h.metrics != nil {
 		h.metrics.Counter("api_profiles_updated_total", nil)
 	}
+}
+
+func (h *ProfileHandler) validateProfilePortUpdate(
+	ctx context.Context, id string, input db.UpdateProfileInput,
+) (invalid, err error) {
+	if input.ScanType == nil && (input.Ports == nil ||
+		scanning.ValidatePortSpecForScan(scanTypeConnect, *input.Ports) == nil) {
+		return nil, nil
+	}
+	if input.ScanType != nil && *input.ScanType != scanTypeConnect {
+		return nil, nil
+	}
+	var scanType, ports string
+	if input.ScanType == nil || input.Ports == nil {
+		stored, err := h.service.GetProfile(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		scanType, ports = stored.ScanType, stored.Ports
+	}
+	if input.ScanType != nil {
+		scanType = *input.ScanType
+	}
+	if input.Ports != nil {
+		ports = *input.Ports
+	}
+	return scanning.ValidatePortSpecForScan(scanType, ports), nil
 }
 
 // writeProfileUpdateError maps an error from reading or updating a profile
@@ -563,6 +600,10 @@ func (h *ProfileHandler) CloneProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	profile, err := h.service.CloneProfile(r.Context(), profileID, body.Name)
+	if errors.IsCode(err, errors.CodeValidation) {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
 	if err != nil {
 		handleDatabaseError(w, r, err, "clone", "profile", h.logger)
 		return
@@ -607,7 +648,10 @@ func (h *ProfileHandler) validateProfileRequest(req *ProfileRequest) error {
 	if err := h.validateProfileScanType(req.ScanType); err != nil {
 		return err
 	}
-	return h.validateProfileSettings(req)
+	if err := h.validateProfileSettings(req); err != nil {
+		return err
+	}
+	return scanning.ValidatePortSpecForScan(req.ScanType, req.Ports)
 }
 
 // validateProfileUpdateRequest validates a profile update request. Name and

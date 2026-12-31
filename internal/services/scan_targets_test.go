@@ -244,3 +244,19 @@ func TestScanService_CreateScan_PaddedTarget(t *testing.T) {
 	assert.Equal(t, want, looked)
 	assert.Equal(t, want, excluded)
 }
+
+func TestUpdateScanRejectsMergedUDPOnlyConnect(t *testing.T) {
+	connect, udp := "connect", "U:161"
+	for _, input := range []db.UpdateScanInput{{ScanType: &connect}, {Ports: &udp}, {ScanType: &connect, Ports: &udp}} {
+		repo := &mockScanRepo{
+			getScan: func(context.Context, uuid.UUID) (*db.Scan, error) {
+				return &db.Scan{ScanType: connect, Ports: udp}, nil
+			},
+			updateScan: func(context.Context, uuid.UUID, db.UpdateScanInput) (*db.Scan, error) {
+				return &db.Scan{}, nil
+			},
+		}
+		_, err := newTestScanService(repo).UpdateScan(t.Context(), uuid.New(), input)
+		require.ErrorContains(t, err, "requires at least one TCP port")
+	}
+}

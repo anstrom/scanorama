@@ -180,3 +180,55 @@ func TestRefreshIdentificationCoverage(t *testing.T) {
 	s.exec("DELETE FROM identity_live_decisions WHERE host_id=$1", id)
 	plan(1)
 }
+
+func TestUDPOnlyRefreshUsesDefaultTCPAndClearsGap(t *testing.T) {
+	inv := newStoredInventory(t)
+	ctx := t.Context()
+	id := inv.host("192.0.2.33")
+	inv.exec(`UPDATE hosts SET os_source='manual',os_family='Linux',custom_name='fixture',
+		device_type='server',device_type_source='manual',last_seen=now()-interval '40 days' WHERE id=$1`, id)
+	inv.port(id, "open", time.Now())
+	inv.exec(`INSERT INTO port_banners(host_id,port,service,origin)
+		SELECT id,$1,'http',ROW(ip_address,mac_address,now(),address_period(ip_address))::evidence_origin
+		FROM hosts WHERE id=$2`, storedPort, id)
+
+	repo := db.NewScanRepository(inv.db)
+	dispatch := refreshDispatcher{repo, make(chan uuid.UUID, 1)}
+	svc := NewSmartScanService(inv.db, nil, dispatch, discardLogger())
+	svc.rawSockets = func() bool { return false }
+	svc.portListResolver = &stubResolver{ports: "U:161,162"}
+	filter := &db.HostFilters{Expr: &db.FilterExpr{Field: "smart_gap", Cmp: "is", Value: db.SmartGapStale}}
+	assertGap := func(want ...uuid.UUID) {
+		t.Helper()
+		summary, err := svc.GetSuggestions(ctx, "")
+		require.NoError(t, err)
+		assert.Equal(t, len(want), summary.Stale.Count)
+		matches, err := inv.hosts.ListHostIDs(ctx, filter, 0)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, want, matches)
+	}
+
+	assertGap(id)
+	preview, err := svc.EvaluateHostByID(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, stageRefresh, preview.Stage)
+	assert.Equal(t, refreshPorts, preview.Ports)
+	assert.Contains(t, preview.Reason, "default TCP ports")
+
+	_, err = svc.QueueBatch(ctx, BatchFilter{})
+	require.NoError(t, err)
+	require.Len(t, dispatch.queued, 1)
+	jobID := <-dispatch.queued
+	job, err := repo.GetScan(ctx, jobID)
+	require.NoError(t, err)
+	assert.Equal(t, scanTypeConnect, job.ScanType)
+	assert.Equal(t, preview.Ports, job.Ports)
+	require.NoError(t, repo.StartScan(ctx, jobID))
+	require.NoError(t, repo.CompleteScan(ctx, jobID))
+
+	assertGap()
+	preview, err = svc.EvaluateHostByID(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, stageSkip, preview.Stage)
+	assert.Contains(t, preview.Reason, "tried recently")
+}

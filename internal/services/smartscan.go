@@ -15,6 +15,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/discovery"
 
 	"github.com/anstrom/scanorama/internal/enrichment/plugins"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
@@ -213,6 +214,7 @@ type SmartScanService struct {
 	scanRepo       scanRepository
 	dispatcher     ScanEnqueuer
 	logger         *slog.Logger
+	rawSockets     func() bool // optional test override
 
 	// portListResolver augments stage port lists from settings, OS hints, and
 	// fleet history. Nil means hardcoded defaults are used (fail-open).
@@ -516,8 +518,33 @@ func (s *scanPlan) evaluate(
 	if req.Stage != "" && req.Stage != stageDeviceIdentification && req.Intent == db.IntentExplicit {
 		stage.Reason = reasonSelected
 	}
+	rawSockets := s.rawSockets
+	if rawSockets == nil {
+		rawSockets = discovery.RawSocketsAvailable
+	}
+	stage.resolvePortsForScanner(rawSockets)
 	stage.period = s.knowledge[host.ID].Period
 	return stage
+}
+
+// resolvePortsForScanner keeps UDP when nmap can probe it. A connect
+// stage with no TCP ports uses its defaults so the plan can still advance.
+func (stage *ScanStage) resolvePortsForScanner(rawSockets func() bool) {
+	if stage.ScanType != scanTypeConnect || !scanning.HasUDPPorts(stage.Ports) {
+		return
+	}
+	if rawSockets() {
+		stage.ScanType = scanTypeSYN
+		stage.Reason += ". Using a SYN scan so the UDP ports can also be probed."
+		return
+	}
+	if err := scanning.ValidatePortSpecForScan(stage.ScanType, stage.Ports); err != nil {
+		stage.Ports = stageDefaultPorts[stage.Stage]
+		if stage.Ports == "" {
+			stage.Ports = refreshPorts
+		}
+		stage.Reason += ". Using the default TCP ports because UDP needs raw-socket access."
+	}
 }
 
 func (s *SmartScanService) identificationFor(ctx context.Context, variant string) *ScanStage {
@@ -1258,6 +1285,9 @@ func (s *SmartScanService) createAndQueueScan(
 		Source:      &src,
 	}
 
+	if err := scanning.ValidatePortSpecForScan(input.ScanType, input.Ports); err != nil {
+		return uuid.Nil, err
+	}
 	scan, err := s.scanRepo.CreateScan(ctx, input)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("failed to create smart scan record: %w", err)

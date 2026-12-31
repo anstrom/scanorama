@@ -45,6 +45,11 @@ type RawSocketAccess struct {
 // while scanorama runs.
 var detectedRawSockets = sync.OnceValue(detectRawSockets)
 
+// RawSocketsAvailable reports whether the local nmap can open raw sockets.
+func RawSocketsAvailable() bool {
+	return detectedRawSockets().Available
+}
+
 // rawSocketAccess reports whether this engine's nmap runs get raw sockets.
 func (e *Engine) rawSocketAccess() RawSocketAccess {
 	if e.rawSockets != nil {

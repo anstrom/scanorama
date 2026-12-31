@@ -205,7 +205,6 @@ func TestBuildScanOptions_StoredEmptyPortEntries(t *testing.T) {
 		// nmap must refuse these: without -p it would scan its default ports.
 		{"no entry at all", scanTypeConnect, ",,", ",,"},
 		{"only a TCP prefix", scanTypeConnect, "T:,,", "T:"},
-		{"only a UDP prefix on a connect scan", scanTypeConnect, "U:", "U:"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

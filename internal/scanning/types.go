@@ -141,7 +141,10 @@ func (c *ScanConfig) Validate() error {
 	if c.Ports == "" {
 		return nil // nmap's default port set
 	}
-	return c.validatePorts()
+	if err := c.validatePorts(); err != nil {
+		return err
+	}
+	return ValidatePortSpecForScan(c.ScanType, c.Ports)
 }
 
 // MaxTargetHostBits is the maximum address space of a single CIDR target.

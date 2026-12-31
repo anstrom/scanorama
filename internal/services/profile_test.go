@@ -371,3 +371,13 @@ func TestCloneProfile_DropsEmptyPortEntries(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "22,80", gotInput.Ports)
 }
+
+func TestCloneProfileRejectsUDPOnlyConnect(t *testing.T) {
+	repo := &mockProfileRepo{
+		getProfileFn: func(context.Context, string) (*db.ScanProfile, error) {
+			return &db.ScanProfile{ScanType: db.ScanTypeConnect, Ports: "U:161"}, nil
+		},
+	}
+	_, err := NewProfileService(repo, slog.Default()).CloneProfile(t.Context(), "old", "copy")
+	require.ErrorContains(t, err, "requires at least one TCP port")
+}

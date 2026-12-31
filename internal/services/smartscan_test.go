@@ -1389,3 +1389,33 @@ func TestRejectedOSDoesNotBlockPortExpansion(t *testing.T) {
 	svc := &SmartScanService{}
 	assert.NotContains(t, svc.stageWithProfile(t.Context(), h, stagePortExpansion).Reason, "OS known")
 }
+
+func TestEvaluateHostUDPOnlyStage(t *testing.T) {
+	for _, raw := range []bool{false, true} {
+		svc := newTestService(true, true)
+		svc.rawSockets = func() bool { return raw }
+		svc.portListResolver = &stubResolver{ports: "U:161,162"}
+		host := hostUp("192.0.2.2")
+		host.Hostname = nil
+		host.OSFamily = strPtr("linux")
+
+		stage, err := svc.EvaluateHost(t.Context(), host)
+		require.NoError(t, err)
+		if raw {
+			assert.Equal(t, stageIdentityEnrichment, stage.Stage)
+			assert.Equal(t, scanTypeSYN, stage.ScanType)
+			assert.Contains(t, stage.Reason, "Using a SYN scan")
+		} else {
+			assert.Equal(t, stageIdentityEnrichment, stage.Stage)
+			assert.Equal(t, scanTypeConnect, stage.ScanType)
+			assert.Equal(t, identityEnrichmentPorts, stage.Ports)
+			assert.Contains(t, stage.Reason, "Using the default TCP ports")
+		}
+	}
+}
+
+func TestCreateConnectScanRejectsUDPOnlyPorts(t *testing.T) {
+	input := validCreateInput()
+	input.ScanType, input.Ports = scanTypeConnect, "U:161,162"
+	assert.ErrorContains(t, validateScanInput(input), "connect scan requires at least one TCP port")
+}

@@ -39,7 +39,7 @@ func (m *mockProfileWriteServicer) CloneProfile(
 
 func (m *mockProfileWriteServicer) GetProfile(ctx context.Context, id string) (*db.ScanProfile, error) {
 	if m.getProfileFn == nil {
-		return m.nilProfileServicer.GetProfile(ctx, id)
+		return &db.ScanProfile{ID: id, ScanType: db.ScanTypeConnect}, nil
 	}
 	return m.getProfileFn(ctx, id)
 }
@@ -610,4 +610,22 @@ func TestProfileHandler_UpdateProfile_KeepsExistingIDs(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.Equal(t, "tcp?udp", updatedID)
 	assert.Equal(t, "TCP/UDP 100%", updatedName)
+}
+
+func TestProfileWriteRejectsUDPOnlyConnect(t *testing.T) {
+	svc := &mockProfileWriteServicer{
+		getProfileFn: func(context.Context, string) (*db.ScanProfile, error) {
+			return &db.ScanProfile{ScanType: db.ScanTypeConnect, Ports: "U:161"}, nil
+		},
+	}
+	w := sendProfile(t, svc, http.MethodPost, "", map[string]any{
+		"name": "UDP profile", "scan_type": db.ScanTypeConnect, "ports": "U:161",
+	})
+	assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "requires at least one TCP port")
+	for _, body := range []map[string]any{{"ports": "U:161"}, {"scan_type": db.ScanTypeConnect}} {
+		w = sendProfile(t, svc, http.MethodPut, "example", body)
+		assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		assert.Contains(t, w.Body.String(), "requires at least one TCP port")
+	}
 }

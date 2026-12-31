@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	apierrors "github.com/anstrom/scanorama/internal/errors"
 )
 
 // CheckPortEntries rejects a comma-separated port list with an empty entry,
@@ -91,4 +93,47 @@ func IncludeTCPPorts(spec string, ports []int64, limit int) string {
 		return strings.Join(extra, ",")
 	}
 	return configured + "," + strings.Join(extra, ",")
+}
+
+// HasUDPPorts reports whether a port list names UDP entries.
+func HasUDPPorts(spec string) bool {
+	return strings.Contains(strings.ToUpper(spec), "U:")
+}
+
+// ValidatePortSpecForScan checks whether a syntactically valid list can run
+// as the requested scan type. An empty specification uses nmap's defaults.
+func ValidatePortSpecForScan(scanType, spec string) error {
+	if spec != "" && portsForScan(scanType, spec) == "" {
+		return apierrors.NewScanError(apierrors.CodeValidation, "connect scan requires at least one TCP port")
+	}
+	return nil
+}
+
+// portsForScan drops legacy empty entries. For TCP-only lists it removes
+// redundant T: prefixes to work around an nmap 7.99 regression with -sS.
+// A connect scan also drops UDP entries, including those that inherit U:.
+func portsForScan(scanType, spec string) string {
+	spec = CompactPortList(spec)
+	hasUDP := HasUDPPorts(spec)
+	if hasUDP && scanType != scanTypeConnect {
+		return spec
+	}
+	if !hasUDP && !strings.Contains(strings.ToUpper(spec), "T:") {
+		return spec
+	}
+
+	var tcp []string
+	isTCP := true
+	for entry := range strings.SplitSeq(spec, ",") {
+		if prefix, rest, ok := strings.Cut(entry, ":"); ok {
+			isTCP, entry = strings.EqualFold(prefix, "T"), rest
+		}
+		if isTCP && entry != "" {
+			tcp = append(tcp, entry)
+		}
+	}
+	if len(tcp) == 0 && !hasUDP {
+		return spec // Let nmap reject a legacy list with only a bare T:.
+	}
+	return strings.Join(tcp, ",")
 }

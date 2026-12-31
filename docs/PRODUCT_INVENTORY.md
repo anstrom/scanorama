@@ -156,6 +156,10 @@ configured ports.
 Smart Scan chooses the next check after the host's running checks finish. Full
 TCP scans and timing samples run in the background and don't hold it back.
 
+When a Smart Scan stage would run a UDP-only port list as a connect scan and
+the scanner lacks raw-socket access, it uses the stage's default TCP ports.
+The stage preview explains the fallback.
+
 For a confidently inferred router, Smart Scan checks UDP 10001 when
 the adapter maker is Ubiquiti or unknown. A current adapter sighting
 takes precedence over the maker in the host list. A previous discovery
