@@ -1,8 +1,8 @@
-import type { components } from "../api/types";
+import type { DbHostDNSRecord } from "../api/generated";
 import { sortHostDNSZoneRecords } from "../lib/identity-sources";
 import { DNSRecordTypeBadge } from "./dns-record-type-badge";
 
-type HostDNSRecord = components["schemas"]["db.HostDNSRecord"];
+type HostDNSRecord = DbHostDNSRecord;
 
 /**
  * The names synced DNS zones give a host: its A/AAAA records and the CNAME

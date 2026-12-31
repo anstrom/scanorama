@@ -7,17 +7,16 @@ import { markAuthRequired, markSignedIn, resetAuthForTests } from "../../lib/aut
 import { signOut } from "../../api/session";
 import { HostDetailPanel } from "./host-detail-panel";
 import { clearUnsavedNotesForTests, unsavedNotes } from "./unsaved-notes";
+import { api } from "../../test/api";
 
 // Real hooks and query cache over a stubbed client that refuses a stale
 // expected_notes as the API does.
-const { get, put, del } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), del: vi.fn() }));
 vi.mock("../../api/hooks/use-host-decisions", () => ({
   useDecideIdentity: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
-vi.mock("../../api/client", () => ({
-  API_BASE_URL: "/api/v1", api: { GET: get, PUT: put, DELETE: del }, apiFetch: vi.fn(),
-}));
+vi.mock("../../api/client", () => import("../../test/api"));
+const { GET: get, PUT: put, DELETE: del } = api;
 vi.mock("../../lib/permissions", () => ({ useCan: () => true }));
 
 const HOST_ID = "00000000-0000-4000-8000-000000000001";
@@ -77,7 +76,7 @@ beforeEach(() => {
   hostId = HOST_ID;
   stored = "rack 4\n";
   get.mockImplementation(async (path: string) => ({
-    data: path === "/hosts/{hostId}" ? { id: hostId, ip_address: "192.0.2.1", notes: stored } : undefined,
+    data: path === `/hosts/${hostId}` ? { id: hostId, ip_address: "192.0.2.1", notes: stored } : undefined,
     response: new Response(),
   }));
   put.mockImplementation(async (_path: string, { body }: { body: { notes: string; expected_notes: string } }) => {
@@ -249,7 +248,7 @@ it("does not carry text over to another host, and keeps a late failure with its 
   expect(section().queryByRole("textbox")).not.toBeInTheDocument();
 
   await answer(409);
-  expect(put.mock.calls[0][1].params.path.hostId).toBe(HOST_ID);
+  expect(put.mock.calls[0][0]).toBe(`/hosts/${HOST_ID}`);
   expect(unsavedNotes(HOST_ID)?.text).toBe("rack 4\nfor the first");
   expect(unsavedNotes(OTHER_HOST_ID)).toBeUndefined();
   expect(section().queryByRole("textbox")).not.toBeInTheDocument();

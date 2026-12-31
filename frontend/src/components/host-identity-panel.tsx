@@ -7,10 +7,10 @@ import { useCan } from "../lib/permissions";
 import { Button } from "./button";
 import { useUpdateCustomName, useRefreshIdentity } from "../api/hooks/use-hosts";
 import { useToast } from "./toast-provider";
-import type { components } from "../api/types";
+import type { HandlersHostResponse, HandlersNameCandidateResponse } from "../api/generated";
 
-type HostResponse = components["schemas"]["handlers.HostResponse"];
-type NameCandidate = components["schemas"]["handlers.NameCandidateResponse"];
+type HostResponse = HandlersHostResponse;
+type NameCandidate = HandlersNameCandidateResponse;
 
 // DNS eligibility applies to selecting a display name. A pending lookup
 // does not invalidate other metadata reported by the certificate.

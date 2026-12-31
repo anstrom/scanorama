@@ -3,13 +3,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHookWithQuery } from "../../test/utils";
 import { useHostNetworks } from "./use-host-networks";
 
-vi.mock("../client", () => ({
-  api: {
-    GET: vi.fn(),
-  },
-}));
+vi.mock("../client", () => import("../../test/api"));
 
-import { api } from "../client";
+import { api } from "../../test/api";
 const mockGet = vi.mocked(api.GET);
 
 const ok = (data: unknown): ReturnType<typeof mockGet> =>
@@ -30,13 +26,13 @@ describe("useHostNetworks", () => {
   beforeEach(() => vi.resetAllMocks());
 
   it("returns the list of networks on success", async () => {
-    mockGet.mockImplementation(((path: string) => {
-      expect(path).toBe("/hosts/{hostId}/networks");
+    mockGet.mockImplementation((path: string) => {
+      expect(path).toBe("/hosts/host-1/networks");
       return ok([
         { id: "a", name: "dmz", cidr: "10.0.0.0/24" },
         { id: "b", name: "corp", cidr: "10.0.0.0/16" },
       ]);
-    }) as typeof mockGet);
+    });
 
     const { result } = renderHookWithQuery(() => useHostNetworks("host-1"));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
@@ -47,7 +43,7 @@ describe("useHostNetworks", () => {
   });
 
   it("surfaces errors", async () => {
-    mockGet.mockImplementation((() => fail()) as typeof mockGet);
+    mockGet.mockImplementation(() => fail());
     const { result } = renderHookWithQuery(() => useHostNetworks("host-1"));
     await waitFor(() => expect(result.current.isError).toBe(true));
   });

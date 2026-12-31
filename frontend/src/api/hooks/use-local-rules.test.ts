@@ -4,10 +4,10 @@ import list from "../../../../test/fixtures/localrules/list.json";
 import preview from "../../../../test/fixtures/localrules/preview.json";
 import lookup from "../../../../test/fixtures/localrules/lookup.json";
 import { renderHookWithQuery } from "../../test/utils";
-import { api } from "../client";
+import { api } from "../../test/api";
 import { useConfirmRules, useHostRules, useLocalRules, usePreviewRules, type RuleRequest } from "./use-local-rules";
 
-vi.mock("../client", () => ({ api: { GET: vi.fn(), POST: vi.fn() } }));
+vi.mock("../client", () => import("../../test/api"));
 const get = vi.mocked(api.GET);
 const post = vi.mocked(api.POST);
 const ok = (data: unknown) => Promise.resolve({ data, error: undefined, response: new Response() });
@@ -28,9 +28,7 @@ it("reads the active rules and looks up just the selected host", async () => {
   await waitFor(() => expect(result.current.list.data).toEqual(list));
   await waitFor(() => expect(result.current.host.data).toEqual(lookup[5]));
   expect(get).toHaveBeenCalledWith("/local-rules", { cache: "no-store" });
-  expect(get).toHaveBeenCalledWith("/local-rules/hosts/{id}", {
-    params: { path: { id: target_host } }, cache: "no-store",
-  });
+  expect(get).toHaveBeenCalledWith(`/local-rules/hosts/${target_host}`, { cache: "no-store" });
 });
 
 it.each(["earlier", revision])("refreshes a cached catalog after reloading rules (revision %s)", async (catalogRevision) => {

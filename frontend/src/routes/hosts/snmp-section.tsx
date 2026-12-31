@@ -1,6 +1,6 @@
 import { cn } from "../../lib/utils";
 import { MetaRow } from "./meta-row";
-import type { HostWithDetails } from "./types";
+import type { HostWithDetails, SNMPInterface } from "./types";
 
 /** Formats a byte count as a compact human-readable string (KB/MB/GB). */
 function formatBytes(bytes: number): string {
@@ -68,12 +68,13 @@ export function SNMPSection({
 
 /** The host's SNMP interface table. */
 export function InterfacesSection({ host: h }: { host: HostWithDetails }) {
+  const interfaces: SNMPInterface[] | undefined = h.snmp_data?.interfaces;
   return (
     <>
-          {h.snmp_data?.interfaces && (
+          {interfaces && (
             <section>
               <h3 className="text-xs font-medium text-text-primary mb-3">
-                Network Interfaces ({h.snmp_data.if_count ?? h.snmp_data.interfaces.length})
+                Network Interfaces ({h.snmp_data?.if_count ?? interfaces.length})
               </h3>
               <div className="overflow-x-auto -mx-1">
                 <table className="w-full text-xs border-collapse">
@@ -89,7 +90,7 @@ export function InterfacesSection({ host: h }: { host: HostWithDetails }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {h.snmp_data.interfaces.map((iface, idx) => (
+                    {interfaces.map((iface, idx) => (
                       <tr
                         key={idx}
                         className="border-b border-border/40 last:border-0 align-top"

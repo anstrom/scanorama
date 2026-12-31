@@ -11,14 +11,9 @@ import {
   useDismissHostDuplicate,
 } from "./use-host-dhcp-identity";
 
-vi.mock("../client", () => ({
-  api: {
-    GET: vi.fn(),
-    POST: vi.fn(),
-  },
-}));
+vi.mock("../client", () => import("../../test/api"));
 
-import { api } from "../client";
+import { api } from "../../test/api";
 
 const mockGet = vi.mocked(api.GET);
 const mockPost = vi.mocked(api.POST);
@@ -44,8 +39,8 @@ describe("useHostDecisionPreview", () => {
     const { result } = renderHookWithQuery(() => useHostDecisionPreview("host", request));
     expect(result.current.isLoading).toBe(true);
     await waitFor(() => expect(result.current.data).toEqual(preview));
-    expect(mockPost).toHaveBeenCalledWith("/hosts/{id}/identity-preview", expect.objectContaining({
-      params: { path: { id: "host" } }, body: request,
+    expect(mockPost).toHaveBeenCalledWith("/hosts/host/identity-preview", expect.objectContaining({
+      body: request,
     }));
   });
 
@@ -68,9 +63,7 @@ describe("useHostIPHistory", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(entries);
-    expect(mockGet).toHaveBeenCalledWith("/hosts/{id}/ip-history", {
-      params: { path: { id: "h1" } },
-    });
+    expect(mockGet).toHaveBeenCalledWith("/hosts/h1/ip-history");
   });
 
   it("surfaces errors", async () => {
@@ -103,13 +96,9 @@ describe("useHostMACConflicts & useResolveHostMACConflict", () => {
       });
       expect(res?.action).toBe("same_host");
     });
-    expect(mockPost).toHaveBeenCalledWith(
-      "/hosts/{id}/mac-conflicts/{mac}/resolve",
-      {
-        params: { path: { id: "h1", mac: "11:22:33:44:55:66" } },
-        body: { action: "same_host" },
-      },
-    );
+    expect(mockPost).toHaveBeenCalledWith("/hosts/h1/mac-conflicts/11%3A22%3A33%3A44%3A55%3A66/resolve", {
+      body: { action: "same_host" },
+    });
   });
 });
 
@@ -141,18 +130,12 @@ describe("useHostDuplicates, useMergeHosts & useDismissHostDuplicate", () => {
       await merge.current.mutateAsync({ targetHostId: "h1", sourceHostId: "h2" });
     });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["stats"] });
-    expect(mockPost).toHaveBeenCalledWith("/hosts/{id}/merge", {
-      params: { path: { id: "h1" } },
-      body: { source_host_id: "h2" },
-    });
+    expect(mockPost).toHaveBeenCalledWith("/hosts/h1/merge", { body: { source_host_id: "h2" } });
 
     const { result: dismiss } = renderHookWithQuery(() => useDismissHostDuplicate());
     await act(async () => {
       await dismiss.current.mutateAsync({ hostId: "h1", otherId: "h2" });
     });
-    expect(mockPost).toHaveBeenCalledWith(
-      "/hosts/{id}/duplicates/{otherId}/dismiss",
-      { params: { path: { id: "h1", otherId: "h2" } } },
-    );
+    expect(mockPost).toHaveBeenCalledWith("/hosts/h1/duplicates/h2/dismiss");
   });
 });

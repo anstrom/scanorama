@@ -2,10 +2,10 @@ import { expect, it, vi } from "vitest";
 import { renderHookWithQuery } from "../../test/utils";
 import report from "../../../../test/fixtures/localrules/contribution.json";
 import preview from "../../../../test/fixtures/localrules/preview.json";
-import { api } from "../client";
+import { api } from "../../test/api";
 import { useRuleContribution } from "./use-rule-contribution";
 
-vi.mock("../client", () => ({ api: { POST: vi.fn() } }));
+vi.mock("../client", () => import("../../test/api"));
 const post = vi.mocked(api.POST);
 const ok = (data: unknown) => Promise.resolve({ data, error: undefined, response: new Response() });
 const fail = () => Promise.resolve({

@@ -9,9 +9,10 @@ import { markSessionKnown, markSignedIn, resetAuthForTests } from "../../lib/aut
 import { identityCase } from "../../test/identity";
 import { createQueryWrapper, deferred } from "../../test/utils";
 import { ProductsSection } from "./products-section";
+import { api } from "../../test/api";
 
-const { get, post, put } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }));
-vi.mock("../../api/client", () => ({ api: { GET: get, POST: post, PUT: put } }));
+vi.mock("../../api/client", () => import("../../test/api"));
+const { GET: get, POST: post, PUT: put } = api;
 
 const request = (name: string) => fixtures.requests.find((item) => item.name === name)!;
 const ok = (data: unknown) => ({ data, response: new Response() });
@@ -48,9 +49,9 @@ beforeEach(() => {
   identity = identityCase("hint-only");
   history = request("decision-history").response.body;
   get.mockImplementation(async (path) => {
-    if (path === "/hosts/{hostId}") return ok({ id: "device", ip_address: "192.0.2.10", identity });
+    if (path === "/hosts/device") return ok({ id: "device", ip_address: "192.0.2.10", identity });
     if (path === "/catalog/products") return ok({ products });
-    if (path === "/hosts/{hostId}/identity/decisions") return ok(history);
+    if (path === "/hosts/device/identity/decisions") return ok(history);
     throw Error(path);
   });
   post.mockResolvedValue(ok({}));
@@ -348,8 +349,8 @@ it("sends the resolved detection for confirmation and resets through the OS endp
     return ok({});
   });
   await click("Correct");
-  expect(put).toHaveBeenCalledWith("/hosts/{id}/os", {
-    params: { path: { id: "device" } }, body: { confirm: true, family: "Linux", name: "Debian", version: "12" },
+  expect(put).toHaveBeenCalledWith("/hosts/device/os", {
+    body: { confirm: true, family: "Linux", name: "Debian", version: "12" },
   });
   await user.click(await screen.findByRole("button", { name: "Automatic" }));
   expect(put.mock.lastCall?.[1].body).toEqual({ automatic: true });

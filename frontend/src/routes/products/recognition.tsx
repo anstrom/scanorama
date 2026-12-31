@@ -1,8 +1,8 @@
 import { type ReactNode } from "react";
-import type { components } from "../../api/types";
+import type { IdentityRecognitionPath } from "../../api/generated";
 import { deviceTypeLabel, isDeviceType } from "../../lib/device-types";
 
-type Path = components["schemas"]["identity.RecognitionPath"];
+type Path = IdentityRecognitionPath;
 type Condition = Path["conditions"][number];
 
 const fields: Record<string, string> = {

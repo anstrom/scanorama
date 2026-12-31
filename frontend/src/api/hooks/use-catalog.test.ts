@@ -3,10 +3,10 @@ import { expect, it, vi } from "vitest";
 import { markSignedIn } from "../../lib/auth";
 import { deferred, renderHookWithQuery } from "../../test/utils";
 import { list, details } from "../../test/fixtures/catalog.json";
-import { api } from "../client";
+import { api } from "../../test/api";
 import { useCatalog, useCatalogProduct, useProductCounts } from "./use-catalog";
 
-vi.mock("../client", () => ({ api: { GET: vi.fn() } }));
+vi.mock("../client", () => import("../../test/api"));
 const get = vi.mocked(api.GET);
 const ok = (data: unknown) => Promise.resolve({
   data, error: undefined, response: new Response(null, { headers: { ETag: '"tag"' } }),
@@ -32,9 +32,7 @@ it("loads the canonical product and both sets of public rules", async () => {
   const { result } = renderHookWithQuery(() => useCatalogProduct("synology-dsm"));
   expect(result.current.isLoading).toBe(true);
   await waitFor(() => expect(result.current.data).toEqual(details[1]));
-  expect(get).toHaveBeenLastCalledWith("/catalog/products/{id}", {
-    params: { path: { id: "synology-dsm" } }, cache: "no-store",
-  });
+  expect(get).toHaveBeenLastCalledWith("/catalog/products/synology-dsm", { cache: "no-store" });
 });
 
 it("keeps list failures distinct from missing entries", async () => {

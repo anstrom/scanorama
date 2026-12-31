@@ -1,5 +1,5 @@
 import type { LocalRule, Proposal, RuleList, RuleLookup } from "../../api/hooks/use-local-rules";
-import type { components } from "../../api/types";
+import type { ServicesLocalRuleOutcome, ServicesRuleProduct } from "../../api/generated";
 import { AnswerSummary } from "../hosts/answer-summary";
 import { scopeLabel, type Identity } from "../hosts/identity";
 
@@ -84,9 +84,9 @@ export function HostRules({ lookup }: { lookup: RuleLookup }) {
   );
 }
 
-type Decision = components["schemas"]["services.LocalRuleOutcome"];
+type Decision = ServicesLocalRuleOutcome;
 
-function productLabel(p: components["schemas"]["services.RuleProduct"]) {
+function productLabel(p: ServicesRuleProduct) {
   return [p.label, p.id, p.source, p.model, ...(p.models ?? [])].filter(Boolean).join(" · ");
 }
 

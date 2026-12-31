@@ -1,12 +1,27 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "../client";
+import {
+  bulkDeleteHosts,
+  bulkSetHostDeviceType,
+  bulkSetHostOS,
+  deleteHost,
+  getHost,
+  getHostScans,
+  listHosts,
+  reclassifyAllHostDeviceTypes,
+  reclassifyHostDeviceType,
+  refreshHostIdentity,
+  setHostDeviceType,
+  setHostOS,
+  updateHost,
+  updateHostCustomName,
+  type HandlersHostOSRequest,
+  type HandlersHostUpdateRequest,
+  type ListHostsParams,
+} from "../generated";
 import { ApiError, isConflict } from "../errors";
-import type { components, operations } from "../types";
 import type { DeviceType } from "../../lib/device-types";
 
-type HostListParams = NonNullable<
-  operations["listHosts"]["parameters"]["query"]
->;
+type HostListParams = ListHostsParams;
 
 /** A column the host list can sort by. The API also takes `id`, for paging, and `hostname`, which the table does not show. */
 export type HostSortColumn = Exclude<NonNullable<HostListParams["sort_by"]>, "id" | "hostname">;
@@ -19,10 +34,7 @@ export function useHosts(
     enabled,
     queryKey: ["hosts", params],
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/hosts", {
-        cache: "no-store",
-        params: { query: params },
-      });
+      const { data, error, response } = await listHosts(params, { cache: "no-store" });
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -33,10 +45,7 @@ export function useHost(id: string) {
   return useQuery({
     queryKey: ["hosts", id],
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/hosts/{hostId}", {
-        cache: "no-store",
-        params: { path: { hostId: id } },
-      });
+      const { data, error, response } = await getHost(id, { cache: "no-store" });
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -53,9 +62,7 @@ export function useHostScans(hostId: string, params: HostScanParams = {}) {
   return useQuery({
     queryKey: ["hosts", hostId, "scans", params],
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/hosts/{hostId}/scans", {
-        params: { path: { hostId }, query: params },
-      });
+      const { data, error, response } = await getHostScans(hostId, params);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -72,14 +79,11 @@ export function useUpdateHost() {
     }: {
       hostId: string;
       body: Pick<
-        components["schemas"]["handlers.HostUpdateRequest"],
+        HandlersHostUpdateRequest,
         "hostname" | "tags" | "notes" | "expected_notes" | "active" | "exclude_scheduled_scans" | "is_vip" | "vip_reason" | "hardware"
       >;
     }) => {
-      const { data, error, response } = await api.PUT("/hosts/{hostId}", {
-        params: { path: { hostId } },
-        body,
-      });
+      const { data, error, response } = await updateHost(hostId, body);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -95,9 +99,7 @@ export function useDeleteHost() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (hostId: string) => {
-      const { error, response } = await api.DELETE("/hosts/{hostId}", {
-        params: { path: { hostId } },
-      });
+      const { error, response } = await deleteHost(hostId);
       if (error) throw new ApiError(response.status, error);
     },
     onSuccess: () => {
@@ -122,17 +124,9 @@ export function useUpdateCustomName() {
       hostId: string;
       customName: string | null;
     }) => {
-      // openapi-fetch exposes PATCH but the generated types haven't picked up
-      // the new endpoint on this build in every environment. Cast narrowly so
-      // we stay type-safe on hostId while tolerating a brief type lag.
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data, error, response } = await (api as any).PATCH(
-        "/hosts/{hostId}/custom-name",
-        {
-          params: { path: { hostId } },
-          body: { custom_name: customName },
-        },
-      );
+      const { data, error, response } = await updateHostCustomName(hostId, {
+        custom_name: customName,
+      });
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -163,13 +157,7 @@ export function useSetDeviceType() {
       reason?: string;
       confirm?: true;
     }) => {
-      const { data, error, response } = await api.PUT(
-        "/hosts/{id}/device-type",
-        {
-          params: { path: { id: hostId } },
-          body: { device_type: deviceType, reason, confirm },
-        },
-      );
+      const { data, error, response } = await setHostDeviceType(hostId, { device_type: deviceType, reason, confirm });
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -186,10 +174,7 @@ export function useRefreshIdentity() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (hostId: string) => {
-      const { data, error, response } = await api.POST(
-        "/smart-scan/hosts/{id}/refresh-identity",
-        { params: { path: { id: hostId } } },
-      );
+      const { data, error, response } = await refreshHostIdentity(hostId);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -205,13 +190,9 @@ export function useBulkDeleteHosts() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (ids: string[]) => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data, error, response } = await (api as any).DELETE("/hosts", {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        body: { ids } as any,
-      });
+      const { data, error, response } = await bulkDeleteHosts({ ids });
       if (error) throw new ApiError(response.status, error);
-      return data as { deleted: number } | undefined;
+      return data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["hosts"] });
@@ -222,7 +203,7 @@ export function useBulkDeleteHosts() {
 
 /** The normalized OS families a manual OS can be set to. */
 export type OSFamily = NonNullable<
-  components["schemas"]["handlers.HostOSRequest"]["family"]
+  HandlersHostOSRequest["family"]
 >;
 
 /** A manual OS, or "automatic" to hand the OS back to detection. */
@@ -242,7 +223,7 @@ export type HostOSChange =
 function hostOSBody(os: HostOSChange) {
   if (os === "automatic") return { automatic: true };
   // The family of a confirmed OS is sent back as the API returned it.
-  return os as components["schemas"]["handlers.HostOSRequest"];
+  return os as HandlersHostOSRequest;
 }
 
 /**
@@ -284,10 +265,7 @@ export function useReclassifyDeviceType() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (hostId: string) => {
-      const { data, error, response } = await api.POST(
-        "/hosts/{id}/device-type/reclassify",
-        { params: { path: { id: hostId } } },
-      );
+      const { data, error, response } = await reclassifyHostDeviceType(hostId);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -308,10 +286,7 @@ export function useBulkSetDeviceType() {
       deviceType: DeviceType | "automatic";
     }) => {
       const { body, query } = bulkScope(scope);
-      const { data, error, response } = await api.POST("/hosts/bulk/device-type", {
-        params: { query },
-        body: { ...body, device_type: deviceType },
-      });
+      const { data, error, response } = await bulkSetHostDeviceType({ ...body, device_type: deviceType }, query);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -327,10 +302,7 @@ export function useReclassifyAllDeviceTypes() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (filters: HostListFilters) => {
-      const { data, error, response } = await api.POST(
-        "/hosts/device-type/reclassify",
-        { params: { query: filters } },
-      );
+      const { data, error, response } = await reclassifyAllHostDeviceTypes(filters);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -346,10 +318,7 @@ export function useSetHostOS() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ hostId, os }: { hostId: string; os: HostOSChange }) => {
-      const { data, error, response } = await api.PUT("/hosts/{id}/os", {
-        params: { path: { id: hostId } },
-        body: hostOSBody(os),
-      });
+      const { data, error, response } = await setHostOS(hostId, hostOSBody(os));
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -364,10 +333,7 @@ export function useBulkSetHostOS() {
   return useMutation({
     mutationFn: async ({ scope, os }: { scope: BulkHostScope; os: OSOverride }) => {
       const { body, query } = bulkScope(scope);
-      const { data, error, response } = await api.POST("/hosts/bulk/os", {
-        params: { query },
-        body: { ...body, ...(os === "automatic" ? { automatic: true } : os) },
-      });
+      const { data, error, response } = await bulkSetHostOS({ ...body, ...(os === "automatic" ? { automatic: true } : os) }, query);
       if (error) throw new ApiError(response.status, error);
       return data;
     },

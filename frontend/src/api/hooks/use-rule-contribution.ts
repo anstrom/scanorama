@@ -1,16 +1,19 @@
 import { useMutation } from "@tanstack/react-query";
-import { api } from "../client";
+import {
+  previewRuleContribution,
+  type ServicesRuleContributionReport,
+  type ServicesRuleContributionRequest,
+} from "../generated";
 import { ApiError } from "../errors";
-import type { components } from "../types";
 
-export type ContributionRequest = components["schemas"]["services.RuleContributionRequest"];
-export type ContributionReport = components["schemas"]["services.RuleContributionReport"];
+export type ContributionRequest = ServicesRuleContributionRequest;
+export type ContributionReport = ServicesRuleContributionReport;
 
 export function useRuleContribution() {
   return useMutation({
     gcTime: 0,
     mutationFn: async (body: ContributionRequest) => {
-      const { data, error, response } = await api.POST("/catalog/contributions/preview", { body });
+      const { data, error, response } = await previewRuleContribution(body);
       if (!data) throw new ApiError(response.status, error);
       return data;
     },

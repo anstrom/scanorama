@@ -3,14 +3,14 @@
 
 import type { ReactNode } from "react";
 import { Skeleton } from "../../components";
-import type { components } from "../../api/types";
+import type { HandlersHostCoverageDetail } from "../../api/generated";
 import { formatRelativeTime } from "../../lib/utils";
 import { PORT_SCAN_PRESET_DAYS } from "./coverage-filter";
 import { LOW_CONFIDENCE } from "./list-filters";
 import { hostIdentity } from "./identity";
 import type { HostResponse } from "./types";
 
-export type CoverageDetail = components["schemas"]["handlers.HostCoverageDetail"];
+export type CoverageDetail = HandlersHostCoverageDetail;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

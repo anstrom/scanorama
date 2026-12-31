@@ -1,13 +1,13 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
-import { api } from "../api/client";
+import { api } from "../test/api";
 import { list, details } from "../test/fixtures/catalog.json";
 import { createQueryWrapper, deferred, renderWithRouter } from "../test/utils";
 import { markSignedIn, resetAuthForTests } from "../lib/auth";
 import { ProductsPage } from "./products";
 
-vi.mock("../api/client", () => ({ api: { GET: vi.fn() } }));
+vi.mock("../api/client", () => import("../test/api"));
 const get = vi.mocked(api.GET);
 const ok = (data: unknown) => ({ data, error: undefined, response: new Response() });
 const unavailable = () => ({
@@ -22,7 +22,7 @@ beforeEach(() => {
 
 it.each(["catalog", "product details"] as const)("keeps keyboard focus when retrying %s", async (view) => {
   const isCatalog = view === "catalog";
-  const path = isCatalog ? "/catalog/products" : "/catalog/products/{id}";
+  const path = isCatalog ? "/catalog/products" : `/catalog/products/${details[0].product.id}`;
   const again = deferred<ReturnType<typeof unavailable>>();
   const success = deferred<ReturnType<typeof ok>>();
   const attempts = [Promise.resolve(unavailable()), again.promise, success.promise];

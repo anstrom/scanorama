@@ -4,15 +4,20 @@ import { useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { createQueryWrapper, renderWithRouter } from "../../test/utils";
 import { HostDetailPanel } from "./host-detail-panel";
+import { api } from "../../test/api";
 
 // Real hooks and query cache over a stubbed client: what is under test is how
 // the tag input, the pending save and the cached host work together.
-const { get, apiFetch } = vi.hoisted(() => ({ get: vi.fn(), apiFetch: vi.fn() }));
+const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("../../api/hooks/use-host-decisions", () => ({
   useDecideIdentity: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
-vi.mock("../../api/client", () => ({ api: { GET: get }, apiFetch }));
+vi.mock("../../api/client", async () => ({
+  ...(await import("../../test/api")),
+  apiFetch,
+}));
+const { GET: get } = api;
 vi.mock("../../lib/permissions", () => ({ useCan: () => true }));
 
 const HOST_ID = "00000000-0000-4000-8000-000000000001";
@@ -77,7 +82,7 @@ beforeEach(() => {
   stored = { id: HOST_ID, ip_address: "192.0.2.1", tags: ["prod"] };
   answerHost = async () => found(stored);
   get.mockImplementation((path: string) =>
-    path === "/hosts/{hostId}" ? answerHost() : Promise.resolve(found(undefined)),
+    path === `/hosts/${HOST_ID}` ? answerHost() : Promise.resolve(found(undefined)),
   );
 });
 

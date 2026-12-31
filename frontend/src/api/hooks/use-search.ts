@@ -1,11 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { api } from "../client";
+import { globalSearch, type DbSearchResult, type DbSearchResults } from "../generated";
 import { ApiError } from "../errors";
-import type { components } from "../types";
 import { charCount } from "../../lib/utils";
 
-export type SearchResultItem = components["schemas"]["db.SearchResult"];
-export type SearchResults = components["schemas"]["db.SearchResults"];
+export type SearchResultItem = DbSearchResult;
+export type SearchResults = DbSearchResults;
 
 const SEARCH_LIMIT = 10;
 
@@ -20,9 +19,7 @@ export function useSearch(query: string) {
   return useQuery<SearchResults>({
     queryKey: ["search", query],
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/search", {
-        params: { query: { q: query, limit: SEARCH_LIMIT } },
-      });
+      const { data, error, response } = await globalSearch({ q: query, limit: SEARCH_LIMIT });
       if (error) throw new ApiError(response.status, error);
       return data;
     },

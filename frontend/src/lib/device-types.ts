@@ -27,9 +27,9 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import type { components } from "../api/types";
+import type { HandlersDeviceTypeEvidenceResponse, HandlersHostResponse } from "../api/generated";
 
-type EvidenceSource = NonNullable<components["schemas"]["handlers.DeviceTypeEvidenceResponse"]["source"]>;
+type EvidenceSource = NonNullable<HandlersDeviceTypeEvidenceResponse["source"]>;
 
 /** How each evidence source reads in the panel ("from OS guess: ..."). */
 export const EVIDENCE_LABELS: Record<EvidenceSource, string> = {
@@ -57,7 +57,7 @@ export const EVIDENCE_LABELS: Record<EvidenceSource, string> = {
 
 /** Device type as reported on host responses (mirrors internal/devicetype). */
 export type DeviceType = NonNullable<
-  components["schemas"]["handlers.HostResponse"]["device_type"]
+  HandlersHostResponse["device_type"]
 >;
 
 interface DeviceTypeMeta {

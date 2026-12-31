@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "../../api/client";
+import { bulkUpdateTags } from "../../api/generated";
 import { ApiError, getErrorMessage } from "../../api/errors";
 import { Button } from "../../components/button";
 import { controlStyles } from "../../lib/table-styles";
@@ -14,9 +14,7 @@ export function BulkTagsDialog({ ids, close, done }: { ids: string[]; close: () 
   const cache = useQueryClient();
   const save = useMutation({
     mutationFn: async () => {
-      const { error, response } = await api.POST("/hosts/bulk/tags", {
-        body: { host_ids: targets, tags, action: remove ? "remove" : "add" },
-      });
+      const { error, response } = await bulkUpdateTags({ host_ids: targets, tags, action: remove ? "remove" : "add" });
       if (error) throw new ApiError(response.status, error);
     },
     onSuccess: () => {

@@ -10,16 +10,9 @@ import {
   useServiceSummary,
 } from "./use-services";
 
-vi.mock("../client", () => ({
-  api: {
-    GET: vi.fn(),
-    POST: vi.fn(),
-    PUT: vi.fn(),
-    DELETE: vi.fn(),
-  },
-}));
+vi.mock("../client", () => import("../../test/api"));
 
-import { api } from "../client";
+import { api } from "../../test/api";
 const mockGet = vi.mocked(api.GET);
 
 const ok = (data: unknown): ReturnType<typeof mockGet> =>
@@ -47,7 +40,7 @@ describe("useServices", () => {
   beforeEach(() => vi.resetAllMocks());
 
   it("is loading until the request settles", () => {
-    mockGet.mockImplementation((() => pending()) as typeof mockGet);
+    mockGet.mockImplementation(() => pending());
     const { result } = renderHookWithQuery(() => useServices());
     expect(result.current.isLoading).toBe(true);
     expect(result.current.data).toBeUndefined();
@@ -62,8 +55,8 @@ describe("useServices", () => {
       host_count: 3,
       signals: ["version_spread"],
     };
-    mockGet.mockImplementation((() =>
-      ok({ data: [group], pagination })) as typeof mockGet);
+    mockGet.mockImplementation(() =>
+      ok({ data: [group], pagination }));
 
     const params = {
       search: "ssh",
@@ -74,15 +67,13 @@ describe("useServices", () => {
     const { result } = renderHookWithQuery(() => useServices(params));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith("/services", {
-      params: { query: params },
-    });
+    expect(mockGet).toHaveBeenCalledWith("/services", { params: params });
     expect(result.current.data?.data).toEqual([group]);
     expect(result.current.data?.pagination?.total_items).toBe(1);
   });
 
   it("surfaces a failed request as an ApiError with the status", async () => {
-    mockGet.mockImplementation((() => fail("db down")) as typeof mockGet);
+    mockGet.mockImplementation(() => fail("db down"));
     const { result } = renderHookWithQuery(() => useServices());
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.error).toBeInstanceOf(ApiError);
@@ -97,7 +88,7 @@ describe("useServiceHosts", () => {
   beforeEach(() => vi.resetAllMocks());
 
   it("is loading until the request settles", () => {
-    mockGet.mockImplementation((() => pending()) as typeof mockGet);
+    mockGet.mockImplementation(() => pending());
     const { result } = renderHookWithQuery(() =>
       useServiceHosts({ service: "ssh" }),
     );
@@ -113,17 +104,15 @@ describe("useServiceHosts", () => {
       protocol: "tcp",
       banner: "",
     };
-    mockGet.mockImplementation((() =>
-      ok({ data: [host], pagination })) as typeof mockGet);
+    mockGet.mockImplementation(() =>
+      ok({ data: [host], pagination }));
 
     const params = { service: "telnet", product: "", version: "" };
     const { result } = renderHookWithQuery(() => useServiceHosts(params));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     // An empty product means "ports without a product", not "any product".
-    expect(mockGet).toHaveBeenCalledWith("/services/hosts", {
-      params: { query: params },
-    });
+    expect(mockGet).toHaveBeenCalledWith("/services/hosts", { params: params });
     expect(result.current.data?.data).toEqual([host]);
   });
 
@@ -140,7 +129,7 @@ describe("useServiceHosts", () => {
   });
 
   it("surfaces a failed request as an ApiError", async () => {
-    mockGet.mockImplementation((() => fail()) as typeof mockGet);
+    mockGet.mockImplementation(() => fail());
     const { result } = renderHookWithQuery(() =>
       useServiceHosts({ service: "ssh" }),
     );
@@ -155,7 +144,7 @@ describe("useServiceSummary", () => {
   beforeEach(() => vi.resetAllMocks());
 
   it("is loading until the request settles", () => {
-    mockGet.mockImplementation((() => pending()) as typeof mockGet);
+    mockGet.mockImplementation(() => pending());
     const { result } = renderHookWithQuery(() => useServiceSummary());
     expect(result.current.isLoading).toBe(true);
   });
@@ -176,20 +165,18 @@ describe("useServiceSummary", () => {
         },
       ],
     };
-    mockGet.mockImplementation((() => ok(summary)) as typeof mockGet);
+    mockGet.mockImplementation(() => ok(summary));
 
     const params = { network_id: "n1" };
     const { result } = renderHookWithQuery(() => useServiceSummary(params));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith("/services/summary", {
-      params: { query: params },
-    });
+    expect(mockGet).toHaveBeenCalledWith("/services/summary", { params: params });
     expect(result.current.data).toEqual(summary);
   });
 
   it("surfaces a failed request as an ApiError", async () => {
-    mockGet.mockImplementation((() => fail()) as typeof mockGet);
+    mockGet.mockImplementation(() => fail());
     const { result } = renderHookWithQuery(() => useServiceSummary());
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.error).toBeInstanceOf(ApiError);
@@ -200,17 +187,15 @@ describe("useServiceReport", () => {
   beforeEach(() => vi.resetAllMocks());
 
   it("loads the selected report with its own filters", async () => {
-    mockGet.mockImplementation((() => ok({ data: [{ name: "Sample" }], pagination })) as typeof mockGet);
+    mockGet.mockImplementation(() => ok({ data: [{ name: "Sample" }], pagination }));
     const { result } = renderHookWithQuery(() => useServiceReport("web", { search: "amp" }));
     expect(result.current.isLoading).toBe(true);
     await waitFor(() => expect(result.current.data?.data[0].name).toBe("Sample"));
-    expect(mockGet).toHaveBeenCalledWith("/services/reports/{kind}", {
-      params: { path: { kind: "web" }, query: { search: "amp" } },
-    });
+    expect(mockGet).toHaveBeenCalledWith("/services/reports/web", { params: { search: "amp" } });
   });
 
   it("surfaces errors", async () => {
-    mockGet.mockImplementation((() => fail()) as typeof mockGet);
+    mockGet.mockImplementation(() => fail());
     const { result } = renderHookWithQuery(() => useServiceReport("ssh", {}));
     await waitFor(() => expect(result.current.error).toBeInstanceOf(ApiError));
   });
@@ -219,17 +204,17 @@ describe("useServiceReport", () => {
 describe("useReportDevices", () => {
   beforeEach(() => vi.resetAllMocks());
   it("loads a page by key", async () => {
-    mockGet.mockImplementation((() => ok({ data: [{ display_name: "Sample" }], pagination })) as typeof mockGet);
+    mockGet.mockImplementation(() => ok({ data: [{ display_name: "Sample" }], pagination }));
     const { result } = renderHookWithQuery(() => useReportDevices("web", "key", 2, 25));
     expect(result.current.isLoading).toBe(true);
     await waitFor(() => expect(result.current.data?.data[0].display_name).toBe("Sample"));
-    expect(mockGet).toHaveBeenCalledWith("/services/reports/{kind}/{key}/devices", {
-      params: { path: { kind: "web", key: "key" }, query: { page: 2, page_size: 25 } },
+    expect(mockGet).toHaveBeenCalledWith("/services/reports/web/key/devices", {
+      params: { page: 2, page_size: 25 },
     });
   });
 
   it("surfaces errors", async () => {
-    mockGet.mockImplementation((() => fail()) as typeof mockGet);
+    mockGet.mockImplementation(() => fail());
     const { result } = renderHookWithQuery(() => useReportDevices("ssh", "key", 1, 50));
     await waitFor(() => expect(result.current.error).toBeInstanceOf(ApiError));
   });
