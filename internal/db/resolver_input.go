@@ -318,6 +318,7 @@ func (hosts resolverHosts) addEvidence(evidence map[uuid.UUID]*HostEvidence, rul
 		host.addName(found, rules.Devices)
 		host.addCertificateOS(found, rules.Catalog)
 		host.addHints(found, rules)
+		found.hideRejectedSMB(rules.Catalog, host.Decisions)
 		if err := host.addMatches(id, found, rules.Match); err != nil {
 			return err
 		}

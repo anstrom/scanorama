@@ -64,6 +64,15 @@ func (c *Catalog) OSTarget(name string) Target {
 	return Target{Label: name}
 }
 
+// OSReportRejected checks whether a live host decision rejects a report by name.
+func (c *Catalog) OSReportRejected(name string, decisions []OperatorDecision) bool {
+	target := c.OSTarget(name).key()
+	return slices.ContainsFunc(decisions, func(d OperatorDecision) bool {
+		return d.Kind == productcatalog.OS && d.Scope == HostScope() &&
+			d.Action == ActionReject && d.Target.key() == target
+	})
+}
+
 // FirmwareName recognizes the same names and aliases as a manual OS pin.
 func FirmwareName(target Target) string {
 	c, err := DefaultCatalog()

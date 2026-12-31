@@ -333,6 +333,42 @@ func TestRejectedSMBDoesNotChangeFingerprintWeight(t *testing.T) {
 	assert.Equal(t, devicetype.OSPortsOpenAndClosed, signals.OSPortEvidence)
 }
 
+func TestRejectedSMBIsHiddenFromRules(t *testing.T) {
+	p := newPrecedence(t)
+	id := p.host("192.0.2.49")
+	ids := []uuid.UUID{id}
+	p.exec(`INSERT INTO identity_observations(host_id,address,observed_at,period,source,evidence)
+		SELECT id,ip_address,now()-interval '2 hours',address_period(ip_address),'host-os',
+		'[{"signal":"os","family":"Linux","name":"Debian","method":"smb"}]'
+		FROM hosts WHERE id=$1`, id)
+	catalog, err := identity.DefaultCatalog()
+	require.NoError(t, err)
+	devices, err := identity.DefaultDeviceRecognition()
+	require.NoError(t, err)
+	check := func(want string) {
+		t.Helper()
+		read, err := p.hosts.NamedEvidence(p.ctx, ids, time.Now())
+		require.NoError(t, err)
+		assert.Equal(t, want, read[id].Detection.Name, "standalone rule preview")
+		called := false
+		_, err = NewIdentityRepository(p.db).ResolverInputs(p.ctx, ids, time.Now(), ResolverRules{
+			Catalog: catalog, Devices: devices,
+			Match: func(_ uuid.UUID, evidence *HostEvidence) ([]identity.Report, error) {
+				called = true
+				assert.Equal(t, want, evidence.Detection.Name, "inventory rules")
+				return nil, nil
+			},
+		})
+		require.NoError(t, err)
+		assert.True(t, called)
+	}
+	check("Debian")
+	p.reject(id, "debian")
+	check("")
+	raw := p.evidence(id)
+	assert.Equal(t, "Debian", raw.Detection.Name, "the original report remains available")
+}
+
 func TestNewerFingerprintAfterSMB(t *testing.T) {
 	p := newPrecedence(t)
 	id := p.host("192.0.2.48")

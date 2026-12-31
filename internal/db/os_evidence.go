@@ -80,6 +80,7 @@ func currentOSInPeriod(since, until, heldPeriod string) string {
 	}
 	return `LEFT JOIN LATERAL (
 		SELECT latest.observed_at, max(latest.observed_at) OVER () AS checked_at,
+		       COALESCE(latest.source = 'smb' OR latest.evidence->0->>'method' = 'smb', false) AS smb,
 		       latest.evidence->0->>'family' AS family, latest.evidence->0->>'name' AS name,
 		       (latest.evidence->0->>'accuracy')::int AS accuracy, latest.evidence->0->>'device_class' AS device_class,
 		       latest.evidence->0->>'open_and_closed_tcp' AS open_and_closed_tcp,
@@ -155,6 +156,12 @@ func (db *DB) resolveDetections(ctx context.Context, tx rowsQueryer, catalog *id
 			return nil, err
 		}
 	}
+	for id, h := range hosts {
+		h.Decisions = live[id]
+		if active.Hidden != nil {
+			h.Decisions = slices.DeleteFunc(h.Decisions, active.Hidden)
+		}
+	}
 	if opts.evidence == nil {
 		err = hosts.readReports(ctx, tx, ids, window, active.Rules)
 	} else if err = hosts.readObserved(ctx, tx, ids, window, active.Rules.Catalog); err == nil {
@@ -166,10 +173,6 @@ func (db *DB) resolveDetections(ctx context.Context, tx rowsQueryer, catalog *id
 	duration := window.until.Sub(window.since)
 	out := make(map[uuid.UUID]detectedSystem, len(ids))
 	for id, h := range hosts {
-		h.Decisions = live[id]
-		if active.Hidden != nil {
-			h.Decisions = slices.DeleteFunc(h.Decisions, active.Hidden)
-		}
 		device := active.Products.Device(&h.ResolverInput, window.until, duration, opts.includePins)
 		answer := device.Identity.OS
 		out[id] = detectedSystem{
