@@ -4,6 +4,7 @@ import { authGeneration, markAuthRequired } from "../lib/auth";
 export const API_BASE_URL: string =
   import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
 
+const HTTP_BAD_REQUEST = 400; // the lowest error status
 const HTTP_UNAUTHORIZED = 401;
 
 /**
@@ -75,7 +76,11 @@ export async function request<T>(
   );
   const text = await response.text();
   if (!response.ok) {
-    return { error: parseError(text) as HandlersErrorResponse, response };
+    let error = parseError(text);
+    // Callers check `if (error)`: a failure without a body must not pass as success.
+    // It gets no message, because the server sent none; ApiError names the status.
+    if (!error && response.status >= HTTP_BAD_REQUEST) error = {};
+    return { error: error as HandlersErrorResponse, response };
   }
   return { data: (text ? JSON.parse(text) : undefined) as T, response };
 }

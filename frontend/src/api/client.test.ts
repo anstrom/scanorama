@@ -2,7 +2,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { apiFetch, request, type ApiResult } from "./client";
 import { ApiError } from "./errors";
-import { createHost, deleteHost, getHost, listHosts, updateHostCustomName } from "./generated";
+import { createHost, deleteHost, getHost, listHosts, testWebhook, updateHostCustomName } from "./generated";
+import { describeTestFailure } from "./hooks/use-webhooks";
 import { getAuthState, markSignedIn, resetAuthForTests } from "../lib/auth";
 
 const mockFetch = vi.fn();
@@ -148,6 +149,24 @@ describe("request", () => {
       const { error, response } = await listHosts();
       expect(error).toBe("<html>Bad gateway</html>");
       expect(new ApiError(response.status, error).message).toBe("Request failed with status 502");
+    });
+
+    it.each([[502, null], [503, ""], [500, "null"], [404, '""']])(
+      "an error for a %i with the body %j", async (status, body) => {
+        answer(body, { status });
+        const { data, error, response } = await deleteHost("h1");
+        expect(data).toBeUndefined();
+        expect(error).toBeTruthy();
+        expect(new ApiError(response.status, error).message).toBe(`Request failed with status ${status}`);
+      },
+    );
+
+    it("no delivery error for a webhook test that a proxy refused", async () => {
+      answer(null, { status: 502 });
+      const { error, response } = await testWebhook("ep-1");
+      expect(describeTestFailure(new ApiError(response.status, error))).toBe(
+        "Test failed: Request failed with status 502",
+      );
     });
 
     it("neither for a 304", async () => {
