@@ -1204,8 +1204,8 @@ func TestCompleteScan_Unit(t *testing.T) {
 
 	t.Run("success", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		mock.ExpectExec(`UPDATE scan_jobs`).
-			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectQuery(`UPDATE scan_jobs`).
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 
 		require.NoError(t, NewScanRepository(db).CompleteScan(context.Background(), id))
 		require.NoError(t, mock.ExpectationsWereMet())
@@ -1213,8 +1213,8 @@ func TestCompleteScan_Unit(t *testing.T) {
 
 	t.Run("zero rows affected — scan not found returns CodeNotFound", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		mock.ExpectExec(`UPDATE scan_jobs`).
-			WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(`UPDATE scan_jobs`).
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 		mock.ExpectQuery(`SELECT status FROM scan_jobs`).
 			WillReturnError(sql.ErrNoRows)
 
@@ -1226,8 +1226,8 @@ func TestCompleteScan_Unit(t *testing.T) {
 
 	t.Run("zero rows affected — wrong state returns CodeConflict", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		mock.ExpectExec(`UPDATE scan_jobs`).
-			WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(`UPDATE scan_jobs`).
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 		mock.ExpectQuery(`SELECT status FROM scan_jobs`).
 			WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("pending"))
 
@@ -1239,7 +1239,7 @@ func TestCompleteScan_Unit(t *testing.T) {
 
 	t.Run("db error is wrapped", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		mock.ExpectExec(`UPDATE scan_jobs`).WillReturnError(fmt.Errorf("db error"))
+		mock.ExpectQuery(`UPDATE scan_jobs`).WillReturnError(fmt.Errorf("db error"))
 
 		err := NewScanRepository(db).CompleteScan(context.Background(), id)
 		require.Error(t, err)
