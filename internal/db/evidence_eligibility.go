@@ -342,7 +342,7 @@ var currentReadsSQL = `
 	CROSS JOIN LATERAL (
 		SELECT CASE WHEN NOT r.guessed AND length(field.token) <= $6 THEN field.token END AS version
 	) b
-	` + bannerProductSQL + `
+	` + splitServiceProductSQL("b.version", "named") + `
 	WHERE pb.host_id = ANY($1::uuid[])
 	  AND ` + originAt("r.origin", "pb.protocol", "pb.port").inPeriod("held.period").eligible() + `
 	ORDER BY pb.host_id, pb.port, pb.protocol, r.source`

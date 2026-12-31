@@ -13,6 +13,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+
+	"github.com/anstrom/scanorama/internal/identity"
 )
 
 // Attention filters select service groups that carry one signal.
@@ -179,33 +181,51 @@ func NewServiceInventoryRepository(db *DB) *ServiceInventoryRepository {
 	return &ServiceInventoryRepository{db: db}
 }
 
-// bannerProductSQL splits b.version for both the service inventory and host
+// splitServiceProductSQL supplies the same parser to the service inventory and host
 // identity. Only the inventory falls back to the service for a bare number.
 // OFFSET 0 keeps PostgreSQL from repeating the regex for each use of parts.
-const bannerProductSQL = `
+func splitServiceProductSQL(input, result string) string {
+	return strings.NewReplacer("INPUT", input, "RESULT", result).Replace(`
 		LEFT JOIN LATERAL (
-			SELECT REGEXP_REPLACE(BTRIM(b.version), '^[0-9]{3}[- ]+\(?', '') AS text,
-				COALESCE(BTRIM(b.version) ~ '^[0-9]{3}[- ]', false) AS coded
-		) bv ON true
+			SELECT REGEXP_REPLACE(BTRIM(INPUT), '^[0-9]{3}[- ]+\(?', '') AS text,
+				COALESCE(BTRIM(INPUT) ~ '^[0-9]{3}[- ]', false) AS coded
+		) RESULT_token ON true
 		LEFT JOIN LATERAL (
 			SELECT REGEXP_MATCH(
-				bv.text,
+				RESULT_token.text,
 				'^((?:[^/_ ]|[/_ ](?!v?[0-9]))+)[/_ ]v?([0-9][^ ,;()]*)'
 			) AS parts
 			OFFSET 0
-		) v ON true
+		) RESULT_match ON true
 		LEFT JOIN LATERAL (
 			SELECT CASE
-				WHEN v.parts IS NOT NULL THEN v.parts[1]
-				WHEN bv.text ~ '^[0-9]' OR bv.coded THEN ''
-				ELSE COALESCE(bv.text, '')
+				WHEN RESULT_match.parts IS NOT NULL THEN RESULT_match.parts[1]
+				WHEN RESULT_token.text ~ '^[0-9]' OR RESULT_token.coded THEN ''
+				ELSE COALESCE(RESULT_token.text, '')
 			END AS product,
 			CASE
-				WHEN v.parts IS NOT NULL THEN v.parts[2]
-				WHEN bv.text ~ '^[0-9]' AND NOT bv.coded THEN SUBSTRING(bv.text FROM '^[^ ,;()]+')
+				WHEN RESULT_match.parts IS NOT NULL THEN RESULT_match.parts[2]
+				WHEN RESULT_token.text ~ '^[0-9]' AND NOT RESULT_token.coded
+					THEN SUBSTRING(RESULT_token.text FROM '^[^ ,;()]+')
 				ELSE ''
 			END AS version
-		) named ON true`
+		) RESULT ON true`)
+}
+
+// Scan products may contain a product/version token. A banner is freer text
+// and uses its own parser. Keep protocol names and compound product names intact.
+func splitScanProductSQL(product, version string) string {
+	return ` LEFT JOIN LATERAL (
+		SELECT REGEXP_MATCH(
+			CASE WHEN NULLIF(BTRIM(` + version + `), '') IS NULL
+				AND LOWER(SPLIT_PART(BTRIM(` + product + `), '/', 1)) NOT IN
+					('http', 'https', 'ssh', 'tls', 'ssl', 'smb', 'ftp', 'smtp', 'imap', 'pop3')
+				THEN BTRIM(` + product + `) END,
+			'^([[:alnum:]_.+-]+)/v?([0-9]+(?:\.[0-9]+)*(?:[a-zA-Z_+~-][a-zA-Z0-9._+~-]*)?)$'
+		) AS parts
+		OFFSET 0
+	) scan_name ON true`
+}
 
 var inventoryListener = kubernetesService("hosts", "r.protocol", "r.port", recognizedService("hosts", "r"))
 
@@ -256,7 +276,7 @@ var serviceObsCTE = `
 		FROM scans
 		GROUP BY host_id, port, protocol
 	),
-	obs AS (
+	raw_obs AS (
 		SELECT r.host_id, r.port, r.protocol, COALESCE(o.first_seen, r.last_seen) AS first_seen, r.last_seen,
 			hosts.ip_address, hosts.status,
 			COALESCE(hosts.hostname, '') AS hostname,
@@ -268,6 +288,7 @@ var serviceObsCTE = `
 				'unknown'
 			) AS service,
 			CASE
+				WHEN scan_name.parts IS NOT NULL THEN scan_name.parts[1]
 				WHEN BTRIM(COALESCE(said.service_product, '')) <> '' THEN BTRIM(said.service_product)
 				WHEN BTRIM(COALESCE(said.service_version, '')) <> '' THEN ''
 				WHEN named.product = '' AND named.version <> '' AND NOT COALESCE(b.service_guessed, false)
@@ -276,7 +297,9 @@ var serviceObsCTE = `
 			END AS product,
 			CASE
 				WHEN BTRIM(COALESCE(said.service_product, '')) <> ''
-					OR BTRIM(COALESCE(said.service_version, '')) <> '' THEN BTRIM(COALESCE(said.service_version, ''))
+					OR BTRIM(COALESCE(said.service_version, '')) <> ''
+					THEN COALESCE(NULLIF(BTRIM(said.service_version), ''),
+					scan_name.parts[2], '')
 				ELSE named.version
 			END AS version,
 			COALESCE(NULLIF(b.raw_banner, ''), NULLIF(sb.script_banner, ''), NULLIF(said.banner, ''), '') AS banner,
@@ -296,7 +319,8 @@ var serviceObsCTE = `
 			SELECT r.service_name, r.service_product, r.service_version, r.banner WHERE r.identifies
 		) said ON true
 		LEFT JOIN port_definitions pd ON pd.port = r.port AND pd.protocol = r.protocol
-		` + bannerProductSQL + `
+		` + splitServiceProductSQL("b.version", "named") +
+	splitScanProductSQL("said.service_product", "said.service_version") + `
 		WHERE r.state = 'open' %s
 	)`
 
@@ -397,10 +421,126 @@ func serviceObsQuery(scope ServiceScope, window evidenceWindow) (string, *sqlArg
 }
 
 // serviceGroupQuery renders the CTE chain up to the flagged service groups.
-func serviceGroupQuery(scope ServiceScope, window evidenceWindow) (string, *sqlArgs) {
-	obs, args := serviceObsQuery(scope, window)
+func (r *ServiceInventoryRepository) serviceGroupQuery(
+	ctx context.Context, scope ServiceScope, service string,
+) (string, *sqlArgs, error) {
+	obs, args, err := r.observations(ctx, scope, service)
 	args.add(pq.Array(cleartextServices))
-	return obs + fmt.Sprintf(serviceGroupCTEs, len(args.values), ServiceVersionSpreadThreshold), args
+	return obs + fmt.Sprintf(serviceGroupCTEs, len(args.values), ServiceVersionSpreadThreshold), args, err
+}
+
+// A projection is tied to the request's transaction and catalog, and shared
+// by all pages using the same scope and service.
+type serviceProjectionKey struct {
+	network           uuid.UUID
+	hasNetwork        bool
+	port              int
+	protocol, service string
+}
+
+type serviceProducts struct {
+	hosts                         []uuid.UUID
+	ports                         []int
+	protocols, products, versions []string
+}
+
+func (r *ServiceInventoryRepository) observations(
+	ctx context.Context, scope ServiceScope, service string,
+) (string, *sqlArgs, error) {
+	cte, args := serviceObsQuery(scope, r.db.evidenceWindow(InventoryTime(ctx)))
+	where := ""
+	v := r.db.inventory(ctx)
+	if service != "" && v != nil {
+		where = " WHERE service = " + args.add(strings.ToLower(service))
+	}
+	fallback := cte + ", obs AS (SELECT * FROM raw_obs" + where + ")"
+	if v == nil {
+		return fallback, args, nil
+	}
+	p, err := v.serviceProducts(ctx, scope, service, cte, where, args)
+	if err != nil || len(p.hosts) == 0 {
+		return fallback, args, err
+	}
+	join := "unnest(" + args.add(pq.Array(p.hosts)) + "::uuid[], " +
+		args.add(pq.Array(p.ports)) + "::int[], " + args.add(pq.Array(p.protocols)) + "::text[], " +
+		args.add(pq.Array(p.products)) + "::text[], " + args.add(pq.Array(p.versions)) + "::text[])"
+	// A selective service can be badly underestimated. Materialize the full
+	// equijoin so PostgreSQL uses a hash or merge join even in that case.
+	return cte + `,
+	matching_obs AS (SELECT * FROM raw_obs` + where + `),
+	projected AS MATERIALIZED (
+		SELECT o.host_id, o.port, o.protocol, o.first_seen, o.last_seen, o.ip_address,
+			o.status, o.hostname, o.service, COALESCE(p.product, o.product) AS product,
+			COALESCE(p.version, o.version) AS version, o.banner, o.category, o.is_new
+		FROM matching_obs o
+		FULL JOIN ` + join + ` AS p(host_id, port, protocol, product, version)
+		ON (p.host_id, p.port, p.protocol) = (o.host_id, o.port, o.protocol)
+	),
+	obs AS (SELECT * FROM projected WHERE host_id IS NOT NULL)`, args, nil
+}
+
+func (v *InventoryRead) serviceProducts(
+	ctx context.Context, scope ServiceScope, service, cte, where string, args *sqlArgs,
+) (*serviceProducts, error) {
+	key := serviceProjectionKey{port: scope.Port, protocol: scope.Protocol, service: strings.ToLower(service)}
+	if scope.NetworkID != nil {
+		key.hasNetwork, key.network = true, *scope.NetworkID
+	}
+	if p := v.serviceProjections[key]; p != nil {
+		return p, nil
+	}
+	p, err := v.projectServiceProducts(ctx, cte, where, args)
+	if err == nil {
+		if v.serviceProjections == nil {
+			v.serviceProjections = make(map[serviceProjectionKey]*serviceProducts)
+		}
+		v.serviceProjections[key] = p
+	}
+	return p, err
+}
+
+func (v *InventoryRead) projectServiceProducts(
+	ctx context.Context, cte, where string, args *sqlArgs,
+) (*serviceProducts, error) {
+	var endpoints []struct {
+		HostID   uuid.UUID `db:"host_id"`
+		Address  string
+		Port     int
+		Protocol string
+		Product  string
+		Version  string
+	}
+	const selectEndpoints = " SELECT host_id, HOST(ip_address) AS address, port, protocol, product, version" +
+		" FROM raw_obs"
+	if err := v.tx.SelectContext(ctx, &endpoints, cte+selectEndpoints+where, args.values...); err != nil {
+		return nil, sanitizeDBError("read service endpoints", err)
+	}
+	seen := make(map[uuid.UUID]bool)
+	var ids []uuid.UUID
+	for _, ep := range endpoints {
+		if !seen[ep.HostID] {
+			seen[ep.HostID] = true
+			ids = append(ids, ep.HostID)
+		}
+	}
+	if err := v.resolve(ctx, ids); err != nil {
+		return nil, err
+	}
+	p := &serviceProducts{}
+	for _, ep := range endpoints {
+		if host := v.hosts[ep.HostID]; host != nil {
+			endpoint := identity.Endpoint{Address: ep.Address, Port: ep.Port, Transport: ep.Protocol}
+			_, product, version := shownServiceProduct(endpoint, host.Identity.Software)
+			if product != "" && (product != ep.Product || version != ep.Version) {
+				p.hosts = append(p.hosts, ep.HostID)
+				p.ports = append(p.ports, ep.Port)
+				p.protocols = append(p.protocols, ep.Protocol)
+				p.products = append(p.products, product)
+				p.versions = append(p.versions, version)
+			}
+		}
+	}
+	return p, nil
 }
 
 // serviceListWhere builds the WHERE clause over the flagged groups.
@@ -451,8 +591,11 @@ const serviceGroupSelectCols = `service, product, version, category, ports, host
 func (r *ServiceInventoryRepository) ListServices(
 	ctx context.Context, filters *ServiceListFilters, offset, limit int,
 ) ([]ServiceGroup, int64, error) {
-	cte, args := serviceGroupQuery(filters.ServiceScope, r.db.evidenceWindow(InventoryTime(ctx)))
-	cte, err := r.db.distinctDevices(ctx, cte, args)
+	cte, args, err := r.serviceGroupQuery(ctx, filters.ServiceScope, filters.Service)
+	if err != nil {
+		return nil, 0, err
+	}
+	cte, err = r.db.distinctDevices(ctx, cte, args)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -630,7 +773,10 @@ func sortPortLabels(labels []string) []string {
 func (r *ServiceInventoryRepository) ListServiceHosts(
 	ctx context.Context, filters *ServiceHostFilters, offset, limit int,
 ) ([]ServiceHost, int64, error) {
-	cte, args := serviceObsQuery(filters.ServiceScope, r.db.evidenceWindow(InventoryTime(ctx)))
+	cte, args, err := r.observations(ctx, filters.ServiceScope, filters.Service)
+	if err != nil {
+		return nil, 0, err
+	}
 	where := "WHERE service = " + args.add(strings.ToLower(filters.Service))
 	if filters.Product != nil {
 		where += " AND product = " + args.add(*filters.Product)
@@ -721,8 +867,10 @@ func (r *ServiceInventoryRepository) GetServiceSummary(
 	ctx context.Context, filters ServiceListFilters,
 ) (*ServiceSummary, error) {
 	scope := filters.ServiceScope
-	window := r.db.evidenceWindow(InventoryTime(ctx))
-	cte, args := serviceGroupQuery(scope, window)
+	cte, args, err := r.serviceGroupQuery(ctx, scope, "")
+	if err != nil {
+		return nil, err
+	}
 	// Each count predicts switching to that signal, regardless of the active one.
 	filters.Attention = ""
 	// The query text is assembled from fixed fragments, $N placeholders and
@@ -741,7 +889,7 @@ func (r *ServiceInventoryRepository) GetServiceSummary(
 			COUNT(*) FILTER (WHERE is_version_spread)
 		FROM flagged ` + serviceListWhere(&filters, args)
 
-	totalsQ, err := r.db.distinctDevices(ctx, totalsQ, args)
+	totalsQ, err = r.db.distinctDevices(ctx, totalsQ, args)
 	if err != nil {
 		return nil, err
 	}
@@ -755,7 +903,7 @@ func (r *ServiceInventoryRepository) GetServiceSummary(
 		return nil, sanitizeDBError("summarize services", err)
 	}
 
-	s.VersionSpread, err = r.versionSpread(ctx, scope, window)
+	s.VersionSpread, err = r.versionSpread(ctx, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -765,9 +913,12 @@ func (r *ServiceInventoryRepository) GetServiceSummary(
 // versionSpread returns the products seen in at least minSpreadVersions
 // versions, the widest spread first, each with its versions oldest first.
 func (r *ServiceInventoryRepository) versionSpread(
-	ctx context.Context, scope ServiceScope, window evidenceWindow,
+	ctx context.Context, scope ServiceScope,
 ) ([]ServiceVersionSpread, error) {
-	cte, args := serviceObsQuery(scope, window)
+	cte, args, err := r.observations(ctx, scope, "")
+	if err != nil {
+		return nil, err
+	}
 	// The (service, product) grouping set carries the distinct host count of
 	// the product; its version column is NULL.
 	query := cte + `
@@ -776,7 +927,7 @@ func (r *ServiceInventoryRepository) versionSpread(
 		WHERE product <> '' AND version <> ''
 		GROUP BY GROUPING SETS ((service, product, version), (service, product))
 		ORDER BY service ASC, product ASC, version ASC NULLS FIRST`
-	query, err := r.db.distinctDevices(ctx, query, args)
+	query, err = r.db.distinctDevices(ctx, query, args)
 	if err != nil {
 		return nil, err
 	}

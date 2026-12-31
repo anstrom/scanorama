@@ -391,7 +391,10 @@ What a scan found to run on a port has no age limit in the service inventory and
 coverage. It counts as long as the period lasts, the host has the same MAC and no
 conflict is pending, and the port was not found closed since. After that the port
 stays listed, with the service `unknown`. Banners and SNMP answers count there by the
-rules above.
+rules above. The Services list uses the same catalog product and version shown
+for an endpoint in the service reports. Scan results that combine a product and
+version in one token, such as `nginx/1.26.3`, count with results that report
+the same product and version separately.
 
 A filtered port or a scan that misses the port does not end evidence. Neither
 does retiring another address of the host. Evidence that no longer counts

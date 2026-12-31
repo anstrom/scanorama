@@ -18,7 +18,9 @@ func TestReportProductKeysAndVersions(t *testing.T) {
 		shown := &identity.Shown{Label: label, Target: &identity.ShownTarget{ProductID: product}}
 		a := identity.SoftwareAnswer{Answer: identity.Answer{Scope: scope, Shown: shown, ProductID: product},
 			Version: &version}
-		key, name, v := reportSoftware(r, []identity.SoftwareAnswer{a})
+		key, name, v := shownServiceProduct(
+			identity.Endpoint{Address: r.Address, Port: r.Port, Transport: r.Transport}, []identity.SoftwareAnswer{a},
+		)
 		rows.add(ReportGroup{Key: key, Name: name}, id, ReportEndpoint{Version: v})
 	}
 	first, second := "sample-one", "sample-two"

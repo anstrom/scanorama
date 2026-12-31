@@ -16,18 +16,19 @@ import (
 // InventoryRead belongs to one request. Like its transaction it is used
 // sequentially, including when a caller reads several pages.
 type InventoryRead struct {
-	repo      *IdentityRepository
-	tx        *sqlx.Tx
-	at        time.Time
-	clock     func() time.Time
-	catalog   SupportCatalog
-	hosts     map[uuid.UUID]*identity.Resolution
-	facts     map[uuid.UUID]probe.Evidence
-	systems   osProjection
-	products  map[string][]uuid.UUID
-	gapFilter bool
-	groups    deviceGroups
-	devices   deviceIndex
+	repo               *IdentityRepository
+	tx                 *sqlx.Tx
+	at                 time.Time
+	clock              func() time.Time
+	catalog            SupportCatalog
+	hosts              map[uuid.UUID]*identity.Resolution
+	facts              map[uuid.UUID]probe.Evidence
+	systems            osProjection
+	products           map[string][]uuid.UUID
+	gapFilter          bool
+	groups             deviceGroups
+	devices            deviceIndex
+	serviceProjections map[serviceProjectionKey]*serviceProducts
 	// Extra addresses in the most recent list, before pagination.
 	extraAddresses int64
 }
@@ -92,7 +93,7 @@ func (v *InventoryRead) Close() {
 	if v.hosts != nil {
 		_ = v.tx.Rollback()
 		v.hosts, v.facts, v.products, v.systems = nil, nil, nil, nil
-		v.groups, v.devices = nil, nil
+		v.groups, v.devices, v.serviceProjections = nil, nil, nil
 	}
 }
 

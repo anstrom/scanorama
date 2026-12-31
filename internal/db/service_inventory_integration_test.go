@@ -10,6 +10,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/lifecycle"
 )
 
 // serviceFixture seeds a scratch database for the service inventory tests.
@@ -508,4 +510,112 @@ func TestServiceInventoryLeavesOutEndedBanners(t *testing.T) {
 
 	grab(now.Add(-time.Minute))
 	assert.Equal(t, []string{"ssh", "OpenSSH", "9.6p1"}, services())
+}
+
+func TestServiceInventoryDB_CombinedScanProduct(t *testing.T) {
+	f, hosts := newServiceFixture(t)
+	f.portScan(f.jobNew, hosts[2], 80, "open", "http", "nginx/1.26.3", "")
+	f.portScan(f.jobNew, hosts[3], 8080, "open", "http", "nginx", "1.26.3")
+	f.banner(hosts[2], 80, "http", "nginx/1.26.3", "HTTP 200")
+	repo := NewServiceInventoryRepository(f.db)
+	v, err := NewIdentityRepository(f.db).BeginInventory(context.Background())
+	require.NoError(t, err)
+	defer v.Close()
+	ctx := v.Context(context.Background())
+
+	filters := ServiceListFilters{Service: "http", Product: "nginx", Version: "1.26", SortBy: "version"}
+	groups, total, err := repo.ListServices(ctx, &filters, 0, 10)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, total)
+	require.Len(t, groups, 1)
+	report, _, err := repo.ListReport(ctx, ReportFilters{Kind: ReportWeb, Search: "1.26.3"}, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, report, 1)
+	assert.Equal(t, "NGINX", report[0].Name)
+	assert.Equal(t, report[0].Name, groups[0].Product)
+	assert.Contains(t, report[0].Versions, groups[0].Version)
+	assert.Equal(t, 2, groups[0].HostCount)
+	assert.Equal(t, 2, groups[0].PortCount)
+
+	product, version := groups[0].Product, groups[0].Version
+	_, total, err = repo.ListServiceHosts(ctx,
+		&ServiceHostFilters{Service: "http", Product: &product, Version: &version}, 0, 10)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, total)
+
+	filters.SkipTotal = true
+	export, _, err := repo.ListServices(ctx, &filters, 0, 10)
+	require.NoError(t, err)
+	assert.Equal(t, groups, export)
+}
+
+func TestServiceInventoryDB_ScanProductTokens(t *testing.T) {
+	f, hosts := newServiceFixture(t)
+	id := hosts[0]
+	cases := []struct {
+		scan, version, product, release string
+	}{
+		{"HTTP/2 Gateway", "", "HTTP/2 Gateway", ""},
+		{"HTTP/2", "", "HTTP/2", ""},
+		{"SSH/2.0", "", "SSH/2.0", ""},
+		{"TLS/1.3", "", "TLS/1.3", ""},
+		{"SMB/3.1.1", "", "SMB/3.1.1", ""},
+		{"Acme 3D Print Server", "", "Acme 3D Print Server", ""},
+		{"OpenSSH 3D Gateway", "", "OpenSSH 3D Gateway", ""},
+		{"nginx/1.26.3/alt", "", "nginx/1.26.3/alt", ""},
+		{"nginx/v1.26.3-rc1", "", "NGINX", "1.26.3-rc1"},
+		{"OpenSSH/9.6p1", "", "OpenSSH", "9.6p1"},
+	}
+	const first = 8000
+	for i, tc := range cases {
+		f.portScan(f.jobNew, id, first+i, "open", "http", tc.scan, tc.version)
+	}
+	base := context.Background()
+	reader := NewIdentityRepository(f.db)
+	v, err := reader.BeginInventory(base)
+	require.NoError(t, err)
+	defer v.Close()
+	ctx := v.Context(base)
+	repo := NewServiceInventoryRepository(f.db)
+	got, _, err := repo.ListServiceHosts(ctx, &ServiceHostFilters{Service: "http"}, 0, 50)
+	require.NoError(t, err)
+	require.Len(t, got, len(cases)+1)
+	for i, tc := range cases {
+		assert.Equal(t, tc.product, got[i].Product, tc.scan)
+		assert.Equal(t, tc.release, got[i].Version, tc.scan)
+	}
+	assertScanProductIdentity(t, ctx, reader, v.at, id)
+}
+
+func assertScanProductIdentity(
+	t *testing.T, ctx context.Context, reader *IdentityRepository, at time.Time, id uuid.UUID,
+) {
+	t.Helper()
+	rules := defaultRules(t)
+	page, err := reader.ResolverInputs(ctx, []uuid.UUID{id}, at, rules)
+	require.NoError(t, err)
+	resolver := page.Resolver(rules.Catalog.ProductInfo)
+	var releases []string
+	resolver.Assess = func(in lifecycle.Input) lifecycle.Result {
+		if in.Product == "nginx" || in.Product == "openssh" {
+			releases = append(releases, in.Version)
+		}
+		return lifecycle.Result{}
+	}
+	res := resolver.Resolve(page.Hosts[id], page.At)
+	byPort := make(map[int]string)
+	for i := range res.Identity.Software {
+		a := &res.Identity.Software[i]
+		if a.Version != nil {
+			byPort[a.Scope.Port] = *a.Version
+		}
+		if a.Scope.Port >= 8000 && a.Scope.Port <= 8007 {
+			t.Errorf("unexpected software answer for port %d", a.Scope.Port)
+		}
+	}
+	assert.Equal(t, "1.26.3-rc1", byPort[8008])
+	assert.Equal(t, "9.6p1", byPort[8009])
+	assert.Contains(t, releases, "1.26.3-rc1")
+	assert.NotContains(t, releases, "3D")
+	assert.NotContains(t, releases, "1.26.3/alt")
 }
