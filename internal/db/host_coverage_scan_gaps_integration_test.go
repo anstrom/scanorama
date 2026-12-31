@@ -79,7 +79,7 @@ func TestHostCoverage_ScanAndServiceGaps(t *testing.T) {
 	}{
 		{"never scanned", FilterExpr{Field: "missing", Cmp: "is", Value: "ports"}, c.MissingPorts, 1},
 		{"ever scanned", FilterExpr{Field: "missing", Cmp: "is_not", Value: "ports"}, c.Total - c.MissingPorts, 8},
-		{"unidentified", FilterExpr{Field: "missing", Cmp: "is", Value: "services"}, c.MissingServices, 3},
+		{"unidentified", FilterExpr{Field: "missing", Cmp: "is", Value: "services"}, c.MissingServices, 2},
 		{"not in 7 days", FilterExpr{Field: "port_scan_age_days", Cmp: "gt", Value: "7"}, c.NotPortScannedRecently, 2},
 		{"in 7 days", FilterExpr{Field: "port_scan_age_days", Cmp: "lt", Value: "7"},
 			c.Total - c.NotPortScannedRecently, 7},
@@ -92,10 +92,10 @@ func TestHostCoverage_ScanAndServiceGaps(t *testing.T) {
 			assert.EqualValues(t, tt.want, total)
 		})
 	}
-	assert.Equal(t, 6, c.WithOpenPorts)
+	assert.Equal(t, 5, c.WithOpenPorts)
 
 	for network, want := range map[string][2]int64{ // hosts with and without an unidentified port
-		"198.18.57.4/31": {1, 1}, "198.18.57.8/30": {2, 0}, "198.18.0.0/16": {3, 6}, "198.19.0.0/16": {0, 0},
+		"198.18.57.4/31": {1, 1}, "198.18.57.8/30": {1, 1}, "198.18.0.0/16": {2, 7}, "198.19.0.0/16": {0, 0},
 	} {
 		for i, cmp := range []string{"is", "is_not"} {
 			_, total, err := repo.ListHosts(f.ctx, &HostFilters{Network: network, Expr: &FilterExpr{

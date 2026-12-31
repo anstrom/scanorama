@@ -161,6 +161,9 @@ func (v *InventoryRead) DeviceDetail(ctx context.Context, h *Host) error {
 		return err
 	}
 	v.devices.apply([]*Host{h})
+	if err := v.applyScores(ctx, []*Host{h}, true); err != nil {
+		return err
+	}
 	return v.AddressServices(ctx, []*Host{h}, false)
 }
 

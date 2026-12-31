@@ -50,7 +50,18 @@ func hostPortsSQL(columns ...string) string {
 // once. A lateral join would do so host by host, which it estimates to cost so much
 // for a whole inventory that it compiles the query, for longer than it runs.
 func selectedPortsSQL(hosts string, columns ...string) string {
+	return portRowsSQL(hosts, false, columns...)
+}
+
+// portRowsSQL can restrict coverage to listeners in current_ports, leaving
+// the historical fallback for hostPortsSQL and the history views.
+func portRowsSQL(hosts string, liveOnly bool, columns ...string) string {
 	names, selected := "", ""
+	join, observed := "FULL JOIN", ""
+	if liveOnly {
+		join = "RIGHT JOIN"
+		observed = ", (record.origin).observed_at AS scan_observed_at"
+	}
 	if len(columns) > 0 {
 		names = ", " + strings.Join(columns, ", ")
 	}
@@ -61,12 +72,13 @@ func selectedPortsSQL(hosts string, columns ...string) string {
 	SELECT DISTINCT ON (host_id, port, protocol) host_id, port, protocol,
 		COALESCE(owner.current_state, record.state) AS state,
 		COALESCE(owner.observed_at, record.scanned_at) AS last_seen,
-		(` + ownedPort + ` AND ((origin).observed_at <= owner.closed_at) IS NOT TRUE) AS identifies` + names + `
+		(` + ownedPort + ` AND ((origin).observed_at <= owner.closed_at) IS NOT TRUE) AS identifies` +
+		names + observed + `
 	FROM (
 		SELECT host_id, port, COALESCE(protocol, 'tcp') AS protocol, state, scanned_at, id, origin` + names + `
 		FROM port_observations` + selected + `
 	) record
-	FULL JOIN (
+	` + join + ` (
 		SELECT host_id, port, transport AS protocol, state AS current_state, observed_at,
 			ip_address, period, closed_at, mac
 		FROM current_ports` + selected + `
@@ -77,13 +89,6 @@ func selectedPortsSQL(hosts string, columns ...string) string {
 
 // currentPortScans is hostPortsSQL for what only needs the state of the ports.
 var currentPortScans = hostPortsSQL()
-
-// hostHasOpenPortSQL is a condition that holds when the host in the outer
-// query's h has at least one port whose latest state is open.
-var hostHasOpenPortSQL = `EXISTS (
-	SELECT 1 FROM ` + currentPortScans + ` cps
-	WHERE cps.host_id = h.id AND cps.state = 'open'
-)`
 
 // portBannersSQL joins the banners of the ports in ports, as alias. Only one whose
 // origin says that it may tell what runs there now counts (see evidenceAt.eligible).

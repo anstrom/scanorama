@@ -514,18 +514,18 @@ func TestKnowledgeScoreAfterManualEdits(t *testing.T) {
 	p.exec("UPDATE hosts SET last_seen=now()")
 	host, err := p.hosts.SetManualDeviceType(p.ctx, id, new(devicetype.Printer), "")
 	require.NoError(t, err)
-	assert.Equal(t, 25, host.KnowledgeScore)
+	assert.Equal(t, 35, host.KnowledgeScore)
 	host, err = p.hosts.UpdateHost(p.ctx, id, UpdateHostInput{HardwareOverride: new("virtual")})
 	require.NoError(t, err)
-	assert.Equal(t, 20, host.KnowledgeScore)
+	assert.Equal(t, 25, host.KnowledgeScore)
 	host, err = p.hosts.UpdateHost(p.ctx, id, UpdateHostInput{HardwareOverride: new("")})
 	require.NoError(t, err)
-	assert.Equal(t, 25, host.KnowledgeScore)
+	assert.Equal(t, 35, host.KnowledgeScore)
 	_, err = p.hosts.BulkSetDeviceType(p.ctx, []uuid.UUID{id, other}, new(devicetype.Server), "")
 	require.NoError(t, err)
 	score := func(id uuid.UUID) int { return p.count("SELECT knowledge_score FROM hosts WHERE id=$1", id) }
-	assert.Equal(t, 20, score(id))
-	assert.Equal(t, 20, score(other))
+	assert.Equal(t, 25, score(id))
+	assert.Equal(t, 25, score(other))
 
 	decisions := NewDecisionRepository(p.db)
 	decide := func(d identity.OperatorDecision) string {
@@ -538,9 +538,9 @@ func TestKnowledgeScoreAfterManualEdits(t *testing.T) {
 	}
 	chosen := decide(identity.OperatorDecision{Action: identity.ActionSelect, Kind: productcatalog.Hardware,
 		Scope: identity.HostScope(), Target: identity.Target{ProductID: "wiim-pro"}})
-	assert.Equal(t, 25, score(id))
+	assert.Equal(t, 55, score(id))
 	decide(identity.OperatorDecision{Action: identity.ActionRevoke, Supersedes: []string{chosen}})
-	assert.Equal(t, 20, score(id))
+	assert.Equal(t, 25, score(id))
 }
 
 func TestKnowledgeScoreWithoutOSQuestion(t *testing.T) {
@@ -552,8 +552,8 @@ func TestKnowledgeScoreWithoutOSQuestion(t *testing.T) {
 		role, shared string
 		want         int
 	}{
-		{"server", "", 80}, {"printer", "", 100}, {"server", "cluster_address", 100},
-		{"server", "service_address", 100},
+		{"server", "", 50}, {"printer", "", 60}, {"server", "cluster_address", 50},
+		{"server", "service_address", 50},
 	} {
 		p.exec(`UPDATE hosts SET device_type=$2,device_type_source='manual',
 			last_seen=now(),kubernetes_role=$3 WHERE id=$1`,
@@ -589,7 +589,7 @@ func TestUncatalogedOSCountsAsKnown(t *testing.T) {
 	require.Nil(t, a.ProductID)
 
 	require.NoError(t, p.hosts.RecalculateKnowledgeScore(p.ctx, id))
-	assert.Equal(t, 40, p.count("SELECT knowledge_score FROM hosts WHERE id=$1", id))
+	assert.Equal(t, 35, p.count("SELECT knowledge_score FROM hosts WHERE id=$1", id))
 	coverage, err := p.hosts.HostCoverage(p.ctx, nil)
 	require.NoError(t, err)
 	assert.Equal(t, 1, coverage.OSGeneral)

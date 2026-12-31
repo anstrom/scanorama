@@ -35,16 +35,16 @@ func (d *Device) Addresses() []string {
 }
 
 type deviceSummary struct {
-	ID                           uuid.UUID
-	Status                       string
-	Type                         string
-	Source                       string
-	Confidence                   *int
-	First, Last                  time.Time
-	LastScan                     *time.Time
-	Open, Observed, Scans, Score int
-	HasMAC                       bool
-	Size                         int
+	ID                    uuid.UUID
+	Status                string
+	Type                  string
+	Source                string
+	Confidence            *int
+	First, Last           time.Time
+	LastScan              *time.Time
+	Open, Observed, Scans int
+	HasMAC                bool
+	Size                  int
 }
 
 type deviceIndex map[uuid.UUID]*Device
@@ -95,7 +95,7 @@ func (index deviceIndex) load(ctx context.Context, db *DB, groups deviceGroups) 
 		Name, Role *time.Time
 	}
 	if err := db.SelectContext(ctx, &rows, `SELECT id,ip_address,status,device_type,device_type_source,
- device_type_confidence,first_seen,last_seen,last_port_scan_at,knowledge_score,mac_address,
+ device_type_confidence,first_seen,last_seen,last_port_scan_at,mac_address,
  name_decided_at AS name,type_decided_at AS role FROM hosts WHERE id=ANY($1::uuid[])`, pq.Array(ids)); err != nil {
 		return sanitizeDBError("read device fields", err)
 	}
@@ -195,7 +195,6 @@ func (d *Device) add(h *Host, at time.Time) {
 	if statusPriority(h.Status) > statusPriority(s.Status) {
 		s.Status = h.Status
 	}
-	s.Score = max(s.Score, h.KnowledgeScore)
 	s.HasMAC = s.HasMAC || h.MACAddress != nil
 }
 
@@ -213,7 +212,7 @@ func (index deviceIndex) apply(hosts []*Host) {
 		s := d.summary
 		h.Status, h.FirstSeen, h.LastSeen = s.Status, s.First, s.Last
 		h.OpenPorts, h.ObservedPorts, h.ScanCount = s.Open, s.Observed, s.Scans
-		h.LastPortScanAt, h.KnowledgeScore = s.LastScan, s.Score
+		h.LastPortScanAt = s.LastScan
 		role := d.Members[d.role]
 		h.DeviceType, h.DeviceTypeSource = role.DeviceType, role.DeviceTypeSource
 		h.DeviceTypeConfidence = role.DeviceTypeConfidence
@@ -286,7 +285,6 @@ func (d deviceSQL) selectRows(where string) string {
 		filterColDeviceType, d.sort(filterColDeviceType),
 		filterColFirstSeen, d.sort(filterColFirstSeen),
 		filterColLastSeen, d.sort(filterColLastSeen),
-		filterColKnowledgeScore, d.sort("h.knowledge_score"),
 		"h.device_type_source", "NULLIF("+d.field("h.id", "Source", "text", "h.device_type_source")+",'')",
 		"h.device_type_confidence", d.sort("h.device_type_confidence"),
 		missingMACSQL, "NOT "+d.field("h.id", "HasMAC", "boolean", "h.mac_address IS NOT NULL"),
@@ -311,8 +309,6 @@ func (d deviceSQL) sort(column string) string {
 		return d.field("h.id", "Last", "timestamptz", column)
 	case "h.last_port_scan_at":
 		return d.field("h.id", "LastScan", "timestamptz", column)
-	case "h.knowledge_score":
-		return d.field("h.id", "Score", "int", column)
 	case listHostOpenPortsSQL:
 		return d.field("h.id", "Open", "bigint", column)
 	case listHostScanCountSQL:

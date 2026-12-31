@@ -3,10 +3,9 @@
 package db
 
 import (
-	"context"
 	"testing"
+	"time"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -15,22 +14,11 @@ import (
 // name taken from the port catalog (service_guessed) does not earn the
 // "identified service" share of the knowledge score.
 func TestKnowledgeScore_IgnoresGuessedServices(t *testing.T) {
-	database := connectTestDB(t)
-	ctx := context.Background()
-
-	const ip = "127.10.37.5"
-	_, err := database.ExecContext(ctx, `DELETE FROM hosts WHERE ip_address = $1::inet`, ip)
-	require.NoError(t, err)
-
-	hostID := uuid.New()
-	_, err = database.ExecContext(ctx,
-		`INSERT INTO hosts (id, ip_address, status, discovery_method, last_seen, first_seen)
-		 VALUES ($1, $2::inet, $3, 'tcp', NOW(), NOW())`, hostID, ip, HostStatusUp)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		_, _ = database.ExecContext(context.Background(), `DELETE FROM hosts WHERE id = $1`, hostID)
-	})
-
+	f := newMigratedRetentionFixture(t)
+	database, ctx := f.db, f.ctx
+	const ip = "192.0.2.115"
+	hostID := f.host(ip)
+	f.listener(hostID, 8123, "open", time.Now())
 	banners := NewBannerRepository(database)
 	hosts := NewHostRepository(database)
 	score := func(t *testing.T, guessed bool) int {
@@ -38,7 +26,7 @@ func TestKnowledgeScore_IgnoresGuessedServices(t *testing.T) {
 		raw := "\x01unrecognized"
 		requireHeld(t)(banners.UpsertPortBanner(ctx, ip, &PortBanner{
 			HostID: hostID, Port: 8123, Protocol: ProtocolTCP,
-			RawBanner: &raw, Service: &svc, ServiceGuessed: guessed,
+			RawBanner: &raw, Service: &svc, ServiceGuessed: guessed, Read: f.read(time.Now()),
 		}))
 		require.NoError(t, hosts.RecalculateKnowledgeScore(ctx, hostID))
 		var s int
@@ -55,7 +43,7 @@ func TestKnowledgeScore_IgnoresGuessedServices(t *testing.T) {
 		return s
 	}
 
-	const serviceShare = 20
+	const serviceShare = 25
 	guessedScore := score(t, true)
 	identifiedScore := score(t, false) // the upsert overwrites the same row
 	assert.Equal(t, guessedScore+serviceShare, identifiedScore,
@@ -74,6 +62,7 @@ func TestKnowledgeScore_IgnoresGuessedServices(t *testing.T) {
 			svc := write.name
 			requireHeld(t)(write.upsert(&PortBanner{
 				HostID: hostID, Port: 8123, Protocol: ProtocolTCP, Service: &svc,
+				RawBanner: new("recognized"), Read: f.read(time.Now()),
 			}))
 			assert.Equal(t, identifiedScore, current(t))
 		})

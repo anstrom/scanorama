@@ -1,6 +1,8 @@
 package identity
 
 import (
+	"strings"
+
 	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
@@ -10,7 +12,34 @@ import (
 type Established struct {
 	Role          *devicetype.Result
 	ModelAnswered bool
-	OS            EstablishedOS
+	// HardwareManufacturer is a known maker for a physical candidate.
+	HardwareManufacturer bool
+	OS                   EstablishedOS
+}
+
+// KnownHardware returns whether the maker and the model are known. An
+// appliance answer can name a maker alone, or with a type such as "Dishwasher".
+// Once an operator accepts it only the label is left, where a digit tells a
+// model. Every other answer names a product or a model, including one an
+// operator entered without a catalog product.
+func (r *Resolution) KnownHardware() (maker, model bool) {
+	a := r.Identity.Hardware
+	maker = r.Established.HardwareManufacturer
+	if a.State != AnswerAccepted && a.State != AnswerReported {
+		return maker, false
+	}
+	if a.Evidence != nil && a.Evidence.Appliance != nil {
+		device := a.Evidence.Appliance
+		return maker || device.Maker != "", device.Model != ""
+	}
+	if a.ProductID != nil || a.Label == nil {
+		return maker, a.ProductID != nil
+	}
+	name, rest, _ := strings.Cut(strings.ToLower(*a.Label), " ")
+	if _, appliance := applianceMakers[name]; appliance {
+		return true, strings.ContainsAny(rest, "0123456789")
+	}
+	return maker, true
 }
 
 // EstablishedOS holds the applicable question even when there is no answer.

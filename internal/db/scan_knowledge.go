@@ -3,6 +3,8 @@ package db
 import (
 	"context"
 	"database/sql"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,6 +40,7 @@ type ScanKnowledge struct {
 	HasOpenPorts, HasServices bool
 	NeedsRegularPortScan      bool
 	OpenTCPPorts              []int64
+	knowledgeScore            *int
 }
 
 // HasOS accepts a detection with a name alone, even without a family.
@@ -86,7 +89,7 @@ func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID, net
 	}
 	return `SELECT hosts.id, COALESCE(hosts.status,''), hosts.ip_vacated,
 		COALESCE(hosts.ignore_scanning,false),
-		hosts.knowledge_score, hosts.last_seen, hosts.exclude_scheduled_scans,
+		hosts.last_seen, hosts.exclude_scheduled_scans,
 		hosts.custom_name, hosts.hostname, hosts.hostname_source, hosts.mdns_name, hosts.vendor,
 		hosts.device_type, hosts.device_type_source, hosts.device_type_confidence,
 		COALESCE(held.period,0),
@@ -131,7 +134,7 @@ type scanHost struct {
 func (s *scanHost) read(rows *sql.Rows) error {
 	h := &s.host
 	return rows.Scan(&h.ID, &h.Status, &h.IPVacated, &h.IgnoreScanning,
-		&h.KnowledgeScore, &h.LastSeen, &h.ExcludeScheduledScans,
+		&h.LastSeen, &h.ExcludeScheduledScans,
 		&h.CustomName, &h.Hostname, &h.HostnameSource, &h.MDNSName, &h.Vendor,
 		&h.DeviceType, &h.DeviceTypeSource, &h.DeviceTypeConfidence,
 		&s.Period, &s.resolveOS, &s.excluded,
@@ -226,9 +229,20 @@ func (v *InventoryRead) scanHosts(ctx context.Context, window evidenceWindow, id
 		}
 	}
 	if len(hosts) > 0 {
-		err = readStageHistory(ctx, tx, hosts, window.until)
+		err = v.completeScanKnowledge(ctx, hosts, window.until)
 	}
 	return hosts, err
+}
+
+func (v *InventoryRead) completeScanKnowledge(ctx context.Context, hosts map[uuid.UUID]*scanHost, at time.Time) error {
+	if err := v.addressScores(ctx, slices.Collect(maps.Keys(hosts))); err != nil {
+		return err
+	}
+	for id, h := range hosts {
+		h.host.KnowledgeScore = v.scores[id]
+		h.knowledgeScore = &h.host.KnowledgeScore
+	}
+	return readStageHistory(ctx, v.tx.Tx, hosts, at)
 }
 
 // Read classifier inputs once for the union of OS and plugin candidates.
@@ -304,7 +318,11 @@ func (s *scanHost) apply(facts identity.Established) {
 
 // MatchesScope is shared by schedule selection and its skipped-host count.
 func (k ScanKnowledge) MatchesScope(h *Host, score int, cutoff *time.Time, fillGaps bool, now time.Time) bool {
-	if h.KnowledgeScore < score || cutoff != nil && h.LastSeen.Before(*cutoff) {
+	knowledge := h.KnowledgeScore
+	if k.knowledgeScore != nil {
+		knowledge = *k.knowledgeScore
+	}
+	if knowledge < score || cutoff != nil && h.LastSeen.Before(*cutoff) {
 		return true
 	}
 	at, active := k.History.Last(StageOS, "")

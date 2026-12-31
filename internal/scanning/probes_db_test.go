@@ -143,7 +143,6 @@ func TestPluginImportAndLocalPolicy(t *testing.T) {
 	require.Equal(t, []uuid.UUID{networkID}, networks)
 	h, err := db.NewHostRepository(database).GetHost(ctx, id)
 	require.NoError(t, err)
-	require.Positive(t, h.KnowledgeScore)
 	verifyStoredModel(t, database, id)
 	require.EqualValues(t, 1, recorder.requests.Load(), "offline recognition must not probe again")
 	stored := []*db.Host{h}

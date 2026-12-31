@@ -241,7 +241,7 @@ type view struct {
 func (v *view) result(software []SoftwareAnswer) Resolution {
 	os := v.system()
 	facts := Established{Role: v.role, OS: os.establishedOS(),
-		ModelAnswered: v.Products.modelAnswered(&v.hardware.Answer)}
+		ModelAnswered: v.Products.modelAnswered(&v.hardware.Answer), HardwareManufacturer: v.maker != ""}
 	host := HostIdentity{Form: v.form, Hardware: v.hardware.Answer, OS: os, Software: software}
 	host.Hardware.show(nil, nil, v.maker)
 	host.OS.show(os.Family, os.Version, "")
@@ -348,10 +348,12 @@ func (v *view) resolveHardware(in *ResolverInput) {
 	})
 	v.hardware = v.answer(s)
 	v.applicability = v.osApplicability()
+	if !v.host.ClusterAddress && v.host.PhysicalCandidate() {
+		v.maker = strings.TrimSpace(in.HardwareMaker)
+	}
 	if !v.host.ClusterAddress && v.hardware.State == AnswerUnidentified && len(v.hardware.Suggestions) == 0 {
 		description := in.HardwareDescription
-		if v.host.PhysicalCandidate() && in.HardwareMaker != "" {
-			v.maker = strings.TrimSpace(in.HardwareMaker)
+		if v.maker != "" {
 			description = strings.TrimSuffix(in.HardwareMaker+" · "+description, " · ")
 		}
 		v.hardware.Description = nullable(description)
