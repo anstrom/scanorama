@@ -1,18 +1,24 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { usePollInterval, usePollingPaused } from "../poll";
-import { api } from "../client";
+import {
+  createScan,
+  deleteScan,
+  getScan,
+  getScanResults,
+  listScans,
+  startScan,
+  stopScan,
+  type HandlersScanResultsResponse,
+  type ListScansParams,
+} from "../generated";
 import { ApiError } from "../errors";
-import type { components, operations } from "../types";
 
-type ScanResultsResponse =
-  components["schemas"]["handlers.ScanResultsResponse"];
+type ScanResultsResponse = HandlersScanResultsResponse;
 
 /** Results per page of GET /scans/{scanId}/results; the API's maximum. */
 export const SCAN_RESULTS_PAGE_SIZE = 100;
 
-type ScanListParams = NonNullable<
-  operations["listScans"]["parameters"]["query"]
->;
+type ScanListParams = ListScansParams;
 
 /** A column GET /scans can sort by. */
 export type ScanSortColumn = NonNullable<ScanListParams["sort_by"]>;
@@ -23,9 +29,7 @@ export function useScans(params: ScanListParams = {}, enabled = true) {
     queryKey: ["scans", "list", params],
     enabled,
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/scans", {
-        params: { query: params },
-      });
+      const { data, error, response } = await listScans(params);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -46,9 +50,7 @@ export function useScan(id: string) {
   return useQuery({
     queryKey: ["scans", "detail", id],
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/scans/{scanId}", {
-        params: { path: { scanId: id } },
-      });
+      const { data, error, response } = await getScan(id);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -75,12 +77,7 @@ export function useStartScan() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (scanId: string) => {
-      const { data, error, response } = await api.POST(
-        "/scans/{scanId}/start",
-        {
-          params: { path: { scanId } },
-        },
-      );
+      const { data, error, response } = await startScan(scanId);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -96,9 +93,7 @@ export function useStopScan() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (scanId: string) => {
-      const { data, error, response } = await api.POST("/scans/{scanId}/stop", {
-        params: { path: { scanId } },
-      });
+      const { data, error, response } = await stopScan(scanId);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -112,9 +107,7 @@ export function useDeleteScan() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (scanId: string) => {
-      const { error, response } = await api.DELETE("/scans/{scanId}", {
-        params: { path: { scanId } },
-      });
+      const { error, response } = await deleteScan(scanId);
       if (error) throw new ApiError(response.status, error);
     },
     onSuccess: (_data, scanId) => {
@@ -154,7 +147,7 @@ export function useCreateScan() {
       exclude_slow?: boolean;
       description?: string;
     }) => {
-      const { data, error, response } = await api.POST("/scans", { body });
+      const { data, error, response } = await createScan(body);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -185,15 +178,7 @@ export function useScanResults(
   return useQuery({
     queryKey: [...pageKey, active ? "active" : "final"],
     queryFn: async () => {
-      const { data, error, response } = await api.GET(
-        "/scans/{scanId}/results",
-        {
-          params: {
-            path: { scanId },
-            query: { page, page_size: pageSize, ...(state && { state }) },
-          },
-        },
-      );
+      const { data, error, response } = await getScanResults(scanId, { page, page_size: pageSize, ...(state && { state }) });
       if (error) throw new ApiError(response.status, error);
       return data as ScanResultsResponse | undefined;
     },
@@ -211,9 +196,7 @@ export function useRunningScans() {
   return useQuery({
     queryKey: ["scans", "running"],
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/scans", {
-        params: { query: { status: "running", page: 1, page_size: 100 } },
-      });
+      const { data, error, response } = await listScans({ status: "running", page: 1, page_size: 100 });
       if (error) throw new ApiError(response.status, error);
       return data.data ?? [];
     },

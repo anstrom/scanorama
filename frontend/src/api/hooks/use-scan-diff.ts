@@ -1,11 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { api } from "../client";
+import { getScanDiff, type DbScanDiff, type DbScanDiffEntry } from "../generated";
 import { ApiError } from "../errors";
 import { retryRateLimitedOnly } from "../query-client";
-import type { components } from "../types";
 
-export type ScanDiffEntry = components["schemas"]["db.ScanDiffEntry"];
-export type ScanDiff = components["schemas"]["db.ScanDiff"];
+export type ScanDiffEntry = DbScanDiffEntry;
+export type ScanDiff = DbScanDiff;
 
 /**
  * useScanDiff fetches a diff between two scans of the same host.
@@ -25,9 +24,7 @@ export function useScanDiff(
   return useQuery({
     queryKey: ["scans", "diff", scanAId, scanBId, hostId],
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/scans/diff", {
-        params: { query: { a: scanAId!, b: scanBId!, host_id: hostId } },
-      });
+      const { data, error, response } = await getScanDiff({ a: scanAId!, b: scanBId!, host_id: hostId });
       if (error) throw new ApiError(response.status, error);
       return data as ScanDiff;
     },

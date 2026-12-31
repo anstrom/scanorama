@@ -7,12 +7,10 @@ import { useGroups, useGroupMembers, useDeleteGroup } from "./use-groups";
 // Deleting from an open drawer must refresh the list without asking for the
 // deleted item again, which would 404.
 
-vi.mock("../client", () => ({
-  api: { GET: vi.fn(), DELETE: vi.fn() },
-  apiFetch: vi.fn(),
-}));
+vi.mock("../client", () => import("../../test/api"));
 
-import { api, apiFetch } from "../client";
+import { apiFetch } from "../client";
+import { api } from "../../test/api";
 
 const get = vi.mocked(api.GET);
 const del = vi.mocked(api.DELETE);

@@ -1,16 +1,27 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { usePollInterval } from "../poll";
-import { api } from "../client";
+import {
+  createDNSZone,
+  deleteDNSZone,
+  getDNSZone,
+  listDNSZoneRecords,
+  listDNSZones,
+  syncDNSZone,
+  updateDNSZone,
+  type DbDNSZone,
+  type DbDNSZoneConfig,
+  type DbDNSZoneRecord,
+  type HandlersDnsZoneRequest,
+  type ServicesDNSZoneSyncSummary,
+} from "../generated";
 import { ApiError } from "../errors";
-import type { components } from "../types";
 
-export type DNSZone = components["schemas"]["db.DNSZone"];
-export type DNSZoneConfig = components["schemas"]["db.DNSZoneConfig"];
-export type DNSZoneRecord = components["schemas"]["db.DNSZoneRecord"];
-export type DNSZoneRequest = components["schemas"]["handlers.dnsZoneRequest"];
+export type DNSZone = DbDNSZone;
+export type DNSZoneConfig = DbDNSZoneConfig;
+export type DNSZoneRecord = DbDNSZoneRecord;
+export type DNSZoneRequest = HandlersDnsZoneRequest;
 export type DNSZoneProvider = NonNullable<DNSZone["provider"]>;
-export type DNSZoneSyncSummary =
-  components["schemas"]["services.DNSZoneSyncSummary"];
+export type DNSZoneSyncSummary = ServicesDNSZoneSyncSummary;
 export type DNSZoneRecordType = "A" | "AAAA" | "CNAME" | "TXT" | "SRV";
 
 export interface DNSZoneRecordParams {
@@ -36,9 +47,7 @@ export function useDNSZones(networkId?: string) {
   return useQuery({
     queryKey: [ZONES_KEY, "list", networkId ?? null],
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/dns-zones", {
-        params: { query: networkId ? { network_id: networkId } : {} },
-      });
+      const { data, error, response } = await listDNSZones(networkId ? { network_id: networkId } : {});
       if (error) throw new ApiError(response.status, error);
       return data?.zones ?? [];
     },
@@ -50,9 +59,7 @@ export function useDNSZone(id: string) {
   return useQuery({
     queryKey: [ZONES_KEY, "detail", id],
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/dns-zones/{id}", {
-        params: { path: { id } },
-      });
+      const { data, error, response } = await getDNSZone(id);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -65,10 +72,7 @@ export function useDNSZoneRecords(id: string, params: DNSZoneRecordParams = {}) 
   return useQuery({
     queryKey: [ZONES_KEY, "records", id, params],
     queryFn: async () => {
-      const { data, error, response } = await api.GET(
-        "/dns-zones/{id}/records",
-        { params: { path: { id }, query: params } },
-      );
+      const { data, error, response } = await listDNSZoneRecords(id, params);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -81,7 +85,7 @@ export function useCreateDNSZone() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (body: DNSZoneRequest) => {
-      const { data, error, response } = await api.POST("/dns-zones", { body });
+      const { data, error, response } = await createDNSZone(body);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -95,10 +99,7 @@ export function useUpdateDNSZone() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, body }: { id: string; body: DNSZoneRequest }) => {
-      const { data, error, response } = await api.PUT("/dns-zones/{id}", {
-        params: { path: { id } },
-        body,
-      });
+      const { data, error, response } = await updateDNSZone(id, body);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -114,9 +115,7 @@ export function useDeleteDNSZone() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error, response } = await api.DELETE("/dns-zones/{id}", {
-        params: { path: { id } },
-      });
+      const { error, response } = await deleteDNSZone(id);
       if (error) throw new ApiError(response.status, error);
     },
     onSuccess: () => {
@@ -136,9 +135,7 @@ export function useSyncDNSZone() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { data, error, response } = await api.POST("/dns-zones/{id}/sync", {
-        params: { path: { id } },
-      });
+      const { data, error, response } = await syncDNSZone(id);
       if (error) throw new ApiError(response.status, error);
       return data;
     },

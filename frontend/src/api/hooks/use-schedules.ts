@@ -1,12 +1,22 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "../client";
+import {
+  createSchedule,
+  createSmartScanSchedule,
+  deleteSchedule,
+  disableSchedule,
+  enableSchedule,
+  getSchedule,
+  listSchedules,
+  runSchedule,
+  updateSchedule,
+  updateSmartScanSchedule,
+  type HandlersScheduleRequest,
+  type HandlersSmartScanScheduleRequest,
+} from "../generated";
 import { ApiError } from "../errors";
-import type { components } from "../types";
 
-type CreateScheduleRequest =
-  components["schemas"]["handlers.ScheduleRequest"];
-export type SmartScanScheduleRequest =
-  components["schemas"]["handlers.SmartScanScheduleRequest"];
+type CreateScheduleRequest = HandlersScheduleRequest;
+export type SmartScanScheduleRequest = HandlersSmartScanScheduleRequest;
 
 interface ScheduleListParams {
   page?: number;
@@ -20,12 +30,7 @@ export function useSchedules(params: ScheduleListParams = {}) {
   return useQuery({
     queryKey: ["schedules", params],
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/schedules", {
-        // Cast to any: the generated types are narrower than what the API
-        // actually accepts (sort_by, sort_order are not in the spec yet).
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        params: { query: params as any },
-      });
+      const { data, error, response } = await listSchedules(params);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -36,12 +41,7 @@ export function useSchedule(id: string) {
   return useQuery({
     queryKey: ["schedules", id],
     queryFn: async () => {
-      const { data, error, response } = await api.GET(
-        "/schedules/{scheduleId}",
-        {
-          params: { path: { scheduleId: id } },
-        },
-      );
+      const { data, error, response } = await getSchedule(id);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -53,7 +53,7 @@ export function useCreateSchedule() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (body: CreateScheduleRequest) => {
-      const { data, error, response } = await api.POST("/schedules", { body });
+      const { data, error, response } = await createSchedule(body);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -73,13 +73,7 @@ export function useUpdateSchedule() {
       id: string;
       body: CreateScheduleRequest;
     }) => {
-      const { data, error, response } = await api.PUT(
-        "/schedules/{scheduleId}",
-        {
-          params: { path: { scheduleId: id } },
-          body,
-        },
-      );
+      const { data, error, response } = await updateSchedule(id, body);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -93,9 +87,7 @@ export function useDeleteSchedule() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (scheduleId: string) => {
-      const { error, response } = await api.DELETE("/schedules/{scheduleId}", {
-        params: { path: { scheduleId } },
-      });
+      const { error, response } = await deleteSchedule(scheduleId);
       if (error) throw new ApiError(response.status, error);
     },
     onSuccess: () => {
@@ -108,12 +100,7 @@ export function useEnableSchedule() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (scheduleId: string) => {
-      const { data, error, response } = await api.POST(
-        "/schedules/{scheduleId}/enable",
-        {
-          params: { path: { scheduleId } },
-        },
-      );
+      const { data, error, response } = await enableSchedule(scheduleId);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -127,12 +114,7 @@ export function useDisableSchedule() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (scheduleId: string) => {
-      const { data, error, response } = await api.POST(
-        "/schedules/{scheduleId}/disable",
-        {
-          params: { path: { scheduleId } },
-        },
-      );
+      const { data, error, response } = await disableSchedule(scheduleId);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -147,12 +129,7 @@ export function useRunSchedule() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (scheduleId: string) => {
-      const { data, error, response } = await api.POST(
-        "/schedules/{scheduleId}/run",
-        {
-          params: { path: { scheduleId } },
-        },
-      );
+      const { data, error, response } = await runSchedule(scheduleId);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -167,9 +144,7 @@ export function useCreateSmartScanSchedule() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (body: SmartScanScheduleRequest) => {
-      const { data, error, response } = await api.POST("/schedules/smart-scan", {
-        body,
-      });
+      const { data, error, response } = await createSmartScanSchedule(body);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -189,13 +164,7 @@ export function useUpdateSmartScanSchedule() {
       id: string;
       body: SmartScanScheduleRequest;
     }) => {
-      const { data, error, response } = await api.PUT(
-        "/schedules/{scheduleId}/smart-scan",
-        {
-          params: { path: { scheduleId: id } },
-          body,
-        },
-      );
+      const { data, error, response } = await updateSmartScanSchedule(id, body);
       if (error) throw new ApiError(response.status, error);
       return data;
     },

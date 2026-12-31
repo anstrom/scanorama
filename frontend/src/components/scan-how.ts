@@ -5,13 +5,13 @@ import { useState } from "react";
 import { useProfiles } from "../api/hooks/use-profiles";
 import { SMART_GAPS } from "../lib/filter-expr";
 import { validatePortSpec } from "../lib/utils";
-import type { components } from "../api/types";
+import type { HandlersProfileResponse } from "../api/generated";
 import type {
   BatchResult,
   SuggestionSummary,
 } from "../api/hooks/use-smart-scan";
 
-export type Profile = components["schemas"]["handlers.ProfileResponse"];
+export type Profile = HandlersProfileResponse;
 
 export type ScanHow = "smart" | "profile" | "custom";
 

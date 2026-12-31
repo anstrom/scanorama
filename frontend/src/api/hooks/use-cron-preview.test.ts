@@ -1,9 +1,10 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PREVIEW_TIMEOUT_MS, useCronPreview } from "./use-cron-preview";
+import { api } from "../../test/api";
 
-const get = vi.hoisted(() => vi.fn());
-vi.mock("../client", () => ({ api: { GET: get } }));
+vi.mock("../client", () => import("../../test/api"));
+const { GET: get } = api;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -19,7 +20,7 @@ it("debounces edits and sends only the latest expression to the preview API", as
   await act(async () => { await vi.advanceTimersByTimeAsync(300); });
   expect(get).toHaveBeenCalledTimes(1);
   expect(get).toHaveBeenCalledWith("/schedules/preview", expect.objectContaining({
-    params: { query: { cron_expr: "0 0 * * *" } },
+    params: { cron_expr: "0 0 * * *" },
   }));
   expect(result.current?.next).toBeTruthy();
 });

@@ -8,9 +8,9 @@ import { cn, overLimit } from "../lib/utils";
 import { LengthError } from "./length-error";
 import { MAX_NEW_PROFILE_NAME } from "../lib/profile-name";
 import { OS_FAMILIES } from "../lib/os-families";
-import type { components } from "../api/types";
+import type { HandlersNewProfileRequest } from "../api/generated";
 
-type CreateProfileRequest = components["schemas"]["handlers.NewProfileRequest"];
+type CreateProfileRequest = HandlersNewProfileRequest;
 
 const SCAN_TYPES = [
   { value: "connect", label: "Connect (-sT)" },

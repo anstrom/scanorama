@@ -1,10 +1,19 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, apiFetch } from "../client";
+import { apiFetch } from "../client";
+import {
+  createProfile,
+  deleteProfile,
+  getProfile,
+  listProfiles,
+  updateProfile,
+  type HandlersNewProfileRequest,
+  type HandlersProfileRequest,
+  type HandlersProfileResponse,
+} from "../generated";
 import { ApiError } from "../errors";
-import type { components } from "../types";
 
-type CreateProfileRequest = components["schemas"]["handlers.NewProfileRequest"];
-type UpdateProfileRequest = components["schemas"]["handlers.ProfileRequest"];
+type CreateProfileRequest = HandlersNewProfileRequest;
+type UpdateProfileRequest = HandlersProfileRequest;
 
 // ProfileStats is fetched from the stats endpoint which is not yet in the
 // auto-generated types (regenerated after `make docs`).
@@ -40,9 +49,7 @@ export function useProfile(id: string | undefined) {
   return useQuery({
     queryKey: ["profiles", id],
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/profiles/{profileId}", {
-        params: { path: { profileId: id! } },
-      });
+      const { data, error, response } = await getProfile(id!);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -66,9 +73,7 @@ export function useProfiles(
   return useQuery({
     queryKey: ["profiles", params],
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/profiles", {
-        params: { query: params },
-      });
+      const { data, error, response } = await listProfiles(params);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -79,7 +84,7 @@ export function useCreateProfile() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (body: CreateProfileRequest) => {
-      const { data, error, response } = await api.POST("/profiles", { body });
+      const { data, error, response } = await createProfile(body);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -99,10 +104,7 @@ export function useUpdateProfile() {
       id: string;
       body: UpdateProfileRequest;
     }) => {
-      const { data, error, response } = await api.PUT("/profiles/{profileId}", {
-        params: { path: { profileId: id } },
-        body,
-      });
+      const { data, error, response } = await updateProfile(id, body);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -116,9 +118,7 @@ export function useDeleteProfile() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (profileId: string) => {
-      const { error, response } = await api.DELETE("/profiles/{profileId}", {
-        params: { path: { profileId } },
-      });
+      const { error, response } = await deleteProfile(profileId);
       if (error) throw new ApiError(response.status, error);
     },
     // Skips the deleted item's own queries: an open drawer still has them
@@ -146,7 +146,7 @@ export function useCloneProfile() {
         const body = await res.json().catch(() => ({}));
         throw new ApiError(res.status, body);
       }
-      return res.json() as Promise<components["schemas"]["handlers.ProfileResponse"]>;
+      return res.json() as Promise<HandlersProfileResponse>;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["profiles"] });

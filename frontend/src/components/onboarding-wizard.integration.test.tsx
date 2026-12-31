@@ -3,9 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, it, expect, vi } from "vitest";
 import { createQueryWrapper, renderWithRouter } from "../test/utils";
 import { OnboardingWizard } from "./onboarding-wizard";
+import { api } from "../test/api";
 
-const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
-vi.mock("../api/client", () => ({ api: { GET: get, POST: post } }));
+vi.mock("../api/client", () => import("../test/api"));
+const { GET: get, POST: post } = api;
 vi.mock("../lib/auth", () => ({ useAuth: () => ({ authRequired: false }) }));
 vi.mock("../lib/permissions", () => ({ useCan: () => true }));
 
@@ -32,7 +33,7 @@ it("finishes onboarding after the network list refreshes", async () => {
       created = true;
       return ok(network);
     }
-    if (path === "/networks/{networkId}/discover") {
+    if (path === "/networks/saved-network/discover") {
       started = true;
       return ok({ ...job, status: "running" });
     }
@@ -54,9 +55,7 @@ it("finishes onboarding after the network list refreshes", async () => {
     expect.arrayContaining([[expect.any(Array), expect.objectContaining({ pagination: { total_items: 1 } })]]),
   ));
   await user.click(await screen.findByRole("button", { name: "Start discovery scan" }));
-  expect(post).toHaveBeenCalledWith("/networks/{networkId}/discover", {
-    params: { path: { networkId: network.id } },
-  });
+  expect(post).toHaveBeenCalledWith("/networks/saved-network/discover");
   await user.click(await screen.findByRole("button", { name: "View results" }));
   expect(screen.getByText("Step 3 of 3")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Review results" })).toBeInTheDocument();

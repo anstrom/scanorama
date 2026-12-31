@@ -5,14 +5,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHookWithQuery } from "../../test/utils";
 import { useProfiles, useProfile } from "./use-profiles";
 
-vi.mock("../client", () => ({
-  api: {
-    GET: vi.fn(),
-    POST: vi.fn(),
-  },
-}));
+vi.mock("../client", () => import("../../test/api"));
 
-import { api } from "../client";
+import { api } from "../../test/api";
 const mockGet = vi.mocked(api.GET);
 
 const ok = (data: unknown): Awaited<ReturnType<typeof mockGet>> =>
@@ -102,12 +97,9 @@ describe("useProfiles", () => {
     );
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith(
-      "/profiles",
-      expect.objectContaining({
-        params: { query: { page: 2, page_size: 10, search: "web" } },
-      }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/profiles", expect.objectContaining({
+      params: { page: 2, page_size: 10, search: "web" },
+    }));
   });
 
   it("returns an empty data array when there are no profiles", async () => {
@@ -132,10 +124,7 @@ describe("useProfiles", () => {
     const { result } = renderHookWithQuery(() => useProfiles());
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith(
-      "/profiles",
-      expect.objectContaining({ params: { query: {} } }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/profiles", expect.objectContaining({ params: {} }));
   });
 
   it("caches the result under the ['profiles', params] query key", async () => {
@@ -209,10 +198,7 @@ describe("useProfile", () => {
     const { result } = renderHookWithQuery(() => useProfile("p1"));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith(
-      "/profiles/{profileId}",
-      expect.objectContaining({ params: { path: { profileId: "p1" } } }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/profiles/p1");
   });
 
   it("caches the result under the ['profiles', id] query key", async () => {

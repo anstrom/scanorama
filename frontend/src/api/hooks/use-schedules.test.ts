@@ -14,16 +14,9 @@ import {
   useUpdateSmartScanSchedule,
 } from "./use-schedules";
 
-vi.mock("../client", () => ({
-  api: {
-    GET: vi.fn(),
-    POST: vi.fn(),
-    PUT: vi.fn(),
-    DELETE: vi.fn(),
-  },
-}));
+vi.mock("../client", () => import("../../test/api"));
 
-import { api } from "../client";
+import { api } from "../../test/api";
 const mockGet = vi.mocked(api.GET);
 const mockPost = vi.mocked(api.POST);
 const mockPut = vi.mocked(api.PUT);
@@ -174,12 +167,7 @@ describe("useSchedules", () => {
     const { result } = renderHookWithQuery(() => useSchedules(params));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith(
-      "/schedules",
-      expect.objectContaining({
-        params: { query: params },
-      }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/schedules", expect.objectContaining({ params: params }));
   });
 
   it("caches the result under the ['schedules', params] query key", async () => {
@@ -244,12 +232,7 @@ describe("useSchedule", () => {
     mockGet.mockResolvedValue(ok(mockSchedule));
     const { result } = renderHookWithQuery(() => useSchedule("sched-1"));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockGet).toHaveBeenCalledWith(
-      "/schedules/{scheduleId}",
-      expect.objectContaining({
-        params: { path: { scheduleId: "sched-1" } },
-      }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/schedules/sched-1");
   });
 
   it("caches under the ['schedules', id] query key", async () => {
@@ -343,13 +326,9 @@ describe("useUpdateSchedule", () => {
         body: { ...validBody, name: "Renamed Schedule" },
       });
     });
-    expect(mockPut).toHaveBeenCalledWith(
-      "/schedules/{scheduleId}",
-      expect.objectContaining({
-        params: { path: { scheduleId: "sched-1" } },
-        body: expect.objectContaining({ name: "Renamed Schedule" }),
-      }),
-    );
+    expect(mockPut).toHaveBeenCalledWith("/schedules/sched-1", expect.objectContaining({
+      body: expect.objectContaining({ name: "Renamed Schedule" }),
+    }));
   });
 
   it("throws a descriptive error on failure", async () => {
@@ -382,12 +361,7 @@ describe("useDeleteSchedule", () => {
     await actHook(async () => {
       await result.current.mutateAsync("sched-1");
     });
-    expect(mockDelete).toHaveBeenCalledWith(
-      "/schedules/{scheduleId}",
-      expect.objectContaining({
-        params: { path: { scheduleId: "sched-1" } },
-      }),
-    );
+    expect(mockDelete).toHaveBeenCalledWith("/schedules/sched-1");
   });
 
   it("throws a descriptive error when api.DELETE returns an error", async () => {
@@ -429,12 +403,7 @@ describe("useEnableSchedule", () => {
     await actHook(async () => {
       await result.current.mutateAsync("sched-1");
     });
-    expect(mockPost).toHaveBeenCalledWith(
-      "/schedules/{scheduleId}/enable",
-      expect.objectContaining({
-        params: { path: { scheduleId: "sched-1" } },
-      }),
-    );
+    expect(mockPost).toHaveBeenCalledWith("/schedules/sched-1/enable");
   });
 
   it("throws a descriptive error on failure", async () => {
@@ -476,12 +445,7 @@ describe("useDisableSchedule", () => {
     await actHook(async () => {
       await result.current.mutateAsync("sched-1");
     });
-    expect(mockPost).toHaveBeenCalledWith(
-      "/schedules/{scheduleId}/disable",
-      expect.objectContaining({
-        params: { path: { scheduleId: "sched-1" } },
-      }),
-    );
+    expect(mockPost).toHaveBeenCalledWith("/schedules/sched-1/disable");
   });
 
   it("throws a descriptive error on failure", async () => {
@@ -525,10 +489,7 @@ describe("useRunSchedule", () => {
     await actHook(async () => {
       started = await result.current.mutateAsync("sched-1");
     });
-    expect(mockPost).toHaveBeenCalledWith(
-      "/schedules/{scheduleId}/run",
-      expect.objectContaining({ params: { path: { scheduleId: "sched-1" } } }),
-    );
+    expect(mockPost).toHaveBeenCalledWith("/schedules/sched-1/run");
     expect(started).toMatchObject({ status: "started" });
   });
 
@@ -606,10 +567,7 @@ describe("useUpdateSmartScanSchedule", () => {
     await actHook(async () => {
       await result.current.mutateAsync({ id: "sched-1", body: smartBody });
     });
-    expect(mockPut).toHaveBeenCalledWith("/schedules/{scheduleId}/smart-scan", {
-      params: { path: { scheduleId: "sched-1" } },
-      body: smartBody,
-    });
+    expect(mockPut).toHaveBeenCalledWith("/schedules/sched-1/smart-scan", { body: smartBody });
     expect(invalidateSpy).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: ["schedules"] }),
     );

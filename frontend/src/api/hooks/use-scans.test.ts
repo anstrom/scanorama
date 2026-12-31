@@ -14,15 +14,9 @@ import {
   useDeleteScan,
 } from "./use-scans";
 
-vi.mock("../client", () => ({
-  api: {
-    GET: vi.fn(),
-    POST: vi.fn(),
-    DELETE: vi.fn(),
-  },
-}));
+vi.mock("../client", () => import("../../test/api"));
 
-import { api } from "../client";
+import { api } from "../../test/api";
 const mockGet = vi.mocked(api.GET);
 const mockPost = vi.mocked(api.POST);
 const mockDelete = vi.mocked(api.DELETE);
@@ -176,12 +170,9 @@ describe("useScans", () => {
     );
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith(
-      "/scans",
-      expect.objectContaining({
-        params: { query: { status: "completed" } },
-      }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/scans", expect.objectContaining({
+      params: { status: "completed" },
+    }));
   });
 
   it("forwards page and page_size as query params", async () => {
@@ -192,12 +183,9 @@ describe("useScans", () => {
     );
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith(
-      "/scans",
-      expect.objectContaining({
-        params: { query: { page: 2, page_size: 10 } },
-      }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/scans", expect.objectContaining({
+      params: { page: 2, page_size: 10 },
+    }));
   });
 
   it("caches the result under the ['scans', 'list', params] query key", async () => {
@@ -279,10 +267,7 @@ describe("useScan", () => {
     const { result } = renderHookWithQuery(() => useScan("scan-1"));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith(
-      "/scans/{scanId}",
-      expect.objectContaining({ params: { path: { scanId: "scan-1" } } }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/scans/scan-1");
   });
 
   it("caches the result under the ['scans', 'detail', id] query key", async () => {
@@ -312,9 +297,7 @@ describe("useRunningScans", () => {
     expect(result.current.isLoading).toBe(true);
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(mockScans);
-    expect(mockGet).toHaveBeenCalledWith("/scans", {
-      params: { query: { status: "running", page: 1, page_size: 100 } },
-    });
+    expect(mockGet).toHaveBeenCalledWith("/scans", { params: { status: "running", page: 1, page_size: 100 } });
     expect(queryClient.getQueryData(["scans", "running"])).toEqual(mockScans);
   });
 
@@ -381,15 +364,9 @@ describe("useScanResults", () => {
     );
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith(
-      "/scans/{scanId}/results",
-      expect.objectContaining({
-        params: {
-          path: { scanId: "scan-1" },
-          query: { page: 1, page_size: 100 },
-        },
-      }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/scans/scan-1/results", expect.objectContaining({
+      params: { page: 1, page_size: 100 },
+    }));
   });
 
   it("requests the given page", async () => {
@@ -400,15 +377,9 @@ describe("useScanResults", () => {
     );
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith(
-      "/scans/{scanId}/results",
-      expect.objectContaining({
-        params: {
-          path: { scanId: "scan-1" },
-          query: { page: 3, page_size: 100 },
-        },
-      }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/scans/scan-1/results", expect.objectContaining({
+      params: { page: 3, page_size: 100 },
+    }));
   });
 
   it("caches open-port pages separately from unfiltered pages", async () => {
@@ -419,8 +390,8 @@ describe("useScanResults", () => {
     );
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith("/scans/{scanId}/results", {
-      params: { path: { scanId: "scan-1" }, query: { page: 2, page_size: 100, state: "open" } },
+    expect(mockGet).toHaveBeenCalledWith("/scans/scan-1/results", {
+      params: { page: 2, page_size: 100, state: "open" },
     });
     const cached = queryClient.getQueryData(["scans", "results", "scan-1", 2, 100, "open", "final"]);
     expect(cached).toBeDefined();
@@ -625,10 +596,7 @@ describe("useStartScan", () => {
       await result.current.mutateAsync("scan-1");
     });
 
-    expect(mockPost).toHaveBeenCalledWith(
-      "/scans/{scanId}/start",
-      expect.objectContaining({ params: { path: { scanId: "scan-1" } } }),
-    );
+    expect(mockPost).toHaveBeenCalledWith("/scans/scan-1/start");
   });
 
   it("throws when api.POST returns an error", async () => {
@@ -672,10 +640,7 @@ describe("useStartScan", () => {
       await result.current.mutateAsync("scan-2");
     });
 
-    expect(mockPost).toHaveBeenCalledWith(
-      "/scans/{scanId}/start",
-      expect.objectContaining({ params: { path: { scanId: "scan-2" } } }),
-    );
+    expect(mockPost).toHaveBeenCalledWith("/scans/scan-2/start");
   });
 });
 
@@ -700,10 +665,7 @@ describe("useStopScan", () => {
       await result.current.mutateAsync("scan-123");
     });
 
-    expect(mockPost).toHaveBeenCalledWith(
-      "/scans/{scanId}/stop",
-      expect.objectContaining({ params: { path: { scanId: "scan-123" } } }),
-    );
+    expect(mockPost).toHaveBeenCalledWith("/scans/scan-123/stop");
   });
 });
 
@@ -747,9 +709,6 @@ describe("useDeleteScan", () => {
       await result.current.mutateAsync("scan-456");
     });
 
-    expect(mockDelete).toHaveBeenCalledWith(
-      "/scans/{scanId}",
-      expect.objectContaining({ params: { path: { scanId: "scan-456" } } }),
-    );
+    expect(mockDelete).toHaveBeenCalledWith("/scans/scan-456");
   });
 });

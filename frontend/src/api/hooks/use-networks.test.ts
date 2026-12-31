@@ -19,19 +19,14 @@ import {
   useStartNetworkScan,
 } from "./use-networks";
 
-vi.mock("../client", () => ({
-  api: {
-    GET: vi.fn(),
-    POST: vi.fn(),
-    PUT: vi.fn(),
-    DELETE: vi.fn(),
-  },
+vi.mock("../client", async () => ({
+  ...(await import("../../test/api")),
   // Raw-fetch endpoints go through apiFetch; pass straight to the stubbed fetch.
   apiFetch: (input: string, init?: RequestInit) =>
     init === undefined ? fetch(input) : fetch(input, init),
 }));
 
-import { api } from "../client";
+import { api } from "../../test/api";
 const mockGet = vi.mocked(api.GET);
 const mockPost = vi.mocked(api.POST);
 const mockPut = vi.mocked(api.PUT);
@@ -208,12 +203,9 @@ describe("useNetworks", () => {
     );
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith(
-      "/networks",
-      expect.objectContaining({
-        params: { query: { page: 2, page_size: 10 } },
-      }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/networks", expect.objectContaining({
+      params: { page: 2, page_size: 10 },
+    }));
   });
 
   it("returns an empty list when the API returns no networks", async () => {
@@ -235,10 +227,7 @@ describe("useNetworks", () => {
     const { result } = renderHookWithQuery(() => useNetworks());
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith(
-      "/networks",
-      expect.objectContaining({ params: { query: {} } }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/networks", expect.objectContaining({ params: {} }));
   });
 
   it("caches the result under the ['networks', params] query key", async () => {
@@ -291,10 +280,7 @@ describe("useNetwork", () => {
     mockGet.mockResolvedValue(ok(mockNetwork));
     const { result } = renderHookWithQuery(() => useNetwork("net-42"));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockGet).toHaveBeenCalledWith(
-      "/networks/{networkId}",
-      expect.objectContaining({ params: { path: { networkId: "net-42" } } }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/networks/net-42");
   });
 
   it("enters error state when api.GET returns an error", async () => {
@@ -357,12 +343,7 @@ describe("useNetworkExclusions", () => {
       useNetworkExclusions("net-99"),
     );
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockGet).toHaveBeenCalledWith(
-      "/networks/{networkId}/exclusions",
-      expect.objectContaining({
-        params: { path: { networkId: "net-99" } },
-      }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/networks/net-99/exclusions");
   });
 
   it("enters error state when api.GET returns an error", async () => {
@@ -551,10 +532,7 @@ describe("useDeleteNetwork", () => {
     await actHook(async () => {
       await result.current.mutateAsync("net-1");
     });
-    expect(mockDelete).toHaveBeenCalledWith(
-      "/networks/{networkId}",
-      expect.objectContaining({ params: { path: { networkId: "net-1" } } }),
-    );
+    expect(mockDelete).toHaveBeenCalledWith("/networks/net-1");
   });
 
   it("throws a descriptive error when api.DELETE returns an error", async () => {
@@ -611,10 +589,7 @@ describe("useEnableNetwork", () => {
     await actHook(async () => {
       await result.current.mutateAsync("net-1");
     });
-    expect(mockPost).toHaveBeenCalledWith(
-      "/networks/{networkId}/enable",
-      expect.objectContaining({ params: { path: { networkId: "net-1" } } }),
-    );
+    expect(mockPost).toHaveBeenCalledWith("/networks/net-1/enable");
   });
 
   it("throws a descriptive error on failure", async () => {
@@ -639,10 +614,7 @@ describe("useDisableNetwork", () => {
     await actHook(async () => {
       await result.current.mutateAsync("net-1");
     });
-    expect(mockPost).toHaveBeenCalledWith(
-      "/networks/{networkId}/disable",
-      expect.objectContaining({ params: { path: { networkId: "net-1" } } }),
-    );
+    expect(mockPost).toHaveBeenCalledWith("/networks/net-1/disable");
   });
 
   it("throws a descriptive error on failure", async () => {
@@ -672,13 +644,9 @@ describe("useRenameNetwork", () => {
         newName: "New Name",
       });
     });
-    expect(mockPut).toHaveBeenCalledWith(
-      "/networks/{networkId}/rename",
-      expect.objectContaining({
-        params: { path: { networkId: "net-1" } },
-        body: { new_name: "New Name" },
-      }),
-    );
+    expect(mockPut).toHaveBeenCalledWith("/networks/net-1/rename", expect.objectContaining({
+      body: { new_name: "New Name" },
+    }));
   });
 
   it("returns the updated network on success", async () => {
@@ -735,12 +703,7 @@ describe("useDeleteExclusion", () => {
     await actHook(async () => {
       await result.current.mutateAsync("excl-1");
     });
-    expect(mockDelete).toHaveBeenCalledWith(
-      "/exclusions/{exclusionId}",
-      expect.objectContaining({
-        params: { path: { exclusionId: "excl-1" } },
-      }),
-    );
+    expect(mockDelete).toHaveBeenCalledWith("/exclusions/excl-1");
   });
 
   it("throws a descriptive error on failure", async () => {
@@ -780,12 +743,12 @@ describe("useAllNetworks", () => {
 
   it("reads every page, inactive networks included", async () => {
     const pages = [[mockNetworks[0]], [mockNetworks[1]]];
-    mockGet.mockImplementation(((_path: string, init: { params: { query: { page: number } } }) => {
-      const { page } = init.params.query;
+    mockGet.mockImplementation((_path, init) => {
+      const { page } = init.params;
       return Promise.resolve(
         ok({ data: pages[page - 1], pagination: { ...mockPagination, total_pages: 2 } }),
       );
-    }) as never);
+    });
 
     const { result } = renderHookWithQuery(() => useAllNetworks());
     expect(result.current.isLoading).toBe(true);
@@ -794,7 +757,7 @@ describe("useAllNetworks", () => {
     expect(result.current.data).toEqual(mockNetworks);
     expect(mockGet).toHaveBeenCalledTimes(2);
     expect(mockGet).toHaveBeenLastCalledWith("/networks", {
-      params: { query: { page: 2, page_size: 100, show_inactive: true } },
+      params: { page: 2, page_size: 100, show_inactive: true },
     });
   });
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "../client";
+import { previewSchedule } from "../generated";
 import { formatSchedulerTime } from "../../lib/utils";
 
 export const PREVIEW_TIMEOUT_MS = 5000;
@@ -30,10 +30,7 @@ export function useCronPreview(expression: string) {
         controller.abort();
       }, PREVIEW_TIMEOUT_MS);
       try {
-        const { data, response } = await api.GET("/schedules/preview", {
-          params: { query: { cron_expr: expression } },
-          signal,
-        });
+        const { data, response } = await previewSchedule({ cron_expr: expression }, { signal });
         if (signal.aborted && !timedOut) return;
         if (response.status === 400) {
           setPreview({ expression, error: "Enter a valid five-field cron expression that can occur." });

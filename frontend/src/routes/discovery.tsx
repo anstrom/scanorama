@@ -40,9 +40,9 @@ import { useTableKeyNav } from "../hooks/use-table-key-nav";
 import { hostDisplayName } from "../lib/identity-sources";
 import { tableStyles } from "../lib/table-styles";
 import { cn } from "../lib/utils";
-import type { components } from "../api/types";
+import type { HandlersDiscoveryResponse } from "../api/generated";
 
-type DiscoveryJobResponse = components["schemas"]["handlers.DiscoveryResponse"];
+type DiscoveryJobResponse = HandlersDiscoveryResponse;
 
 // ── Skeleton rows ─────────────────────────────────────────────────────────────
 

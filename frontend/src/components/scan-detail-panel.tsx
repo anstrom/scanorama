@@ -25,9 +25,9 @@ import {
 import { hostDisplayName } from "../lib/identity-sources";
 import { useCan } from "../lib/permissions";
 import { SCAN_ORIGIN_LABELS, scanOrigin } from "../lib/scan-origin";
-import type { components } from "../api/types";
+import type { DbScanSummary, HandlersScanResponse, HandlersScanResult } from "../api/generated";
 
-type ScanResponse = components["schemas"]["handlers.ScanResponse"];
+type ScanResponse = HandlersScanResponse;
 
 interface DetailPanelProps {
   scan: ScanResponse;
@@ -195,8 +195,8 @@ function ResultsSkeletonRows({ count }: { count: number }) {
   );
 }
 
-type ScanSummary = components["schemas"]["db.ScanSummary"];
-type ScanResult = components["schemas"]["handlers.ScanResult"];
+type ScanSummary = DbScanSummary;
+type ScanResult = HandlersScanResult;
 
 // Port-state counts for the whole scan, sorted by state name, omitting
 // states with no ports. Ports in a state the summary doesn't break out

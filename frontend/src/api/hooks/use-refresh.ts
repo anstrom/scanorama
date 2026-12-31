@@ -1,17 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "../client";
+import { getRefresh, startRefresh, stopRefresh, type ServicesRefreshStatus } from "../generated";
 import { ApiError } from "../errors";
 import { usePollingPaused } from "../poll";
-import type { components } from "../types";
 
-export type RefreshStatus = components["schemas"]["services.RefreshStatus"];
+export type RefreshStatus = ServicesRefreshStatus;
 
 const key = ["refresh"];
 const isRunning = (status?: RefreshStatus) =>
   status?.state === "discovering" || status?.state === "scanning";
 
 async function readStatus(signal: AbortSignal) {
-  const { data, error, response } = await api.GET("/refresh", { signal, cache: "no-store" });
+  const { data, error, response } = await getRefresh({ signal, cache: "no-store" });
   if (error) throw new ApiError(response.status, error);
   return data;
 }
@@ -20,8 +19,8 @@ type Command = { action: "start"; networkId?: string } | { action: "stop" };
 
 async function changeRefresh(command: Command) {
   const { data, error, response } = command.action === "stop"
-    ? await api.DELETE("/refresh")
-    : await api.POST("/refresh", { body: command.networkId ? { network_id: command.networkId } : {} });
+    ? await stopRefresh()
+    : await startRefresh(command.networkId ? { network_id: command.networkId } : {});
   if (response.status === 409) return;
   if (error) throw new ApiError(response.status, error);
   return data;
