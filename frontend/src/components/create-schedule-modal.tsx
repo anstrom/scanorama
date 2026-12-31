@@ -381,7 +381,7 @@ export function ScheduleFormModal({
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Daily Security Scan"
+              placeholder="Nightly server scan"
               autoFocus
               className={fieldClass}
             />
