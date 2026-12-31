@@ -456,7 +456,7 @@ const (
 		UPDATE hosts
 		SET device_type = $2, device_type_source = 'manual', device_type_confidence = NULL,
 		    device_type_evidence = $3
-		WHERE id = ANY($1::uuid[])`
+		WHERE id IN (` + orderedHostIDsForUpdateSQL + `)`
 	// confirmDeviceTypeSQL confirms the inferred type if it is still the one
 	// the user saw ($2), and keeps the evidence for it.
 	confirmDeviceTypeSQL = `
@@ -468,7 +468,7 @@ const (
 		UPDATE hosts
 		SET device_type = NULL, device_type_source = NULL, device_type_confidence = NULL,
 		    device_type_evidence = NULL
-		WHERE id = ANY($1::uuid[])`
+		WHERE id IN (` + orderedHostIDsForUpdateSQL + `)`
 )
 
 // SetManualDeviceType sets a user-chosen device type, or clears the

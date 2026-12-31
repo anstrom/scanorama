@@ -132,6 +132,8 @@ func TestDiscoveryRepository_RecordDiscoveredHost_ReusedIPSwap(t *testing.T) {
 	expectLookup()
 	// Vacate incumbent without flipping status mid-sweep.
 	expectCurrentSweep(mock)
+	mock.ExpectExec(`SELECT FROM lock_host_count_networks`).WithArgs(moverOldIP, ip).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`UPDATE hosts SET ip_vacated = TRUE WHERE id = \$1`).WithArgs(incumbentID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`UPDATE host_ip_history SET is_current = FALSE`).WithArgs(incumbentID).
@@ -175,7 +177,8 @@ func TestDiscoveryRepository_MarkVacatedHostsGone(t *testing.T) {
 	require.NoError(t, repo.MarkVacatedHostsGone(context.Background(), nil))
 
 	ids := []uuid.UUID{uuid.New()}
-	mock.ExpectExec(`UPDATE hosts\s+SET status = \$1\s+WHERE id = ANY\(\$2::uuid\[\]\)\s+AND ip_vacated`).
+	mock.ExpectExec(`UPDATE hosts\s+SET status = \$1\s+WHERE id IN \( SELECT id FROM hosts `+
+		`WHERE id = ANY\(\$2::uuid\[\]\) AND ip_vacated.*ORDER BY id FOR NO KEY UPDATE`).
 		WithArgs(HostStatusGone, pq.Array(ids)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 

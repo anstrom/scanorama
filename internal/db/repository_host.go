@@ -594,11 +594,15 @@ func (r *HostRepository) markGoneHosts(
 			   SET status          = CASE WHEN ` + consecutiveMissesSQL + ` >= $7::int THEN $2 ELSE status END,
 			       timeout_count   = ` + consecutiveMissesSQL + `,
 			       last_timeout_at = NOW()
-			 WHERE ip_address <<= $3::cidr
-			   AND NOT ip_vacated
-			   AND status        IN ($1, $2)
-			   AND NOT (ip_address = ANY($4::inet[]))
-			   AND NOT (ip_address <<= ANY($6::cidr[]))` + unseenSince + `
+			 WHERE id IN (
+				SELECT id FROM hosts
+				WHERE ip_address <<= $3::cidr
+				  AND NOT ip_vacated
+				  AND status IN ($1, $2)
+				  AND NOT (ip_address = ANY($4::inet[]))
+				  AND NOT (ip_address <<= ANY($6::cidr[]))` + unseenSince + `
+				ORDER BY id FOR NO KEY UPDATE
+			 )
 			RETURNING id, status
 		)
 		INSERT INTO host_timeout_events (host_id, source, discovery_run_id)
@@ -2309,7 +2313,9 @@ func (r *HostRepository) BulkUpdateTags(
 	case "remove":
 		const query = `UPDATE hosts
 			SET tags = array(SELECT unnest(tags) EXCEPT ALL SELECT unnest($1::text[]))
-			WHERE id = ANY($2::uuid[])`
+			WHERE id IN (
+				SELECT id FROM hosts WHERE id = ANY($2::uuid[]) ORDER BY id FOR NO KEY UPDATE
+			)`
 		result, err := r.db.ExecContext(ctx, query, pq.Array(NormalizeHostTags(tags)), pq.Array(ids))
 		if err != nil {
 			return 0, sanitizeDBError(operation, err)
@@ -2454,7 +2460,7 @@ func (r *HostRepository) recalculateScores(ctx context.Context, ids []uuid.UUID)
 			) THEN 1 ELSE 0 END
 		)
 		FROM unnest($1::uuid[], $2::int[], $3::int[]) AS weights(id, os_points, fact_weight)
-		WHERE h.id = weights.id
+		WHERE h.id = weights.id AND h.id IN (` + orderedHostIDsForUpdateSQL + `)
 	`
 	_, err = r.db.ExecContext(ctx, query, pq.Array(ids), pq.Array(osPoints), pq.Array(factWeight))
 	if err != nil {

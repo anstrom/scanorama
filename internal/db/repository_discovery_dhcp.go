@@ -135,9 +135,11 @@ func (r *DiscoveryRepository) MarkVacatedHostsGone(ctx context.Context, hostIDs 
 	const q = `
 		UPDATE hosts
 		SET status = $1
-		WHERE id = ANY($2::uuid[])
-		  AND ip_vacated
-		  AND status IS DISTINCT FROM $1`
+		WHERE id IN (
+			SELECT id FROM hosts
+			WHERE id = ANY($2::uuid[]) AND ip_vacated AND status IS DISTINCT FROM $1
+			ORDER BY id FOR NO KEY UPDATE
+		)`
 	if _, err := r.db.ExecContext(ctx, q, HostStatusGone, pq.Array(hostIDs)); err != nil {
 		return sanitizeDBError("mark vacated hosts gone", err)
 	}
@@ -257,6 +259,9 @@ func recordSightingAtOccupiedIP(
 		return SightingOutcome{}, updateOccupiedHostSighting(ctx, tx, incumbent, h, incomingMAC)
 	}
 	if mover := sighting.mover; mover != nil {
+		if err := lockHostCountNetworks(ctx, tx, mover.IP, h.IPAddress); err != nil {
+			return SightingOutcome{}, err
+		}
 		if err := vacateHostForReuse(ctx, tx, incumbent.id); err != nil {
 			return SightingOutcome{}, err
 		}
