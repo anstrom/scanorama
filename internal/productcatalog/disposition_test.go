@@ -12,7 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // Pin the audited paths and rule counts from

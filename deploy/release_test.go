@@ -7,7 +7,7 @@ import (
 	"text/template"
 
 	"github.com/stretchr/testify/require"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // A pre-release may publish only its own version tag. The other image tags
