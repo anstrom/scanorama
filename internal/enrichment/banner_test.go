@@ -263,7 +263,7 @@ func dialPinned(t *testing.T, target, addr string) ([]string, error) {
 	t.Helper()
 	var dialed []string
 	dg := recordingDialerGroup(&dialed)
-	pinDialsToTarget(dg, net.ParseIP(target))
+	pinDialsToTarget(t.Context(), dg, net.ParseIP(target))
 
 	conn, err := dg.L4Dialer(&zgrab2.ScanTarget{})(context.Background(), "tcp", addr)
 	if conn != nil {
@@ -299,6 +299,14 @@ func TestPinDialsToTarget_RejectsHostname(t *testing.T) {
 	assert.Empty(t, dialed, "the wrapped dialer must not be called for a hostname")
 }
 
+func TestPinDialsToTarget_RejectsPassivePorts(t *testing.T) {
+	for _, addr := range []string{"192.0.2.10:9100", "192.0.2.10:9107"} {
+		dialed, err := dialPinned(t, "192.0.2.10", addr)
+		require.ErrorIs(t, err, errPassiveBannerPort, addr)
+		assert.Empty(t, dialed)
+	}
+}
+
 func TestPinDialsToTarget_RejectsMalformedAddress(t *testing.T) {
 	dialed, err := dialPinned(t, "192.0.2.10", "no-port")
 	require.Error(t, err)
@@ -308,7 +316,7 @@ func TestPinDialsToTarget_RejectsMalformedAddress(t *testing.T) {
 
 func TestPinDialsToTarget_NilL4Dialer(t *testing.T) {
 	dg := &zgrab2.DialerGroup{}
-	pinDialsToTarget(dg, net.ParseIP("192.0.2.10"))
+	pinDialsToTarget(t.Context(), dg, net.ParseIP("192.0.2.10"))
 	assert.Nil(t, dg.L4Dialer)
 }
 
