@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -465,7 +465,7 @@ func TestScanDispatcher_RunnerErrorMarksScanFailed(t *testing.T) {
 
 // The scan record of a scan whose targets nmap all rejected names them.
 func TestScanDispatcher_RejectedTargetsReachScanRecord(t *testing.T) {
-	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
 		return nil, nil, &nmapexec.NoTargetsError{Skipped: nmapexec.SkippedTargets(
 			[]string{`Failed to resolve "nosuch.example".`})}
 	})

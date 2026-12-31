@@ -12,21 +12,22 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestConvertNmapHostPreservesServiceMethod(t *testing.T) {
-	var result nmap.Run
-	require.NoError(t, nmap.Parse([]byte(`<nmaprun><host><status state="up"/>
+	result, parseErr := nmapexec.Parse([]byte(`<nmaprun><host><status state="up"/>
 	  <address addr="192.0.2.10" addrtype="ipv4"/>
 	  <ports><port protocol="tcp" portid="8006"><state state="open"/>
 	    <service name="example-table" method="table" tunnel="ssl"/></port>
 	  <port protocol="tcp" portid="8007"><state state="open"/>
 	    <service name="example-probed" method="probed"/></port></ports>
-	</host></nmaprun>`), &result))
+	</host></nmaprun>`))
+	require.NoError(t, parseErr)
 	require.Len(t, result.Hosts, 1)
 	host := convertNmapHost(&result.Hosts[0])
 	require.NotNil(t, host)
@@ -51,7 +52,7 @@ func scanArgs(t *testing.T, opts []nmap.Option) []string {
 	// Use a real executable so WithBinaryPath bypasses the exec.LookPath("nmap")
 	// call inside NewScanner, making the helper work even without nmap installed.
 	opts = append(opts, nmap.WithBinaryPath("/usr/bin/true"))
-	s, err := nmap.NewScanner(context.Background(), opts...)
+	s, err := nmap.NewScanner(opts...)
 	require.NoError(t, err)
 	return s.Args()
 }

@@ -6,13 +6,13 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/Ullaakut/nmap/v3"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
 func TestProbeUDPState(t *testing.T) {
@@ -29,10 +29,10 @@ func TestProbeUDPState(t *testing.T) {
 <extraports state="open"><extrareasons proto="udp" ports="10"/></extraports>
 <extraports state="open"><extrareasons proto="tcp" ports="11"/></extraports>
 </ports></host>`
-	var run nmap.Run
-	require.NoError(t, nmap.Parse([]byte(pnRunXML(host)), &run))
+	run, parseErr := nmapexec.Parse([]byte(pnRunXML(host)))
+	require.NoError(t, parseErr)
 	var result ScanResult
-	convertNmapResults(&run, &result)
+	convertNmapResults(run, &result)
 	require.Len(t, result.Hosts, 1)
 	for port, want := range map[uint16]probe.State{
 		1: probe.Open, 2: probe.OpenOrFiltered, 3: probe.Ineligible, 4: probe.Ineligible,

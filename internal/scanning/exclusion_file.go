@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 )
 
 // Keep the value well below Linux's per-argument limit, including on hosts

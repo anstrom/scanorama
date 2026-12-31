@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 

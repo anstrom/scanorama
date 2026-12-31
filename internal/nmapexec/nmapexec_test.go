@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -66,7 +66,7 @@ func waitForPID(t *testing.T, pidFile string) int {
 }
 
 type runResult struct {
-	result   *nmap.Run
+	result   *Report
 	warnings []string
 	err      error
 }

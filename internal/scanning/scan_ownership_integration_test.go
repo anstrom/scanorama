@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
@@ -49,7 +49,7 @@ func TestScanAddressChange(t *testing.T) {
 			if tc.selected {
 				cfg.TargetHostIDs = map[string]uuid.UUID{ip: a}
 			}
-			nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+			nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
 				host := storageTestHost(ip, nmap.Port{ID: 22, Protocol: "tcp", State: nmap.State{State: portStateOpen}})
 				if tc.down {
 					host.Status.State = db.HostStatusDown
@@ -60,7 +60,7 @@ func TestScanAddressChange(t *testing.T) {
 					exec("UPDATE hosts SET ip_vacated=true WHERE id=$1", b)
 					exec("UPDATE hosts SET ip_vacated=false WHERE id=$1", a)
 				}
-				return &nmap.Run{Hosts: []nmap.Host{host}}, nil, nil
+				return &nmapexec.Report{Run: nmap.Run{Hosts: []nmap.Host{host}}}, nil, nil
 			})
 			_, err := RunScanWithContext(ctx, cfg, database)
 			require.NoError(t, err)

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -30,7 +30,7 @@ func reportXML(total int) []byte {
 		`<finished time="1" exit="success"/><hosts up="0" down="%d" total="%d"/></runstats></nmaprun>`, total, total)
 }
 
-func parse(total int, stderrLines ...string) (*nmap.Run, []string, error) {
+func parse(total int, stderrLines ...string) (*Report, []string, error) {
 	return parseResult(context.Background(), reportXML(total), []byte(strings.Join(stderrLines, "\n")+"\n"), nil)
 }
 

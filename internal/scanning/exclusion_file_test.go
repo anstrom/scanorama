@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -25,8 +25,10 @@ func TestLargeExclusionFileIsPrivateAndRemoved(t *testing.T) {
 		}
 	}
 	var path string
-	nmapexec.SetForTest(t, func(ctx context.Context, _ string, opts ...nmap.Option) (*nmap.Run, []string, error) {
-		scanner, err := nmap.NewScanner(ctx, append(opts, nmap.WithBinaryPath("/bin/true"))...)
+	nmapexec.SetForTest(t, func(
+		ctx context.Context, _ string, opts ...nmap.Option,
+	) (*nmapexec.Report, []string, error) {
+		scanner, err := nmap.NewScanner(append(opts, nmap.WithBinaryPath("/bin/true"))...)
 		require.NoError(t, err)
 		args := scanner.Args()
 		assert.NotContains(t, args, "--exclude")

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
@@ -308,12 +308,14 @@ func TestDeviceIdentificationKeepsEvidenceAndTiming(t *testing.T) {
 <port protocol="udp" portid="500"><state state="open|filtered"/></port>
 </ports></host><runstats><hosts up="1" down="0" total="1"/></runstats></nmaprun>`
 	var calls [][]string
-	nmapexec.SetForTest(t, func(ctx context.Context, _ string, opts ...nmap.Option) (*nmap.Run, []string, error) {
-		scanner, err := nmap.NewScanner(ctx, append(opts, nmap.WithBinaryPath("/bin/true"))...)
+	nmapexec.SetForTest(t, func(
+		ctx context.Context, _ string, opts ...nmap.Option,
+	) (*nmapexec.Report, []string, error) {
+		scanner, err := nmap.NewScanner(append(opts, nmap.WithBinaryPath("/bin/true"))...)
 		require.NoError(t, err)
 		calls = append(calls, scanner.Args())
-		run := &nmap.Run{}
-		return run, nil, nmap.Parse([]byte(report), run)
+		run, err := nmapexec.Parse([]byte(report))
+		return run, nil, err
 	})
 	stage := newTestService(true, true).stageDeviceIdentification(t.Context())
 	cfg := scanning.ConfigFromScan(&db.Scan{
@@ -331,7 +333,7 @@ func TestDeviceIdentificationKeepsEvidenceAndTiming(t *testing.T) {
 		"--version-light", "--version-intensity", "--min-hostgroup", "--max-hostgroup"} {
 		assert.NotContains(t, args, flag)
 	}
-	for flag, value := range map[string]string{"--max-rate": "10", "--host-timeout": "900000ms"} {
+	for flag, value := range map[string]string{"--max-rate": "10", "--host-timeout": "15m"} {
 		i := slices.Index(args, flag)
 		require.NotEqual(t, -1, i)
 		require.Greater(t, len(args), i+1)

@@ -7,21 +7,21 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestSetForTest_SwapsAndRestoresRunner(t *testing.T) {
 	before := current.Load()
-	want := &nmap.Run{Hosts: []nmap.Host{{Addresses: []nmap.Address{{Addr: "10.0.0.1"}}}}}
+	want := &Report{Run: nmap.Run{Hosts: []nmap.Host{{Addresses: []nmap.Address{{Addr: "10.0.0.1"}}}}}}
 	var gotBinary string
 	var gotArgs []string
 
 	t.Run("swapped", func(t *testing.T) {
-		SetForTest(t, func(ctx context.Context, binary string, options ...nmap.Option) (*nmap.Run, []string, error) {
+		SetForTest(t, func(ctx context.Context, binary string, options ...nmap.Option) (*Report, []string, error) {
 			gotBinary = binary
-			scanner, err := nmap.NewScanner(ctx, append(options, nmap.WithBinaryPath("/bin/sh"))...)
+			scanner, err := nmap.NewScanner(append(options, nmap.WithBinaryPath("/bin/sh"))...)
 			require.NoError(t, err)
 			gotArgs = scanner.Args()
 			return want, []string{"warning"}, nil
@@ -68,7 +68,7 @@ func TestSetForTest_RefusesParallelTests(t *testing.T) {
 	t.Run("parallel", func(t *testing.T) {
 		t.Parallel()
 		assert.Panics(t, func() {
-			SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+			SetForTest(t, func(context.Context, string, ...nmap.Option) (*Report, []string, error) {
 				return nil, nil, nil
 			})
 		})

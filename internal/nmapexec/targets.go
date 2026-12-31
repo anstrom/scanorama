@@ -4,8 +4,6 @@ import (
 	"errors"
 	"net/netip"
 	"strings"
-
-	"github.com/Ullaakut/nmap/v3"
 )
 
 // RejectZoneID rejects a scoped IPv6 target. A zone names an interface on
@@ -60,7 +58,7 @@ func IPv6Prefix(target string) (netip.Prefix, bool) {
 
 // CheckTargets reports an nmap run that accepted no targets. Addresses that
 // nmap found down still count as accepted.
-func CheckTargets(run *nmap.Run, warnings []string) error {
+func CheckTargets(run *Report, warnings []string) error {
 	if run != nil {
 		if err := noTargetsError(run, warnings); err != nil {
 			return err

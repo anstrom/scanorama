@@ -2,12 +2,9 @@ package nmapexec
 
 import (
 	"bytes"
-	"fmt"
 	"regexp"
 	"strconv"
 	"unicode/utf8"
-
-	"github.com/Ullaakut/nmap/v3"
 )
 
 // nmap writes non-ASCII bytes as individual XML character references. Match
@@ -20,25 +17,6 @@ const (
 
 var xmlByteRuns = regexp.MustCompile(`(?s)<!\[CDATA\[.*?\]\]>|<!--.*?-->|<\?.*?\?>|(?:&#(?:` +
 	hexByte + "|" + decByte + `);)+`)
-
-// Parse reads local and imported reports. Only the raw XML distinguishes
-// escaped bytes from literal Unicode. Never reinterpret the parsed text.
-func Parse(report []byte) (*nmap.Run, error) {
-	input := report
-	if bytes.Contains(report, []byte("&#")) {
-		// nmap.Parse retains its input slice for ToReader. Parse a private
-		// copy with trailing XML whitespace, then restore the original bytes
-		// so forwarding a report never converts it a second time.
-		input = xmlByteRuns.ReplaceAllFunc(report, decodeByteRun)
-		input = append(input, bytes.Repeat([]byte(" "), len(report)-len(input))...)
-		defer copy(input, report)
-	}
-	run := &nmap.Run{}
-	if err := nmap.Parse(input, run); err != nil {
-		return nil, fmt.Errorf("parse nmap XML: %w", err)
-	}
-	return run, nil
-}
 
 func decodeByteRun(raw []byte) []byte {
 	if raw[0] != '&' {

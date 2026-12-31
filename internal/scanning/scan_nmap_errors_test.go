@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -120,9 +120,9 @@ func TestRunScanWithContext_CancelledAfterNmapStoresNothing(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)
 	stopped := stderrors.New("stopped by user")
-	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
 		cancel(stopped) // the stop lands after nmap has produced its report
-		return &nmap.Run{}, nil, nil
+		return &nmapexec.Report{}, nil, nil
 	})
 
 	result, err := RunScanWithContext(ctx, fakeScanConfig(scanTypeConnect, 0), nil)
@@ -137,7 +137,7 @@ func TestRunScanWithContext_CancelledAfterNmapStoresNothing(t *testing.T) {
 // timeout expires just after nmap returned its full report: the report is
 // kept, unlike a stop.
 func TestRunScanWithContext_DeadlineAfterNmapKeepsResult(t *testing.T) {
-	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
 		return oneDownHost(), nil, nil
 	})
 	expired, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
@@ -154,7 +154,7 @@ func TestRunScanWithContext_DeadlineAfterNmapKeepsResult(t *testing.T) {
 // nmap failed.
 func TestRunScanWithContext_CancelledRunIsNotAFailure(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
 		cancel()
 		return nil, nil, nmap.ErrScanInterrupt
 	})
@@ -168,8 +168,8 @@ func TestRunScanWithContext_CancelledRunIsNotAFailure(t *testing.T) {
 }
 
 func TestScanRejectsZeroTargets(t *testing.T) {
-	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
-		return &nmap.Run{}, []string{"WARNING: No targets were specified, so 0 hosts scanned."}, nil
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
+		return &nmapexec.Report{}, []string{"WARNING: No targets were specified, so 0 hosts scanned."}, nil
 	})
 	cfg := fakeScanConfig(scanTypeConnect, 0)
 	_, err := RunScanWithContext(t.Context(), cfg, nil)
@@ -181,8 +181,8 @@ func TestScanRejectsZeroTargets(t *testing.T) {
 	require.ErrorContains(t, err, "nmap scanned no targets")
 }
 
-func oneDownHost() *nmap.Run {
-	run := &nmap.Run{}
+func oneDownHost() *nmapexec.Report {
+	run := &nmapexec.Report{}
 	run.Stats.Hosts.Total = 1
 	run.Stats.Hosts.Down = 1
 	return run

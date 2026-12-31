@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
@@ -252,7 +251,7 @@ func (e *Engine) ImportReport(ctx context.Context, in ImportInput) (*db.Discover
 // counts fewer hosts than the network has to probe: the report of a sweep of
 // part of it, or of one that skipped an exclusion this server no longer has.
 func (e *Engine) importIsPartial(
-	ipnet net.IPNet, excluded db.ExclusionList, run *nmap.Run, declared bool,
+	ipnet net.IPNet, excluded db.ExclusionList, run *nmapexec.Report, declared bool,
 ) (bool, error) {
 	targets, err := e.generateTargetsFromCIDR(ipnet, defaultMaxHosts+1)
 	if err != nil {
@@ -352,7 +351,7 @@ func (e *Engine) saveImportOutcome(ctx context.Context, job *db.DiscoveryJob, st
 
 // parseSweepReport reads an nmap XML report. One that is not nmap XML, or
 // that nmap ended with an error, gives a validation error.
-func parseSweepReport(report []byte) (*nmap.Run, error) {
+func parseSweepReport(report []byte) (*nmapexec.Report, error) {
 	run, err := nmapexec.Parse(report)
 	if err != nil {
 		return nil, errors.WrapScanError(errors.CodeValidation, "the report is not nmap XML", err)
@@ -387,7 +386,7 @@ func checkSweepHosts(hosts []Result, ipnet *net.IPNet) error {
 // time, or of a sweep that began more than maxSweepAge ago, is refused with a
 // validation error: its hosts are stored as seen now, and the hosts it missed
 // as gone, which an old sweep does not show.
-func sweepStart(run *nmap.Run, now time.Time) (time.Time, error) {
+func sweepStart(run *nmapexec.Report, now time.Time) (time.Time, error) {
 	start := time.Time(run.Start)
 	switch {
 	case start.IsZero():

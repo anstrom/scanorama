@@ -1,15 +1,12 @@
 package scanning
 
 import (
-	"encoding/xml"
-	"io"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/Ullaakut/nmap/v3"
-
 	"github.com/anstrom/scanorama/internal/logging"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
 // foldedPorts is a set of ports nmap summarized in <extraports> instead of
@@ -37,49 +34,24 @@ func foldedState(folded []foldedPorts, protocol string, port int) (string, bool)
 	return "", false
 }
 
-// foldedPortsByAddress reads the port numbers behind each host's <extraports>.
-// The nmap library drops that attribute, so the XML report is read again. An
-// nmap too old to write it leaves the map empty.
-func foldedPortsByAddress(result *nmap.Run) map[string][]foldedPorts {
-	var report struct {
-		Hosts []struct {
-			Addresses []struct {
-				Addr string `xml:"addr,attr"`
-			} `xml:"address"`
-			ExtraPorts []struct {
-				State   string `xml:"state,attr"`
-				Reasons []struct {
-					Protocol string `xml:"proto,attr"`
-					Ports    string `xml:"ports,attr"`
-				} `xml:"extrareasons"`
-			} `xml:"ports>extraports"`
-		} `xml:"host"`
-	}
-	byAddress := map[string][]foldedPorts{}
-	raw, err := io.ReadAll(result.ToReader())
-	if err != nil || len(raw) == 0 {
-		return byAddress
-	}
-	if err := xml.Unmarshal(raw, &report); err != nil {
+// foldedPortsByAddress turns nmap's summarized port lists into scan evidence.
+func foldedPortsByAddress(result *nmapexec.Report) map[string][]foldedPorts {
+	summaries, err := result.SummarizedPorts()
+	if err != nil {
 		logging.Warn("Failed to read the ports nmap summarized", "error", err)
-		return byAddress
 	}
-
-	for _, host := range report.Hosts {
+	byAddress := make(map[string][]foldedPorts, len(summaries))
+	for address, entries := range summaries {
 		var folded []foldedPorts
-		for _, extra := range host.ExtraPorts {
-			for _, reason := range extra.Reasons {
-				folded = append(folded, foldedPorts{
-					Protocol:       reason.Protocol,
-					openOrFiltered: extra.State == portStateOpenOrFiltered,
-					State:          normalizePortState(extra.State),
-					ranges:         parsePortRanges(reason.Ports),
-				})
-			}
+		for _, entry := range entries {
+			folded = append(folded, foldedPorts{
+				Protocol:       entry.Protocol,
+				openOrFiltered: entry.State == portStateOpenOrFiltered,
+				State:          normalizePortState(entry.State),
+				ranges:         parsePortRanges(entry.Ports),
+			})
 		}
-		for _, address := range host.Addresses {
-			byAddress[address.Addr] = folded
-		}
+		byAddress[address] = folded
 	}
 	return byAddress
 }

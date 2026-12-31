@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -24,10 +24,10 @@ func TestStoreScanResults_FoldedPortsReplaceOpenState(t *testing.T) {
 </ports></host><runstats><hosts up="1" down="0" total="1"/></runstats></nmaprun>`
 	const open22 = `<port protocol="tcp" portid="22"><state state="open" reason="syn-ack"/></port>`
 	store := func(body string) {
-		var run nmap.Run
-		require.NoError(t, nmap.Parse([]byte(fmt.Sprintf(report, address, body)), &run))
+		run, parseErr := nmapexec.Parse([]byte(fmt.Sprintf(report, address, body)))
+		require.NoError(t, parseErr)
 		result := &ScanResult{}
-		convertNmapResults(&run, result)
+		convertNmapResults(run, result)
 		config := &ScanConfig{Targets: []string{address}, Ports: "T:22,8000-8100,U:161-200", ScanType: "connect"}
 		require.NoError(t, storeScanResults(ctx, database, config, result, nil))
 	}

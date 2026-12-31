@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	nmap "github.com/Ullaakut/nmap/v3"
+	nmap "github.com/Ullaakut/nmap/v4"
 	"github.com/anstrom/scanorama/internal/osfamily"
 )
 

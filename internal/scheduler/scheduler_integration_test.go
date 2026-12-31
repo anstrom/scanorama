@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"github.com/robfig/cron/v3"
@@ -618,7 +618,7 @@ func TestIntegration_ExecuteScanJob_RecordsFailedHostScan(t *testing.T) {
 func testFailedHostScanRecorded(t *testing.T, queue *scanning.ScanQueue) {
 	t.Helper()
 	database := connectIntegrationDB(t)
-	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
 		return nil, nil, errors.New("nmap exited with status 2")
 	})
 

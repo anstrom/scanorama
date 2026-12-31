@@ -5,7 +5,7 @@ import (
 	"net"
 	"testing"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -29,7 +29,7 @@ func TestLocalScanUsesScannerInterfaceMAC(t *testing.T) {
 		<address addr="2001:db8::53" addrtype="ipv6"/></host>
 		<host><status state="up" reason="syn-ack"/><address addr="2001:db8::54" addrtype="ipv6"/></host>
 		<runstats><hosts up="2" down="0" total="2"/></runstats></nmaprun>`)
-	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
 		run, parseErr := nmapexec.Parse(report)
 		return run, nil, parseErr
 	})

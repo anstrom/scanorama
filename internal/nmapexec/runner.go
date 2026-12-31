@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 )
 
 // RealNmapEnv is the environment variable with which tests opt in to
@@ -21,7 +21,7 @@ var ErrDisabledInTests = errors.New(
 	"nmapexec: nmap does not run in tests; use SetForTest, or set " + RealNmapEnv + "=1")
 
 // Runner runs nmap with the given options, as RunBinary does.
-type Runner func(ctx context.Context, binary string, options ...nmap.Option) (*nmap.Run, []string, error)
+type Runner func(ctx context.Context, binary string, options ...nmap.Option) (*Report, []string, error)
 
 // current is the Runner RunBinary calls. Discovery and scan goroutines can
 // outlive the test that started them, so it is read and swapped atomically.
@@ -34,7 +34,7 @@ func init() {
 
 // defaultRunner executes nmap, unless this is a test binary that has not
 // opted in to running it.
-func defaultRunner(ctx context.Context, binary string, options ...nmap.Option) (*nmap.Run, []string, error) {
+func defaultRunner(ctx context.Context, binary string, options ...nmap.Option) (*Report, []string, error) {
 	if execDisabled() {
 		return nil, nil, ErrDisabledInTests
 	}
@@ -69,7 +69,7 @@ func SetForTest(t testing.TB, r Runner) {
 // a fake nmap script: unlike setting RealNmapEnv, it cannot let a goroutine
 // left over from another test start the real nmap.
 func BinaryRunner(binary string) Runner {
-	return func(ctx context.Context, _ string, options ...nmap.Option) (*nmap.Run, []string, error) {
+	return func(ctx context.Context, _ string, options ...nmap.Option) (*Report, []string, error) {
 		return execNmap(ctx, binary, options...)
 	}
 }

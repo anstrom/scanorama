@@ -9,13 +9,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
 func TestStoreFoldedPluginClosure(t *testing.T) {
@@ -38,10 +38,10 @@ func TestStoreFoldedPluginClosure(t *testing.T) {
 		t.Helper()
 		doc := pnRunXML(fmt.Sprintf(`<host><status state="up" reason="echo-reply"/>
 			<address addr="%s" addrtype="ipv4"/><ports>%s</ports></host>`, address, ports))
-		var run nmap.Run
-		require.NoError(t, nmap.Parse([]byte(doc), &run))
+		run, parseErr := nmapexec.Parse([]byte(doc))
+		require.NoError(t, parseErr)
 		result := NewScanResult()
-		convertNmapResults(&run, result)
+		convertNmapResults(run, result)
 		result.ownershipSnapshot = scanSnapshot(t, database)
 		_, err := storeResults(ctx, database, cfg, result, nil)
 		require.NoError(t, err)

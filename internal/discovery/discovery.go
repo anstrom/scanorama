@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
@@ -524,7 +524,7 @@ type sweep struct {
 	// and none of them answered. Without it, a sweep with no hosts has failed.
 	silent bool
 	// run is nmap's own result, when nmap ran; SweepReport takes its report.
-	run *nmap.Run
+	run *nmapexec.Report
 }
 
 // discoverHosts is the run of discovery job runID: it records that the run has
@@ -941,7 +941,7 @@ func (e *Engine) checkRoute(ctx context.Context, ip string) error {
 // and, with raw sockets, leaves out those it has no route to and warns about
 // probes the kernel refused to send. Without raw sockets the caller must check
 // the route.
-func probedInSilence(run *nmap.Run, warnings []string, targets int) bool {
+func probedInSilence(run *nmapexec.Report, warnings []string, targets int) bool {
 	if run == nil || run.Stats.Finished.Exit != nmapExitSuccess {
 		return false
 	}
@@ -991,7 +991,7 @@ func (e *Engine) buildNmapLibraryOptions(
 
 	options = append(options,
 		nmap.WithTimingTemplate(discoveryTiming(config.Method)),
-		nmap.WithHostTimeout(discoveryHostTimeout(timeout)))
+		nmap.WithHostTimeout(nmapexec.HostTimeoutDuration(discoveryHostTimeout(timeout))))
 
 	return options
 }
@@ -1022,7 +1022,7 @@ func discoveryHostTimeout(scanTimeout time.Duration) time.Duration {
 }
 
 // convertNmapResultsToDiscovery converts nmap library results to discovery results.
-func (e *Engine) convertNmapResultsToDiscovery(nmapResult *nmap.Run, method string) []Result {
+func (e *Engine) convertNmapResultsToDiscovery(nmapResult *nmapexec.Report, method string) []Result {
 	if nmapResult == nil {
 		return []Result{}
 	}

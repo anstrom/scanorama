@@ -75,3 +75,19 @@ func TestResultTextEncoding(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, report, raw, "forward the original XML")
 }
+
+func TestParseRejectsInvalidXML(t *testing.T) {
+	tests := map[string]string{
+		"empty":      "",
+		"cut off":    "<nmaprun><host>",
+		"broken":     `<nmaprun scanner="a & b"/>`,
+		"wrong root": "<html/>",
+	}
+	for name, raw := range tests {
+		t.Run(name, func(t *testing.T) {
+			result, err := Parse([]byte(raw))
+			require.ErrorContains(t, err, "parse nmap XML")
+			require.Nil(t, result)
+		})
+	}
+}

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -112,7 +112,7 @@ func TestProcessHostsViaQueue_AddressCheckedWhenTheScanStarts(t *testing.T) {
 }
 
 func TestProcessHostsForScanning_SkipsHostVacatedSinceSelection(t *testing.T) {
-	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
 		t.Error("the address belongs to another host and must not be scanned")
 		return nil, nil, errors.New("not scanned")
 	})

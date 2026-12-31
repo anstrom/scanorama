@@ -53,9 +53,9 @@ func TestConfigFromScan_HostTimeout(t *testing.T) {
 		want         string
 	}{
 		{"profile", "normal", 90500 * time.Millisecond, "90500ms"},
-		{"unset uses scan deadline", "normal", 0, "900000ms"},
-		{"shorter scan deadline", "insane", 30 * time.Minute, "300000ms"},
-		{"older profile above limit", "paranoid", time.Hour, "1800000ms"},
+		{"unset uses scan deadline", "normal", 0, "15m"},
+		{"shorter scan deadline", "insane", 30 * time.Minute, "5m"},
+		{"older profile above limit", "paranoid", time.Hour, "30m"},
 		{"older profile below resolution", "normal", time.Microsecond, "1ms"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -219,6 +219,28 @@ func TestBuildScanOptions_StoredEmptyPortEntries(t *testing.T) {
 			require.GreaterOrEqual(t, i, 0, "args=%v", args)
 			assert.Equal(t, tt.want, args[i+1])
 			assert.Equal(t, tt.want, cfg.Ports, "the stored job records the list that ran")
+		})
+	}
+}
+
+func TestBuildScanOptions_FractionalMilliseconds(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		delay time.Duration
+		want  string
+	}{
+		{"fractional", 2*time.Millisecond + time.Microsecond, "2ms"},
+		{"below resolution", time.Microsecond, "0s"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &ScanConfig{
+				Targets: []string{"192.0.2.1"}, Ports: "80", ScanType: scanTypeConnect,
+				HostTimeout: time.Microsecond, ScanDelay: tc.delay,
+			}
+			args := scanArgs(t, buildScanOptions(cfg))
+			require.Subset(t, args, []string{"--host-timeout", "--scan-delay"})
+			require.Equal(t, "1ms", args[slices.Index(args, "--host-timeout")+1])
+			require.Equal(t, tc.want, args[slices.Index(args, "--scan-delay")+1])
 		})
 	}
 }

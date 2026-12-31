@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 
 	"github.com/anstrom/scanorama/internal/logging"
 	"github.com/anstrom/scanorama/internal/nmapexec"
@@ -14,7 +14,7 @@ import (
 
 type familyOutcome struct {
 	name string
-	run  *nmap.Run
+	run  *nmapexec.Report
 	err  error
 }
 
@@ -50,10 +50,10 @@ func familyFailureMessage(message string, err error) string {
 // processes. Hostnames stay with IPv4, as when nmap resolves them without -6.
 func runScanFamilies(
 	ctx context.Context, config *ScanConfig,
-) ([]*nmap.Run, nmapexec.Skipped, error) {
+) ([]*nmapexec.Report, nmapexec.Skipped, error) {
 	v4, v6 := scanFamily(config, false), scanFamily(config, true)
 	batches := []*ScanConfig{&v4, &v6}
-	runs := make([]*nmap.Run, 0, len(batches))
+	runs := make([]*nmapexec.Report, 0, len(batches))
 	skipped := nmapexec.Skipped{Targets: make([]nmapexec.SkippedTarget, 0)}
 	outcomes := make([]familyOutcome, 0, len(batches))
 	var failure error
@@ -80,7 +80,7 @@ func runScanFamilies(
 	return runs, skipped, failure
 }
 
-func runFamily(ctx context.Context, config *ScanConfig, following bool) (*nmap.Run, []string, error) {
+func runFamily(ctx context.Context, config *ScanConfig, following bool) (*nmapexec.Report, []string, error) {
 	// Leave a run that has already returned its report intact when its
 	// deadline expires between families. In that case the next family fails.
 	if following && ctx.Err() != nil {

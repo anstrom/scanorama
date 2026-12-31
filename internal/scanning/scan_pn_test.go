@@ -6,12 +6,13 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
 // Scans run nmap with -Pn, which reports every target as up with reason
@@ -27,8 +28,8 @@ func pnRunXML(host string) string {
 // parsePnHost parses a document holding one host.
 func parsePnHost(t *testing.T, hostXML string) *nmap.Host {
 	t.Helper()
-	var run nmap.Run
-	require.NoError(t, nmap.Parse([]byte(pnRunXML(hostXML)), &run))
+	run, parseErr := nmapexec.Parse([]byte(pnRunXML(hostXML)))
+	require.NoError(t, parseErr)
 	require.Len(t, run.Hosts, 1)
 	return &run.Hosts[0]
 }
@@ -157,11 +158,11 @@ func TestConvertNmapResults_PnStatsUp(t *testing.T) {
 	doc := `<?xml version="1.0"?><nmaprun scanner="nmap" args="nmap -Pn">` +
 		pnXMLFilteredOnly + pnXMLFilteredExtraports + pnXMLOneOpen +
 		`<runstats><finished time="1"/><hosts up="3" down="0" total="3"/></runstats></nmaprun>`
-	var run nmap.Run
-	require.NoError(t, nmap.Parse([]byte(doc), &run))
+	run, parseErr := nmapexec.Parse([]byte(doc))
+	require.NoError(t, parseErr)
 
 	res := &ScanResult{}
-	convertNmapResults(&run, res)
+	convertNmapResults(run, res)
 
 	require.Len(t, res.Hosts, 3)
 	assert.Equal(t, 1, res.Stats.Up)

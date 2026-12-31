@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -22,10 +22,10 @@ func nmapArgs(options []nmap.Option) []string {
 	return s.Args()
 }
 
-// argValue returns the argument following flag, or "" if flag is absent.
-func argValue(args []string, flag string) string {
+// hostTimeoutArg returns the host timeout argument, or an empty string if absent.
+func hostTimeoutArg(args []string) string {
 	for i := 0; i < len(args)-1; i++ {
-		if args[i] == flag {
+		if args[i] == "--host-timeout" {
 			return args[i+1]
 		}
 	}
@@ -75,7 +75,7 @@ func TestBuildNmapLibraryOptions_TimingIndependentOfNetworkSize(t *testing.T) {
 				args := nmapArgs(engine.buildNmapLibraryOptions(targets, &Config{Method: m.method}, timeout, false))
 
 				assert.Equal(t, []string{m.timing}, timingArgs(args))
-				assert.Equal(t, "15000ms", argValue(args, "--host-timeout"),
+				assert.Equal(t, "15s", hostTimeoutArg(args),
 					"host timeout must not shrink with target count")
 			})
 		}
@@ -139,4 +139,10 @@ func TestWithCanonicalMethod(t *testing.T) {
 
 	_, err = (&Engine{}).Discover(t.Context(), &Config{Network: "192.0.2.0/24", Method: "bogus"})
 	require.ErrorContains(t, err, "invalid discovery method")
+}
+
+func TestBuildNmapLibraryOptions_ShortHostTimeout(t *testing.T) {
+	options := (&Engine{}).buildNmapLibraryOptions(
+		[]string{"192.0.2.1"}, &Config{Method: methodPing}, time.Microsecond, false)
+	assert.Equal(t, "1ms", hostTimeoutArg(nmapArgs(options)))
 }

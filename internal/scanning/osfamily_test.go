@@ -9,12 +9,13 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
-	"github.com/Ullaakut/nmap/v3"
+	"github.com/Ullaakut/nmap/v4"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 	"github.com/anstrom/scanorama/internal/osfamily"
 )
 
@@ -358,8 +359,8 @@ const nmapPortsUsed = `<portused state="open" proto="tcp" portid="22"/>
 
 func parseNmapHost(t *testing.T, portsUsed string) *nmap.Host {
 	t.Helper()
-	var run nmap.Run
-	require.NoError(t, nmap.Parse([]byte(fmt.Sprintf(nmapHostXML, portsUsed)), &run))
+	run, parseErr := nmapexec.Parse([]byte(fmt.Sprintf(nmapHostXML, portsUsed)))
+	require.NoError(t, parseErr)
 	require.Len(t, run.Hosts, 1)
 	return &run.Hosts[0]
 }
@@ -367,9 +368,9 @@ func parseNmapHost(t *testing.T, portsUsed string) *nmap.Host {
 // summarizedPorts is the fixture's <extraports>, as a scan passes them on.
 func summarizedPorts(t *testing.T) []foldedPorts {
 	t.Helper()
-	var run nmap.Run
-	require.NoError(t, nmap.Parse([]byte(fmt.Sprintf(nmapHostXML, "")), &run))
-	return foldedPortsByAddress(&run)["192.168.0.40"]
+	run, parseErr := nmapexec.Parse([]byte(fmt.Sprintf(nmapHostXML, "")))
+	require.NoError(t, parseErr)
+	return foldedPortsByAddress(run)["192.168.0.40"]
 }
 
 func TestOSPortEvidence(t *testing.T) {
@@ -435,11 +436,11 @@ func TestConvertNmapResults_OSPortEvidenceFromSummarizedPorts(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var run nmap.Run
-			require.NoError(t, nmap.Parse([]byte(fmt.Sprintf(report, tt.extraports)), &run))
+			run, parseErr := nmapexec.Parse([]byte(fmt.Sprintf(report, tt.extraports)))
+			require.NoError(t, parseErr)
 			result := NewScanResult()
 
-			convertNmapResults(&run, result)
+			convertNmapResults(run, result)
 
 			require.Len(t, result.Hosts, 1)
 			require.NotNil(t, result.Hosts[0].OSPortEvidence)
