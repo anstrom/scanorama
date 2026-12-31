@@ -165,6 +165,17 @@ func TestReadObservations(t *testing.T) {
 	}).Cut)
 }
 
+func TestStoredOSRuleSignalRefinesFamily(t *testing.T) {
+	host := &db.HostEvidence{}
+	host.Address = "192.0.2.1"
+	host.Detection = db.OSDetection{
+		Name: "AT&T U-Verse set-top box (Windows CE 5.0)", Family: "Windows", ObservedAt: sampleNow,
+	}
+	observations := ruleObservations(sampleHost(1), host)
+	require.Len(t, observations, 1)
+	assert.Equal(t, []string{"Embedded"}, observations[0].Signals[evidencerules.SignalOSFamily])
+}
+
 func TestOversizedHostSignalDoesNotHideOtherEvidence(t *testing.T) {
 	host := &db.HostEvidence{}
 	host.Address, host.SNMPObservedAt = "192.0.2.1", sampleNow

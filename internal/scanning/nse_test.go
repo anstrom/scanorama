@@ -173,6 +173,21 @@ func TestParseHostScripts_SMBOSDiscovery_AppliedWhenNoNmapOS(t *testing.T) {
 	assert.Equal(t, "srv01.corp.local", host.SMBHostname)
 }
 
+func TestParseHostScripts_SMBOSDiscovery_EmbeddedWindows(t *testing.T) {
+	const name = "Windows XP Embedded SP3"
+	scripts := []nmap.Script{{ID: "smb-os-discovery", Elements: []nmap.Element{{Key: "os", Value: name}}}}
+	report := &Host{}
+	parseHostScripts(scripts, report)
+	assert.Equal(t, name, report.OSName)
+	assert.Equal(t, "Embedded", report.OSFamily)
+
+	fingerprint := &Host{OSMethod: osMethodNmap, OSFamily: "Linux"}
+	parseHostScripts(scripts, fingerprint)
+	assert.Equal(t, "Linux", fingerprint.OSFamily)
+	assert.Equal(t, name, fingerprint.smbOS)
+	assert.Equal(t, "Embedded", fingerprint.smbFamily)
+}
+
 func TestParseHostScripts_SMBOSDiscovery_DoesNotOverrideNmapOS(t *testing.T) {
 	host := &Host{
 		OSName:     "Linux 5.4",

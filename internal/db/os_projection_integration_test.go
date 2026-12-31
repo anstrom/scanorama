@@ -4,6 +4,7 @@ package db
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -363,10 +364,81 @@ func TestRejectedSMBIsHiddenFromRules(t *testing.T) {
 		assert.True(t, called)
 	}
 	check("Debian")
+	// A legacy SMB row and a fingerprint can share the stored host-os source.
+	p.detect(id, detection{"Linux", "Linux 5.4", "", hoursAgo(1)})
+	check("Debian")
 	p.reject(id, "debian")
-	check("")
+	check("Linux 5.4")
 	raw := p.evidence(id)
 	assert.Equal(t, "Debian", raw.Detection.Name, "the original report remains available")
+	assert.Equal(t, new("Linux"), p.resolve(id).Identity.OS.Family)
+
+	// Detection refresh has its own entry point and runs rules while it
+	// resolves the raw observations, before updating cached OS fields.
+	called := false
+	reader := p.db.WithIdentityCatalog(func(context.Context) (SupportCatalog, error) {
+		return SupportCatalog{
+			Products: catalog.ProductInfo,
+			Rules: ResolverRules{Catalog: catalog, Devices: devices,
+				Match: func(_ uuid.UUID, e *HostEvidence) ([]identity.Report, error) {
+					called = true
+					assert.Equal(t, "Linux 5.4", e.Detection.Name)
+					return nil, nil
+				}},
+		}, nil
+	})
+	window := reader.evidenceWindow(time.Now())
+	_, err = reader.resolveDetections(p.ctx, reader, catalog, ids, window, detectionOptions{})
+	require.NoError(t, err)
+	assert.True(t, called)
+}
+
+func TestRejectedSMBFingerprintFallbackUsesResolvedTarget(t *testing.T) {
+	p := newPrecedence(t)
+	catalog, err := identity.DefaultCatalog()
+	require.NoError(t, err)
+	devices, err := identity.DefaultDeviceRecognition()
+	require.NoError(t, err)
+	for i, tc := range []struct{ name, fingerprint, want string }{
+		{"same name", "Debian", ""},
+		{"versioned name", "Debian 11", ""},
+		{"independent name", "Linux 5.4", "Linux 5.4"},
+	} {
+		for j, order := range []string{"fingerprint older", "fingerprint newer"} {
+			t.Run(tc.name+"/"+order, func(t *testing.T) {
+				id := p.host(fmt.Sprintf("192.0.2.%d", 100+i*2+j))
+				ids := []uuid.UUID{id}
+				smbAt, fingerprintAt := hoursAgo(1), hoursAgo(2)
+				if j == 1 {
+					smbAt, fingerprintAt = fingerprintAt, smbAt
+				}
+				p.exec(`INSERT INTO identity_observations(host_id,address,observed_at,period,source,evidence)
+					SELECT id,ip_address,$2,address_period(ip_address),'smb',
+					'[{"signal":"os","family":"Linux","name":"Debian","method":"smb"}]'
+					FROM hosts WHERE id=$1`, id, smbAt)
+				p.detect(id, detection{"Linux", tc.fingerprint, "", fingerprintAt})
+				p.reject(id, "debian")
+
+				preview, err := p.hosts.NamedEvidence(p.ctx, ids, time.Now())
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, preview[id].Detection.Name, "preview")
+				called := false
+				rules := ResolverRules{Catalog: catalog, Devices: devices,
+					Match: func(_ uuid.UUID, e *HostEvidence) ([]identity.Report, error) {
+						called = true
+						assert.Equal(t, tc.want, e.Detection.Name, "live rules")
+						return nil, nil
+					}}
+				reader := p.db.WithIdentityCatalog(func(context.Context) (SupportCatalog, error) {
+					return SupportCatalog{Products: catalog.ProductInfo, Rules: rules}, nil
+				})
+				window := reader.evidenceWindow(time.Now())
+				_, err = reader.resolveDetections(p.ctx, reader, catalog, ids, window, detectionOptions{})
+				require.NoError(t, err)
+				assert.True(t, called)
+			})
+		}
+	}
 }
 
 func TestNewerFingerprintAfterSMB(t *testing.T) {

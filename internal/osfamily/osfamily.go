@@ -5,6 +5,7 @@
 package osfamily
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -42,6 +43,7 @@ var aliases = map[string]string{
 	"watchos":       IOS,
 	"iphone os":     IOS,
 	"android":       Android,
+	"android tv":    Android,
 	"bsd":           BSD,
 	"freebsd":       BSD,
 	"openbsd":       BSD,
@@ -49,6 +51,13 @@ var aliases = map[string]string{
 	"dragonfly bsd": BSD,
 	"embedded":      Embedded,
 	"other":         Other,
+	"windows ce":    Embedded,
+	"vxworks":       Embedded,
+	"qnx":           Embedded,
+	"threadx":       Embedded,
+	"freertos":      Embedded,
+	"ecos":          Embedded,
+	"lwip":          Embedded,
 	// General-purpose operating systems outside the named families.
 	"solaris":   Other,
 	"sunos":     Other,
@@ -74,19 +83,81 @@ func FromNmap(vendor, family, osType, osName string) string {
 		if norm == IOS && strings.EqualFold(strings.TrimSpace(vendor), "cisco") {
 			return Embedded
 		}
-		return norm
+		return Refine(norm, osName)
 	}
 	name := strings.ToLower(osName)
 	switch {
 	case strings.Contains(name, "linux"):
-		return Linux
+		return Refine(Linux, osName)
 	case strings.Contains(name, "windows"):
-		return Windows
+		return Refine(Windows, osName)
 	case strings.EqualFold(strings.TrimSpace(osType), nmapTypeGeneralPurpose):
-		return Other
+		return Refine(Other, osName)
 	default:
 		return Embedded
 	}
+}
+
+var (
+	embeddedWindows = regexp.MustCompile(
+		`^(microsoft )?windows (ce|embedded|xp embedded|7 embedded|8(\.1)? embedded)\b`)
+	androidTV    = regexp.MustCompile(`^android tv\b`)
+	realtimeName = regexp.MustCompile(`^(wind river )?(vxworks|qnx|threadx|freertos|ecos|lwip)\b`)
+	systemPrefix = regexp.MustCompile(
+		`^(microsoft |apple |wind river )?(windows|android|linux|macos|mac os x|ios|freebsd|` +
+			`vxworks|qnx|threadx|freertos|ecos|lwip)\b`)
+)
+
+// Refine uses an explicit system name to narrow a generic family, including
+// families normalized and stored by earlier scanners.
+func Refine(family, name string) string {
+	name = strings.ToLower(strings.TrimSpace(name))
+	switch {
+	case family == Windows && IsEmbeddedWindows(name):
+		return Embedded
+	case (family == Linux || family == Other) && namedSystem(name, androidTV):
+		return Android
+	case family == Other && namedSystem(name, realtimeName):
+		return Embedded
+	default:
+		return family
+	}
+}
+
+// IsEmbeddedWindows recognizes Windows CE and the embedded Windows editions.
+func IsEmbeddedWindows(name string) bool {
+	return namedSystem(strings.ToLower(strings.TrimSpace(name)), embeddedWindows)
+}
+
+// The last parenthesized part can describe the system of several devices
+// listed as alternatives. Alternatives inside the system name are ambiguous.
+func namedSystem(name string, pattern *regexp.Regexp) bool {
+	if !strings.Contains(name, " or ") && pattern.MatchString(name) {
+		return true
+	}
+	device, system := fingerprintSuffix(name)
+	if strings.Contains(system, " or ") || !pattern.MatchString(system) {
+		return false
+	}
+	if !strings.Contains(device, " or ") {
+		return true
+	}
+	for alternative := range strings.SplitSeq(device, " or ") {
+		_, other := fingerprintSuffix(alternative)
+		if (systemPrefix.MatchString(alternative) && !pattern.MatchString(alternative)) ||
+			(systemPrefix.MatchString(other) && !pattern.MatchString(other)) {
+			return false
+		}
+	}
+	return true
+}
+
+func fingerprintSuffix(name string) (label, system string) {
+	start := strings.LastIndex(name, " (")
+	if start < 0 || !strings.HasSuffix(name, ")") {
+		return name, ""
+	}
+	return name[:start], strings.TrimPrefix(strings.TrimSpace(name[start+2:len(name)-1]), "runs ")
 }
 
 // Canonical maps a family name written by a user or stored before

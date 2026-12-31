@@ -95,8 +95,8 @@ func (a EstablishedOS) ApplyRoleEvidence(s *devicetype.Signals) {
 	if a.Label != nil {
 		s.OSName = *a.Label
 	}
-	// The raw report used for rules can be a rejected SMB reply.
 	// Weight the fingerprint only by its own class and port evidence.
+	// The selected report in the stored evidence can have come from SMB.
 	s.OSDeviceClass, s.OSAccuracy = "", 0
 	s.OSReported, s.OSPortEvidence = false, devicetype.OSPortsNotRecorded
 	if a.fingerprint != nil {

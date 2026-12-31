@@ -427,3 +427,78 @@ func TestOSCapture_IgnoresStoredOverrides(t *testing.T) {
 	_, err := p.hosts.ConfirmOS(p.ctx, id, SeenOS{Family: osfamily.Linux, Name: "Ubuntu"})
 	assert.ErrorContains(t, err, "no detected OS")
 }
+
+func TestStoredAndroidTVFingerprint(t *testing.T) {
+	p := newPrecedence(t)
+	id := p.host("192.0.2.50")
+	p.detect(id, detection{"Linux", "Android TV OS 11 (Linux 4.19)", "11", hoursAgo(1)})
+	p.exec(`UPDATE identity_observations SET evidence=jsonb_set(evidence,'{0,device_class}','"media device"')
+		WHERE host_id=$1 AND source='host-os'`, id)
+	got := p.resolve(id).Identity.OS
+	assert.Nil(t, got.Shown, "a media-device fingerprint belongs in the technical details")
+	require.NotNil(t, got.NmapGuess)
+	assert.Equal(t, "Android", got.NmapGuess.Family)
+	assert.Equal(t, "Android TV OS 11 (Linux 4.19)", got.NmapGuess.Name)
+	assert.Equal(t, "11", got.NmapGuess.Version)
+	assert.Equal(t, "android-tv", testIdentityCatalog(t).OSTarget("Android TV OS").ProductID)
+}
+
+func TestWindowsSMBPrecedesSameSystemFingerprint(t *testing.T) {
+	p := newPrecedence(t)
+	address := 100
+	for _, report := range []struct{ name, family string }{
+		{"Windows 10 IoT Enterprise 17763", osfamily.Windows},
+		{"Windows Embedded Standard 7601 Service Pack 1", osfamily.Embedded},
+	} {
+		t.Run(report.name, func(t *testing.T) {
+			for _, smbFirst := range []bool{true, false} {
+				address++
+				id := p.host(fmt.Sprintf("192.0.2.%d", address))
+				smbAt, nmapAt := hoursAgo(2), hoursAgo(1)
+				if !smbFirst {
+					smbAt, nmapAt = nmapAt, smbAt
+				}
+				smb := func() {
+					p.exec(`INSERT INTO identity_observations(host_id,address,observed_at,period,source,evidence)
+						SELECT id,ip_address,$2,address_period(ip_address),'smb',
+						jsonb_build_array(jsonb_build_object(
+							'signal','os','family','Windows','name',$3::text,'method','smb'))
+						FROM hosts WHERE id=$1`, id, smbAt, report.name)
+				}
+				fingerprint := func() {
+					p.detect(id, detection{osfamily.Windows, "Microsoft Windows 10 1607", "", nmapAt})
+				}
+				if smbFirst {
+					smb()
+					fingerprint()
+				} else {
+					fingerprint()
+					smb()
+				}
+				got := p.resolve(id).Identity.OS
+				assert.Equal(t, &report.name, got.Label)
+				assert.Equal(t, &report.family, got.Family)
+				assert.Equal(t, report.name, p.evidence(id).Detection.Name)
+			}
+		})
+	}
+}
+
+func TestStoredEmbeddedOSFingerprints(t *testing.T) {
+	p := newPrecedence(t)
+	id := p.host("192.0.2.51")
+	for _, match := range []struct{ name, oldFamily string }{
+		{"Microsoft Windows CE 5.0", "Windows"},
+		{"Windows XP Embedded SP3", "Windows"},
+		{"VxWorks 6.9", "Other"},
+	} {
+		t.Run(match.name, func(t *testing.T) {
+			p.detect(id, detection{match.oldFamily, match.name, "", time.Now().Add(-time.Second)})
+			answer := p.resolve(id).Identity.OS
+			assert.Nil(t, answer.Shown)
+			require.NotNil(t, answer.NmapGuess)
+			assert.Equal(t, osfamily.Embedded, answer.NmapGuess.Family)
+			assert.Equal(t, match.name, answer.NmapGuess.Name)
+		})
+	}
+}

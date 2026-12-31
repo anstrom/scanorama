@@ -73,8 +73,7 @@ var deviceTypeHostQuery = `
 		COALESCE(os.name, ''), COALESCE(os.family, ''), adapter.observed_at,
 		COALESCE(adapter.mac::text, ''), COALESCE(adapter.vendor, ''),
 		COALESCE((` + osCandidateCondition + `), false),
-		CASE WHEN os.fingerprint IS NOT NULL THEN
-			jsonb_build_object('at', os.checked_at, 'guess', os.fingerprint) END, hosts.kubernetes_role,
+		os.fingerprint, hosts.kubernetes_role,
 		COALESCE(hosts.mac_address::text, ''), hosts.is_vip, hosts.ip_vacated, COALESCE(hosts.hardware_override, ''),
 		CASE WHEN hosts.hostname_source IN ('mdns', 'snmp', 'ptr') THEN '' ELSE COALESCE(hosts.hostname, '') END,
 		COALESCE(os.smb, false)
@@ -346,12 +345,15 @@ func (s *HostSignals) checkNewerFingerprint(data []byte) error {
 		return fmt.Errorf("read newer fingerprint: %w", err)
 	}
 	g := &next.Guess
-	if g.ReplacesSMB(next.At, s.Detection.ObservedAt, s.Detection.Family) {
-		s.Detection = OSDetection{Name: g.Name, Family: g.Family, Class: g.DeviceClass, ObservedAt: next.At}
+	fingerprint := OSDetection{Name: g.Name, Family: g.Family, Class: g.DeviceClass, ObservedAt: next.At}
+	if g.ReplacesSMB(next.At, s.Detection.ObservedAt, s.Detection.Family, s.Detection.Name) {
+		s.Detection = fingerprint
 		if !s.OSManual {
 			s.OSName, s.OSFamily, s.OSDeviceClass = g.Name, g.Family, g.DeviceClass
 			s.OSAccuracy, s.OSPortEvidence = g.Accuracy, g.PortEvidence()
 		}
+	} else {
+		s.fingerprint = fingerprint
 	}
 	return nil
 }

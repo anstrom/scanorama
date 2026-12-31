@@ -25,6 +25,19 @@ func nmapReport(t *testing.T, raw string) Report {
 	return reports[0]
 }
 
+func TestLegacyEmbeddedFingerprintDoesNotReplaceSMB(t *testing.T) {
+	guess := &ObservedItem{
+		Evidence: Evidence{Name: "Microsoft Windows CE 5.0"}, Family: "Windows",
+		Accuracy: 100, OpenAndClosedTCP: new(true),
+	}
+	now := time.Now()
+	before, after := now.Add(-time.Hour), now.Add(time.Hour)
+	assert.False(t, guess.ReplacesSMB(before, now, "Linux", "Debian"))
+	assert.False(t, guess.ReplacesSMB(after, now, "Linux", "Debian"))
+	guess.Name = "Microsoft Windows 10"
+	assert.True(t, guess.ReplacesSMB(after, now, "Linux", "Debian"))
+}
+
 func TestOSApplicability(t *testing.T) {
 	r, _ := testResolver(t)
 	for _, role := range devicetype.All() {

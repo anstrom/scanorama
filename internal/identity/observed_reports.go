@@ -39,7 +39,8 @@ func (c *Catalog) ObservedReports(o *Observation, items []ObservedItem) []Report
 	var reports []Report
 	add := func(kind productcatalog.Kind, item *ObservedItem, target Target, release Release) {
 		if kind == productcatalog.OS {
-			release.Family, release.Version = osfamily.Canonical(item.Family), strings.TrimSpace(release.Version)
+			release.Family = osfamily.Refine(osfamily.Canonical(item.Family), item.Name)
+			release.Version = strings.TrimSpace(release.Version)
 		}
 		var guess *ObservedItem
 		source := o.Source
