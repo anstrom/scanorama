@@ -557,6 +557,23 @@ describe("HostsPage", () => {
       expect(within(identity).getByText("MacBookPro18,3")).toBeInTheDocument();
     });
 
+    it("shows each section once after refreshes", async () => {
+      const errors = vi.spyOn(console, "error");
+      const full = makeUseHostResult({ data: mockFullHost });
+      const pending = makeUseHostResult({ data: undefined, isLoading: true });
+      mockUseHost.mockReturnValue(full);
+      const { rerender } = render(<HostsPage />);
+      await userEvent.click(screen.getAllByRole("row")[1]);
+      for (const result of [pending, full, pending, full]) {
+        mockUseHost.mockReturnValue(result);
+        rerender(<HostsPage />);
+      }
+      const panel = within(screen.getByRole("dialog", { name: "Host details" }));
+      expect(panel.getAllByRole("heading", { name: "Addresses" })).toHaveLength(1);
+      expect(errors.mock.calls.flat().join(" ")).not.toContain("same key");
+      errors.mockRestore();
+    });
+
     describe("DNS zone identity", () => {
       const zoneHost = {
         ...mockFullHost,

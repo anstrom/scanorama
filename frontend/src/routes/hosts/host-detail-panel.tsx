@@ -358,7 +358,7 @@ export function HostDetailPanel({
           {h.id && <MACConflictsSection key={`mac-${h.id}`} hostId={h.id} ipAddress={h.ip_address} storedMac={h.mac_address}
             supportEnded={ended} />}
           <KubernetesSection host={h} />
-          {full && <DeviceAddresses key={h.id} host={h} canEdit={canEditHost} />}
+          {full && <DeviceAddresses key={`addresses-${h.id}`} host={h} canEdit={canEditHost} />}
           <ProductsSection key={h.id} hostId={h.id ?? ""} host={h} readOnly={!full}
             showCertificate={certPort != null}
             retry={isError ? () => void refetch() : undefined}
