@@ -503,7 +503,11 @@ func (r *HostRepository) MarkDownForScan(ctx context.Context, ipAddr IPAddr) err
 	// For a remote scan ($5, which had its answer at $6) a host known more
 	// recently than that stays as it is (ForRemoteScan).
 	const query = `UPDATE hosts SET status = $2 WHERE ip_address = $1 AND NOT ip_vacated AND status IS DISTINCT FROM $2
-		AND id = (SELECT owner FROM scan_write_owner($1::inet, NULLIF($3, '')::pg_snapshot, $4, NULL))
+		AND id = (SELECT sighting.owner
+			FROM scan_write_owner($1::inet, NULLIF($3, '')::pg_snapshot, $4, NULL) sighting
+			WHERE $3 = '' OR EXISTS (
+				SELECT FROM evidence_owner($1::inet, NULLIF($3, '')::pg_snapshot, NULL, sighting.owner, NULL)
+			))
 		AND NOT ($5 AND ($6::timestamptz IS NULL
 			OR (GREATEST(last_seen, last_observed_at, status_changed_at) > $6::timestamptz) IS TRUE))`
 

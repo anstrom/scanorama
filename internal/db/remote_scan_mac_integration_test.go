@@ -145,3 +145,25 @@ func TestRemoteScanWrite_EndedPeriodLeavesNameAndMACHistory(t *testing.T) {
 	require.NotNil(t, host.Hostname)
 	assert.Equal(t, "fresh.example.test", *host.Hostname)
 }
+
+func TestScanDown_EndedAddressPeriod(t *testing.T) {
+	for _, name := range []string{"local", "remote"} {
+		t.Run(name, func(t *testing.T) {
+			database := migratedTestDB(t)
+			ctx := t.Context()
+			id, ip := seedScanHost(t, database, HostStatusUp, false)
+			old := scanOf(t, database, name == "remote")
+			for _, mac := range []string{otherDeviceMAC, scanWriteMAC} {
+				_, err := database.ExecContext(ctx, `UPDATE hosts SET mac_address = $2 WHERE id = $1`, id, mac)
+				require.NoError(t, err)
+			}
+			before := hostRow(t, database, id)
+			require.NoError(t, old.MarkDownForScan(ctx, ip))
+			assert.JSONEq(t, before, hostRow(t, database, id))
+			require.NoError(t, scanOf(t, database, name == "remote").MarkDownForScan(ctx, ip))
+			var status string
+			require.NoError(t, database.GetContext(ctx, &status, `SELECT status FROM hosts WHERE id = $1`, id))
+			assert.Equal(t, HostStatusDown, status)
+		})
+	}
+}

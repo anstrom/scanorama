@@ -184,7 +184,7 @@ func TestMarkDownForScan_Unit(t *testing.T) {
 	ip := IPAddr{IP: net.ParseIP("10.0.0.7")}
 	const query = `^UPDATE hosts SET status = \$2 ` +
 		`WHERE ip_address = \$1 AND NOT ip_vacated AND status IS DISTINCT FROM \$2 ` +
-		`AND id = \(SELECT owner FROM scan_write_owner`
+		`AND id = \(SELECT sighting.owner\s+FROM scan_write_owner`
 
 	t.Run("existing host — status updated, last_seen untouched", func(t *testing.T) {
 		db, mock := newMockDB(t)

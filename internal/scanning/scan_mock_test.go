@@ -320,7 +320,7 @@ var upsertForScanColumns = []string{
 
 const markDownQuery = `^UPDATE hosts SET status = \$2 ` +
 	`WHERE ip_address = \$1 AND NOT ip_vacated AND status IS DISTINCT FROM \$2 ` +
-	`AND id = \(SELECT owner FROM scan_write_owner`
+	`AND id = \(SELECT sighting.owner FROM scan_write_owner`
 
 // TestStoreHostResults_Mock_DownNewHost verifies that an address nmap reports
 // as down, with no host row yet, gets no row: only the status UPDATE runs and
