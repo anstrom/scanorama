@@ -204,6 +204,8 @@ func TestSmartGapFilter_MatchesSuggestionCounts(t *testing.T) {
 	guessed := host("198.18.60.8", "Linux", "", 0, "up")
 	for _, id := range []uuid.UUID{noOS, open, named, guessed} {
 		f.port(job, id, 22, "open", "")
+		f.exec(`UPDATE hosts SET regular_port_scan=ROW(ip_address,mac_address,now(),
+			address_period(ip_address))::evidence_origin WHERE id=$1`, id)
 	}
 	f.exec(`INSERT INTO port_banners (host_id, port, service, service_guessed, origin)
 		SELECT id, 22, 'ssh', id=$2, ROW(ip_address,mac_address,now(),address_period(ip_address))::evidence_origin

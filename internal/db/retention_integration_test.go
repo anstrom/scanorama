@@ -778,6 +778,10 @@ func TestRetentionPreservesSmartScanDecisionsOnReopenedPorts(t *testing.T) {
 		f.exec(`UPDATE scan_jobs
 			SET smart_stage = $2, stage_address = $3::inet, address_period = address_period($3::inet)
 			WHERE id = $1`, id, StageServices, ip)
+		// The earlier port expansion has already established coverage.
+		f.exec(`UPDATE hosts h SET regular_port_scan = ROW(h.ip_address, h.mac_address,
+			j.started_at - interval '1 day', address_period(h.ip_address))::evidence_origin
+			FROM scan_jobs j WHERE j.id = $1 AND h.ip_address = $2::inet`, id, ip)
 	}
 
 	type observation struct {

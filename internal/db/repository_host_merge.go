@@ -304,6 +304,15 @@ var mergeColumns = []struct {
 			"type_decided_at"}},
 }
 
+// Move coverage with its origin. A duplicate of the retained address can
+// supply a newer read in its current period.
+const preferMergedCoverage = `$4::boolean OR (
+	(s.regular_port_scan).address = t.ip_address
+	AND (s.regular_port_scan).period = address_period(t.ip_address)
+	AND ((t.regular_port_scan).address IS DISTINCT FROM t.ip_address
+		OR (t.regular_port_scan).period IS DISTINCT FROM (s.regular_port_scan).period
+		OR (t.regular_port_scan).observed_at < (s.regular_port_scan).observed_at))`
+
 // mergeHostSQL stores the merged host. It takes the target $1, the source $2,
 // the tags $3, whether the target takes the source's address $4, and then a
 // mergeSide for each entry of mergeColumns.
@@ -321,6 +330,10 @@ var mergeHostSQL = func() string {
 		UPDATE hosts t SET
 			ip_vacated  = t.ip_vacated AND NOT $4::boolean,
 			` + mergedPortScanSQL + `,
+			regular_port_scan = CASE WHEN ` + preferMergedCoverage + ` THEN s.regular_port_scan
+				ELSE t.regular_port_scan END,
+			regular_port_scan_no_open = CASE WHEN ` + preferMergedCoverage + ` THEN s.regular_port_scan_no_open
+				ELSE t.regular_port_scan_no_open END,
 			ignore_scanning         = (t.ignore_scanning OR s.ignore_scanning),
 			exclude_scheduled_scans = (t.exclude_scheduled_scans OR s.exclude_scheduled_scans),
 			notes       = CASE

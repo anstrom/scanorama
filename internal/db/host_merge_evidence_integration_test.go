@@ -438,3 +438,21 @@ func TestProductDuringMACConflict(t *testing.T) {
 	require.Len(t, report.History, 1)
 	assert.Empty(t, report.Findings)
 }
+
+func TestMergePreservesRegularPortCoverageForItsAddress(t *testing.T) {
+	f := newMergeFixture(t)
+	f.mergeDirections(t, mergeRoleUp, mergeRoleUp, func(t *testing.T, m mergePair) {
+		for _, id := range []uuid.UUID{m.target, m.source} {
+			f.exec(`UPDATE hosts SET regular_port_scan = ROW(ip_address, mac_address,
+				now(), address_period(ip_address))::evidence_origin,
+				regular_port_scan_no_open = (id = $2) WHERE id = $1`, id, m.target)
+		}
+		f.merge(t, m.target, m.source)
+		var owns, noOpen bool
+		require.NoError(t, f.db.QueryRowContext(f.ctx, `SELECT
+			(regular_port_scan).address = ip_address AND (regular_port_scan).period = address_period(ip_address),
+			regular_port_scan_no_open FROM hosts WHERE id = $1`, m.target).Scan(&owns, &noOpen))
+		assert.True(t, owns, "the retained address keeps its own coverage")
+		assert.True(t, noOpen, "coverage and its result move together")
+	})
+}

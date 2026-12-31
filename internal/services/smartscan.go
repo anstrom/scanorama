@@ -342,7 +342,7 @@ func (s *SmartScanService) GetSuggestions(ctx context.Context, networkCIDR strin
 		},
 		NoPorts: SuggestionGroup{
 			Count:       noPorts,
-			Description: "Up hosts with no open ports whose next step is port expansion",
+			Description: "Hosts whose next step is a regular port scan",
 			Action:      stagePortExpansion,
 		},
 		NoServices: SuggestionGroup{
@@ -498,6 +498,9 @@ func (s *scanPlan) evaluate(
 		stage = s.stageIdentityEnrichment(ctx, host)
 	case stagePortExpansion, stageServiceScan:
 		stage = s.stageWithProfile(ctx, host, d.Stage)
+		if d.Reason != "" {
+			stage.Reason = d.Reason
+		}
 	case stageDeviceIdentification:
 		stage = s.identificationFor(ctx, d.Variant)
 	case stageRefresh:
@@ -1207,7 +1210,7 @@ func (s *scanPlan) applyKnowledgeFilter(hosts []*db.Host, filter BatchFilter) []
 	cutoff := batchCutoff(filter, s.at)
 	out := make([]*db.Host, 0, len(hosts))
 	for _, h := range hosts {
-		if s.knowledge[h.ID].MatchesScope(h, filter.ScoreThreshold, cutoff, filter.FillGaps) {
+		if s.knowledge[h.ID].MatchesScope(h, filter.ScoreThreshold, cutoff, filter.FillGaps, s.at) {
 			out = append(out, h)
 		}
 	}
