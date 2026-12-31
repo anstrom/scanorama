@@ -155,6 +155,9 @@ jobs:
       - name: Test the scratch database cleanup check
         run: scripts/test-check-scratch-cleanup.sh
 
+      - name: Check deployment shell scripts
+        run: find deploy -type f -name '*.sh' -exec shellcheck {} +
+
       - name: Run linter
         uses: golangci/golangci-lint-action@v10.0.0
         with:
