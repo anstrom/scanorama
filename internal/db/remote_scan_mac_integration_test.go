@@ -100,3 +100,48 @@ func TestRemoteScanWrite_SeesAMACStoredWhileItWaits(t *testing.T) {
 	assert.Equal(t, HostStatusDown, status, "the host is left as discovery stored it")
 	assert.Equal(t, scanWriteMAC, mac)
 }
+
+func TestRemoteScanWrite_EndedPeriodLeavesNameAndMACHistory(t *testing.T) {
+	database := migratedTestDB(t)
+	ctx := t.Context()
+	id, ip := seedScanHost(t, database, HostStatusUp, false)
+	repo := NewHostRepository(database)
+	seenAt := time.Now().UTC().Truncate(time.Microsecond)
+	before := seenAt.Add(-time.Hour)
+	_, err := database.ExecContext(ctx, `UPDATE hosts SET hostname = 'current.example.test',
+		hostname_source = 'ptr' WHERE id = $1`, id)
+	require.NoError(t, err)
+	_, err = database.ExecContext(ctx, `INSERT INTO host_known_macs (host_id, mac_address, first_seen, last_seen)
+		VALUES ($1, $2, $3, $3)`, id, scanWriteMAC, before)
+	require.NoError(t, err)
+	snapshot, err := repo.ScanSnapshot(ctx)
+	require.NoError(t, err)
+	for _, mac := range []string{otherDeviceMAC, scanWriteMAC} {
+		_, err := database.ExecContext(ctx, `UPDATE hosts SET mac_address = $2 WHERE id = $1`, id, mac)
+		require.NoError(t, err)
+	}
+
+	read := EvidenceRead{Snapshot: snapshot, ObservedAt: seenAt, MAC: scanWriteMAC}
+	held, err := NewPortScanRepository(database).CreateBatch(ctx, id, ip.String(), read, nil)
+	require.NoError(t, err)
+	assert.False(t, held, "the same MAC does not make the old port report current")
+	_, err = repo.ForRemoteScan(snapshot, seenAt).UpsertForScan(
+		ctx, ip, HostStatusUp, "old.example.test", scanWriteMAC, seenAt)
+	assert.ErrorIs(t, err, ErrHostHeld)
+
+	var name string
+	require.NoError(t, database.GetContext(ctx, &name, `SELECT hostname FROM hosts WHERE id = $1`, id))
+	assert.Equal(t, "current.example.test", name)
+	var lastSeen time.Time
+	require.NoError(t, database.GetContext(ctx, &lastSeen, `SELECT last_seen FROM host_known_macs
+		WHERE host_id = $1 AND mac_address = $2`, id, scanWriteMAC))
+	assert.True(t, before.Equal(lastSeen), "the report must leave the MAC history unchanged")
+
+	current, err := repo.ScanSnapshot(ctx)
+	require.NoError(t, err)
+	host, err := repo.ForRemoteScan(current, seenAt).UpsertForScan(
+		ctx, ip, HostStatusUp, "fresh.example.test", scanWriteMAC, seenAt)
+	require.NoError(t, err)
+	require.NotNil(t, host.Hostname)
+	assert.Equal(t, "fresh.example.test", *host.Hostname)
+}
