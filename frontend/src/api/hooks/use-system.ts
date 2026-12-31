@@ -1,16 +1,25 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { api } from "../client";
+import {
+  getAdminLogs,
+  getAdminStatus,
+  getAdminWorkers,
+  getHealth,
+  getStatus,
+  getVersion,
+  listSNMPCredentials,
+  type ApiVersionResponse,
+  type GetAdminLogsParams,
+} from "../generated";
 import { ApiError } from "../errors";
-import type { components, operations } from "../types";
 import { usePollInterval } from "../poll";
 
-export type VersionInfo = components["schemas"]["api.VersionResponse"];
+export type VersionInfo = ApiVersionResponse;
 
 export function useHealth() {
   return useQuery({
     queryKey: ["health"],
     queryFn: async () => {
-      const { data, error } = await api.GET("/health");
+      const { data, error } = await getHealth();
       if (error) throw error;
       return data;
     },
@@ -22,7 +31,7 @@ export function useStatus() {
   return useQuery({
     queryKey: ["status"],
     queryFn: async () => {
-      const { data, error } = await api.GET("/status");
+      const { data, error } = await getStatus();
       if (error) throw error;
       return data;
     },
@@ -34,7 +43,7 @@ export function useVersion() {
   return useQuery({
     queryKey: ["version"],
     queryFn: async () => {
-      const { data, error } = await api.GET("/version");
+      const { data, error } = await getVersion();
       if (error) throw error;
       return data as VersionInfo | undefined;
     },
@@ -46,7 +55,7 @@ export function useAdminStatus() {
   return useQuery({
     queryKey: ["admin", "status"],
     queryFn: async () => {
-      const { data, error } = await api.GET("/admin/status");
+      const { data, error } = await getAdminStatus();
       if (error) throw error;
       return data;
     },
@@ -58,7 +67,7 @@ export function useSNMPCredentialWarnings() {
   return useQuery({
     queryKey: ["admin", "snmp", "credential-warnings"],
     queryFn: async () => {
-      const { data, error } = await api.GET("/admin/snmp/credentials");
+      const { data, error } = await listSNMPCredentials();
       if (error) throw error;
       return (data?.credentials ?? []).filter((c) => c.credential_error);
     },
@@ -70,10 +79,7 @@ export function useWorkers() {
   return useQuery({
     queryKey: ["admin", "workers"],
     queryFn: async () => {
-      // /admin/workers is not yet reflected in the generated OpenAPI types;
-      // cast to any to bypass the path-level type check until types are regenerated.
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data, error } = await (api as any).GET("/admin/workers");
+      const { data, error } = await getAdminWorkers();
       if (error) throw error;
       return data;
     },
@@ -101,11 +107,9 @@ export interface LogsResponse {
   };
 }
 
-type LogsQuery = NonNullable<operations["getAdminLogs"]["parameters"]["query"]>;
+export type LogLevel = NonNullable<GetAdminLogsParams["levels"]>[number];
 
-export type LogLevel = NonNullable<LogsQuery["levels"]>[number];
-
-export type LogsFilter = Pick<LogsQuery, "levels" | "search">;
+export type LogsFilter = Pick<GetAdminLogsParams, "levels" | "search">;
 
 const LOGS_PAGE_SIZE = 50;
 
@@ -136,9 +140,7 @@ export function useLogs(filter: LogsFilter = {}, { enabled = true } = {}) {
   return useInfiniteQuery({
     queryKey: ["admin", "logs", filter],
     queryFn: async ({ pageParam }) => {
-      const { data, error, response } = await api.GET("/admin/logs", {
-        params: { query: { ...filter, ...pageParam, page_size: LOGS_PAGE_SIZE } },
-      });
+      const { data, error, response } = await getAdminLogs({ ...filter, ...pageParam, page_size: LOGS_PAGE_SIZE });
       if (error) throw new ApiError(response.status, error);
       return data as LogsResponse;
     },

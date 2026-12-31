@@ -1,5 +1,13 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "../client";
+import {
+  createWebhook,
+  deleteWebhook,
+  getWebhook,
+  listWebhookDeliveryLogs,
+  listWebhooks,
+  testWebhook,
+  updateWebhook,
+} from "../generated";
 import { ApiError, getErrorMessage } from "../errors";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -50,7 +58,7 @@ export function useWebhooks() {
   return useQuery({
     queryKey: WEBHOOKS_KEY,
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/webhooks");
+      const { data, error, response } = await listWebhooks();
       if (error) throw new ApiError(response.status, error);
       const payload = data as { webhooks?: WebhookEndpoint[] } | undefined;
       return payload?.webhooks ?? [];
@@ -63,9 +71,7 @@ export function useWebhook(id: string) {
   return useQuery({
     queryKey: webhookKey(id),
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/webhooks/{id}", {
-        params: { path: { id } },
-      });
+      const { data, error, response } = await getWebhook(id);
       if (error) throw new ApiError(response.status, error);
       return data as WebhookEndpoint | undefined;
     },
@@ -78,9 +84,7 @@ export function useCreateWebhook() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (body: CreateWebhookBody) => {
-      const { data, error, response } = await api.POST("/webhooks", {
-        body,
-      });
+      const { data, error, response } = await createWebhook(body);
       if (error) throw new ApiError(response.status, error);
       return data as WebhookEndpoint | undefined;
     },
@@ -94,10 +98,7 @@ export function useUpdateWebhook() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, body }: { id: string; body: UpdateWebhookBody }) => {
-      const { data, error, response } = await api.PATCH("/webhooks/{id}", {
-        params: { path: { id } },
-        body,
-      });
+      const { data, error, response } = await updateWebhook(id, body);
       if (error) throw new ApiError(response.status, error);
       return data as WebhookEndpoint | undefined;
     },
@@ -112,9 +113,7 @@ export function useDeleteWebhook() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error, response } = await api.DELETE("/webhooks/{id}", {
-        params: { path: { id } },
-      });
+      const { error, response } = await deleteWebhook(id);
       if (error) throw new ApiError(response.status, error);
     },
     onSuccess: () => {
@@ -145,9 +144,7 @@ export function useTestWebhook() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error, response } = await api.POST("/webhooks/{id}/test", {
-        params: { path: { id } },
-      });
+      const { error, response } = await testWebhook(id);
       if (error) throw new ApiError(response.status, error);
     },
     // Every attempt, failed or not, adds a delivery log row.
@@ -161,9 +158,7 @@ export function useDeliveryLogs(id: string) {
   return useQuery({
     queryKey: logsKey(id),
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/webhooks/{id}/logs", {
-        params: { path: { id } },
-      });
+      const { data, error, response } = await listWebhookDeliveryLogs(id);
       if (error) throw new ApiError(response.status, error);
       const payload = data as { logs?: WebhookDeliveryLog[] } | undefined;
       return payload?.logs ?? [];

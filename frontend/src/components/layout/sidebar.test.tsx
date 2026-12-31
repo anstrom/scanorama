@@ -10,17 +10,14 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 
-vi.mock("../../api/client", () => ({
-  API_BASE_URL: "/api/v1",
-  api: { DELETE: vi.fn() },
-}));
+vi.mock("../../api/client", () => import("../../test/api"));
 
 const mockToastError = vi.fn();
 vi.mock("../toast-provider", () => ({
   useToast: () => ({ toast: { success: vi.fn(), error: mockToastError } }),
 }));
 
-import { api } from "../../api/client";
+import { api } from "../../test/api";
 import { useSessionCache } from "../../api/query-client";
 import { Sidebar } from "./sidebar";
 import { authGeneration, getAuthState, markAuthRequired, markSignedIn, resetAuthForTests } from "../../lib/auth";

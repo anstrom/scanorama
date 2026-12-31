@@ -24,9 +24,9 @@ vi.mock("../lib/ws", () => ({
     }
   },
 }));
-vi.mock("../api/client", () => ({ api: { GET: vi.fn() } }));
+vi.mock("../api/client", () => import("../test/api"));
 
-import { api } from "../api/client";
+import { api } from "../test/api";
 import { LogViewer } from "./log-viewer";
 
 const mockGet = vi.mocked(api.GET);
@@ -49,7 +49,7 @@ interface LogsQuery {
 
 /** Answers like GET /admin/logs: filtered, newest first, one page. */
 function serveLogs(_path: unknown, init: unknown) {
-  const { query } = (init as { params: { query: LogsQuery } }).params;
+  const { params: query } = init as { params: LogsQuery };
   const matching = buffer
     .filter((e) => !query.levels || query.levels.includes(e.level))
     .filter((e) => !query.search || e.message.includes(query.search))
@@ -78,7 +78,7 @@ const failure = {
 };
 
 const respondWith = (impl: (path: unknown, init: unknown) => Promise<unknown>) =>
-  mockGet.mockImplementation(impl as unknown as typeof api.GET);
+  mockGet.mockImplementation(impl);
 
 function renderViewer() {
   const { Wrapper, queryClient } = createQueryWrapper();

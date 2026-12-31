@@ -1,12 +1,9 @@
 // @vitest-environment node
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
-vi.mock("./client", () => ({
-  API_BASE_URL: "/api/v1",
-  api: { GET: vi.fn(), POST: vi.fn(), DELETE: vi.fn() },
-}));
+vi.mock("./client", () => import("../test/api"));
 
-import { api } from "./client";
+import { api } from "../test/api";
 import {
   SESSION_CHECK_TIMEOUT_MS,
   checkSession,

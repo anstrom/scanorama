@@ -10,16 +10,9 @@ import {
   type AlertRule,
 } from "./use-alerts";
 
-vi.mock("../client", () => ({
-  api: {
-    GET: vi.fn(),
-    POST: vi.fn(),
-    PATCH: vi.fn(),
-    DELETE: vi.fn(),
-  },
-}));
+vi.mock("../client", () => import("../../test/api"));
 
-import { api } from "../client";
+import { api } from "../../test/api";
 const mockGet = vi.mocked(api.GET);
 const mockPost = vi.mocked(api.POST);
 const mockPatch = vi.mocked(api.PATCH);

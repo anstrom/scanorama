@@ -1,12 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "../client";
+import {
+  listAuthSessions,
+  revokeAuthSession,
+  revokeUserAuthSessions,
+  type HandlersWebSession,
+} from "../generated";
 import { ApiError } from "../errors";
-import type { components } from "../types";
 
 // Web UI sessions, for the admin Sessions panel. Admin only: the caller
 // renders these only for sessions that may use /auth/sessions.
 
-export type WebSession = components["schemas"]["handlers.WebSession"];
+export type WebSession = HandlersWebSession;
 
 const SESSIONS_KEY = ["auth", "sessions"] as const;
 
@@ -14,7 +18,7 @@ export function useSessions() {
   return useQuery({
     queryKey: SESSIONS_KEY,
     queryFn: async (): Promise<WebSession[]> => {
-      const { data, error, response } = await api.GET("/auth/sessions");
+      const { data, error, response } = await listAuthSessions();
       if (error) throw new ApiError(response.status, error);
       return data?.sessions ?? [];
     },
@@ -27,9 +31,7 @@ export function useRevokeSession() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error, response } = await api.DELETE("/auth/sessions/{id}", {
-        params: { path: { id } },
-      });
+      const { error, response } = await revokeAuthSession(id);
       if (error) throw new ApiError(response.status, error);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: SESSIONS_KEY }),
@@ -41,9 +43,7 @@ export function useRevokeUserSessions() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (subject: string): Promise<number> => {
-      const { data, error, response } = await api.DELETE("/auth/sessions", {
-        params: { query: { subject } },
-      });
+      const { data, error, response } = await revokeUserAuthSessions({ subject });
       if (error) throw new ApiError(response.status, error);
       return data?.revoked ?? 0;
     },
