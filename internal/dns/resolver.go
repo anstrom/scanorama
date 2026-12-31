@@ -423,6 +423,7 @@ func (r *Resolver) do(sfKey string, fn func() ([]string, error)) ([]string, erro
 // error when the lookup failed.
 type lookupResult struct {
 	startedAt time.Time
+	snapshot  string
 	direction Direction
 	key       string
 	values    []string
@@ -459,6 +460,14 @@ func (r *Resolver) lookup(ctx context.Context, dir Direction, key string) lookup
 	}
 	// A reverse lookup belongs to the holder at the start of the lookup.
 	// The address can change hands before this result reaches the cache.
+	var snapshot string
+	if dir == DirectionReverse {
+		read, err := r.cache.BeginRead(ctx)
+		if err != nil {
+			r.logger.Debug("dns: could not capture reverse lookup ownership", "ip", key, "error", err)
+		}
+		snapshot = read.Snapshot
+	}
 	startedAt := time.Now().UTC().Truncate(time.Microsecond)
 	values, err := lookupFn(ctx, key)
 
@@ -473,7 +482,7 @@ func (r *Resolver) lookup(ctx context.Context, dir Direction, key string) lookup
 		values = names
 	}
 
-	res := lookupResult{direction: dir, key: key, startedAt: startedAt}
+	res := lookupResult{direction: dir, key: key, startedAt: startedAt, snapshot: snapshot}
 	switch {
 	case isNoRecords(err), err == nil && len(values) == 0:
 		res.err = ErrNoRecords
@@ -492,6 +501,7 @@ func (r *Resolver) lookup(ctx context.Context, dir Direction, key string) lookup
 func (r *Resolver) store(ctx context.Context, res lookupResult, resolvedBefore bool) {
 	answer := db.DNSCacheAnswer{
 		StartedAt: res.startedAt,
+		Snapshot:  res.snapshot,
 		Direction: string(res.direction),
 		LookupKey: res.key,
 		Values:    res.values,

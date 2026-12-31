@@ -102,11 +102,21 @@ const (
 // expectCacheWrite expects the transaction that stores one answer, with the
 // given arguments of the write if there are any.
 func expectCacheWrite(mock sqlmock.Sqlmock, args ...driver.Value) {
+	expectAnswerWrite(mock, false, args...)
+}
+
+func expectAnswerWrite(mock sqlmock.Sqlmock, observeNames bool, args ...driver.Value) {
+	if observeNames {
+		mock.ExpectQuery("pg_current_snapshot").WillReturnRows(sqlmock.NewRows([]string{"snapshot"}).AddRow("1:1:"))
+	}
 	mock.ExpectBegin()
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
 	write := mock.ExpectExec("INSERT INTO dns_cache").WillReturnResult(sqlmock.NewResult(0, 1))
 	if len(args) > 0 {
 		write.WithArgs(append(args, sqlmock.AnyArg())...)
+	}
+	if observeNames {
+		mock.ExpectExec("INSERT INTO reverse_name_observations").WillReturnResult(sqlmock.NewResult(0, 1))
 	}
 	mock.ExpectCommit()
 }
@@ -481,7 +491,7 @@ func TestLookupAddr_CacheMiss_LiveSuccess(t *testing.T) {
 		WithArgs(string(DirectionReverse), "10.10.0.5").
 		WillReturnRows(emptyRows())
 
-	expectCacheWrite(mock)
+	expectAnswerWrite(mock, true)
 
 	r := newTestResolver(database, nil, func(_ context.Context, ip string) ([]string, error) {
 		assert.Equal(t, "10.10.0.5", ip)
@@ -552,7 +562,7 @@ func TestLookupAddr_TrailingDotStripped(t *testing.T) {
 	mock.ExpectQuery(selectPattern).
 		WithArgs(string(DirectionReverse), "10.0.1.1").
 		WillReturnRows(emptyRows())
-	expectCacheWrite(mock)
+	expectAnswerWrite(mock, true)
 
 	r := newTestResolver(database, nil, func(_ context.Context, _ string) ([]string, error) {
 		return []string{"primary.host.", "alias.host."}, nil
@@ -573,7 +583,7 @@ func TestLookupAddrNames(t *testing.T) {
 	t.Run("live", func(t *testing.T) {
 		database, mock := newMockDB(t)
 		mock.ExpectQuery(selectPattern).WillReturnRows(emptyRows())
-		expectCacheWrite(mock, string(DirectionReverse), ip, pq.Array(names), sqlmock.AnyArg(), nil, sqlmock.AnyArg())
+		expectAnswerWrite(mock, true, "reverse", ip, pq.Array(names), sqlmock.AnyArg(), nil, sqlmock.AnyArg())
 		r := newTestResolver(database, nil, func(context.Context, string) ([]string, error) {
 			return []string{".", "b.example.com.", "a.example.com."}, nil
 		})
@@ -593,6 +603,7 @@ func TestLookupAddrNames(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, names, got)
 		assert.True(t, fromCache)
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
 	t.Run("no records cached", func(t *testing.T) {
 		database, mock := newMockDB(t)
@@ -636,7 +647,7 @@ func TestLookupAddrLive(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			database, mock := newMockDB(t)
-			expectCacheWrite(mock)
+			expectAnswerWrite(mock, len(tc.want) > 0)
 			r := newTestResolver(database, nil, func(context.Context, string) ([]string, error) {
 				return tc.answer, tc.err
 			})
@@ -766,7 +777,7 @@ func TestLookupAddr_CacheReadDBError(t *testing.T) {
 		WillReturnError(errors.New("connection refused"))
 
 	// Upsert after live lookup.
-	expectCacheWrite(mock)
+	expectAnswerWrite(mock, true)
 
 	r := newTestResolver(database, nil, func(_ context.Context, _ string) ([]string, error) {
 		return []string{"ptr.host"}, nil
@@ -888,7 +899,7 @@ func TestRefreshStale(t *testing.T) {
 	expectRefresh(mock, 7, append(forwardKeys("ok.example", "gone.example", "broken.example"),
 		db.DNSCacheKey{Direction: string(DirectionReverse), LookupKey: "192.0.2.1"})...)
 	expectCacheWrite(mock, "forward", "ok.example", pq.Array([]string{"192.0.2.1"}), 3600, nil, 3600)
-	expectCacheWrite(mock, "reverse", "192.0.2.1", pq.Array([]string{"ok.example"}), 3600, nil, 3600)
+	expectAnswerWrite(mock, true, "reverse", "192.0.2.1", pq.Array([]string{"ok.example"}), 3600, nil, 3600)
 	expectCacheWrite(mock, "forward", "gone.example", pq.Array([]string{""}), 900, nil, 86400)
 	expectCacheWrite(mock, "forward", "broken.example", pq.Array([]string{""}), 300, sqlmock.AnyArg(), 21600)
 
@@ -1166,13 +1177,28 @@ func TestReverseLookupCachedWithStartTime(t *testing.T) {
 			return []string{"example.test."}, nil
 		}
 		started := time.Now().UTC()
-		res := r.lookup(t.Context(), DirectionReverse, ip)
+		names := []string{"example.test"}
+		mock.ExpectQuery(selectPattern).WillReturnRows(emptyRows())
+		mock.ExpectQuery("pg_current_snapshot").WillReturnRows(sqlmock.NewRows([]string{"snapshot"}).AddRow("1:1:"))
 		mock.ExpectBegin()
 		mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
-		mock.ExpectExec("INSERT INTO dns_cache").WithArgs("reverse", ip, pq.Array([]string{"example.test"}),
+		mock.ExpectExec("INSERT INTO dns_cache").WithArgs("reverse", ip, pq.Array(names),
 			sqlmock.AnyArg(), nil, sqlmock.AnyArg(), started).WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec("INSERT INTO reverse_name_observations").
+			WithArgs(nil, ip, "1:1:", nil, started, pq.Array(names)).
+			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
-		r.store(t.Context(), res, false)
+		mock.ExpectQuery(selectPattern).WillReturnRows(sqlmock.NewRows(cacheQueryCols).
+			AddRow(uuid.New().String(), "reverse", ip, names[0], started, 3600, nil))
+
+		got, cached, err := r.LookupAddrNames(t.Context(), ip)
+		require.NoError(t, err)
+		assert.False(t, cached)
+		assert.Equal(t, names, got)
+		got, cached, err = r.LookupAddrNames(t.Context(), ip)
+		require.NoError(t, err)
+		assert.True(t, cached)
+		assert.Equal(t, names, got)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 }

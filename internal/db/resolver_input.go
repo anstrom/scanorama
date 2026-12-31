@@ -519,6 +519,7 @@ func (h *resolverHost) setFormClues(e *HostEvidence) {
 	h.FormOverride = e.HardwareOverride
 	signals := h.form
 	signals.Hostname = e.HardwareHostname
+	signals.ReverseNames = e.HardwareReverseNames
 	signals.MDNSName = e.MDNS.Name
 	signals.Hypervisor = h.Host.DeviceType == devicetype.Hypervisor
 	signals.OSFamily, signals.OSManual = e.OSFamily, e.OSManual
@@ -549,8 +550,8 @@ func (h *resolverHost) addName(e *HostEvidence, devices *identity.DeviceRecognit
 		}
 		suggest := func(product string, corroborated bool) {
 			report := hardwareAt(at, identity.Target{ProductID: product}, identity.StrengthHint)
-			// The current PTR set can contain several names with different
-			// lookup times. None replaces another product in that set.
+			// One PTR answer can name several products at the same lookup time.
+			// Keep their reports distinct.
 			if source == reverseNameSource {
 				report.Service = product
 			}

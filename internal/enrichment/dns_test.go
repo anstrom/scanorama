@@ -15,6 +15,7 @@ import (
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
@@ -56,21 +57,41 @@ func makeHostWithHostname(ip, hostname string) *db.Host {
 
 // expectCacheWrite expects the transaction that stores one answer.
 func expectCacheWrite(mock sqlmock.Sqlmock) {
+	expectDNSAnswerWrite(mock, false)
+}
+
+func expectDNSAnswerWrite(mock sqlmock.Sqlmock, reverseNames bool) {
+	if reverseNames {
+		mock.ExpectQuery("pg_current_snapshot").WillReturnRows(sqlmock.NewRows([]string{"snapshot"}).AddRow("1:1:"))
+	}
 	mock.ExpectBegin()
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO dns_cache").WillReturnResult(sqlmock.NewResult(0, 1))
+	if reverseNames {
+		mock.ExpectExec("INSERT INTO reverse_name_observations").WillReturnResult(sqlmock.NewResult(0, 1))
+	}
 	mock.ExpectCommit()
 }
 
 // noOpCacheExpect sets up the sqlmock expectations for a Resolver whose cache
 // always returns an empty result (cache miss), causing it to call the injected
 // lookup function. After the lookup it tries to upsert the result.
-func noOpCacheExpect(mock sqlmock.Sqlmock) {
+func noOpCacheExpect(mock sqlmock.Sqlmock, reverseNames ...bool) {
 	// getCachedEntries SELECT → empty (cache miss).
 	mock.ExpectQuery("SELECT .+ FROM dns_cache WHERE direction").
 		WillReturnRows(sqlmock.NewRows(cacheQueryCols))
 	// upsertEntry INSERT → success.
-	expectCacheWrite(mock)
+	expectDNSAnswerWrite(mock, len(reverseNames) > 0 && reverseNames[0])
+}
+
+func expectNoRetainedPTR(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery("JOIN reverse_name_observations").
+		WillReturnRows(sqlmock.NewRows([]string{"names"}))
+}
+
+func expectRetainedPTR(mock sqlmock.Sqlmock, names ...string) {
+	mock.ExpectQuery("JOIN reverse_name_observations").
+		WillReturnRows(sqlmock.NewRows([]string{"names"}).AddRow(pq.Array(names)))
 }
 
 // expectAddressHeld expects a host that still has the address of the lookups.
@@ -158,11 +179,12 @@ func TestEnrichHosts_CancelledContext(t *testing.T) {
 // ─── EnrichHost — no PTR record ───────────────────────────────────────────────
 
 // TestEnrichHost_NoPTRRecord verifies that when the resolver finds no PTR
-// record (ErrNoRecords), EnrichHost clears the host's stored records.
+// record (ErrNoRecords) and no retained observation is eligible, EnrichHost clears the stored records.
 func TestEnrichHost_NoPTRRecord(t *testing.T) {
 	resolverDB, resolverMock := newMockDB(t)
 	dnsDB, dnsMock := newMockDB(t)
 	hostDB, hostMock := newMockDB(t)
+	expectNoRetainedPTR(hostMock)
 	expectHostname(hostMock, nil, nil)
 
 	// Cache miss → injected lookup returns ErrNoRecords.
@@ -230,12 +252,13 @@ func TestEnrichHost_PTRFound_HostnameAlreadySet(t *testing.T) {
 
 	const ptrName = "known.example.com"
 
+	expectRetainedPTR(hostMock, ptrName)
 	expectHostname(hostMock, "existing.example.com", nil)
 
 	// Resolver: cache miss → lookup succeeds → upsert cache.
 	resolverMock.ExpectQuery("SELECT .+ FROM dns_cache WHERE direction").
 		WillReturnRows(sqlmock.NewRows(cacheQueryCols))
-	expectCacheWrite(resolverMock)
+	expectDNSAnswerWrite(resolverMock, true)
 	noOpCacheExpect(resolverMock) // A/AAAA
 
 	resolver := internaldns.New(resolverDB,
@@ -283,7 +306,7 @@ func TestEnrichHost_PTRFound_SetsHostname(t *testing.T) {
 	// Resolver: cache miss → lookup succeeds → upsert cache.
 	resolverMock.ExpectQuery("SELECT .+ FROM dns_cache WHERE direction").
 		WillReturnRows(sqlmock.NewRows(cacheQueryCols))
-	expectCacheWrite(resolverMock)
+	expectDNSAnswerWrite(resolverMock, true)
 	noOpCacheExpect(resolverMock) // A/AAAA
 
 	resolver := internaldns.New(resolverDB,
@@ -295,6 +318,7 @@ func TestEnrichHost_PTRFound_SetsHostname(t *testing.T) {
 		}),
 	)
 
+	expectRetainedPTR(hostMock, ptrName)
 	expectHostname(hostMock, ptrName, "ptr")
 
 	// DNS repo: BEGIN, DELETE, INSERT PTR, COMMIT.
@@ -329,8 +353,8 @@ func TestEnrichHost_MDNSPTR_HostnameDropsLocal(t *testing.T) {
 	hostDB, hostMock := newMockDB(t)
 	hostID := uuid.New()
 
-	noOpCacheExpect(resolverMock) // PTR
-	noOpCacheExpect(resolverMock) // A/AAAA
+	noOpCacheExpect(resolverMock, true) // PTR
+	noOpCacheExpect(resolverMock)       // A/AAAA
 	resolver := internaldns.New(resolverDB,
 		internaldns.WithLookupAddrFn(func(_ context.Context, _ string) ([]string, error) {
 			return []string{"printer.local"}, nil
@@ -340,6 +364,7 @@ func TestEnrichHost_MDNSPTR_HostnameDropsLocal(t *testing.T) {
 		}),
 	)
 
+	expectRetainedPTR(hostMock, "printer.local")
 	expectHostname(hostMock, "printer", "ptr")
 
 	dnsMock.ExpectBegin()
@@ -368,8 +393,9 @@ func TestEnrichHost_UpsertError(t *testing.T) {
 
 	const ptrName = "host.example.com"
 
-	noOpCacheExpect(resolverMock) // PTR
-	noOpCacheExpect(resolverMock) // A/AAAA
+	noOpCacheExpect(resolverMock, true) // PTR
+	noOpCacheExpect(resolverMock)       // A/AAAA
+	expectRetainedPTR(hostMock, ptrName)
 	expectHostname(hostMock, "existing.example.com", nil)
 
 	resolver := internaldns.New(resolverDB,
@@ -440,6 +466,7 @@ func TestForwardRecords_NotCalledWithoutPTR(t *testing.T) {
 	resolverDB, resolverMock := newMockDB(t)
 	dnsDB, dnsMock := newMockDB(t)
 	hostDB, hostMock := newMockDB(t)
+	expectNoRetainedPTR(hostMock)
 	expectHostname(hostMock, nil, nil)
 
 	resolverMock.ExpectQuery("SELECT .+ FROM dns_cache WHERE direction").
@@ -574,9 +601,10 @@ func TestEnrichHosts_ProcessesOneHost(t *testing.T) {
 	resolverDB, resolverMock := newMockDB(t)
 	dnsDB, dnsMock := newMockDB(t)
 	hostDB, hostMock := newMockDB(t)
+	expectNoRetainedPTR(hostMock)
 	expectHostname(hostMock, nil, nil)
 
-	// PTR lookup returns ErrNoRecords → EnrichHost clears the stored records.
+	// With neither a PTR answer nor a retained name, enrichment clears the stored records.
 	resolverMock.ExpectQuery("SELECT .+ FROM dns_cache WHERE direction").
 		WillReturnRows(sqlmock.NewRows(cacheQueryCols))
 	expectCacheWrite(resolverMock)
@@ -604,8 +632,9 @@ func TestEnrichHosts_EnrichHostFails(t *testing.T) {
 	dnsDB, dnsMock := newMockDB(t)
 	hostDB, hostMock := newMockDB(t)
 
-	noOpCacheExpect(resolverMock) // PTR
-	noOpCacheExpect(resolverMock) // A/AAAA
+	noOpCacheExpect(resolverMock, true) // PTR
+	noOpCacheExpect(resolverMock)       // A/AAAA
+	expectRetainedPTR(hostMock, "host.example.com")
 	expectHostname(hostMock, "existing.example.com", nil)
 
 	resolver := internaldns.New(resolverDB,
@@ -641,6 +670,7 @@ func TestEnrichHost_HostnameWriteFails(t *testing.T) {
 	hostDB, hostMock := newMockDB(t)
 
 	noOpCacheExpect(resolverMock)
+	expectNoRetainedPTR(hostMock)
 	hostMock.ExpectExec("UPDATE hosts SET hostname = ").WillReturnError(fmt.Errorf("db unavailable"))
 	expectRecordsCleared(dnsMock)
 

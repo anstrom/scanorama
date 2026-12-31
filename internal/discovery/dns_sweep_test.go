@@ -32,19 +32,23 @@ var cacheColumns = []string{
 }
 
 // expectCacheWrite expects the transaction that stores one answer.
-func expectCacheWrite(mock sqlmock.Sqlmock) {
+func expectCacheWrite(mock sqlmock.Sqlmock, resolved bool) {
+	mock.ExpectQuery("pg_current_snapshot").WillReturnRows(sqlmock.NewRows([]string{"snapshot"}).AddRow("1:1:"))
 	mock.ExpectBegin()
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO dns_cache").WillReturnResult(sqlmock.NewResult(0, 1))
+	if resolved {
+		mock.ExpectExec("INSERT INTO reverse_name_observations").WillReturnResult(sqlmock.NewResult(0, 1))
+	}
 	mock.ExpectCommit()
 }
 
 // expectCacheMissAndUpsert sets up sqlmock expectations for one Resolver
 // lookup that misses the cache and writes the result back.
-func expectCacheMissAndUpsert(mock sqlmock.Sqlmock) {
+func expectCacheMissAndUpsert(mock sqlmock.Sqlmock, resolved bool) {
 	mock.ExpectQuery("SELECT .+ FROM dns_cache WHERE direction").
 		WillReturnRows(sqlmock.NewRows(cacheColumns))
-	expectCacheWrite(mock)
+	expectCacheWrite(mock, resolved)
 }
 
 // ─── enumerateIPs ─────────────────────────────────────────────────────────────
@@ -105,8 +109,8 @@ func TestDNSSweep_AllIPsResolved(t *testing.T) {
 		}),
 	)
 	// Two IPs → two cache-miss+upsert cycles.
-	expectCacheMissAndUpsert(mock)
-	expectCacheMissAndUpsert(mock)
+	expectCacheMissAndUpsert(mock, true)
+	expectCacheMissAndUpsert(mock, true)
 
 	results := dnsSweep(context.Background(), ipnet, resolver, 0, nil)
 
@@ -128,8 +132,8 @@ func TestDNSSweep_NoIPsResolved(t *testing.T) {
 		}),
 	)
 	// Two cache misses — negative results are also cached.
-	expectCacheMissAndUpsert(mock)
-	expectCacheMissAndUpsert(mock)
+	expectCacheMissAndUpsert(mock, false)
+	expectCacheMissAndUpsert(mock, false)
 
 	results := dnsSweep(context.Background(), ipnet, resolver, 0, nil)
 
@@ -151,8 +155,8 @@ func TestDNSSweep_PartialResolution(t *testing.T) {
 			return nil, internaldns.ErrNoRecords
 		}),
 	)
-	expectCacheMissAndUpsert(mock)
-	expectCacheMissAndUpsert(mock)
+	expectCacheMissAndUpsert(mock, true)
+	expectCacheMissAndUpsert(mock, false)
 
 	results := dnsSweep(context.Background(), ipnet, resolver, 0, nil)
 
@@ -202,7 +206,7 @@ func TestDNSSweep_SkipsExcludedIPs(t *testing.T) {
 		}),
 	)
 	for range 3 {
-		expectCacheMissAndUpsert(mock)
+		expectCacheMissAndUpsert(mock, true)
 	}
 
 	results := dnsSweep(context.Background(), ipnet, resolver, 0, db.ParseExclusionList([]string{"192.168.1.4/30"}))

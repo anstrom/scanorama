@@ -27,7 +27,8 @@ type DNSCacheEntry struct {
 // has no records or, with a LastError, the lookup failed. The TTL of such an
 // answer doubles each time it follows an expired one, up to MaxTTLSeconds.
 type DNSCacheAnswer struct {
-	StartedAt     time.Time // when the lookup began, before the address could change hands
+	StartedAt     time.Time
+	Snapshot      string // database snapshot from before a live reverse lookup
 	Direction     string
 	LookupKey     string
 	Values        []string
@@ -63,6 +64,11 @@ type DNSCacheRepository struct {
 // NewDNSCacheRepository creates a new DNSCacheRepository.
 func NewDNSCacheRepository(db *DB) *DNSCacheRepository {
 	return &DNSCacheRepository{db: db}
+}
+
+// BeginRead captures address ownership before a reverse lookup.
+func (r *DNSCacheRepository) BeginRead(ctx context.Context) (EvidenceRead, error) {
+	return r.db.beginRead(ctx)
 }
 
 // List returns every cached entry for direction and key, freshest first and
@@ -134,8 +140,13 @@ func (r *DNSCacheRepository) ListRefreshable(ctx context.Context) ([]DNSCacheKey
 
 // DeleteUnused deletes the entries that were last looked up more than maxAge
 // ago and whose key no current host uses, and returns how many there were.
+// It also removes reverse name observations for addresses without a holder.
 func (r *DNSCacheRepository) DeleteUnused(ctx context.Context, maxAge time.Duration) (int64, error) {
 	const query = `
+		WITH expired_names AS (
+		    DELETE FROM reverse_name_observations dns
+		    WHERE NOT EXISTS (SELECT 1 FROM hosts WHERE ip_address = dns.ip_address AND NOT ip_vacated)
+		)
 		DELETE FROM dns_cache
 		WHERE resolved_at < NOW() - ($1::bigint * interval '1 second')
 		  AND NOT (` + dnsCacheKeyInUse + `)`
@@ -160,6 +171,8 @@ func (r *DNSCacheRepository) DeleteUnused(ctx context.Context, maxAge time.Durat
 // An answer without values doubles the TTL of an expired one before it, and
 // keeps the TTL of one that has not expired, which a concurrent lookup stored.
 // An answer with values deletes that row, so the next one starts over.
+// Positive reverse answers also update the address's name evidence in the same
+// transaction.
 func (r *DNSCacheRepository) Replace(ctx context.Context, answer *DNSCacheAnswer) error {
 	// The lock is a statement of its own: the next one then sees the rows that
 	// the previous holder committed.
@@ -203,11 +216,35 @@ func (r *DNSCacheRepository) Replace(ctx context.Context, answer *DNSCacheAnswer
 	); err != nil {
 		return fmt.Errorf("replace dns cache entries: %w", err)
 	}
+	if answer.Direction == "reverse" && answer.Snapshot != "" && answer.LastError == nil && len(answer.Values) != 0 {
+		read := EvidenceRead{Snapshot: answer.Snapshot, ObservedAt: answer.StartedAt}
+		if _, err := tx.ExecContext(ctx, storeReverseNamesSQL,
+			evidenceArgs(uuid.Nil, answer.LookupKey, read, time.Now(), pq.Array(answer.Values))...); err != nil {
+			return fmt.Errorf("store reverse name observations: %w", err)
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("replace dns cache entries: commit: %w", err)
 	}
 	return nil
 }
+
+// Store a whole positive answer, with a common lookup time for all names.
+// The ownership check rejects changed address periods and pending MAC conflicts.
+// A slow older lookup cannot replace a newer observation.
+const storeReverseNamesSQL = withEvidence + `
+	INSERT INTO reverse_name_observations (ip_address, period, observed_at, names)
+	SELECT (held.origin).address, (held.origin).period, (held.origin).observed_at, names.ptr_names
+	FROM held
+	CROSS JOIN (
+	    SELECT array_agg(DISTINCT name ORDER BY name) AS ptr_names
+	    FROM unnest($6::text[]) AS answer(name) WHERE name <> ''
+	) names
+	WHERE (held.origin).observed_at IS NOT NULL AND names.ptr_names IS NOT NULL
+	ON CONFLICT (ip_address) DO UPDATE SET
+	    period = EXCLUDED.period, observed_at = EXCLUDED.observed_at, names = EXCLUDED.names
+	WHERE (reverse_name_observations.period, reverse_name_observations.observed_at)
+	    < (EXCLUDED.period, EXCLUDED.observed_at)`
 
 // Delete removes every entry for direction and key.
 func (r *DNSCacheRepository) Delete(ctx context.Context, direction, key string) error {

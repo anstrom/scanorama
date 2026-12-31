@@ -98,7 +98,7 @@ func expectSignalQueries(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 			AddRow(id, SourceNmapScript, "192.0.2.1", "tcp", 443, time.Now(), "", false, "", "",
 				"HP Color LaserJet MFP M281fdw", nil, "", "", ""))
 	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
-	mock.ExpectQuery(`JOIN dns_cache`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectQuery(`JOIN reverse_name_observations`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	mock.ExpectQuery(`FROM certificates`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	expectOSInputs(mock)
 }
@@ -183,7 +183,7 @@ func TestLoadDeviceTypeSignals_NotFound(t *testing.T) {
 	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
 	mock.ExpectQuery(`FROM port_banners`).WillReturnRows(sqlmock.NewRows(deviceTypeBannerCols))
 	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
-	mock.ExpectQuery(`JOIN dns_cache`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectQuery(`JOIN reverse_name_observations`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	mock.ExpectQuery(`FROM certificates`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectRollback()
 
@@ -605,7 +605,7 @@ func TestLoadDeviceTypeSignals_ManualOSIsReliable(t *testing.T) {
 	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows(deviceTypePortCols))
 	mock.ExpectQuery(`FROM port_banners`).WillReturnRows(sqlmock.NewRows(deviceTypeBannerCols))
 	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
-	mock.ExpectQuery(`JOIN dns_cache`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectQuery(`JOIN reverse_name_observations`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	mock.ExpectQuery(`FROM certificates`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectRollback()
 

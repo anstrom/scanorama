@@ -47,6 +47,17 @@ func (a *identityAPI) requestProductJSON(t *testing.T, method, path string, body
 	return result
 }
 
+func (a *identityAPI) reverseAnswer(t *testing.T, ip, name string) {
+	t.Helper()
+	cache := db.NewDNSCacheRepository(a.database)
+	read, err := cache.BeginRead(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, cache.Replace(t.Context(), &db.DNSCacheAnswer{
+		Direction: "reverse", LookupKey: ip, StartedAt: read.ObservedAt, Snapshot: read.Snapshot,
+		Values: []string{name}, TTLSeconds: 60,
+	}))
+}
+
 func hardwareAnswer(host map[string]any) map[string]any {
 	return host["identity"].(map[string]any)["hardware"].(map[string]any)
 }
@@ -535,8 +546,7 @@ func TestDeviceAnswerAcrossFilteredViews(t *testing.T) {
 	a.addHost(t, "192.0.2.95")
 	a.exec(t, `UPDATE hosts SET device_type='appliance' WHERE id=$1`, id)
 	a.discoverAdapter(t, ip, "02:00:5e:00:00:94", "Beijing Roborock Technology")
-	a.exec(t, `INSERT INTO dns_cache(direction,lookup_key,resolved_value,resolved_at)
-        VALUES ('reverse',$1,'roborock-vacuum-z9876.example',clock_timestamp())`, ip)
+	a.reverseAnswer(t, ip, "roborock-vacuum-z9876.example")
 	answer := a.checkHardware(t, id)
 	require.Equal(t, "accepted", answer["state"])
 	require.Equal(t, "roborock", answer["product_id"])
@@ -705,8 +715,7 @@ func TestImportedSweepAdapter(t *testing.T) {
 			} else {
 				require.NoError(t, store())
 			}
-			a.exec(t, `INSERT INTO dns_cache(direction,lookup_key,resolved_value,resolved_at)
-				VALUES ('reverse',$1,'AVC-X4800H.example',clock_timestamp())`, ip)
+			a.reverseAnswer(t, ip, "AVC-X4800H.example")
 			got := a.checkHardware(t, id)
 			switch mode {
 			case "current", "fresh", "move":
@@ -789,8 +798,7 @@ func TestAmbiguousSwitchName(t *testing.T) {
 	const ip = "192.0.2.41"
 	id := a.addHost(t, ip)
 	a.discoverAdapter(t, ip, "00:00:5e:00:53:41", "Ubiquiti Inc")
-	a.exec(t, `INSERT INTO dns_cache(direction,lookup_key,resolved_value,resolved_at)
-        VALUES ('reverse',$1,'USW-Flex-47.example',clock_timestamp())`, ip)
+	a.reverseAnswer(t, ip, "USW-Flex-47.example")
 	answer := a.checkHardware(t, id)
 	assert.Equal(t, "unidentified", answer["state"])
 	assert.Nil(t, answer["product_id"])

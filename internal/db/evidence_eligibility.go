@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -421,23 +422,37 @@ func (s *HostSignals) addReads() {
 	}
 }
 
-// DNSCacheRepository.Replace keeps just the newest answer for an address,
-// including failures. Each value has its own resolved_at. host_dns_records
-// dates the copy, which may come from a much older lookup. Only a lookup
-// after the current holder got the address can be assigned its period.
-// Reverse DNS lookups come from dns_cache (direction='reverse') and never have
-// a target port; address_periods is already joined as ownership.
-var reverseNamesSQL = `
-	SELECT hosts.id, dns.resolved_value, dns.resolved_at
+// Reverse DNS evidence follows the address period and the time of the last
+// positive lookup. All names from that answer share its lookup time.
+const reverseNameObservationsJoin = `
 	FROM hosts
 	JOIN address_periods ownership ON ownership.ip_address = hosts.ip_address
-	JOIN dns_cache dns ON dns.direction = 'reverse' AND dns.lookup_key = host(ownership.ip_address)
-	WHERE hosts.id = ANY($1::uuid[]) AND dns.last_error IS NULL AND dns.resolved_value <> ''
-	  AND dns.resolved_at > ownership.changed_at AND ` + (evidenceAt{
-	address: "ownership.ip_address", mac: "NULL::macaddr", observed: "dns.resolved_at",
-	period: "ownership.period",
-}).inPeriod("ownership.period").eligible() + `
-	ORDER BY hosts.id, dns.resolved_at DESC, dns.resolved_value`
+	JOIN reverse_name_observations dns ON dns.ip_address = ownership.ip_address`
+
+var eligibleReverseName = (evidenceAt{
+	address: "dns.ip_address", mac: "NULL::macaddr", observed: "dns.observed_at",
+	period: "dns.period",
+}).inPeriod("ownership.period").eligible()
+
+var reverseNamesSQL = `
+	SELECT hosts.id, names.name, dns.observed_at` + reverseNameObservationsJoin + `
+	CROSS JOIN LATERAL unnest(dns.names) AS names(name)
+	WHERE hosts.id = ANY($1::uuid[]) AND ` + eligibleReverseName + `
+	ORDER BY hosts.id, names.name`
+
+var eligibleReverseNamesSQL = `SELECT dns.names` + reverseNameObservationsJoin + `
+	WHERE hosts.id = $1 AND hosts.ip_address = $4 AND ` + eligibleReverseName
+
+// EligibleReverseNames returns the current host's usable PTR answer for ip.
+func (r *HostRepository) EligibleReverseNames(ctx context.Context, id uuid.UUID, ip IPAddr) ([]string, error) {
+	window := r.db.evidenceWindow(time.Now())
+	var names pq.StringArray
+	err := r.db.QueryRowContext(ctx, eligibleReverseNamesSQL, id, window.since, window.until, ip.String()).Scan(&names)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, sanitizeDBError("read retained reverse names", err)
+	}
+	return names, nil
+}
 
 func readReverseNames(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow,
 	out map[uuid.UUID]*HostSignals,
@@ -455,6 +470,7 @@ func readReverseNames(ctx context.Context, q rowsQueryer, ids []uuid.UUID, windo
 		}
 		if h := out[id]; h != nil {
 			h.ReverseNames = append(h.ReverseNames, name)
+			h.HardwareReverseNames = append(h.HardwareReverseNames, name.Name)
 			h.Hostnames = append(h.Hostnames, name.Name)
 		}
 	}

@@ -78,6 +78,7 @@ func TestVirtualMachineFallback(t *testing.T) {
 	for _, blocked := range []Signals{
 		{MAC: mac, VIP: true}, {MAC: mac, Vacated: true}, {MAC: mac, HardwareOverride: Physical},
 		{MAC: mac, HardwareOverride: HardwareUnknown}, {MAC: mac, HardwareHostname: "iphone.local"},
+		{MAC: mac, HardwareReverseNames: []string{"server.example", "iphone.local"}},
 	} {
 		assert.Equal(t, Unknown, Classify(blocked).Type, blocked)
 	}
@@ -104,6 +105,7 @@ func TestPhysicalHardware(t *testing.T) {
 		{MDNSModel: "iPhone15,2"}, {MDNSModel: "iMac21,1@ECOLOR=45,22,1"},
 		{MDNSName: "iPhone 15 Pro.local."}, {Hostname: "Galaxy Z Flip3 5G.LOCAL"},
 		{Hostname: "Galaxy-Z-Flip3-5G.local"}, {MDNSName: "iphone.local."},
+		{ReverseNames: []string{"server.example", "iphone.local"}},
 	} {
 		assert.Equal(t, Physical, ClassifyHardware(s).Hardware)
 		s.Vendor = "VMware"

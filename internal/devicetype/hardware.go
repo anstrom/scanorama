@@ -22,6 +22,7 @@ type HardwareSignals struct {
 	OSFamily                                   string
 	OSManual, SharedMAC                        bool
 	Vendor, MAC, MDNSModel, Hostname, MDNSName string
+	ReverseNames                               []string
 	OpenPorts                                  []string
 	VIP, Vacated, Hypervisor                   bool
 }
@@ -138,7 +139,7 @@ func physicalDevice(s HardwareSignals) (Evidence, bool) {
 			return Evidence{Source: EvidenceMDNSModel, Detail: model, Points: rules.MacModelPoints}, true
 		}
 	}
-	for _, name := range []string{s.Hostname, s.MDNSName} {
+	for _, name := range append([]string{s.Hostname, s.MDNSName}, s.ReverseNames...) {
 		// hostLabel leaves free text intact, including spaced mDNS names.
 		label := hostLabel(name)
 		base, suffix, _ := strings.Cut(label, ".")

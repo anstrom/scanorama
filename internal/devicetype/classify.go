@@ -50,6 +50,7 @@ type Signals struct {
 	Vendor                     string
 	MAC, HardwareOverride      string
 	HardwareHostname, MDNSName string
+	HardwareReverseNames       []string
 	VIP, Vacated               bool
 	// OSFamily, OSName, OSAccuracy and OSDeviceClass come from nmap OS
 	// detection: the normalized family, the best match's name, its accuracy
@@ -317,7 +318,8 @@ func (r *Result) guestFallback(s Signals) {
 func independentForm(s Signals) HardwareResult {
 	form := HardwareSignals{
 		MAC: s.MAC, Vendor: s.Vendor, OSManual: s.OSManual,
-		MDNSModel: s.MDNSModel, MDNSName: s.MDNSName, Hostname: s.HardwareHostname,
+		MDNSModel: s.MDNSModel, MDNSName: s.MDNSName,
+		Hostname: s.HardwareHostname, ReverseNames: s.HardwareReverseNames,
 	}
 	if s.OSManual || s.OSReported {
 		form.OSFamily = s.OSFamily

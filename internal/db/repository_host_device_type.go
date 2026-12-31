@@ -41,8 +41,8 @@ const currentAdapterJoin = `
 
 // deviceTypeHostQuery loads each host's scalar signals and saved classification.
 // SNMP data, the mDNS name and a detected OS count only while eligible. Only a
-// typed hostname counts on its own. A cached DNS answer can predate the current
-// address period even if host_dns_records.resolved_at is recent (#2159).
+// typed hostname counts on its own. Reverse DNS evidence is loaded separately
+// with the lookup time and address period from the observation.
 //
 // Each per-host lookup stays LATERAL so PostgreSQL always uses host_id indexes
 // even before ANALYZE (when a set-based CTE's low row estimate can flip an
@@ -76,7 +76,7 @@ var deviceTypeHostQuery = `
 		CASE WHEN os.fingerprint IS NOT NULL THEN
 			jsonb_build_object('at', os.checked_at, 'guess', os.fingerprint) END, hosts.kubernetes_role,
 		COALESCE(hosts.mac_address::text, ''), hosts.is_vip, hosts.ip_vacated, COALESCE(hosts.hardware_override, ''),
-		CASE WHEN hosts.hostname_source IN ('mdns', 'snmp') THEN '' ELSE COALESCE(hosts.hostname, '') END
+		CASE WHEN hosts.hostname_source IN ('mdns', 'snmp', 'ptr') THEN '' ELSE COALESCE(hosts.hostname, '') END
 	FROM hosts
 	` + currentAdapterJoin + `
 	LEFT JOIN LATERAL (

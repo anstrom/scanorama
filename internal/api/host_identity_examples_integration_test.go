@@ -302,6 +302,7 @@ func (r *identityReplay) on(
 	x.exec(`DELETE FROM address_ports`)
 	x.exec(`DELETE FROM address_periods`)
 	x.exec(`DELETE FROM dns_cache`)
+	x.exec(`DELETE FROM reverse_name_observations`)
 	for _, h := range hosts {
 		id := uuid.New()
 		x.hosts[h.ID] = id
@@ -453,7 +454,7 @@ func (r *identityReplay) observe(id uuid.UUID, e *identityfixture.Event) {
 		r.nameObservation(id, e, source)
 	case e.Source == "dns.reverse":
 		require.NoError(r.t, db.NewDNSCacheRepository(r.database).Replace(ctx, &db.DNSCacheAnswer{
-			Direction: "reverse", LookupKey: e.Address, StartedAt: read.ObservedAt,
+			Direction: "reverse", LookupKey: e.Address, StartedAt: read.ObservedAt, Snapshot: read.Snapshot,
 			Values: []string{e.Label + ".example"}, TTLSeconds: 60,
 		}))
 	case e.Source == "mdns.device" || e.Source == "mdns.name":
