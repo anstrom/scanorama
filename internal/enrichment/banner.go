@@ -206,8 +206,7 @@ func (g *BannerGrabber) prepareJob(ctx context.Context, job *bannerJob) {
 
 func (g *BannerGrabber) finishJob(ctx context.Context, job *bannerJob) {
 	if job.port.AllowExtendedProbe {
-		g.probeUnknown(ctx, job.pending.target, job.port.Number, job.pending.stored, job.pending.attempted,
-			job.pending.keepKnown)
+		g.probeUnknown(ctx, job.pending.target, job.port.Number, job.pending)
 		return
 	}
 	if !job.pending.keepKnown {
@@ -295,7 +294,7 @@ func (g *BannerGrabber) grabService(ctx context.Context, p *plainGrab) *pendingB
 	}
 	return &pendingBannerGrab{
 		addr: p.addr, stored: p.stored, attempted: attempted, canProbe: true,
-		keepKnown: p.extended.Done && p.extended.Service != "",
+		extended: p.extended, keepKnown: p.extended.Service != "",
 	}
 }
 
@@ -312,38 +311,58 @@ func (g *BannerGrabber) extendedProbeStatus(ctx context.Context, t BannerTarget,
 // already tried. Silence on an identified listener leaves its last result
 // available to refresh on the next scan.
 func (g *BannerGrabber) probeUnknown(
-	ctx context.Context, t BannerTarget, port int, stored tlsData, attempted string, keepKnown bool,
+	ctx context.Context, t BannerTarget, port int, pending *pendingBannerGrab,
 ) {
 	if ctx.Err() != nil || passiveBannerPort(port) {
 		return
 	}
-	var service string
-	defer func() {
-		if ctx.Err() == nil && (service != "" || !keepKnown) {
-			g.recordExtendedProbe(ctx, t, port, service)
-		}
-	}()
-
-	addr := net.JoinHostPort(t.IP, strconv.Itoa(port))
-	if attempted != serviceHTTP {
-		if found, err := g.grabHTTP(ctx, t, port, true); err == nil {
-			service = found
-			return
-		}
-	}
-	switch {
-	case attempted != serviceHTTPS && g.grabZGrabHTTPS(ctx, t, port) == nil:
-		service = serviceHTTPS
-	case attempted != serviceSSH && g.grabZGrabSSH(ctx, t, port, addr) == nil:
-		service = serviceSSH
-	default:
-		if !keepKnown {
-			g.grabPlain(ctx, t, port, addr, stored)
-		}
+	service, recordable := g.probeExtendedProtocols(ctx, t, port, pending)
+	// Failed protocol checks cannot establish silence on a previously identified listener.
+	wasIdentified := pending.extended.Service != "" || pending.stored.any()
+	if recordable && (service != "" || !wasIdentified) {
+		g.recordExtendedProbe(ctx, t, port, service)
 	}
 }
 
+func (g *BannerGrabber) probeExtendedProtocols(
+	ctx context.Context, t BannerTarget, port int, pending *pendingBannerGrab,
+) (string, bool) {
+	addr := net.JoinHostPort(t.IP, strconv.Itoa(port))
+	p := &plainGrab{
+		target: t, port: PortInfo{Number: port}, addr: addr, started: t.read.ObservedAt,
+		stored: pending.stored, extended: pending.extended,
+	}
+	if pending.attempted != serviceHTTP && !pending.triedHTTP {
+		if found, handled := g.probePlainHTTP(ctx, p); handled {
+			// An ambiguous HTTP answer that preserved TLS leaves the recheck pending.
+			return found, found != ""
+		}
+	}
+	switch {
+	case pending.attempted != serviceHTTPS && g.grabZGrabHTTPS(ctx, t, port) == nil:
+		return serviceHTTPS, true
+	case pending.attempted != serviceSSH && !pending.triedSSH && g.grabPlainSSH(ctx, p):
+		return serviceSSH, true
+	default:
+		if !pending.keepKnown {
+			g.grabPlain(ctx, t, port, addr, pending.stored)
+		}
+	}
+	return "", true
+}
+
+func (g *BannerGrabber) probePlainHTTP(ctx context.Context, p *plainGrab) (string, bool) {
+	if p.stored.any() || p.extended.Service == serviceHTTPS {
+		return g.grabHTTPNotTLS(ctx, p)
+	}
+	service, err := g.grabHTTP(ctx, p.target, p.port.Number, true)
+	return service, err == nil
+}
+
 func (g *BannerGrabber) recordExtendedProbe(ctx context.Context, t BannerTarget, port int, service string) {
+	if bannerBudgetExpired(ctx) {
+		return
+	}
 	held, err := g.repo.RecordExtendedProbe(ctx, t.HostID, t.IP, port, t.read, service)
 	g.logStored(t, port, "failed to record extended probe", held, err)
 }
@@ -379,7 +398,7 @@ func (g *BannerGrabber) grabPlain(
 
 func (g *BannerGrabber) readPlainEvidence(ctx context.Context, port int, addr string, stored tlsData) *db.PortBanner {
 	raw, connected := g.readPlainBanner(ctx, addr)
-	if !connected {
+	if !connected || (raw == nil && bannerBudgetExpired(ctx)) {
 		return nil
 	}
 	if stored.any() && malformedSSH(raw) {
@@ -457,6 +476,12 @@ func bannerDeadline(ctx context.Context, timeout time.Duration) time.Time {
 		return limit
 	}
 	return deadline
+}
+
+// A socket can reach the shared deadline before the context publishes cancellation.
+func bannerBudgetExpired(ctx context.Context) bool {
+	deadline, hasDeadline := ctx.Deadline()
+	return ctx.Err() != nil || (hasDeadline && !time.Now().Before(deadline))
 }
 
 // identifyPlainService names the service behind a plain TCP banner. Fingerprint

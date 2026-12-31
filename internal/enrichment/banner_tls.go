@@ -168,21 +168,26 @@ func (g *BannerGrabber) storedTLSData(ctx context.Context, t BannerTarget, port 
 func (g *BannerGrabber) grabTLSPort(ctx context.Context, p *plainGrab) *pendingBannerGrab {
 	knownTLS := p.stored.any() || p.extended.Service == serviceHTTPS
 	outcome := g.grabHTTPSWithFallback(ctx, p.target, p.port.Number, p.addr)
+	triedHTTP, triedSSH := false, false
 	switch outcome {
 	case tlsNotSpoken:
+		triedSSH = strings.EqualFold(p.port.Service, serviceSSH)
+		triedHTTP = !triedSSH || p.port.guessed()
 		if service, handled := g.grabNotTLS(ctx, p); handled {
 			if service != "" {
 				g.recordChangedProbe(ctx, p, service)
 			}
 			return nil
 		}
-	case tlsInconclusive, tlsNoConnection:
+	case tlsNoConnection:
+		return nil
+	case tlsInconclusive:
 		// Whatever the port says in plain text now, it may still serve TLS.
 		if knownTLS && !p.extended.Reopened {
-			g.keepUnconfirmedTLS(ctx, p, outcome)
+			g.keepUnconfirmedTLS(ctx, p)
 			return nil
 		}
-		if outcome == tlsInconclusive && !knownTLS {
+		if !knownTLS {
 			if tlsPorts[p.port.Number] {
 				g.grabPlain(ctx, p.target, p.port.Number, p.addr, p.stored)
 				return nil
@@ -193,22 +198,22 @@ func (g *BannerGrabber) grabTLSPort(ctx context.Context, p *plainGrab) *pendingB
 		g.recordChangedProbe(ctx, p, serviceHTTPS)
 		return nil
 	}
-	return p.pendingTLSRecheck(knownTLS)
+	return p.pendingTLSRecheck(knownTLS, triedHTTP, triedSSH)
 }
 
-func (g *BannerGrabber) keepUnconfirmedTLS(ctx context.Context, p *plainGrab, outcome tlsOutcome) {
+func (g *BannerGrabber) keepUnconfirmedTLS(ctx context.Context, p *plainGrab) {
 	// A certificate alone can come from STARTTLS. Keep accepting passive
 	// greetings in that case, while leaving identified HTTPS banners alone.
-	if outcome == tlsInconclusive && !p.stored.httpsBanner && p.extended.Service == "" {
+	if !p.stored.httpsBanner && p.extended.Service == "" {
 		g.grabPlain(ctx, p.target, p.port.Number, p.addr, p.stored)
 	}
 }
 
-func (p *plainGrab) pendingTLSRecheck(knownTLS bool) *pendingBannerGrab {
+func (p *plainGrab) pendingTLSRecheck(knownTLS, triedHTTP, triedSSH bool) *pendingBannerGrab {
 	if (p.extended.Reopened || p.extended.Service != "") && p.port.needsExtendedProbe() {
 		return &pendingBannerGrab{
 			addr: p.addr, stored: p.stored, attempted: serviceHTTPS, canProbe: true,
-			keepKnown: knownTLS && !p.extended.Reopened,
+			extended: p.extended, triedHTTP: triedHTTP, triedSSH: triedSSH, keepKnown: knownTLS,
 		}
 	}
 	return nil
@@ -243,16 +248,28 @@ func (g *BannerGrabber) grabNotTLS(ctx context.Context, p *plainGrab) (string, b
 	}
 	raw, _ := g.readPlainBanner(ctx, p.addr)
 	if isSSH || claimsSSH(raw) {
-		banner, identification, err := g.scanSSH(ctx, p.target, p.port.Number, p.addr)
-		if err == nil && (!p.stored.any() || sshIdentification.MatchString(identification)) {
-			g.replaceTLSData(ctx, p, banner, g.repo.ReplaceTLSWithSSH, g.storeSSHBanner)
+		if g.grabPlainSSH(ctx, p) {
 			return serviceSSH, true
+		}
+	}
+	if isSSH && p.port.guessed() {
+		if service, handled := g.grabHTTPNotTLS(ctx, p); handled {
+			return service, true
 		}
 	}
 	if raw != nil {
 		g.storeGreeting(ctx, p, raw)
 	}
 	return "", false
+}
+
+func (g *BannerGrabber) grabPlainSSH(ctx context.Context, p *plainGrab) bool {
+	banner, identification, err := g.scanSSH(ctx, p.target, p.port.Number, p.addr)
+	if err != nil || (p.stored.any() && !sshIdentification.MatchString(identification)) {
+		return false
+	}
+	g.replaceTLSData(ctx, p, banner, g.repo.ReplaceTLSWithSSH, g.storeSSHBanner)
+	return true
 }
 
 // grabHTTPNotTLS tries plain HTTP on a port that answered a TLS handshake with
@@ -266,7 +283,7 @@ func (g *BannerGrabber) grabHTTPNotTLS(ctx context.Context, p *plainGrab) (strin
 	g.logPartialZGrabScan(p.target, p.port.Number, scanErr)
 	banner := zgrabHTTPBanner(p.target, p.port.Number, results)
 	switch {
-	case showsPlainHTTP(results, p.port.Number):
+	case showsPlainHTTP(ownResponses(results, p.target.IP, p.port.Number), p.port.Number):
 		g.replaceTLSData(ctx, p, banner, g.repo.ReplaceTLSWithHTTP, g.storeHTTPBanner)
 	case p.stored.httpsBanner || p.extended.Service == serviceHTTPS:
 		g.logger.Debug("kept the TLS data of a port that points to TLS in plain HTTP",

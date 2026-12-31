@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -16,6 +17,36 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/test/helpers"
 )
+
+type delayedDeadlineContext struct {
+	context.Context
+	deadline time.Time
+}
+
+func (c *delayedDeadlineContext) Deadline() (time.Time, bool) { return c.deadline, true }
+
+func TestExtendedProbeDeadlineWithDelayedCancellation(t *testing.T) {
+	repo, target := bannerDatabaseFixture(t)
+	read, err := repo.BeginRead(t.Context())
+	require.NoError(t, err)
+	target.read = read
+	ctx := &delayedDeadlineContext{Context: t.Context(), deadline: time.Now().Add(time.Minute)}
+	addr := startTCPServer(t, "")
+	g := NewBannerGrabber(repo, newTestLogger(), "")
+	g.mapAddr = func(string) string {
+		// The socket's deadline becomes due while the parent still reports no cancellation.
+		ctx.deadline = time.Now().Add(-time.Nanosecond)
+		return addr
+	}
+	const port = 12000
+	g.probeUnknown(ctx, target, port, &pendingBannerGrab{
+		attempted: serviceHTTPS, triedHTTP: true, triedSSH: true,
+	})
+	require.NoError(t, ctx.Err())
+	status, err := repo.ExtendedProbeStatus(t.Context(), target.HostID, target.IP, port)
+	require.NoError(t, err)
+	assert.False(t, status.Done, "the deadline cut the probe short")
+}
 
 func bannerDatabaseFixture(t *testing.T) (*db.BannerRepository, BannerTarget) {
 	t.Helper()

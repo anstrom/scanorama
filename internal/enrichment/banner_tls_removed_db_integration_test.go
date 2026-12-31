@@ -327,7 +327,9 @@ func TestGrabOne_PlainHTTPReplacesTLSData(t *testing.T) {
 // identification, replace the TLS data after a handshake that was not TLS. It
 // does not matter who stored the certificate: neither protocol has STARTTLS.
 func TestGrabOne_PlainProtocolReplacesTLSData(t *testing.T) {
-	_, otherTLSPort := splitAddr(t, startHTTPSServer(t))
+	destination := httptest.NewTLSServer(serveStatus(http.StatusBadRequest))
+	t.Cleanup(destination.Close)
+	_, otherTLSPort := splitAddr(t, destination.Listener.Addr().String())
 	redirectToOtherPort := func(w http.ResponseWriter, r *http.Request) {
 		host, _, _ := net.SplitHostPort(r.Host)
 		http.Redirect(w, r, "https://"+net.JoinHostPort(host, strconv.Itoa(otherTLSPort))+"/",
