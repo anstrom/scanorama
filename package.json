@@ -19,7 +19,7 @@
     "js-yaml": "4.3.3"
   },
   "overrides": {
-    "glob": "13.0.6",
+    "glob": "15.0.14",
     "debug": "4.4.3",
     "color-name": "2.1.1",
     "color-convert": "3.1.3",
