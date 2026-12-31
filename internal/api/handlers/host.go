@@ -667,7 +667,7 @@ func (h *HostHandler) AppendHostNotes(w http.ResponseWriter, r *http.Request) {
 // CustomNameRequest is the body of PATCH /hosts/{id}/custom-name.
 // Nil CustomName clears the override; non-nil (after trim) sets it.
 type CustomNameRequest struct {
-	CustomName *string `json:"custom_name"`
+	CustomName *string `json:"custom_name" extensions:"x-nullable"`
 }
 
 const maxCustomNameLength = 255
