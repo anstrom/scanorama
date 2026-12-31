@@ -360,6 +360,9 @@ hold:
   An mDNS advertisement uses the port it names. Host records without a port
   are exempt from this check.
 
+A scan report from an earlier address period leaves the hostname, MAC
+history, and ports unchanged, even if the original MAC has returned.
+
 A host can be shown under a hostname that was taken from an mDNS or SNMP answer. That
 name stays on display, but only the answer itself can identify the host.
 For device type scoring, custom names and hostnames entered by a user count.

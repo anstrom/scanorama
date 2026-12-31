@@ -259,8 +259,14 @@ const keepHostnameSQL = `EXCLUDED.hostname IS NULL
 // answer predates it.
 const upsertForScanSQL = `
 		WITH eligible AS MATERIALIZED (
-			SELECT owner FROM scan_sighting_owner(
-				$1::inet, NULLIF($7, '')::pg_snapshot, $8, $4::macaddr, $11, $10, $9, $12)
+			SELECT sighting.owner FROM scan_sighting_owner(
+				$1::inet, NULLIF($7, '')::pg_snapshot, $8, $4::macaddr, $11, $10, $9, $12) sighting
+			-- A scan that found a new host can create it. For an existing
+			-- host, use the same address-period decision as the port writer.
+			WHERE sighting.owner IS NULL OR $7 = '' OR EXISTS (
+				SELECT FROM evidence_owner($1::inet, NULLIF($7, '')::pg_snapshot,
+					$10, sighting.owner, $4::macaddr)
+			)
 		), stored AS (
 		INSERT INTO hosts (ip_address, status, hostname, hostname_source, last_observed_at, last_seen,
 			mac_address, mac_source, vendor)
