@@ -4,9 +4,9 @@ package db
 
 import (
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -198,6 +198,60 @@ func assertPortCoverage(t *testing.T, f *retentionFixture, repo *HostRepository,
 	}, 0, 10)
 	require.NoError(t, err)
 	require.EqualValues(t, coverage.MissingServices, total)
+}
+
+func TestKnowledgeScoreIgnoresCopiedNames(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	id := f.host("192.0.2.110")
+	repo := NewHostRepository(f.db)
+	require.Zero(t, liveHostScore(t, f.ctx, repo, id))
+	f.exec(`UPDATE hosts SET hostname='panel.example', hostname_source='mdns',
+		mdns_name='panel.example', custom_name='panel.example' WHERE id=$1`, id)
+	require.Zero(t, liveHostScore(t, f.ctx, repo, id))
+}
+
+func TestKnowledgeScoreRequiresCurrentOSObservation(t *testing.T) {
+	p := newPrecedence(t)
+	id := p.host("192.0.2.111")
+	p.exec("UPDATE hosts SET os_family='Linux', os_name='Debian', os_method='nmap' WHERE id=$1", id)
+	require.Zero(t, liveHostScore(t, p.ctx, p.hosts, id))
+	p.detect(id, detection{"Linux", "Debian", "", hoursAgo(1)})
+	require.Equal(t, 10, liveHostScore(t, p.ctx, p.hosts, id))
+	p.exec("UPDATE identity_observations SET observed_at=now()-interval '40 days' WHERE host_id=$1", id)
+	require.Zero(t, liveHostScore(t, p.ctx, p.hosts, id))
+}
+
+func TestKnowledgeScoreRequiresDatedBanner(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.112"
+	id := f.host(ip)
+	now := time.Now()
+	f.listener(id, 80, "open", now.Add(-time.Hour))
+	f.grabProduct(id, ip, now.Add(-time.Minute), PortBanner{Port: 80, Service: new("http")})
+	repo := NewHostRepository(f.db)
+	require.Equal(t, 25, liveHostScore(t, f.ctx, repo, id))
+	f.exec("UPDATE port_banners SET origin.observed_at=NULL WHERE host_id=$1", id)
+	require.Zero(t, liveHostScore(t, f.ctx, repo, id))
+}
+
+func TestKnowledgeScoreRequiresCurrentSNMPReply(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.113"
+	id := f.host(ip)
+	f.exec(`INSERT INTO port_scans(job_id,host_id,port,protocol,state,scanned_at,origin)
+		VALUES($1,$2,$3,'udp',$4,$5,`+originSQL+`)`,
+		f.job("completed", 0, ""), id, 161, "open", time.Now().Add(-time.Hour))
+	repo := NewHostRepository(f.db)
+	store := func(at time.Time) {
+		t.Helper()
+		requireHeld(t)(NewSNMPRepository(f.db).UpsertSNMPData(f.ctx, ip, &HostSNMPData{
+			HostID: id, SysName: new("example-agent"), Read: f.read(at),
+		}))
+	}
+	store(time.Now().Add(-40 * 24 * time.Hour))
+	require.Zero(t, liveHostScore(t, f.ctx, repo, id))
+	store(time.Now().Add(-time.Minute))
+	require.Equal(t, 25, liveHostScore(t, f.ctx, repo, id))
 }
 
 func TestHostCoverageAddressesOnlyMatchesScoreFilter(t *testing.T) {
