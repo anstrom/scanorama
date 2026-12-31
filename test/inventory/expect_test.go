@@ -161,6 +161,44 @@ type coverage struct {
 // rounded drops the digits in which two ways of averaging may differ.
 func rounded(v float64) float64 { return math.Round(v*1e6) / 1e6 }
 
+func openServiceCounts(h *Host) (open, identified int) {
+	for _, p := range h.Ports {
+		if p.State == "open" {
+			open++
+			if p.Product != "" || p.Banner != "" {
+				identified++
+			}
+		}
+	}
+	return open, identified
+}
+
+func knowledgeScoreOf(h *Host, open, identified int) int {
+	score := 0
+	if h.DeviceType != "" {
+		score += 25
+	}
+	switch {
+	case h.Review.Answer == "confirmed":
+		score += 20
+	case h.Vendor != "":
+		score += 10
+	}
+	if h.RegularScan {
+		score += 20
+	}
+	switch {
+	case open > 0:
+		score += 25 * identified / open
+	case h.RegularScan:
+		score += 25
+	}
+	if osApplicability(h) == "embedded" || h.OSFamily != "" {
+		score += 10
+	}
+	return score
+}
+
 func coverageOf(hosts []*Host) coverage {
 	c := coverage{Total: len(hosts)}
 	count := func(n *int, missing bool) {
@@ -170,23 +208,18 @@ func coverageOf(hosts []*Host) coverage {
 	}
 	scores := 0
 	for _, h := range hosts {
-		scores += h.Score
-		c.ScoreBands[min(h.Score/25, 3)]++
-		open, unidentified := false, false
-		for _, p := range h.Ports {
-			if p.State == "open" {
-				open = true
-				unidentified = unidentified || (p.Product == "" && p.Banner == "")
-			}
-		}
+		open, identified := openServiceCounts(h)
+		score := knowledgeScoreOf(h, open, identified)
+		scores += score
+		c.ScoreBands[min(score/25, 3)]++
 		count(&c.Name, isNameless(h))
 		count(&c.OS, osApplicability(h) == "general" && h.OSFamily == "")
 		count(&c.DeviceType, h.DeviceType == "")
 		count(&c.MAC, h.MAC == "")
-		count(&c.Ports, len(h.Ports) == 0)
-		count(&c.Services, unidentified)
-		count(&c.Stale, len(h.Ports) == 0 || h.ScanDaysAgo >= 7)
-		count(&c.WithOpenPorts, open)
+		count(&c.Ports, len(h.Ports) == 0 && !h.RegularScan)
+		count(&c.Services, identified < open)
+		count(&c.Stale, len(h.Ports) == 0 && !h.RegularScan || h.ScanDaysAgo >= 7)
+		count(&c.WithOpenPorts, open > 0)
 	}
 	if len(hosts) > 0 {
 		c.AverageScore = rounded(float64(scores) / float64(len(hosts)))

@@ -4,14 +4,12 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
-	"fmt"
 	"net"
 	"testing"
 	"time"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -176,40 +174,5 @@ func TestGetHostNetworks_DBError(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "get host networks")
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-// ── RecalculateKnowledgeScore ─────────────────────────────────────────────
-
-func TestRecalculateKnowledgeScore_ExecutesUpdate(t *testing.T) {
-	db, mock := newMockDB(t)
-	hostID := uuid.New()
-
-	mock.ExpectBegin()
-	mock.ExpectQuery("SELECT transaction_timestamp").WillReturnRows(sqlmock.NewRows([]string{"now"}).AddRow(time.Now()))
-	expectEmptyScoreInputs(mock)
-	mock.ExpectRollback()
-	mock.ExpectExec(`UPDATE hosts`).
-		WithArgs(pq.Array([]uuid.UUID{hostID}), "{0}").
-		WillReturnResult(sqlmock.NewResult(0, 1))
-
-	require.NoError(t, NewHostRepository(db).RecalculateKnowledgeScore(context.Background(), hostID))
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestRecalculateKnowledgeScore_DBError(t *testing.T) {
-	db, mock := newMockDB(t)
-
-	mock.ExpectBegin()
-	mock.ExpectQuery("SELECT transaction_timestamp").WillReturnRows(sqlmock.NewRows([]string{"now"}).AddRow(time.Now()))
-	expectEmptyScoreInputs(mock)
-	mock.ExpectRollback()
-	mock.ExpectExec(`UPDATE hosts`).
-		WillReturnError(&pq.Error{Code: "53300", Message: "too many connections"})
-
-	err := NewHostRepository(db).RecalculateKnowledgeScore(context.Background(), uuid.New())
-
-	require.Error(t, err)
-	assert.Contains(t, fmt.Sprintf("%v", err), "recalculate knowledge score")
 	require.NoError(t, mock.ExpectationsWereMet())
 }

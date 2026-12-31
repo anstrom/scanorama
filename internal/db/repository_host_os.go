@@ -136,7 +136,6 @@ func (r *HostRepository) reclassifyAfterEdit(ctx context.Context, hostID uuid.UU
 		slog.Warn("device type reclassification after a host edit failed",
 			"host_id", hostID, "error", err)
 	}
-	r.scoreAfterEdit(ctx, []uuid.UUID{hostID})
 }
 
 // checkOSPin turns an operator's OS into the decision that is stored for it. Its

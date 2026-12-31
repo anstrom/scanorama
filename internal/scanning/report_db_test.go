@@ -541,7 +541,7 @@ func TestPrepareImport_LeavesWhatTheServerLearnedAfterTheScan(t *testing.T) {
 			// Ports can change computed fields. A matching adapter has its own sighting time.
 			row := func() (text string) {
 				require.NoError(t, database.QueryRowContext(ctx, `
-					SELECT (to_jsonb(h) - 'knowledge_score'
+					SELECT (to_jsonb(h)
 					- 'device_type' - 'device_type_source' - 'device_type_confidence' - 'device_type_evidence')::text
 					FROM hosts h WHERE id = $1`, id).Scan(&text))
 				return text

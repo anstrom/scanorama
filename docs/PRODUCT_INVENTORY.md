@@ -815,8 +815,9 @@ The knowledge score measures what the inventory knows about an address.
 | Up to 25 | The share of current open ports with an identified service, rounded down. If none are open now, the latest regular scan earns all 25 only if it found none open. |
 | 10 | A known OS, or an embedded device for which the OS does not matter |
 
-A check that only probes the OS detection ports does not earn the regular
-scan points. An undetermined OS applicability with no known OS earns zero
+A stored result from a Smart Scan port expansion or full TCP scan counts
+as regular. An ordinary scan must probe at least 100 ports. A targeted OS
+check does not earn the regular scan points. An undetermined OS applicability with no known OS earns zero
 OS points. A recent sighting earns no points. Services count when Scanorama
 has evidence that identified them. A name from a port number alone earns
 no service credit.

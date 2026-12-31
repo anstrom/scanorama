@@ -417,6 +417,7 @@ func TestBuildHostFilters_DeviceType(t *testing.T) {
 // expectGetHost queues GetHost's queries, returning a host row with the
 // given device type columns.
 func expectGetHost(mock sqlmock.Sqlmock, id uuid.UUID, deviceType, source, confidence any) {
+	expectKnowledgeBegin(mock)
 	now := time.Now().UTC()
 	mock.ExpectQuery(`FROM hosts h\s+LEFT JOIN latest_host_scan_timing timing`).
 		WithArgs(id, sqlmock.AnyArg(), sqlmock.AnyArg()).
@@ -430,7 +431,7 @@ func expectGetHost(mock sqlmock.Sqlmock, id uuid.UUID, deviceType, source, confi
 			now, now, "up",
 			nil, nil, 0,
 			pq.StringArray{},
-			0, nil, nil, // knowledge_score and the last port scan
+			nil, nil, // the last port scan
 			nil, nil, nil, // mDNS name, model, and OS version
 			nil, nil, nil,
 			deviceType, source, confidence, nil, false,
@@ -441,7 +442,7 @@ func expectGetHost(mock sqlmock.Sqlmock, id uuid.UUID, deviceType, source, confi
 		WillReturnRows(sqlmock.NewRows([]string{"port", "protocol", "state", "service_name", "scanned_at"}))
 	mock.ExpectQuery(`SELECT COUNT`).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectQuery(`SELECT hg.id`).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "color"}))
-	expectNoOSObservations(mock)
+	expectNoHostScore(mock)
 }
 
 func TestSetManualDeviceType_SetsManual(t *testing.T) {

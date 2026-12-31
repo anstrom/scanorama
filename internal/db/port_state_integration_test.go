@@ -130,11 +130,10 @@ func TestPortStateUsesLatestObservation(t *testing.T) {
 		assert.Equal(t, 1, counts.NoPorts, "ports come first, also for an unnamed host")
 		assert.Equal(t, 0, counts.NoServices)
 
-		// OS family known (20) and seen this week (20); no open port.
-		require.NoError(t, hosts.RecalculateKnowledgeScore(ctx, id))
+		// A known OS earns 10 points even without open ports.
 		host, err := hosts.GetHost(ctx, id)
 		require.NoError(t, err)
-		assert.Equal(t, 40, host.KnowledgeScore)
+		assert.Equal(t, 10, host.KnowledgeScore)
 
 		_, err = database.ExecContext(ctx, "UPDATE hosts SET custom_name='Fixture' WHERE id=$1", id)
 		require.NoError(t, err)

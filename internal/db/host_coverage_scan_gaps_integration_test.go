@@ -115,9 +115,9 @@ func TestListHosts_SortByScoreAndLastPortScan(t *testing.T) {
 	never, old, fresh := f.host("198.18.58.1"), f.host("198.18.58.2"), f.host("198.18.58.3")
 	require.NoError(t, repo.RecordPortScan(f.ctx, old, time.Now().Add(-48*time.Hour), 10))
 	require.NoError(t, repo.RecordPortScan(f.ctx, fresh, time.Now(), 1000))
-	for id, score := range map[uuid.UUID]int{never: 50, old: 90, fresh: 10} {
-		f.exec(`UPDATE hosts SET knowledge_score = $2 WHERE id = $1`, id, score)
-	}
+
+	f.exec("UPDATE hosts SET device_type='server',device_type_source='manual' WHERE id=$1", never)
+	f.exec("UPDATE hosts SET device_type='printer',device_type_source='manual',vendor='Example' WHERE id=$1", old)
 
 	for _, tt := range []struct {
 		sortBy, order string

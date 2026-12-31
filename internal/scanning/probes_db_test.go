@@ -208,13 +208,9 @@ func TestPluginRefreshBeforeHook(t *testing.T) {
 				}
 				called = true
 				assert.Equal(t, ids, got)
-				var score int
-				var source string
-				err := d.QueryRowContext(ctx,
-					`SELECT knowledge_score, device_type_source FROM hosts WHERE id=$1`, h.ID).Scan(&score, &source)
-				assert.NoError(t, err)
-				assert.Positive(t, score)
-				assert.Equal(t, "inferred", source)
+				host, err := db.NewHostRepository(d).GetHost(ctx, h.ID)
+				require.NoError(t, err)
+				assert.Equal(t, new("inferred"), host.DeviceTypeSource)
 			})
 			t.Cleanup(func() { SetPostScanHook(nil) })
 			done := make(chan struct{})
@@ -224,7 +220,7 @@ func TestPluginRefreshBeforeHook(t *testing.T) {
 					<-done
 				}
 				_, err := database.ExecContext(ctx,
-					`UPDATE hosts SET knowledge_score=0, device_type_source=NULL WHERE id=$1`, h.ID)
+					`UPDATE hosts SET device_type_source=NULL WHERE id=$1`, h.ID)
 				assert.NoError(t, err)
 				if !pluginFirst {
 					close(done)

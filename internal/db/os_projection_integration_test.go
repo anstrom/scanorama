@@ -159,8 +159,7 @@ func TestRejectedOSReaders(t *testing.T) {
 	host, err := p.hosts.GetHost(p.ctx, id)
 	require.NoError(t, err)
 	assert.Nil(t, host.OSFamily)
-	require.NoError(t, p.hosts.RecalculateKnowledgeScore(p.ctx, id))
-	assert.Equal(t, 20, p.count("SELECT knowledge_score FROM hosts WHERE id=$1", id))
+	assert.Equal(t, 10, liveHostScore(t, p.ctx, p.hosts, id))
 	skips, err := p.hosts.BatchSkips(p.ctx, HostFilters{ScheduledScan: true, OSFamily: "Android"}, 0, nil)
 	require.NoError(t, err)
 	assert.Empty(t, skips)
@@ -440,8 +439,7 @@ func TestSuggestedFamilyInInventoryOnly(t *testing.T) {
 	knowledge, err := NewSmartScanRepository(p.db).Knowledge(p.ctx, []uuid.UUID{id})
 	require.NoError(t, err)
 	assert.False(t, knowledge[id].HasOS())
-	require.NoError(t, p.hosts.RecalculateKnowledgeScore(p.ctx, id))
-	assert.Equal(t, 20, p.count("SELECT knowledge_score FROM hosts WHERE id=$1", id))
+	assert.Equal(t, 25, liveHostScore(t, p.ctx, p.hosts, id), "only the known device type earns points")
 	coverage, err := p.hosts.HostCoverage(p.ctx, nil)
 	require.NoError(t, err)
 	assert.Equal(t, 1, coverage.MissingOS)
@@ -523,7 +521,7 @@ func TestKnowledgeScoreAfterManualEdits(t *testing.T) {
 	assert.Equal(t, 35, host.KnowledgeScore)
 	_, err = p.hosts.BulkSetDeviceType(p.ctx, []uuid.UUID{id, other}, new(devicetype.Server), "")
 	require.NoError(t, err)
-	score := func(id uuid.UUID) int { return p.count("SELECT knowledge_score FROM hosts WHERE id=$1", id) }
+	score := func(id uuid.UUID) int { return liveHostScore(t, p.ctx, p.hosts, id) }
 	assert.Equal(t, 25, score(id))
 	assert.Equal(t, 25, score(other))
 
@@ -558,8 +556,7 @@ func TestKnowledgeScoreWithoutOSQuestion(t *testing.T) {
 		p.exec(`UPDATE hosts SET device_type=$2,device_type_source='manual',
 			last_seen=now(),kubernetes_role=$3 WHERE id=$1`,
 			id, tc.role, tc.shared)
-		require.NoError(t, p.hosts.RecalculateKnowledgeScore(p.ctx, id))
-		assert.Equal(t, tc.want, p.count("SELECT knowledge_score FROM hosts WHERE id=$1", id), tc)
+		assert.Equal(t, tc.want, liveHostScore(t, p.ctx, p.hosts, id), tc)
 	}
 }
 
@@ -587,9 +584,7 @@ func TestUncatalogedOSCountsAsKnown(t *testing.T) {
 	require.Equal(t, new("Example OS"), a.Label)
 	require.Nil(t, a.Family)
 	require.Nil(t, a.ProductID)
-
-	require.NoError(t, p.hosts.RecalculateKnowledgeScore(p.ctx, id))
-	assert.Equal(t, 35, p.count("SELECT knowledge_score FROM hosts WHERE id=$1", id))
+	assert.Equal(t, 35, liveHostScore(t, p.ctx, p.hosts, id))
 	coverage, err := p.hosts.HostCoverage(p.ctx, nil)
 	require.NoError(t, err)
 	assert.Equal(t, 1, coverage.OSGeneral)
@@ -689,4 +684,11 @@ func TestInventoryReadConcurrentChange(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, page)
 	assert.Zero(t, total)
+}
+
+func liveHostScore(t *testing.T, ctx context.Context, repo *HostRepository, id uuid.UUID) int {
+	t.Helper()
+	host, err := repo.GetHost(ctx, id)
+	require.NoError(t, err)
+	return host.KnowledgeScore
 }

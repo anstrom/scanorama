@@ -35,6 +35,11 @@ func TestNewMigrationsKeepData(t *testing.T) {
 		}
 		content, err := fs.ReadFile(m.files, file)
 		require.NoError(t, err)
+		if file == "023_drop_knowledge_score.sql" {
+			require.Contains(t, string(content), "ALTER TABLE hosts DROP COLUMN knowledge_score;")
+			assert.Equal(t, []string{"DROP COLUMN"}, destructiveChanges(string(content)))
+			continue
+		}
 		assert.Equalf(t, allowedDestructive[file], destructiveChanges(string(content)),
 			"%s discards data (a temporary table can use ON COMMIT DROP)", file)
 	}

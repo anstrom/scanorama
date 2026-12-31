@@ -185,9 +185,12 @@ func TestDeviceListFlags(t *testing.T) {
 	if a.String() > b.String() {
 		a, b = b, a
 	}
-	f.set(a, "first_seen=now()-interval '10 days',last_seen=now()-interval '9 days',knowledge_score=5")
-	f.set(b, `ignore_scanning=true,exclude_scheduled_scans=true,knowledge_score=85,
+	f.set(a, `first_seen=now()-interval '10 days',last_seen=now()-interval '9 days',
+		device_type='printer',device_type_source='manual',vendor='Example'`)
+	f.set(b, `ignore_scanning=true,exclude_scheduled_scans=true,
   last_port_scan_at=now(),mac_address='02:00:00:00:00:01'`)
+	f.exec(`UPDATE hosts SET regular_port_scan=ROW(ip_address,mac_address,now(),address_period(ip_address)),
+		regular_port_scan_no_open=true WHERE id=$1`, a)
 	f.exec("INSERT INTO host_mac_conflicts(host_id,reported_mac) VALUES($1,'02:00:00:00:00:02')", b)
 	f.exec(`INSERT INTO host_scan_timings(job_id,host_id,duration_ms,port_count)
  VALUES($1,$2,12000,100)`, f.job("completed", 1, "sample"), b)

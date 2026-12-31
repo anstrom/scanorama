@@ -28,8 +28,14 @@ func TestHostRepository_FilterGroupCheckFails(t *testing.T) {
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {
 			db, mock := newMockDB(t)
+			if name == "ListHosts" {
+				expectKnowledgeBegin(mock)
+			}
 			mock.ExpectQuery("FROM unnest.*host_groups").WillReturnError(assert.AnError)
 
+			if name == "ListHosts" {
+				mock.ExpectRollback()
+			}
 			n, err := call(NewHostRepository(db))
 			require.Error(t, err)
 			assert.Zero(t, n)

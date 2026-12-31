@@ -238,7 +238,6 @@ type routerARPHostStore interface {
 	ListRouterARPCandidates(ctx context.Context, cidr string) ([]db.RouterARPCandidate, error)
 	SetRouterARPMAC(ctx context.Context, hostID uuid.UUID, ip, mac, vendor string) (db.RouterARPOutcome, error)
 	RefreshDeviceType(ctx context.Context, hostID uuid.UUID) error
-	RecalculateKnowledgeScore(ctx context.Context, hostID uuid.UUID) error
 }
 
 // communityResolver returns the SNMPv2c community for a network.
@@ -451,9 +450,6 @@ func (e *RouterARPEnricher) applyEntry(
 	}
 	if err := e.hosts.RefreshDeviceType(ctx, c.ID); err != nil {
 		e.logger.Warn("router arp: device type refresh failed", "host_id", c.ID, "error", err)
-	}
-	if err := e.hosts.RecalculateKnowledgeScore(ctx, c.ID); err != nil {
-		e.logger.Warn("router arp: knowledge score update failed", "host_id", c.ID, "error", err)
 	}
 	return db.RouterARPStored
 }

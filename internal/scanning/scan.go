@@ -1191,7 +1191,7 @@ func scanStatsJSON(result *ScanResult) (string, error) {
 // in use near the server, the same address is another device: its banners,
 // SNMP data and names would be stored on the host the scanner saw, and a
 // smart-scan stage would scan a device nobody asked about. Such a scan keeps
-// what its report says, NSE output included, and has its hosts rated again.
+// what its report says, NSE output included, and refreshes device types.
 func followStoredResults(database *db.DB, config *ScanConfig, stored []*db.Host, observations []Host) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
@@ -1209,19 +1209,19 @@ func followStoredResults(database *db.DB, config *ScanConfig, stored []*db.Host,
 		hostIDs = append(hostIDs, h.ID)
 	}
 	if remote {
-		// The score counts the NSE output, so that is stored first.
+		// Store NSE data before refreshing the device type.
 		runNSEDataStorage(database, stored, observations)
-		runKnowledgeScoreUpdate(database, hostIDs)
+		refreshScanDeviceTypes(database, hostIDs)
 		return
 	}
 
-	// Scores and device types reflect the scan at once. The post-scan
+	// Refresh device types after storing scan results. The post-scan
 	// hook waits for enrichment (see enrichThenReEvaluate).
 	enrichThenReEvaluate(database, hostIDs,
 		func() []uuid.UUID {
 			return runPluginEnrichment(context.Background(), database, config, stored, observations)
 		},
-		func() { runKnowledgeScoreUpdate(database, hostIDs) },
+		func() { refreshScanDeviceTypes(database, hostIDs) },
 		func() { runBannerEnrichment(database, observations) },
 		func() { runSNMPEnrichment(database, observations, config) },
 		func() { runNSEDataStorage(database, stored, observations) },
@@ -1279,10 +1279,9 @@ func enrichThenReEvaluate(database *db.DB, hostIDs []uuid.UUID, identify func() 
 	}
 	changed := identify()
 	wg.Wait()
-	// A scan-time score update or another collector can finish last with a
-	// pre-plugin snapshot. Refresh committed changes with a fresh time budget.
+	// Refresh the type after all collectors finish storing their observations.
 	if len(changed) > 0 {
-		runKnowledgeScoreUpdate(database, changed)
+		refreshScanDeviceTypes(database, changed)
 	}
 	if len(hostIDs) > 0 {
 		callPostScanHook(database, hostIDs)
@@ -1953,14 +1952,8 @@ func runBannerEnrichment(database *db.DB, hosts []Host) {
 		}
 		verifyCertNames(certCtx, enrichment.NewCertNameVerifier(bannerRepo), targets)
 		cancelCerts()
-		// Update knowledge scores now that banners (service + enrichment factors) are stored.
-		hostRepo2 := db.NewHostRepository(database)
 		for _, t := range targets {
-			if err := hostRepo2.RecalculateKnowledgeScore(ctx, t.HostID); err != nil {
-				logging.Warn("knowledge score update failed after banner enrichment",
-					"host_id", t.HostID, "error", err)
-			}
-			refreshDeviceTypes(ctx, hostRepo2, t.HostID)
+			refreshDeviceTypes(ctx, hostRepo, t.HostID)
 		}
 	}
 }
@@ -2055,11 +2048,6 @@ func runSNMPEnrichment(database *db.DB, hosts []Host, config *ScanConfig) {
 			slog.Default().Warn("snmp enrichment failed", "ip", probe.address, "err", err)
 			continue
 		}
-		// Update knowledge score now that SNMP data is stored.
-		if err := hostRepo.RecalculateKnowledgeScore(ctx, dbHost.ID); err != nil {
-			slog.Default().Warn("knowledge score update failed after SNMP enrichment",
-				"host_id", dbHost.ID, "err", err)
-		}
 		refreshDeviceTypes(ctx, hostRepo, dbHost.ID)
 	}
 }
@@ -2119,12 +2107,12 @@ func snmpProbeTargets(hosts []Host, config *ScanConfig) []snmpProbeTarget {
 	return []snmpProbeTarget{target}
 }
 
-// runKnowledgeScoreUpdate recalculates knowledge scores for a list of hosts.
+// refreshScanDeviceTypes reclassifies hosts after storing scan evidence.
 // Intended to be called in a goroutine after scan results are stored.
-func runKnowledgeScoreUpdate(database *db.DB, hostIDs []uuid.UUID) {
+func refreshScanDeviceTypes(database *db.DB, hostIDs []uuid.UUID) {
 	defer func() {
 		if r := recover(); r != nil {
-			logging.Error("panic in knowledge score update goroutine", "error", r)
+			logging.Error("panic refreshing scan device types", "error", r)
 		}
 	}()
 
@@ -2132,11 +2120,6 @@ func runKnowledgeScoreUpdate(database *db.DB, hostIDs []uuid.UUID) {
 	defer cancel()
 
 	hostRepo := db.NewHostRepository(database)
-	for _, id := range hostIDs {
-		if err := hostRepo.RecalculateKnowledgeScore(ctx, id); err != nil {
-			logging.Warn("knowledge score update failed", "host_id", id, "error", err)
-		}
-	}
 	refreshDeviceTypes(ctx, hostRepo, hostIDs...)
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -14,7 +15,19 @@ import (
 	"github.com/anstrom/scanorama/internal/identity"
 )
 
+// scoreColumn is an SQL marker replaced with the snapshot projection before execution.
 const scoreColumn = "h.knowledge_score"
+
+func (db *DB) knowledgeInventory(ctx context.Context) (context.Context, func(), error) {
+	if db.inventory(ctx) != nil {
+		return ctx, func() {}, nil
+	}
+	v, err := NewIdentityRepository(db).BeginInventory(ctx)
+	if err != nil {
+		return ctx, nil, err
+	}
+	return v.Context(ctx), v.Close, nil
+}
 
 type scoreInputs struct {
 	ID              uuid.UUID
@@ -71,10 +84,7 @@ func (v *InventoryRead) addressScores(ctx context.Context, ids []uuid.UUID) erro
 	const selected = "SELECT unnest($1::uuid[])"
 	query := `
 		SELECT hosts.id, COALESCE(hosts.device_type, '') AS device_type,
-			COALESCE((hosts.regular_port_scan).address = hosts.ip_address
-				AND (hosts.regular_port_scan).period = held.period
-				AND (hosts.regular_port_scan).observed_at <= $3
-				AND NOT hosts.ip_vacated AND (` + noMACConflictSQL + `), false) AS regular_scan,
+			` + regularPortScanCurrentSQL("$3") + ` IS TRUE AS regular_scan,
 			hosts.regular_port_scan_no_open AS no_open_found,
 			COALESCE(ports.open_ports, 0) AS open_ports, COALESCE(ports.identified_ports, 0) AS identified_ports
 		FROM hosts
@@ -133,7 +143,7 @@ func (v *InventoryRead) applyScores(ctx context.Context, hosts []*Host, devices 
 func (db *DB) scoreKey(ctx context.Context, params *sqlArgs, devices bool) (string, error) {
 	v := db.inventory(ctx)
 	if v == nil {
-		return scoreColumn, nil
+		return "", fmt.Errorf("knowledge score requires an inventory snapshot")
 	}
 	if !v.allScores {
 		var ids []uuid.UUID
@@ -173,4 +183,9 @@ func (db *DB) listScoreKey(ctx context.Context, params *sqlArgs, where string, f
 		return scoreColumn, nil
 	}
 	return db.scoreKey(ctx, params, !filters.AddressesOnly)
+}
+
+func (e *FilterExpr) needsKnowledgeScore() bool {
+	return e != nil && (e.Field == filterFieldKnowledgeScore ||
+		slices.ContainsFunc(e.Conditions, func(c FilterExpr) bool { return c.needsKnowledgeScore() }))
 }

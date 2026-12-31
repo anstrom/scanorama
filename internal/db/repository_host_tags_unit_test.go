@@ -431,10 +431,11 @@ func TestHostRepository_GetHostGroups_DBError(t *testing.T) {
 
 func TestHostRepository_GetHost_PopulatesTags(t *testing.T) {
 	db, mock := newMockDB(t)
+	expectKnowledgeBegin(mock)
 	id := uuid.New()
 	now := time.Now().UTC()
 
-	// Main host SELECT — includes the tags, knowledge_score, and mDNS columns.
+	// Main host SELECT — includes the tags and mDNS columns.
 	mock.ExpectQuery("SELECT").
 		WillReturnRows(sqlmock.NewRows(getHostColumns).
 			AddRow(
@@ -449,8 +450,8 @@ func TestHostRepository_GetHost_PopulatesTags(t *testing.T) {
 				now, now, "up", // first_seen, last_seen, status
 				nil, nil, 0, // status_changed_at, previous_status, timeout_count
 				pq.StringArray{"prod", "web"}, // tags
-				0,                             // knowledge_score
-				nil, nil,                      // last_port_scan_at, last_port_scan_ports
+
+				nil, nil, // last_port_scan_at, last_port_scan_ports
 				nil, nil, nil, // mdns_name, mdns_model, mdns_osxvers
 				nil, nil, nil, // custom_name, hostname_source, notes
 				nil, nil, nil, nil, false, // device type, source, confidence, override, shared MAC
@@ -471,7 +472,7 @@ func TestHostRepository_GetHost_PopulatesTags(t *testing.T) {
 	mock.ExpectQuery("SELECT hg.id").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "color"}))
 
-	expectNoOSObservations(mock)
+	expectNoHostScore(mock)
 	host, err := NewHostRepository(db).GetHost(context.Background(), id)
 
 	require.NoError(t, err)
@@ -484,6 +485,7 @@ func TestHostRepository_GetHost_PopulatesTags(t *testing.T) {
 
 func TestHostRepository_GetHost_EmptyTags(t *testing.T) {
 	db, mock := newMockDB(t)
+	expectKnowledgeBegin(mock)
 	id := uuid.New()
 	now := time.Now().UTC()
 
@@ -500,7 +502,7 @@ func TestHostRepository_GetHost_EmptyTags(t *testing.T) {
 				now, now, "up",
 				nil, nil, 0,
 				pq.StringArray{},
-				0,        // knowledge_score
+
 				nil, nil, // last_port_scan_at, last_port_scan_ports
 				nil, nil, nil, // mdns_name, mdns_model, mdns_osxvers
 				nil, nil, nil, // custom_name, hostname_source, notes
@@ -519,7 +521,7 @@ func TestHostRepository_GetHost_EmptyTags(t *testing.T) {
 	mock.ExpectQuery("SELECT hg.id").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "color"}))
 
-	expectNoOSObservations(mock)
+	expectNoHostScore(mock)
 	host, err := NewHostRepository(db).GetHost(context.Background(), id)
 
 	require.NoError(t, err)
@@ -534,6 +536,8 @@ func TestHostRepository_GetHost_EmptyTags(t *testing.T) {
 
 func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 	db, mock := newMockDB(t)
+	expectKnowledgeBegin(mock)
+	expectKnowledgeMembers(mock)
 	id := uuid.New()
 	now := time.Now().UTC()
 
@@ -569,7 +573,7 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 				now, now, "up",
 				nil, nil, 0,
 				pq.StringArray{"staging"},
-				0,        // knowledge_score
+
 				nil, nil, // last_port_scan_at, last_port_scan_ports
 				sql.NullInt64{Int64: 2, Valid: true}, // open_ports
 				int64(3),                             // total_ports_scanned
@@ -579,7 +583,8 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 				nil, nil, nil, nil, false, // device type, source, confidence, override, shared MAC
 				pq.StringArray{"22/tcp", "53/udp"}, "manual", 41000, 100, true, "", "", 0,
 			))
-	expectNoOSObservations(mock)
+	mock.ExpectQuery("SELECT snapshot FROM identity_schedules").WillReturnError(sql.ErrNoRows)
+	mock.ExpectQuery("SELECT h.id, CASE WHEN h.ip_vacated").WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	// The page's DNS zone names load in one query after the rows.
 	mock.ExpectQuery("FROM dns_zone_records").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "fqdn", "record_type", "zone_name", "last_seen"}))
@@ -595,6 +600,8 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 	mock.ExpectQuery("FROM host_dns_records").
 		WillReturnRows(sqlmock.NewRows([]string{"host_id", "value"}).AddRow(id, "a.example.com"))
 
+	expectEmptyScoreInputs(mock)
+	mock.ExpectRollback()
 	filters := &HostFilters{}
 	hosts, total, err := NewHostRepository(db).ListHosts(context.Background(), filters, 0, 10)
 

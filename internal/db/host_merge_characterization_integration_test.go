@@ -24,7 +24,7 @@ const (
 // until its merge rule is decided.
 var mergedColumns = map[string]string{
 	"name_decided_at": fromTarget, "type_decided_at": fromTarget,
-	"id": fromTarget, "discovery_method": fromTarget, "knowledge_score": fromTarget,
+	"id": fromTarget, "discovery_method": fromTarget,
 	"ip_address": fromAddress, "ip_vacated": fromAddress, "status": fromAddress, "is_vip": fromAddress,
 	"vip_origin": fromAddress, "kubernetes_role": fromAddress, "kubernetes_group": fromAddress,
 	"kubernetes_seen_at": fromAddress, "kubernetes_platform": fromAddress, "vip_reason": fromAddress,
@@ -50,7 +50,7 @@ var mergedColumns = map[string]string{
 const (
 	mergeRecordA = `first_seen = '2026-01-10T00:00:00Z', last_seen = '2026-03-01T12:00:00Z',
 		last_observed_at = '2026-03-01T07:00:00Z', last_unobserved_seen_at = '2026-03-01T11:00:00Z',
-		discovery_method = 'arp', knowledge_score = 20, timeout_count = 1, last_timeout_at = '2026-02-01T00:00:00Z',
+		discovery_method = 'arp', timeout_count = 1, last_timeout_at = '2026-02-01T00:00:00Z',
 		mac_address = '02:00:00:00:00:a1', mac_source = 'arp', vendor = 'Vendor A',
 		hostname = 'a.example', hostname_source = 'manual', custom_name = 'Record A',
 		mdns_name = 'a.local', mdns_model = 'ModelA', mdns_osxvers = '23',
@@ -64,7 +64,7 @@ const (
 		response_time_count = 3, response_time_sum_ms = 30`
 	mergeRecordB = `first_seen = '2026-01-05T00:00:00Z', last_seen = '2026-03-01T10:00:00Z',
 		last_observed_at = '2026-03-01T09:00:00Z', last_unobserved_seen_at = NULL,
-		discovery_method = 'icmp', knowledge_score = 60, timeout_count = 4, last_timeout_at = '2026-02-02T00:00:00Z',
+		discovery_method = 'icmp', timeout_count = 4, last_timeout_at = '2026-02-02T00:00:00Z',
 		mac_address = '02:00:00:00:00:b1', mac_source = 'arp_router', vendor = 'Vendor B',
 		hostname = 'b.example', hostname_source = 'manual', custom_name = 'Record B',
 		mdns_name = 'b.local', mdns_model = 'ModelB', mdns_osxvers = '24',

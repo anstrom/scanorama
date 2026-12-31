@@ -18,7 +18,14 @@ func TestKnowledgeScore_IgnoresGuessedServices(t *testing.T) {
 	database, ctx := f.db, f.ctx
 	const ip = "192.0.2.115"
 	hostID := f.host(ip)
-	f.listener(hostID, 8123, "open", time.Now())
+	var at time.Time
+	require.NoError(t, database.GetContext(ctx, &at, "SELECT clock_timestamp()"))
+	f.listener(hostID, 8123, "open", at.Add(-time.Minute))
+	at = at.Add(-time.Second)
+	read := func() EvidenceRead {
+		at = at.Add(time.Millisecond)
+		return f.read(at)
+	}
 	banners := NewBannerRepository(database)
 	hosts := NewHostRepository(database)
 	score := func(t *testing.T, guessed bool) int {
@@ -26,21 +33,13 @@ func TestKnowledgeScore_IgnoresGuessedServices(t *testing.T) {
 		raw := "\x01unrecognized"
 		requireHeld(t)(banners.UpsertPortBanner(ctx, ip, &PortBanner{
 			HostID: hostID, Port: 8123, Protocol: ProtocolTCP,
-			RawBanner: &raw, Service: &svc, ServiceGuessed: guessed, Read: f.read(time.Now()),
+			RawBanner: &raw, Service: &svc, ServiceGuessed: guessed, Read: read(),
 		}))
-		require.NoError(t, hosts.RecalculateKnowledgeScore(ctx, hostID))
-		var s int
-		require.NoError(t, database.QueryRowContext(ctx,
-			`SELECT knowledge_score FROM hosts WHERE id = $1`, hostID).Scan(&s))
-		return s
+		return liveHostScore(t, ctx, hosts, hostID)
 	}
 
 	current := func(t *testing.T) int {
-		require.NoError(t, hosts.RecalculateKnowledgeScore(ctx, hostID))
-		var s int
-		require.NoError(t, database.QueryRowContext(ctx,
-			`SELECT knowledge_score FROM hosts WHERE id = $1`, hostID).Scan(&s))
-		return s
+		return liveHostScore(t, ctx, hosts, hostID)
 	}
 
 	const serviceShare = 25
@@ -62,7 +61,7 @@ func TestKnowledgeScore_IgnoresGuessedServices(t *testing.T) {
 			svc := write.name
 			requireHeld(t)(write.upsert(&PortBanner{
 				HostID: hostID, Port: 8123, Protocol: ProtocolTCP, Service: &svc,
-				RawBanner: new("recognized"), Read: f.read(time.Now()),
+				RawBanner: new("recognized"), Read: read(),
 			}))
 			assert.Equal(t, identifiedScore, current(t))
 		})

@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -85,12 +86,13 @@ func store(t *testing.T, ctx context.Context, database *db.DB, hosts []*Host) {
 func storeHosts(t *testing.T, ctx context.Context, database *db.DB, hosts []*Host, now time.Time) {
 	t.Helper()
 	c := &copier{t: t, ctx: ctx, table: "hosts", columns: []string{
-		"id", "ip_address", "status", "first_seen", "last_seen", "knowledge_score", "mac_address", "vendor",
+		"id", "ip_address", "status", "first_seen", "last_seen", "mac_address", "vendor",
 		"device_type", "device_type_source", "device_type_confidence", "os_family", "os_name", "os_detected_at",
-		"custom_name", "hostname", "hostname_source", "mdns_name", "last_port_scan_at",
+		"custom_name", "hostname", "hostname_source", "mdns_name",
+		"last_port_scan_at", "regular_port_scan", "regular_port_scan_no_open",
 	}}
 	for _, h := range hosts {
-		var typeSource, confidence, detected, scanned, hostname, hostnameSource any
+		var typeSource, confidence, detected, scanned, regular, hostname, hostnameSource any
 		role := h.DeviceType
 		if role == "" {
 			// Pin unknown so incidental services cannot turn an untyped fixture
@@ -107,8 +109,13 @@ func storeHosts(t *testing.T, ctx context.Context, database *db.DB, hosts []*Hos
 		if h.OSName != "" {
 			detected = now.Add(-time.Hour)
 		}
-		if len(h.Ports) > 0 {
-			scanned = now.Add(-time.Duration(h.ScanDaysAgo) * day)
+		scanAt := now.Add(-time.Duration(h.ScanDaysAgo) * day)
+		if len(h.Ports) > 0 || h.RegularScan {
+			scanned = scanAt
+		}
+		noOpen := !slices.ContainsFunc(h.Ports, func(p Port) bool { return p.State == "open" })
+		if h.RegularScan {
+			regular = origin(h, scanAt)
 		}
 		switch {
 		case h.Manual != "":
@@ -121,9 +128,9 @@ func storeHosts(t *testing.T, ctx context.Context, database *db.DB, hosts []*Hos
 			mdns = h.MDNS + ".local"
 		}
 		c.add(h.ID, h.IP, h.Status, now.Add(-60*day), now.Add(-time.Duration(h.SeenMinutesAgo)*time.Minute),
-			h.Score, optional(h.MAC), optional(h.Vendor), role, typeSource, confidence,
+			optional(h.MAC), optional(h.Vendor), role, typeSource, confidence,
 			optional(h.OSFamily), optional(h.OSName), detected, optional(h.Custom), hostname, hostnameSource,
-			optional(mdns), scanned)
+			optional(mdns), scanned, regular, h.RegularScan && noOpen)
 	}
 	c.flush(database)
 }
