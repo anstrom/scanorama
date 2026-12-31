@@ -1,5 +1,9 @@
 version: 2
 
+# Sort v1.0.0 after v1.0.0-rc.1, also when both tag the same commit.
+git:
+  prerelease_suffix: "-"
+
 before:
   hooks:
     - go mod tidy
@@ -108,9 +112,10 @@ nfpms:
 
 dockers:
   - image_templates:
-      - "ghcr.io/anstrom/scanorama:latest"
+      # Empty tags are skipped: a pre-release moves neither latest nor the major tag.
+      - "{{ if not .Prerelease }}ghcr.io/anstrom/scanorama:latest{{ end }}"
       - "ghcr.io/anstrom/scanorama:{{ .Tag }}"
-      - "ghcr.io/anstrom/scanorama:v{{ .Major }}"
+      - "{{ if not .Prerelease }}ghcr.io/anstrom/scanorama:v{{ .Major }}{{ end }}"
     dockerfile: Dockerfile.goreleaser
     extra_files:
       - internal/productrules/LICENSE.home-assistant
@@ -124,7 +129,7 @@ dockers:
       - "--label=org.opencontainers.image.source={{.GitURL}}"
       - "--label=org.opencontainers.image.revision={{.FullCommit}}"
   - image_templates:
-      - "ghcr.io/anstrom/scanorama:latest-arm64"
+      - "{{ if not .Prerelease }}ghcr.io/anstrom/scanorama:latest-arm64{{ end }}"
       - "ghcr.io/anstrom/scanorama:{{ .Tag }}-arm64"
     dockerfile: Dockerfile.goreleaser
     extra_files:
@@ -144,7 +149,7 @@ docker_manifests:
     image_templates:
       - "ghcr.io/anstrom/scanorama:{{ .Tag }}-arm64"
       - "ghcr.io/anstrom/scanorama:{{ .Tag }}"
-  - name_template: "ghcr.io/anstrom/scanorama:latest"
+  - name_template: "{{ if not .Prerelease }}ghcr.io/anstrom/scanorama:latest{{ end }}"
     image_templates:
       - "ghcr.io/anstrom/scanorama:latest-arm64"
       - "ghcr.io/anstrom/scanorama:latest"

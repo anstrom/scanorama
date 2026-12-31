@@ -44,7 +44,7 @@ affects() {
 }
 
 # The same areas as the path filters of the "Detect Changes" job in main.yml.
-backend='\.go$|^go\.(mod|sum)$|^(internal|test|config)/|^deploy/|^\.golangci\.yml$|^Makefile$'
+backend='\.go$|^go\.(mod|sum)$|^(internal|test|config)/|^deploy/|^\.(golangci|goreleaser)\.yml$|^Makefile$'
 backend+='|^frontend/src/test/fixtures/activity-messages\.json$'
 frontend='^frontend/|^test/fixtures/identity/'
 docs='\.go$|^(tools/)?go\.(mod|sum)$|^docs/|^frontend/(package|package-lock)\.json$|^frontend/src/api/types\.ts$|^Makefile$'
