@@ -24,7 +24,7 @@ export default defineConfig([
     // Keep source files small enough to read: split a page into a folder of
     // sections (see src/routes/hosts/) before it reaches the limit.
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/api/types.ts', 'src/**/*.test.{ts,tsx}'],
+    ignores: ['src/**/*.test.{ts,tsx}'],
     rules: {
       'max-lines': ['error', { max: 1000, skipBlankLines: true, skipComments: true }],
     },

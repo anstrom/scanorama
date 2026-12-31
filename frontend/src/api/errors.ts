@@ -4,7 +4,7 @@
  * 500 without inspecting raw response objects.
  *
  * Usage in a queryFn:
- *   const { data, error, response } = await api.GET("/things/{id}", ...)
+ *   const { data, error, response } = await getThing(id)
  *   if (error) throw new ApiError(response.status, error)
  *
  * Usage in a component:
