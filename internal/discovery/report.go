@@ -88,6 +88,10 @@ func (e *Engine) SweepReport(ctx context.Context, cfg *Config, excluded db.Exclu
 	if err != nil {
 		return nil, err
 	}
+	if err := validateDiscoveryConfig(*ipnet, &local); err != nil {
+		return nil, errors.NewScanError(errors.CodeValidation, err.Error())
+	}
+
 	maxHosts := cfg.MaxHosts
 	if maxHosts <= 0 {
 		maxHosts = defaultMaxHosts
@@ -130,17 +134,17 @@ func sweepMethod(method string) (string, error) {
 	}
 }
 
-// sweepNetwork parses the CIDR of a network to sweep and checks its size.
+// sweepNetwork parses the CIDR of a network to sweep.
 func sweepNetwork(network string) (*net.IPNet, error) {
+	if err := nmapexec.RejectZoneID(network); err != nil {
+		return nil, errors.NewScanError(errors.CodeValidation, err.Error())
+	}
 	if network == "" {
 		return nil, errors.NewScanError(errors.CodeValidation, "no network specified for discovery")
 	}
 	_, ipnet, err := net.ParseCIDR(network)
 	if err != nil {
 		return nil, errors.NewScanError(errors.CodeValidation, fmt.Sprintf("invalid network CIDR %q", network))
-	}
-	if err := ValidateNetworkSize(*ipnet); err != nil {
-		return nil, errors.NewScanError(errors.CodeValidation, err.Error())
 	}
 	return ipnet, nil
 }
@@ -191,6 +195,9 @@ func (e *Engine) ImportReport(ctx context.Context, in ImportInput) (*db.Discover
 	ipnet, err := sweepNetwork(in.Network)
 	if err != nil {
 		return nil, err
+	}
+	if err := ValidateNetworkMethod(*ipnet, method); err != nil {
+		return nil, errors.NewScanError(errors.CodeValidation, err.Error())
 	}
 	run, err := parseSweepReport(in.Report)
 	if err != nil {

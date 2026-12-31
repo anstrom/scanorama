@@ -18,7 +18,6 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
-	"github.com/anstrom/scanorama/internal/scanning"
 )
 
 // -- Repository interface --
@@ -110,9 +109,9 @@ const AutoProfileID = "auto"
 // network is not checked when networkID is uuid.Nil, nor the profile when
 // profileID is empty or AutoProfileID.
 func (s *ScheduleService) ValidateReferences(
-	ctx context.Context, networkID uuid.UUID, profileID string, scan bool,
+	ctx context.Context, networkID uuid.UUID, profileID string, _ bool,
 ) error {
-	if err := s.validateNetwork(ctx, networkID, scan); err != nil {
+	if err := s.validateNetwork(ctx, networkID); err != nil {
 		return err
 	}
 	if profileID != "" && profileID != AutoProfileID && s.profiles != nil {
@@ -127,19 +126,16 @@ func (s *ScheduleService) ValidateReferences(
 	return nil
 }
 
-func (s *ScheduleService) validateNetwork(ctx context.Context, id uuid.UUID, scan bool) error {
+func (s *ScheduleService) validateNetwork(ctx context.Context, id uuid.UUID) error {
 	if id == uuid.Nil || s.networks == nil {
 		return nil
 	}
-	network, err := s.networks.GetNetwork(ctx, id)
+	_, err := s.networks.GetNetwork(ctx, id)
 	if err != nil {
 		if errors.IsNotFound(err) {
 			return errors.NewScanError(errors.CodeValidation, fmt.Sprintf("network %s does not exist", id))
 		}
 		return fmt.Errorf("failed to look up network %s: %w", id, err)
-	}
-	if scan {
-		return scanning.ValidateTargetFamilies(network.CIDR.String())
 	}
 	return nil
 }

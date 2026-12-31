@@ -636,7 +636,7 @@ export interface paths {
          * Start discovery
          * @description Start a pending discovery job. Returns 409 when the job is in another status (running,
          *     completed, or failed, which includes stopped) or when its network already has a running
-         *     discovery job, and 400 when its network is larger than /16.
+         *     discovery job, and 400 when its network is larger than IPv4 /16 or IPv6 /112.
          */
         post: operations["startDiscovery"];
         delete?: never;
@@ -2209,7 +2209,7 @@ export interface paths {
          * Start a discovery run for a network
          * @description Creates a discovery job linked to the network, immediately transitions it to running, and
          *     returns the job. If a discovery engine is configured the actual nmap scan executes
-         *     asynchronously. A network larger than /16 is refused with 400, and a network that
+         *     asynchronously. A network larger than IPv4 /16 or IPv6 /112 returns 400, and a network that
          *     already has a running discovery job with 409.
          */
         post: operations["startNetworkDiscovery"];
@@ -2571,8 +2571,8 @@ export interface paths {
          *     are optional overrides of the profile's values; without it, scan_type and ports are required.
          *     Returns 400 when enabled network exclusions cover every target.
          *     Returns 400 when a CIDR or octet range target covers more than 65,536 addresses
-         *     (an IPv4 /16), or when all targets together do.
-         *     IPv6 targets return 400, including in a list with IPv4 targets.
+         *     (an IPv4 /16 or IPv6 /112), or when all targets together do.
+         *     Mixed IPv4 and IPv6 targets run as one scan with a separate nmap process per family.
          */
         post: operations["createScan"];
         delete?: never;
@@ -2713,7 +2713,7 @@ export interface paths {
         get: operations["getScan"];
         /**
          * Update scan
-         * @description Update an existing scan configuration. IPv6 targets return 400.
+         * @description Update an existing scan configuration.
          *     name, scan_type and ports are validated as on create
          *     when set; an invalid value returns 400. name and description can be changed at any time.
          *     Once a scan has started (waiting for a worker, running or finished), a request that would
@@ -5477,6 +5477,7 @@ export interface components {
         };
         "handlers.ScheduleRequest": {
             cron_expr: string;
+            /** @description DetectOS is accepted for compatibility and ignored for discovery. */
             detect_os?: boolean;
             /**
              * @description DiscoverFirst, for scan schedules, runs the network's discovery before
@@ -5492,7 +5493,7 @@ export interface components {
             max_age_hours?: number;
             max_retries?: number;
             /**
-             * @description Method and DetectOS apply to discovery schedules. An empty method uses
+             * @description Method applies to discovery schedules. An empty method uses
              *     the network's own discovery method.
              * @enum {string}
              */
@@ -5514,6 +5515,7 @@ export interface components {
         "handlers.ScheduleResponse": {
             created_at?: string;
             cron_expr?: string;
+            /** @description DetectOS is accepted for compatibility and ignored for discovery. */
             detect_os?: boolean;
             discover_first?: boolean;
             enabled?: boolean;
@@ -5538,7 +5540,7 @@ export interface components {
             max_retries?: number;
             max_staleness_hours?: number;
             /**
-             * @description Method and DetectOS apply to discovery schedules. An empty method uses
+             * @description Method applies to discovery schedules. An empty method uses
              *     the network's own discovery method.
              * @enum {string}
              */

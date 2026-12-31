@@ -254,7 +254,7 @@ func RunScanWithContext(
 	nothingToScan := false
 	defer func() {
 		// A scan with every target excluded did not run, unlike one that failed.
-		if nothingToScan && scanErr == nil {
+		if nothingToScan {
 			return
 		}
 		scanResult.Complete()
@@ -278,7 +278,7 @@ func RunScanWithContext(
 	}
 
 	if proceed, result, err := excludeTargets(ctx, database, config); !proceed {
-		nothingToScan = true
+		nothingToScan = err == nil
 		return result, err
 	}
 
@@ -304,35 +304,50 @@ func RunScanWithContext(
 		defer cancel()
 	}
 
-	// Create and run scanner
-	result, skipped, err := createAndRunScanner(nmapCtx, config)
-	if err != nil {
-		return nil, scannerError(nmapCtx, config, err, stale)
+	runs, skipped, err := runScanFamilies(nmapCtx, config)
+	if cancelledAfterScan(ctx, err) {
+		return nil, errors.WrapScanError(errors.CodeScanFailed, "scan cancelled before its results were stored",
+			context.Cause(ctx))
 	}
-
-	if err := checkScanResult(ctx, config, result); err != nil {
+	if err != nil {
+		err = scannerError(nmapCtx, config, err, stale)
+	}
+	if len(runs) == 0 || runCancelled(ctx) {
 		return nil, err
 	}
+	return finishScan(ctx, database, config, scanResult, runs, skipped, stale, err)
+}
 
-	// Convert results to our format
-	convertNmapResults(result, scanResult)
-	recordScanResults(config.ScanType, scanResult.Stats, result)
-	scanResult.SkippedTargets = skipped
-	scanResult.SkippedTargets.Merge(stale)
+func cancelledAfterScan(ctx context.Context, err error) bool {
+	return runCancelled(ctx) && (err == nil || stderrors.Is(err, nmapexec.ErrNoTargets))
+}
 
-	// Store results in database if provided
+func finishScan(
+	ctx context.Context, database *db.DB, config *ScanConfig, result *ScanResult,
+	runs []*nmap.Run, skipped, stale nmapexec.Skipped, scanErr error,
+) (*ScanResult, error) {
+	for _, run := range runs {
+		var batch ScanResult
+		convertNmapResults(run, &batch)
+		recordScanResults(config.ScanType, batch.Stats, run)
+		result.Hosts = append(result.Hosts, batch.Hosts...)
+		result.Stats.Up += batch.Stats.Up
+		result.Stats.Down += batch.Stats.Down
+		result.Stats.Total += batch.Stats.Total
+		result.NmapVersion = batch.NmapVersion
+	}
+	result.SkippedTargets = skipped
+	result.SkippedTargets.Merge(stale)
+	result.Error = scanErr
+
 	if database != nil {
-		if err := storeScanResults(ctx, database, config, scanResult, config.ScanID); err != nil {
-			logging.ErrorDatabase("Failed to store scan results", err,
-				"scan_type", config.ScanType,
-				"host_count", len(scanResult.Hosts))
-			scanResult.Error = fmt.Errorf("failed to store scan results: %w", err)
+		if err := storeScanResults(ctx, database, config, result, config.ScanID); err != nil {
 			recordScanError(ctx, config, "storage_failed")
-			return nil, scanResult.Error
+			result.Error = stderrors.Join(scanErr, fmt.Errorf("failed to store scan results: %w", err))
+			return nil, result.Error
 		}
 	}
-
-	return scanResult, nil
+	return result, scanErr
 }
 
 // recordScanResults counts the work done by a local scan, even if storage
@@ -368,16 +383,18 @@ func scannerError(ctx context.Context, config *ScanConfig, err error, stale nmap
 	var noTargets *nmapexec.NoTargetsError
 	if stderrors.As(err, &noTargets) {
 		noTargets.Skipped.Merge(stale)
+	}
+	if noTargets != nil || stderrors.Is(err, nmapexec.ErrNoTargets) {
 		recordScanError(ctx, config, "targets_rejected")
 		logging.Error("Scanner rejected every target", "scan_type", config.ScanType, "error", err)
-		return errors.WrapScanError(errors.CodeScanFailed, noTargets.Error(), err)
+		return errors.WrapScanError(errors.CodeScanFailed, err.Error(), err)
 	}
 
 	// Check if this is a timeout error and preserve that information
 	if strings.Contains(err.Error(), "timed out") || ctx.Err() == context.DeadlineExceeded {
 		recordScanError(ctx, config, "timeout")
 		logging.Error("Scanner execution timed out", "scan_type", config.ScanType, "error", err)
-		return errors.WrapScanError(errors.CodeTimeout, "scan operation timed out", err)
+		return errors.WrapScanError(errors.CodeTimeout, familyFailureMessage("scan operation timed out", err), err)
 	}
 
 	// Detect privilege errors: several nmap features require raw sockets
@@ -387,7 +404,8 @@ func scannerError(ctx context.Context, config *ScanConfig, err error, stale nmap
 		recordScanError(ctx, config, "permission_denied")
 		logging.Error("Scanner requires elevated privileges",
 			"scan_type", config.ScanType, "os_detection", config.OSDetection, "error", err)
-		return errors.WrapScanError(errors.CodeScanFailed, privilegeErrorMessage(config), err)
+		message := familyFailureMessage(privilegeErrorMessage(config), err)
+		return errors.WrapScanError(errors.CodeScanFailed, message, err)
 	}
 
 	// A run cancelled by a stop or a shutdown did not fail on its own; the
@@ -399,7 +417,7 @@ func scannerError(ctx context.Context, config *ScanConfig, err error, stale nmap
 
 	recordScanError(ctx, config, "execution_failed")
 	logging.Error("Scanner execution failed", "scan_type", config.ScanType, "error", err)
-	return errors.WrapScanError(errors.CodeScanFailed, "scanner execution failed", err)
+	return errors.WrapScanError(errors.CodeScanFailed, familyFailureMessage("scanner execution failed", err), err)
 }
 
 // isPrivilegeError reports whether nmap failed for want of raw-socket rights.
@@ -419,9 +437,6 @@ func isPrivilegeError(err error) bool {
 // user asked never to touch), or every target is excluded. Without a
 // database there are no exclusions to apply.
 func excludeTargets(ctx context.Context, database *db.DB, config *ScanConfig) (bool, *ScanResult, error) {
-	if database == nil {
-		return true, nil, nil
-	}
 	if err := applyExclusions(ctx, database, config); err != nil {
 		recordScanError(ctx, config, "exclusions_unavailable")
 		return false, nil, errors.WrapScanError(errors.CodeScanFailed, "failed to load network exclusions", err)
@@ -442,6 +457,10 @@ func excludeTargets(ctx context.Context, database *db.DB, config *ScanConfig) (b
 // removes the targets they cover entirely and records the rest in
 // config.Exclusions so nmap skips them inside CIDR and hostname targets.
 func applyExclusions(ctx context.Context, database *db.DB, config *ScanConfig) error {
+	if database == nil {
+		config.Exclude(nil)
+		return nil
+	}
 	excluded, err := db.NewNetworkRepository(database).ApplicableExclusions(ctx, config.Targets)
 	if err != nil {
 		return err
@@ -458,13 +477,14 @@ func applyExclusions(ctx context.Context, database *db.DB, config *ScanConfig) e
 // returns how many targets it removed.
 func (c *ScanConfig) Exclude(excluded db.ExclusionList) int {
 	// Preserve the scan's own exclusions even when network rules have changed.
-	excluded = append(excluded, db.ParseExclusionList(c.Exclusions)...)
+	excluded = append(excluded, db.ParseExclusionList(strings.Split(strings.Join(c.Exclusions, ","), ","))...)
 	if len(excluded) == 0 {
 		return 0
 	}
+	covered := excluded.TargetCoverage()
 	kept := make([]string, 0, len(c.Targets))
 	for _, target := range c.Targets {
-		if !excluded.CoversTarget(target) {
+		if !covered(nmapexec.NormalizeTarget(target)) {
 			kept = append(kept, target)
 		}
 	}
@@ -474,47 +494,7 @@ func (c *ScanConfig) Exclude(excluded db.ExclusionList) int {
 	return skipped
 }
 
-func checkScanResult(ctx context.Context, config *ScanConfig, result *nmap.Run) error {
-	// A stop before storage wins over the result. A timeout that expires
-	// after nmap returned its full report does not drop it.
-	if runCancelled(ctx) {
-		return errors.WrapScanError(errors.CodeScanFailed, "scan cancelled before its results were stored",
-			context.Cause(ctx))
-	}
-	if noTargetsScanned(result) {
-		recordScanError(ctx, config, "targets_rejected")
-		return errors.NewScanError(errors.CodeScanFailed, noTargetsMessage)
-	}
-	return nil
-}
-
-const (
-	noTargetsMessage   = "nmap scanned no targets"
-	allExcludedMessage = "every scan target is excluded"
-)
-
-// Down hosts can be absent from the report, but count in the total.
-func noTargetsScanned(run *nmap.Run) bool {
-	return run.Stats.Hosts.Total == 0 && len(run.Hosts) == 0
-}
-
-// createAndRunScanner creates an nmap scanner with the given config and runs
-// it. It also returns the targets nmap rejected while it scanned the others.
-func createAndRunScanner(ctx context.Context, config *ScanConfig) (*nmap.Run, nmapexec.Skipped, error) {
-	options := buildScanOptions(config)
-
-	// Run the scan; canceling ctx kills the nmap process
-	result, warnings, err := nmapexec.Run(ctx, options...)
-	if err != nil {
-		return nil, nmapexec.Skipped{}, &ExecError{Op: "run scan", Err: err}
-	}
-
-	if len(warnings) > 0 {
-		logging.Warn("Scan completed with warnings", "warnings", warnings)
-	}
-
-	return result, nmapexec.SkippedTargets(warnings), nil
-}
+const allExcludedMessage = "every scan target is excluded"
 
 // normalizePortSpec drops the empty entries of config.Ports, which nmap refuses
 // and stored lists may still hold, strips redundant or unsupported T:/U:
@@ -796,8 +776,9 @@ var targetRejectReasons = map[string]bool{
 
 // isTargetAddress reports whether ip is one of the host's own addresses.
 func isTargetAddress(h *nmap.Host, ip string) bool {
+	address := net.ParseIP(ip)
 	for _, a := range h.Addresses {
-		if a.Addr == ip {
+		if address != nil && address.Equal(net.ParseIP(a.Addr)) {
 			return true
 		}
 	}
@@ -1072,13 +1053,10 @@ func storeResults(
 	}
 	storedHosts, observations, err := storeHostResults(ctx, database, jobID, result.Hosts)
 	err = stderrors.Join(statsErr, err)
-	if scanID == nil && err == nil {
+	if scanID == nil && err == nil && result.Error == nil {
 		if err = db.NewScanRepository(database).CompleteScan(ctx, jobID); err != nil {
 			err = fmt.Errorf("failed to mark ad-hoc scan completed: %w", err)
 		}
-	}
-	if err == nil {
-		logging.Debug("Successfully stored all scan results")
 	}
 	// Hosts whose results were stored are followed up even after a partial failure.
 	followConfig := *config

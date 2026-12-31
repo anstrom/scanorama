@@ -14,7 +14,6 @@ import (
 	"github.com/gorilla/mux"
 
 	"github.com/anstrom/scanorama/internal/errors"
-	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -249,10 +248,6 @@ func (h *SmartScanHandler) TriggerBatch(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if err := scanning.ValidateTargetFamilies(req.NetworkCIDR); err != nil {
-		writeError(w, r, http.StatusBadRequest, err)
-		return
-	}
 	limit, err := batchLimit(req.Limit)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, err)

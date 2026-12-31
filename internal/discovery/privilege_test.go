@@ -15,6 +15,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/nmapexec"
+
 	"github.com/anstrom/scanorama/internal/db"
 )
 
@@ -160,12 +162,11 @@ exit 1`)
 	assert.Len(t, strings.Split(strings.TrimSpace(string(raw)), "\n"), 1)
 }
 
-// Discovery does not pass -6, so nmap rejects every address of an IPv6 network
-// and exits 0. The run fails and says why, and is not retried.
-func TestScanNetwork_IPv6NetworkFails(t *testing.T) {
+// A zero-target discovery fails even when nmap exits successfully.
+func TestScanNetwork_NoAcceptedIPv6TargetsFails(t *testing.T) {
 	calls := filepath.Join(t.TempDir(), "calls")
 	writeFakeNmap(t, `echo "$*" >> '`+calls+`'
-echo "2001:db8::1 looks like an IPv6 target specification -- you have to use the -6 option." >&2
+echo "WARNING: No targets were specified, so 0 hosts scanned." >&2
 echo '<nmaprun><runstats><hosts up="0" down="0" total="0"/></runstats></nmaprun>'`)
 	database, mock := newMockDB(t)
 	expectRunStart(mock)
@@ -176,8 +177,10 @@ echo '<nmaprun><runstats><hosts up="0" down="0" total="0"/></runstats></nmaprun>
 		&Config{Network: "2001:db8::/126", Method: methodPing}, uuid.New())
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "2001:db8::1 (IPv6 targets are not supported)")
-	assert.Len(t, readArgs(t, calls), 1, "nmap runs once")
+	assert.ErrorIs(t, err, nmapexec.ErrNoTargets)
+	args := readArgs(t, calls)
+	require.Len(t, args, 1, "nmap runs once")
+	assert.Contains(t, args[0], "-6")
 	assertGonePassSkipped(t, mock)
 }
 

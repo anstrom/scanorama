@@ -15,7 +15,6 @@ import (
 
 	"github.com/anstrom/scanorama/internal/api/handlers"
 	"github.com/anstrom/scanorama/internal/db"
-	"github.com/anstrom/scanorama/internal/scanning"
 )
 
 // Limits on write tool input.
@@ -535,9 +534,6 @@ func (t *tools) startHostScan(ctx context.Context, _ *mcp.CallToolRequest, in St
 	}
 	hostID, err := uuid.Parse(in.HostID)
 	if err != nil {
-		return nil, nil, err
-	}
-	if err := scanning.ValidateTargetFamilies(h.IPAddress); err != nil {
 		return nil, nil, err
 	}
 	profile := in.ProfileID

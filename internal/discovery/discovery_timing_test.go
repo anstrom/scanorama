@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -90,32 +91,31 @@ func TestBuildNmapLibraryOptions_NeverPolite(t *testing.T) {
 	assert.NotContains(t, args, "-T0")
 }
 
-func TestBuildNmapLibraryOptions_OSDetectionHostTimeout(t *testing.T) {
-	engine := &Engine{}
-	cfg := &Config{Method: methodTCP, DetectOS: true}
-
-	args := nmapArgs(engine.buildNmapLibraryOptions(makeTargets(254), cfg, maxTimeout, false))
-
-	assert.Contains(t, args, "-O")
-	assert.Equal(t, "60000ms", argValue(args, "--host-timeout"))
+func TestDiscoveryIgnoresStoredOSDetection(t *testing.T) {
+	calls := argRecordingNmap(t)
+	engine := &Engine{rawSockets: rawSockets(true)}
+	var stored Config
+	require.NoError(t, json.Unmarshal([]byte(`{"network":"2001:db8::1/128","method":"tcp","detect_os":true}`), &stored))
+	_, err := engine.SweepReport(t.Context(), &stored, nil)
+	require.NoError(t, err)
+	args := readArgs(t, calls)
+	assert.Contains(t, args, "-6")
+	assert.NotContains(t, args, "-O")
 }
 
 func TestDiscoveryHostTimeout(t *testing.T) {
 	tests := []struct {
-		name     string
-		detectOS bool
-		scan     time.Duration
-		want     time.Duration
+		name string
+		scan time.Duration
+		want time.Duration
 	}{
-		{"default", false, maxTimeout, hostTimeout},
-		{"os detection", true, maxTimeout, hostTimeoutOSDetect},
-		{"capped by short scan timeout", false, 5 * time.Second, 5 * time.Second},
-		{"os detection capped by scan timeout", true, minTimeout, minTimeout},
-		{"zero scan timeout keeps default", false, 0, hostTimeout},
+		{"default", maxTimeout, hostTimeout},
+		{"capped by short scan timeout", 5 * time.Second, 5 * time.Second},
+		{"zero scan timeout keeps default", 0, hostTimeout},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, discoveryHostTimeout(tt.detectOS, tt.scan))
+			assert.Equal(t, tt.want, discoveryHostTimeout(tt.scan))
 		})
 	}
 }

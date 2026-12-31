@@ -2206,7 +2206,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Start a pending discovery job. Returns 409 when the job is in another status (running,\ncompleted, or failed, which includes stopped) or when its network already has a running\ndiscovery job, and 400 when its network is larger than /16.",
+                "description": "Start a pending discovery job. Returns 409 when the job is in another status (running,\ncompleted, or failed, which includes stopped) or when its network already has a running\ndiscovery job, and 400 when its network is larger than IPv4 /16 or IPv6 /112.",
                 "produces": [
                     "application/json"
                 ],
@@ -7777,7 +7777,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Creates a discovery job linked to the network, immediately transitions it to running, and\nreturns the job. If a discovery engine is configured the actual nmap scan executes\nasynchronously. A network larger than /16 is refused with 400, and a network that\nalready has a running discovery job with 409.",
+                "description": "Creates a discovery job linked to the network, immediately transitions it to running, and\nreturns the job. If a discovery engine is configured the actual nmap scan executes\nasynchronously. A network larger than IPv4 /16 or IPv6 /112 returns 400, and a network that\nalready has a running discovery job with 409.",
                 "produces": [
                     "application/json"
                 ],
@@ -9389,7 +9389,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Create a new network scan job. With profile_id, scan_type, ports and os_detection\nare optional overrides of the profile's values; without it, scan_type and ports are required.\nReturns 400 when enabled network exclusions cover every target.\nReturns 400 when a CIDR or octet range target covers more than 65,536 addresses\n(an IPv4 /16), or when all targets together do.\nIPv6 targets return 400, including in a list with IPv4 targets.",
+                "description": "Create a new network scan job. With profile_id, scan_type, ports and os_detection\nare optional overrides of the profile's values; without it, scan_type and ports are required.\nReturns 400 when enabled network exclusions cover every target.\nReturns 400 when a CIDR or octet range target covers more than 65,536 addresses\n(an IPv4 /16 or IPv6 /112), or when all targets together do.\nMixed IPv4 and IPv6 targets run as one scan with a separate nmap process per family.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9888,7 +9888,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Update an existing scan configuration. IPv6 targets return 400.\nname, scan_type and ports are validated as on create\nwhen set; an invalid value returns 400. name and description can be changed at any time.\nOnce a scan has started (waiting for a worker, running or finished), a request that would\nchange its targets, ports, scan_type, profile_id, options or os_detection returns 409 and\nchanges nothing. Sending the value the scan already has, or an empty one, is not a change.\ntargets are compared in order. targets, options and os_detection are not stored by an update.",
+                "description": "Update an existing scan configuration.\nname, scan_type and ports are validated as on create\nwhen set; an invalid value returns 400. name and description can be changed at any time.\nOnce a scan has started (waiting for a worker, running or finished), a request that would\nchange its targets, ports, scan_type, profile_id, options or os_detection returns 409 and\nchanges nothing. Sending the value the scan already has, or an empty one, is not a change.\ntargets are compared in order. targets, options and os_detection are not stored by an update.",
                 "consumes": [
                     "application/json"
                 ],
@@ -17947,6 +17947,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "detect_os": {
+                    "description": "DetectOS is accepted for compatibility and ignored for discovery.",
                     "type": "boolean"
                 },
                 "discover_first": {
@@ -17967,7 +17968,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "method": {
-                    "description": "Method and DetectOS apply to discovery schedules. An empty method uses\nthe network's own discovery method.",
+                    "description": "Method applies to discovery schedules. An empty method uses\nthe network's own discovery method.",
                     "type": "string",
                     "enum": [
                         "ping",
@@ -18037,6 +18038,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "detect_os": {
+                    "description": "DetectOS is accepted for compatibility and ignored for discovery.",
                     "type": "boolean"
                 },
                 "discover_first": {
@@ -18080,7 +18082,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "method": {
-                    "description": "Method and DetectOS apply to discovery schedules. An empty method uses\nthe network's own discovery method.",
+                    "description": "Method applies to discovery schedules. An empty method uses\nthe network's own discovery method.",
                     "type": "string",
                     "enum": [
                         "ping",

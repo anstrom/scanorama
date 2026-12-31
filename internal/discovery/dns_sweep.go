@@ -60,6 +60,9 @@ func dnsSweep(
 
 // enumerateIPs returns all usable host IPs in ipnet, capped at maxHosts.
 func enumerateIPs(ipnet net.IPNet, maxHosts int) []net.IP {
+	if _, bits := ipnet.Mask.Size(); bits == net.IPv6len*8 {
+		return enumerateIPv6(ipnet, maxHosts)
+	}
 	var ips []net.IP
 
 	ip := cloneIP(ipnet.IP)
@@ -80,6 +83,21 @@ func enumerateIPs(ipnet net.IPNet, maxHosts int) []net.IP {
 		ip = next
 	}
 
+	return ips
+}
+
+// IPv6 has no broadcast address, and every address in a sweep is usable.
+func enumerateIPv6(ipnet net.IPNet, maxHosts int) []net.IP {
+	if ValidateNetworkSize(ipnet) != nil {
+		return nil
+	}
+	count := usableHostCount(ipnet, maxHosts)
+	ips := make([]net.IP, 0, count)
+	ip := ipnet.IP.Mask(ipnet.Mask)
+	for range count {
+		ips = append(ips, ip)
+		ip = nextIPAddr(ip)
+	}
 	return ips
 }
 

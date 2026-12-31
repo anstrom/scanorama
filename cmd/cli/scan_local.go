@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -53,6 +52,7 @@ var snapshotText = regexp.MustCompile(`^[0-9:,]+$`)
 type nmapReport struct {
 	xml      []byte
 	snapshot string
+	partial  bool
 }
 
 // localRun says how a scan from this machine is run and waited for.
@@ -107,7 +107,7 @@ func scanLocalRun(ctx context.Context, client *APIClient, out io.Writer, opts *s
 	if err := waitForScan(client, scanID, run.wait); err != nil {
 		// The server took the report and then failed to store it.
 		var failed *scanFailedError
-		if errors.As(err, &failed) && opts.Report == "" {
+		if errors.As(err, &failed) && opts.Report == "" && !report.partial {
 			keepScanReport(out, run.reportDir, cfg, report)
 		}
 		return err
@@ -161,11 +161,19 @@ func runNmapHere(
 	nmapCtx, handBack := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	xml, err := scanning.RunReport(nmapCtx, cfg)
 	handBack()
-	if err != nil {
-		return nil, localScanError(err, cfg, run.root)
+	if len(xml) == 0 {
+		if err != nil {
+			return nil, localScanError(err, cfg, run.root)
+		}
+		outln(out, "Every target is covered by an exclusion on the server; nothing to scan.")
+		return nil, nil
 	}
-	outln(out, "Scan finished.")
-	return &nmapReport{xml: xml, snapshot: snapshot}, nil
+	if err != nil {
+		outf(out, "Scan partially finished: %v\n", err)
+	} else {
+		outln(out, "Scan finished.")
+	}
+	return &nmapReport{xml: xml, snapshot: snapshot, partial: err != nil}, nil
 }
 
 // readSavedReport reads a report that saveScanReport wrote. A file without
@@ -358,22 +366,13 @@ func localScanError(err error, cfg *scanning.ScanConfig, root bool) error {
 }
 
 // targetAddressCount returns how many addresses targets cover, for a timeout
-// estimate: a CIDR counts its addresses, anything else counts as one.
+// estimate. CIDRs and octet ranges count the addresses they contain.
 func targetAddressCount(targets []string) int {
-	const maxCountedBits = 16
-	const maxCounted = 1 << maxCountedBits
 	total := 0
 	for _, target := range targets {
-		count := 1
-		if _, ipnet, err := net.ParseCIDR(target); err == nil {
-			ones, bits := ipnet.Mask.Size()
-			count = maxCounted
-			if hostBits := bits - ones; hostBits < maxCountedBits {
-				count = 1 << hostBits
-			}
-		}
-		if total += count; total >= maxCounted {
-			return maxCounted
+		total += services.TargetAddressCount(target)
+		if total >= services.MaxScanAddresses {
+			return services.MaxScanAddresses
 		}
 	}
 	return total

@@ -16,8 +16,6 @@ import (
 
 	"github.com/robfig/cron/v3"
 	"github.com/spf13/cobra"
-
-	"github.com/anstrom/scanorama/internal/scanning"
 )
 
 const (
@@ -154,7 +152,8 @@ func init() {
 	}
 
 	// Flags for add-discovery command
-	scheduleAddDiscoveryCmd.Flags().BoolVar(&scheduleDetectOS, "detect-os", false, "Enable OS detection")
+	scheduleAddDiscoveryCmd.Flags().BoolVar(&scheduleDetectOS, "detect-os", false, "Ignored for discovery schedules")
+	_ = scheduleAddDiscoveryCmd.Flags().MarkHidden("detect-os")
 	scheduleAddDiscoveryCmd.Flags().StringVar(&scheduleMethod, "method", "",
 		discoveryMethodUsage+" (default: the network's own method)")
 
@@ -184,10 +183,13 @@ func runScheduleAddDiscovery(cmd *cobra.Command, args []string) {
 		fmt.Fprintf(os.Stderr, "Error: invalid cron expression '%s': %v\n", cronExpr, err)
 		os.Exit(1)
 	}
+	if cmd.Flags().Changed("detect-os") {
+		outln(cmd.ErrOrStderr(), "Ignoring --detect-os: OS detection requires a port scan.")
+	}
 	runScheduleCommand(cmd, "create schedule", func(client *APIClient, out io.Writer) error {
 		return scheduleAdd(client, out, &scheduleSpec{
 			Name: name, CronExpr: cronExpr, Type: scheduleTypeDiscovery, Network: network,
-			Method: scheduleMethod, DetectOS: scheduleDetectOS,
+			Method: scheduleMethod,
 		})
 	})
 }
@@ -421,11 +423,6 @@ func scheduleAdd(client *APIClient, out io.Writer, spec *scheduleSpec) error {
 	if err != nil {
 		return err
 	}
-	if spec.Type == scheduleTypeScan {
-		if err := scanning.ValidateTargetFamilies(network.CIDR); err != nil {
-			return err
-		}
-	}
 	// A profile that does not exist would make every run skip every host.
 	if spec.Type == scheduleTypeScan && spec.Profile != "" {
 		profile, err := findProfile(client, spec.Profile)
@@ -479,7 +476,7 @@ func printScheduleCreated(out io.Writer, spec *scheduleSpec, network *apiNetwork
 		outf(out, "Method: %s\n", spec.Method)
 	}
 	if spec.DetectOS {
-		outln(out, "OS Detection: enabled")
+		outln(out, "OS Detection: ignored for discovery")
 	}
 	if spec.LiveHosts {
 		outln(out, "Hosts: live hosts only")

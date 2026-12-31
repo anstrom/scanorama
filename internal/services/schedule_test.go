@@ -815,10 +815,10 @@ func TestExprLocation(t *testing.T) {
 	assert.Nil(t, ExprLocation("0 2 * * *"))
 }
 
-func TestValidateReferencesIPv6ScanOnly(t *testing.T) {
+func TestValidateReferencesIPv6(t *testing.T) {
 	const cidr = "2001:db8::/64"
 	svc := NewScheduleService(&mockScheduleRepo{}, slog.Default()).WithReferences(fakeNetworkLookup{cidr: cidr}, nil)
 	id := uuid.New()
-	require.ErrorContains(t, svc.ValidateReferences(t.Context(), id, "", true), cidr)
+	require.NoError(t, svc.ValidateReferences(t.Context(), id, "", true))
 	require.NoError(t, svc.ValidateReferences(t.Context(), id, "", false))
 }

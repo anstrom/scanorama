@@ -7,10 +7,12 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 	"log/slog"
 	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -56,11 +58,6 @@ const (
 	progressRunningCap = 99.0
 	// progressPercentScale converts a 0–1 fraction to a 0–100 percentage.
 	progressPercentScale = 100.0
-
-	// countUsableHosts constants — mirror the engine's generateTargetsFromCIDR rules.
-	maxHostBits     = 24    // host-bits above this are clamped to maxUsableHosts
-	maxUsableHosts  = 10000 // matches the engine's default maxHosts cap
-	minPointToPoint = 31    // /31 and /32 are treated as point-to-point / single-host
 )
 
 // DiscoveryHandler handles discovery-related API endpoints.
@@ -532,7 +529,7 @@ func (h *DiscoveryHandler) GetDiscoveryCompare(w http.ResponseWriter, r *http.Re
 //	@Summary	Start discovery
 //	@Description	Start a pending discovery job. Returns 409 when the job is in another status (running,
 //	@Description	completed, or failed, which includes stopped) or when its network already has a running
-//	@Description	discovery job, and 400 when its network is larger than /16.
+//	@Description	discovery job, and 400 when its network is larger than IPv4 /16 or IPv6 /112.
 //	@Tags	Discovery
 //	@Produce	json
 //	@Param	discoveryId path string true "Discovery Job ID" format(uuid)
@@ -578,7 +575,7 @@ func (h *DiscoveryHandler) StartDiscovery(w http.ResponseWriter, r *http.Request
 		return
 	}
 	// A job created before the size limit was checked at create time.
-	if err := discovery.ValidateNetworkSize(job.Network.IPNet); err != nil {
+	if err := discovery.ValidateNetworkMethod(job.Network.IPNet, job.Method); err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
@@ -751,10 +748,7 @@ func (h *DiscoveryHandler) validateDiscoveryRequest(req *DiscoveryRequest) error
 		return err
 	}
 	req.Method = method
-	if err := h.validateNetworks(req.Networks); err != nil {
-		return err
-	}
-	return nil
+	return h.validateNetworks(req.Networks, method)
 }
 
 func (h *DiscoveryHandler) validateBasicFields(req *DiscoveryRequest) error {
@@ -770,20 +764,26 @@ func (h *DiscoveryHandler) validateBasicFields(req *DiscoveryRequest) error {
 	return nil
 }
 
-func (h *DiscoveryHandler) validateNetworks(networks []string) error {
+func (h *DiscoveryHandler) validateNetworks(networks []string, method string) error {
 	for i, network := range networks {
+		if err := nmapexec.RejectZoneID(network); err != nil {
+			return err
+		}
 		if network == "" {
 			return fmt.Errorf("network %d is empty", i+1)
 		}
-		// Try to parse as CIDR first
-		if _, ipnet, err := net.ParseCIDR(network); err == nil {
-			if err := discovery.ValidateNetworkSize(*ipnet); err != nil {
-				return fmt.Errorf("network %d: %w", i+1, err)
-			}
-		} else if net.ParseIP(network) == nil {
-			// Not a single IP either.
+		if addr, err := netip.ParseAddr(network); err == nil && addr.Zone() == "" {
+			addr = addr.Unmap()
+			network = netip.PrefixFrom(addr, addr.BitLen()).String()
+		}
+		_, ipnet, err := net.ParseCIDR(network)
+		if err != nil {
 			return fmt.Errorf("network %d has invalid format: %s", i+1, network)
 		}
+		if err := discovery.ValidateNetworkMethod(*ipnet, method); err != nil {
+			return fmt.Errorf("network %d: %w", i+1, err)
+		}
+		networks[i] = network
 		if utf8.RuneCountInString(network) > maxDescriptionLength {
 			return fmt.Errorf("network %d too long (max %d characters)", i+1, maxDescriptionLength)
 		}
@@ -906,38 +906,5 @@ func estimateExpectedDuration(ipnet net.IPNet) time.Duration {
 // countUsableHosts returns the number of target IP addresses the engine would
 // generate for the given network, using the same rules as generateTargetsFromCIDR.
 func countUsableHosts(ipnet net.IPNet) int {
-	ones, bits := ipnet.Mask.Size()
-	if bits == 0 {
-		return 1
-	}
-
-	// /32 — single host
-	if ones == 32 {
-		return 1
-	}
-
-	// /31 — RFC 3021 point-to-point, both addresses usable
-	if ones == 31 && bits == 32 {
-		return 2
-	}
-
-	hostBits := bits - ones
-	if hostBits > maxHostBits {
-		// Clamp to the engine's maxHosts default to avoid huge numbers.
-		return maxUsableHosts
-	}
-
-	total := 1 << hostBits
-	// Subtract network and broadcast for standard subnets.
-	if ones < minPointToPoint {
-		total -= 2
-	}
-	if total < 0 {
-		total = 0
-	}
-	// Respect the engine's default maxHosts cap.
-	if total > maxUsableHosts {
-		total = maxUsableHosts
-	}
-	return total
+	return discovery.EstimatedTargetCount(ipnet)
 }

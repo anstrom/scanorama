@@ -2,6 +2,8 @@ package db
 
 import (
 	"net"
+	"net/netip"
+	"strconv"
 	"strings"
 )
 
@@ -51,6 +53,97 @@ func (l ExclusionList) CoversTarget(target string) bool {
 		}
 	}
 	return false
+}
+
+// TargetCoverage builds a predicate that recognizes targets covered by the
+// union of the exclusions. Two excluded sibling prefixes cover their parent.
+func (l ExclusionList) TargetCoverage() func(string) bool {
+	covered := make(map[netip.Prefix]bool)
+	children := make(map[netip.Prefix]int)
+	for _, network := range l {
+		prefix, err := netip.ParsePrefix(network.String())
+		if err != nil {
+			continue
+		}
+		for !covered[prefix] {
+			covered[prefix] = true
+			if prefix.Bits() == 0 {
+				break
+			}
+			prefix = netip.PrefixFrom(prefix.Addr(), prefix.Bits()-1).Masked()
+			children[prefix]++
+			if children[prefix] < 2 {
+				break
+			}
+		}
+	}
+	matches := func(prefix netip.Prefix) bool {
+		for bits := prefix.Bits(); bits >= 0; bits-- {
+			if covered[netip.PrefixFrom(prefix.Addr(), bits).Masked()] {
+				return true
+			}
+		}
+		return false
+	}
+	return func(target string) bool {
+		if network := parseTargetNet(target); network != nil {
+			prefix, err := netip.ParsePrefix(network.String())
+			return err == nil && matches(prefix)
+		}
+		first, last, count := octetBounds(target)
+		// Scan targets are bounded at 65,536 addresses. Beyond that, let
+		// the size validation reject the request before enumerating it.
+		const maxScanRange = 1 << 16
+		return count > 0 && count <= maxScanRange && coversOctetRange(first, last, matches)
+	}
+}
+
+// OctetRangeSize counts an IPv4 nmap target with a literal or inclusive range
+// in each octet. A zero size means the target is not in this format.
+func OctetRangeSize(target string) int {
+	_, _, count := octetBounds(target)
+	return count
+}
+
+func octetBounds(target string) (first, last [net.IPv4len]byte, count int) {
+	parts := strings.Split(target, ".")
+	if len(parts) != len(first) {
+		return first, last, 0
+	}
+	count = 1
+	for i, part := range parts {
+		lo, hi, found := strings.Cut(part, "-")
+		if !found {
+			hi = lo
+		}
+		from, loErr := strconv.ParseUint(lo, 10, 8)
+		to, hiErr := strconv.ParseUint(hi, 10, 8)
+		if loErr != nil || hiErr != nil || from > to {
+			return first, last, 0
+		}
+		first[i], last[i] = byte(from), byte(to)
+		count *= int(to-from) + 1
+	}
+	return first, last, count
+}
+
+func coversOctetRange(first, last [net.IPv4len]byte, matches func(netip.Prefix) bool) bool {
+	address := first
+	for {
+		if !matches(netip.PrefixFrom(netip.AddrFrom4(address), ipv4Bits)) {
+			return false
+		}
+		if address == last {
+			return true
+		}
+		for i := len(address) - 1; i >= 0; i-- {
+			if address[i] < last[i] {
+				address[i]++
+				break
+			}
+			address[i] = first[i]
+		}
+	}
 }
 
 // Strings returns the ranges in CIDR notation.

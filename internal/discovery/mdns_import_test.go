@@ -38,6 +38,15 @@ func TestMDNSReportValidation(t *testing.T) {
 	}
 }
 
+func TestMDNSImportRejectsOversizedNetwork(t *testing.T) {
+	engine, mock, _ := importEngine(t)
+	in := mdnsFixture()
+	in.Network = "0.0.0.0/0"
+	_, err := engine.ImportMDNS(t.Context(), in)
+	require.ErrorContains(t, err, "network size too large")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestMDNSImportFiltersBeforeSaving(t *testing.T) {
 	engine, mock, _ := importEngine(t)
 	engine.exclusions = staticExclusions("10.0.5.2/32")

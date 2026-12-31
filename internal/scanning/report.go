@@ -2,6 +2,7 @@ package scanning
 
 import (
 	"context"
+	"encoding/xml"
 	stderrors "errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Ullaakut/nmap/v3"
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
@@ -38,25 +40,84 @@ func RunReport(ctx context.Context, config *ScanConfig) ([]byte, error) {
 		defer cancel()
 	}
 
-	// nmap names the targets it rejected in its warnings, which are logged.
-	run, _, err := createAndRunScanner(nmapCtx, config)
-	if err != nil {
-		if isPrivilegeError(err) {
-			return nil, fmt.Errorf("%w: %w", ErrRawSocketsRequired, err)
+	cfg := *config
+	cfg.Exclude(nil)
+	if len(cfg.Targets) == 0 {
+		return nil, nil
+	}
+	runs, _, runErr := runScanFamilies(nmapCtx, &cfg)
+	if runErr != nil {
+		if len(runs) == 0 && isPrivilegeError(runErr) {
+			return nil, fmt.Errorf("%w: %w", ErrRawSocketsRequired, runErr)
 		}
-		return nil, scannerError(nmapCtx, config, err, nmapexec.Skipped{})
+		runErr = scannerError(nmapCtx, &cfg, runErr, nmapexec.Skipped{})
 	}
-	if noTargetsScanned(run) {
-		return nil, errors.NewScanError(errors.CodeScanFailed, noTargetsMessage)
+	if runCancelled(ctx) && runErr == nil {
+		return nil, context.Cause(ctx)
 	}
-	report, err := io.ReadAll(run.ToReader())
+	if len(runs) == 0 || runCancelled(ctx) {
+		return nil, runErr
+	}
+	report, err := scanReportXML(runs, runErr)
 	if err != nil {
 		return nil, fmt.Errorf("read nmap report: %w", err)
 	}
 	if len(report) == 0 {
 		return nil, errors.NewScanError(errors.CodeScanFailed, "nmap returned no report")
 	}
-	return report, nil
+	return report, runErr
+}
+
+// scanReportXML preserves the original XML for single-family scans. For
+// mixed scans it keeps the original host elements, including nmap attributes
+// the library doesn't decode, and emits one report with combined statistics.
+func scanReportXML(runs []*nmap.Run, runErr error) ([]byte, error) {
+	if len(runs) == 1 && runErr == nil {
+		return io.ReadAll(runs[0].ToReader())
+	}
+
+	type hostXML struct {
+		Attrs []xml.Attr `xml:",any,attr"`
+		Body  string     `xml:",innerxml"`
+	}
+	report := struct {
+		XMLName xml.Name       `xml:"nmaprun"`
+		Scanner string         `xml:"scanner,attr"`
+		Version string         `xml:"version,attr"`
+		Start   nmap.Timestamp `xml:"start,attr"`
+		Hosts   []hostXML      `xml:"host"`
+		Stats   nmap.Stats     `xml:"runstats"`
+		Failure string         `xml:"scanorama_failure,attr,omitempty"`
+	}{
+		Scanner: runs[0].Scanner,
+		Version: runs[0].Version,
+		Start:   runs[0].Start,
+		Stats:   runs[len(runs)-1].Stats,
+	}
+	report.Stats.Hosts = nmap.HostStats{}
+	report.Stats.Finished.Summary = ""
+	report.Stats.Finished.Elapsed = 0
+	if runErr != nil {
+		report.Failure = runErr.Error()
+	}
+	for _, run := range runs {
+		raw, err := io.ReadAll(run.ToReader())
+		if err != nil {
+			return nil, err
+		}
+		var batch struct {
+			Hosts []hostXML `xml:"host"`
+		}
+		if err := xml.Unmarshal(raw, &batch); err != nil {
+			return nil, err
+		}
+		report.Hosts = append(report.Hosts, batch.Hosts...)
+		report.Stats.Hosts.Up += run.Stats.Hosts.Up
+		report.Stats.Hosts.Down += run.Stats.Hosts.Down
+		report.Stats.Hosts.Total += run.Stats.Hosts.Total
+		report.Stats.Finished.Elapsed += run.Stats.Finished.Elapsed
+	}
+	return xml.Marshal(report)
 }
 
 // NeedsRawSockets reports whether nmap needs raw-socket rights (root or
@@ -86,6 +147,16 @@ func parseReportAt(report []byte, now time.Time) (*ScanResult, error) {
 
 	result := &ScanResult{}
 	convertNmapResults(run, result)
+
+	var metadata struct {
+		Failure string `xml:"scanorama_failure,attr"`
+	}
+	if err := xml.Unmarshal(report, &metadata); err != nil {
+		return nil, errors.WrapScanError(errors.CodeValidation, "the report is not nmap XML", err)
+	}
+	if metadata.Failure != "" {
+		result.Error = fmt.Errorf("%.4096s", metadata.Failure)
+	}
 
 	// The scanner's clock may be a little ahead of this one; a start in the
 	// future would give the scan a negative duration. Without a plausible start
@@ -174,6 +245,7 @@ func targetPrefixes(targets []string) (prefixes []netip.Prefix, ok bool) {
 // targetPrefix returns the address range of a target that is an address or
 // a CIDR.
 func targetPrefix(target string) (netip.Prefix, bool) {
+	target = nmapexec.NormalizeTarget(target)
 	if addr, err := netip.ParseAddr(target); err == nil {
 		addr = addr.Unmap()
 		return netip.PrefixFrom(addr, addr.BitLen()), true
@@ -254,7 +326,7 @@ func PrepareImport(
 		return nil, err
 	}
 	if result.Stats.Total == 0 && len(result.Hosts) == 0 {
-		return nil, errors.NewScanError(errors.CodeValidation, noTargetsMessage)
+		return nil, errors.NewScanError(errors.CodeValidation, nmapexec.ErrNoTargets.Error())
 	}
 	if err := checkReportHosts(result, config.Targets); err != nil {
 		return nil, err
@@ -322,7 +394,8 @@ func (i *Import) Store(ctx context.Context) error {
 // store is Store without the follow-up, which it returns for the caller to run.
 func (i *Import) store(ctx context.Context) (followUp func(), err error) {
 	followUp, err = storeResults(ctx, i.database, i.config, i.result, &i.JobID)
-	return followUp, finishImport(ctx, db.NewScanRepository(i.database), i.JobID, i.result.EndTime, err)
+	outcome := stderrors.Join(i.result.Error, err)
+	return followUp, finishImport(ctx, db.NewScanRepository(i.database), i.JobID, i.result.EndTime, outcome)
 }
 
 // finishImport marks an import's scan job completed when its scan ended, at

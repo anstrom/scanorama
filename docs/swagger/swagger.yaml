@@ -3885,6 +3885,7 @@ definitions:
       cron_expr:
         type: string
       detect_os:
+        description: DetectOS is accepted for compatibility and ignored for discovery.
         type: boolean
       discover_first:
         description: |-
@@ -3904,7 +3905,7 @@ definitions:
         type: integer
       method:
         description: |-
-          Method and DetectOS apply to discovery schedules. An empty method uses
+          Method applies to discovery schedules. An empty method uses
           the network's own discovery method.
         enum:
         - ping
@@ -3959,6 +3960,7 @@ definitions:
       cron_expr:
         type: string
       detect_os:
+        description: DetectOS is accepted for compatibility and ignored for discovery.
         type: boolean
       discover_first:
         type: boolean
@@ -3994,7 +3996,7 @@ definitions:
         type: integer
       method:
         description: |-
-          Method and DetectOS apply to discovery schedules. An empty method uses
+          Method applies to discovery schedules. An empty method uses
           the network's own discovery method.
         enum:
         - ping
@@ -7661,7 +7663,7 @@ paths:
       description: |-
         Start a pending discovery job. Returns 409 when the job is in another status (running,
         completed, or failed, which includes stopped) or when its network already has a running
-        discovery job, and 400 when its network is larger than /16.
+        discovery job, and 400 when its network is larger than IPv4 /16 or IPv6 /112.
       operationId: startDiscovery
       parameters:
       - description: Discovery Job ID
@@ -11614,7 +11616,7 @@ paths:
       description: |-
         Creates a discovery job linked to the network, immediately transitions it to running, and
         returns the job. If a discovery engine is configured the actual nmap scan executes
-        asynchronously. A network larger than /16 is refused with 400, and a network that
+        asynchronously. A network larger than IPv4 /16 or IPv6 /112 returns 400, and a network that
         already has a running discovery job with 409.
       operationId: startNetworkDiscovery
       parameters:
@@ -12748,8 +12750,8 @@ paths:
         are optional overrides of the profile's values; without it, scan_type and ports are required.
         Returns 400 when enabled network exclusions cover every target.
         Returns 400 when a CIDR or octet range target covers more than 65,536 addresses
-        (an IPv4 /16), or when all targets together do.
-        IPv6 targets return 400, including in a list with IPv4 targets.
+        (an IPv4 /16 or IPv6 /112), or when all targets together do.
+        Mixed IPv4 and IPv6 targets run as one scan with a separate nmap process per family.
       operationId: createScan
       parameters:
       - description: Scan configuration
@@ -12867,7 +12869,7 @@ paths:
       consumes:
       - application/json
       description: |-
-        Update an existing scan configuration. IPv6 targets return 400.
+        Update an existing scan configuration.
         name, scan_type and ports are validated as on create
         when set; an invalid value returns 400. name and description can be changed at any time.
         Once a scan has started (waiting for a worker, running or finished), a request that would

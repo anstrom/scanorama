@@ -41,12 +41,12 @@ func TestScanHandler_CreateScan_TargetSize(t *testing.T) {
 		{"IPv4 whole internet", []string{"0.0.0.0/0"}, "too large"},
 		{"IPv4 /8", []string{"10.0.0.0/8"}, "too large"},
 		{"IPv4 above /16", []string{"10.0.0.0/15"}, "too large"},
-		{"IPv6 above /112", []string{"2001:db8::/111"}, "IPv6 targets are not supported"},
-		{"IPv6 /64", []string{"2001:db8::/64"}, "IPv6 targets are not supported"},
+		{"IPv6 above /112", []string{"2001:db8::/111"}, "too large"},
+		{"IPv6 /64", []string{"2001:db8::/64"}, "too large"},
 		{"octet range like a /8", []string{"10.0-255.0-255.0-255"}, "too large"},
 		{"octet range out of bounds", []string{"192.0.2.0-300"}, "not a valid IP address, octet range"},
 		{"two IPv4 /16s", []string{"10.0.0.0/16", "10.1.0.0/16"}, "in total"},
-		{"two IPv6 /112s", []string{"2001:db8::/112", "2001:db8:1::/112"}, "IPv6 targets are not supported"},
+		{"two IPv6 /112s", []string{"2001:db8::/112", "2001:db8:1::/112"}, "in total"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -261,13 +261,13 @@ func TestScanHandler_UpdateScan_State(t *testing.T) {
 	}
 }
 
-func TestScanWritesRejectIPv6(t *testing.T) {
+func TestScanWritesRejectOversizedIPv6(t *testing.T) {
 	h := NewScanHandler(nilScanServicer{}, createTestLogger(), metrics.NewRegistry())
 	router := mux.NewRouter()
 	router.HandleFunc("/scans", h.CreateScan)
 	router.HandleFunc("/scans/{id}", h.UpdateScan).Methods(http.MethodPut)
 	router.HandleFunc("/scans/import", h.ImportScan).Methods(http.MethodPost)
-	for _, target := range []string{"2001:db8::1", "[2001:db8::1]", "2001:db8::/120", "::ffff:192.0.2.1"} {
+	for _, target := range []string{"2001:db8::/64", "2001:db8::/111"} {
 		for _, targets := range [][]string{{target}, {"192.0.2.1", target}} {
 			for _, route := range []struct{ method, path string }{
 				{http.MethodPost, "/scans"},
@@ -283,7 +283,7 @@ func TestScanWritesRejectIPv6(t *testing.T) {
 				w := httptest.NewRecorder()
 				router.ServeHTTP(w, httptest.NewRequest(route.method, route.path, bytes.NewReader(raw)))
 				require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
-				assert.Equal(t, fmt.Sprintf("IPv6 targets are not supported: %q", target), decodeErrorBody(t, w))
+				assert.Contains(t, decodeErrorBody(t, w), fmt.Sprintf("%q is too large", target))
 			}
 		}
 	}

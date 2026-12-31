@@ -9,7 +9,6 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
-	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -130,13 +129,15 @@ func (h *ScanHandler) ImportScan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	if err := scanning.ValidateTargetFamilies(req.Targets...); err != nil {
-		writeError(w, r, http.StatusBadRequest, err)
-		return
-	}
 	if req.NmapXML == "" {
 		writeError(w, r, http.StatusBadRequest, fmt.Errorf("nmap_xml is required"))
 		return
+	}
+	if len(req.Targets) > 0 {
+		if err := validateRequestTargets(req.Targets); err != nil {
+			writeError(w, r, http.StatusBadRequest, err)
+			return
+		}
 	}
 	if h.importer == nil {
 		writeError(w, r, http.StatusServiceUnavailable, services.ErrScanImportUnavailable)

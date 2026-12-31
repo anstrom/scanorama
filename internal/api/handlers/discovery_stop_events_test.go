@@ -138,7 +138,7 @@ func TestDiscoveryStop_EventsAgreeWithRow(t *testing.T) {
 				if tt.nmapErr != nil {
 					return nil, nil, tt.nmapErr
 				}
-				return &nmap.Run{}, nil, nil
+				return &nmap.Run{Stats: nmap.Stats{Hosts: nmap.HostStats{Down: 1, Total: 1}}}, nil, nil
 			})
 
 			_, network, err := net.ParseCIDR("192.0.2.0/30")
@@ -289,7 +289,7 @@ func TestDiscoveryJobExecute_RowEndedWhileFinishing(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
-				return &nmap.Run{}, nil, tt.nmapErr
+				return &nmap.Run{Stats: nmap.Stats{Hosts: nmap.HostStats{Down: 1, Total: 1}}}, nil, tt.nmapErr
 			})
 			store := mocks.NewMockDiscoveryStore(gomock.NewController(t))
 			if tt.nmapErr != nil {

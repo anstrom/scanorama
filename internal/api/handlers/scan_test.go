@@ -890,7 +890,7 @@ func TestValidateScanRequest_CIDRTarget(t *testing.T) {
 		{
 			name:        "IPv6 CIDR",
 			targets:     []string{"2001:db8::/112"},
-			expectError: true,
+			expectError: false,
 		},
 		{
 			name:        "mix of IP and CIDR",

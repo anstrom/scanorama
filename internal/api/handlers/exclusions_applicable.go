@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 	"net/http"
 	"strings"
 
@@ -64,6 +65,9 @@ func parseTargetsParam(raw string) ([]string, error) {
 		return nil, fmt.Errorf("too many targets (max %d)", services.MaxTargetCount)
 	}
 	for i, target := range targets {
+		if err := nmapexec.RejectZoneID(target); err != nil {
+			return nil, err
+		}
 		if len(target) > services.MaxTargetLength || !services.IsValidScanTarget(target) {
 			return nil, fmt.Errorf("target %d is not a valid IP address, CIDR range, or hostname", i+1)
 		}

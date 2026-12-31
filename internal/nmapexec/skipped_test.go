@@ -127,5 +127,12 @@ func TestRunBinary_EveryTargetRejected(t *testing.T) {
 	result, _, err := Run(context.Background(), nmap.WithTargets("2001:db8::1"))
 
 	assert.Nil(t, result)
-	assert.EqualError(t, err, "nmap scanned no targets: 2001:db8::1 (IPv6 targets are not supported)")
+	assert.EqualError(t, err, "nmap scanned no targets: 2001:db8::1 (IPv6 target requires IPv6 scanning)")
+}
+
+func TestRejectZoneID(t *testing.T) {
+	for _, target := range []string{"fe80::1%eth0", "[fe80::1%eth0]", "fe80::1%eth0/128"} {
+		require.ErrorContains(t, RejectZoneID(target), "IPv6 zone IDs")
+	}
+	require.NoError(t, RejectZoneID("2001:db8::1/128"))
 }

@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 	"io"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/discovery"
 	"github.com/anstrom/scanorama/internal/enrichment/dnssd"
 )
 
@@ -286,11 +289,9 @@ func estimateNetworkTargets(network string) int {
 
 	// Calculate target count: 2^hostBits - 2 (subtract network and broadcast addresses)
 	// Use bit shifting for efficient power-of-2 calculation
-	targetCount := (1 << hostBits) - 2
-
-	// Ensure minimum of 1 host (handles /31 and /32 networks)
-	if targetCount < 1 {
-		targetCount = 1
+	targetCount := 1 << hostBits
+	if bits == ipv4Bits && hostBits > 1 {
+		targetCount -= 2
 	}
 
 	return targetCount
@@ -538,18 +539,21 @@ func localDiscoveryTargets(out io.Writer) ([]discoveryTarget, error) {
 	return targets, nil
 }
 
-// discoveryCIDR returns the network address of a CIDR (a bare address is a
-// /32) and rejects a network larger than the server will discover.
+// discoveryCIDR normalizes an address or CIDR and checks the discovery size limit.
 func discoveryCIDR(target string) (string, error) {
-	if ip := net.ParseIP(target); ip != nil && ip.To4() != nil {
-		target += "/32"
+	if err := nmapexec.RejectZoneID(target); err != nil {
+		return "", err
+	}
+	if addr, err := netip.ParseAddr(target); err == nil && addr.Zone() == "" {
+		addr = addr.Unmap()
+		target = netip.PrefixFrom(addr, addr.BitLen()).String()
 	}
 	_, ipnet, err := net.ParseCIDR(target)
 	if err != nil {
 		return "", fmt.Errorf("invalid network '%s': expected a CIDR such as 192.168.1.0/24", target)
 	}
-	if ones, bits := ipnet.Mask.Size(); bits == ipv4Bits && ones < maxDiscoveryPrefix {
-		return "", fmt.Errorf("network %s is too large to discover: the limit is /%d", ipnet, maxDiscoveryPrefix)
+	if err := discovery.ValidateNetworkSize(*ipnet); err != nil {
+		return "", err
 	}
 	return ipnet.String(), nil
 }

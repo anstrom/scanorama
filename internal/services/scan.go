@@ -20,6 +20,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 	"github.com/anstrom/scanorama/internal/scanning"
 )
 
@@ -42,11 +43,11 @@ const AllTargetsExcludedMessage = "every target is covered by a network exclusio
 // all targets of one scan together, may cover. It is 65,536: an IPv4 /16, the largest
 // network discovery accepts (maxNetworkSizeBits in internal/discovery).
 // An IP address or hostname counts as one address.
-const MaxScanAddresses = 1 << 16
+const MaxScanAddresses = 1 << scanning.MaxTargetHostBits
 
 // maxScanAddressBits is log2(MaxScanAddresses): the most host bits a CIDR
 // target may have.
-const maxScanAddressBits = 16
+const maxScanAddressBits = scanning.MaxTargetHostBits
 
 const (
 	scanTypeConnect       = "connect"
@@ -75,7 +76,7 @@ func IsValidScanTarget(s string) bool {
 	if _, _, err := net.ParseCIDR(s); err == nil {
 		return true
 	}
-	if _, ok := octetRangeSize(s); ok {
+	if db.OctetRangeSize(s) > 0 {
 		return true
 	}
 	// Hostname: dot-separated labels, total length ≤ 253.
@@ -93,40 +94,6 @@ func IsValidScanTarget(s string) bool {
 	return !numeric
 }
 
-// octetRangeSize returns how many addresses s covers when it is an nmap octet
-// range: four dot-separated parts, each an octet or a from-to range of octets
-// (10.0-3.0.1-254). ok is false for anything else.
-func octetRangeSize(s string) (size int, ok bool) {
-	parts := strings.Split(s, ".")
-	if len(parts) != net.IPv4len {
-		return 0, false
-	}
-	size = 1
-	for _, part := range parts {
-		from, to, isRange := strings.Cut(part, "-")
-		if !isRange {
-			to = from
-		}
-		first, firstOK := parseOctet(from)
-		last, lastOK := parseOctet(to)
-		if !firstOK || !lastOK || first > last {
-			return 0, false
-		}
-		size *= last - first + 1
-	}
-	return size, true
-}
-
-// parseOctet parses an IPv4 octet. Leading zeros are allowed: nmap reads
-// octets as decimal, so 192.0.2.010 is 192.0.2.10.
-func parseOctet(s string) (value int, ok bool) {
-	n, err := strconv.ParseUint(s, 10, 8)
-	if err != nil {
-		return 0, false
-	}
-	return int(n), true
-}
-
 // leadingZeros matches the zeros in front of a number.
 var leadingZeros = regexp.MustCompile(`\b0+(\d)`)
 
@@ -136,7 +103,7 @@ var leadingZeros = regexp.MustCompile(`\b0+(\d)`)
 func CanonicalTargets(targets []string) []string {
 	out := make([]string, len(targets))
 	for i, target := range targets {
-		if _, ok := octetRangeSize(target); ok {
+		if db.OctetRangeSize(target) > 0 {
 			target = leadingZeros.ReplaceAllString(target, "$1")
 		}
 		out[i] = target
@@ -707,10 +674,10 @@ func validateScanNameAndTargets(name string, targets []string) error {
 			fmt.Sprintf("too many targets (max %d)", MaxTargetCount))
 	}
 
-	if err := scanning.ValidateTargetFamilies(targets...); err != nil {
-		return err
-	}
 	for i, target := range targets {
+		if err := nmapexec.RejectZoneID(target); err != nil {
+			return errors.NewScanError(errors.CodeValidation, err.Error())
+		}
 		if target == "" {
 			return errors.NewScanError(errors.CodeValidation,
 				fmt.Sprintf("target %d is empty", i+1))
@@ -738,20 +705,13 @@ func validateScanNameAndTargets(name string, targets []string) error {
 func ValidateTargetAddressCount(targets []string) error {
 	total := 0
 	for i, target := range targets {
-		count := 1
-		if _, ipnet, err := net.ParseCIDR(target); err == nil {
-			ones, bits := ipnet.Mask.Size()
-			hostBits := bits - ones
-			if hostBits > maxScanAddressBits {
-				return fmt.Errorf("target %d: %q is too large (max %d addresses: an IPv4 /%d)",
-					i+1, target, MaxScanAddresses, ipv4Bits-maxScanAddressBits)
-			}
-			count = 1 << hostBits
-		} else if size, ok := octetRangeSize(target); ok {
-			if size > MaxScanAddresses {
-				return fmt.Errorf("target %d: %q is too large (max %d addresses)", i+1, target, MaxScanAddresses)
-			}
-			count = size
+		if err := nmapexec.RejectZoneID(target); err != nil {
+			return err
+		}
+		count := TargetAddressCount(target)
+		if count > MaxScanAddresses {
+			return fmt.Errorf("target %d: %q is too large (max %d addresses: IPv4 /%d or IPv6 /%d)",
+				i+1, target, MaxScanAddresses, net.IPv4len*8-maxScanAddressBits, net.IPv6len*8-maxScanAddressBits)
 		}
 		total += count
 		if total > MaxScanAddresses {
@@ -761,14 +721,28 @@ func ValidateTargetAddressCount(targets []string) error {
 	return nil
 }
 
-const ipv4Bits = 32
+// TargetAddressCount counts a single target, up to one above the scan limit.
+func TargetAddressCount(target string) int {
+	if _, ipnet, err := net.ParseCIDR(target); err == nil {
+		ones, bits := ipnet.Mask.Size()
+		hostBits := bits - ones
+		if hostBits > maxScanAddressBits {
+			return MaxScanAddresses + 1
+		}
+		return 1 << hostBits
+	}
+	if count := db.OctetRangeSize(target); count > 0 {
+		return min(count, MaxScanAddresses+1)
+	}
+	return 1
+}
 
 // validateScanUpdate checks the fields an UpdateScanInput sets, with the
 // rules validateScanInput applies on create. Returns a *errors.ScanError with
 // CodeValidation on failure.
 func validateScanUpdate(input db.UpdateScanInput) error {
-	if err := scanning.ValidateTargetFamilies(input.Targets...); err != nil {
-		return err
+	if err := ValidateTargetAddressCount(input.Targets); err != nil {
+		return errors.NewScanError(errors.CodeValidation, err.Error())
 	}
 	if input.Name != nil {
 		if *input.Name == "" {

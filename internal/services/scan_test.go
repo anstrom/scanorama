@@ -797,10 +797,10 @@ func TestValidateScanInput(t *testing.T) {
 		assert.NoError(t, validateScanInput(in))
 	})
 
-	t.Run("reject IPv6 address", func(t *testing.T) {
+	t.Run("valid IPv6 address", func(t *testing.T) {
 		in := validCreateInput()
 		in.Targets = []string{"::1"}
-		require.ErrorContains(t, validateScanInput(in), "IPv6 targets are not supported")
+		require.NoError(t, validateScanInput(in))
 	})
 
 	t.Run("valid IPv4 CIDR", func(t *testing.T) {
@@ -809,10 +809,10 @@ func TestValidateScanInput(t *testing.T) {
 		assert.NoError(t, validateScanInput(in))
 	})
 
-	t.Run("reject IPv6 CIDR", func(t *testing.T) {
+	t.Run("valid IPv6 CIDR", func(t *testing.T) {
 		in := validCreateInput()
 		in.Targets = []string{"2001:db8::/120"}
-		require.ErrorContains(t, validateScanInput(in), "IPv6 targets are not supported")
+		require.NoError(t, validateScanInput(in))
 	})
 
 	t.Run("valid simple hostname", func(t *testing.T) {

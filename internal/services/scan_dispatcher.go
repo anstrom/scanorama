@@ -421,13 +421,10 @@ var ErrScanStopped = scanning.ErrScanStopped
 // defaultStoppedReason is reported when a stopped scan's reason cannot be read.
 const defaultStoppedReason = "stopped"
 
-// Older scans may predate the address family and size checks on create.
+// Older scans may predate the size check on create.
 func (d *ScanDispatcher) runWithinLimit(
 	ctx context.Context, cfg *scanning.ScanConfig, database *db.DB,
 ) (*scanning.ScanResult, error) {
-	if err := scanning.ValidateTargetFamilies(cfg.Targets...); err != nil {
-		return nil, err
-	}
 	if err := ValidateTargetAddressCount(cfg.Targets); err != nil {
 		return nil, err
 	}

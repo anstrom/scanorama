@@ -243,7 +243,7 @@ func TestDiscoveryCIDR(t *testing.T) {
 
 	_, err := discoveryCIDR("10.0.0.0/8")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "too large to discover: the limit is /16")
+	assert.Contains(t, err.Error(), "maximum allowed is /16")
 
 	_, err = discoveryCIDR("not-a-network")
 	require.Error(t, err)

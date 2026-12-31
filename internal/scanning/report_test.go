@@ -129,6 +129,7 @@ func TestCheckReportHosts_AcceptsHostsTheTargetsCover(t *testing.T) {
 		"a CIDR with a host": {[]string{"10.48.60.9/24"}, []string{"10.48.60.1"}},
 		"IPv6":               {[]string{"2001:db8::/64"}, []string{"2001:db8::17"}},
 		"a mapped address":   {[]string{"10.48.60.1"}, []string{"::ffff:10.48.60.1"}},
+		"a mapped CIDR":      {[]string{"::ffff:192.0.2.0/120"}, []string{"192.0.2.1"}},
 		"no hosts":           {[]string{"10.48.60.1"}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -154,7 +155,6 @@ func TestCheckReportHosts_DoesNotJudgeNamesAndRanges(t *testing.T) {
 		"a host name":           {"printer.lan"},
 		"an nmap range":         {"10.48.60.1-20"},
 		"a name among the rest": {"10.48.60.0/24", "printer.lan"},
-		"a mapped CIDR":         {"::ffff:10.48.60.0/120"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			assert.NoError(t, checkReportHosts(reportHosts("192.0.2.5"), targets))

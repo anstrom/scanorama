@@ -1,6 +1,7 @@
 package nmapexec
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"unicode"
@@ -22,7 +23,7 @@ const (
 
 	reasonUnresolved = "host name does not resolve"
 	reasonNoIPv4     = "host name has no IPv4 address"
-	reasonIPv6       = "IPv6 targets are not supported"
+	reasonIPv6       = "IPv6 target requires IPv6 scanning"
 	reasonBadNetmask = "invalid netmask"
 )
 
@@ -125,6 +126,9 @@ func cleanTarget(target string) string {
 	return printable
 }
 
+// ErrNoTargets means a run accepted no target.
+var ErrNoTargets = errors.New("nmap scanned no targets")
+
 // NoTargetsError is returned by Run when nmap scanned nothing and rejected
 // at least one target.
 type NoTargetsError struct {
@@ -140,7 +144,7 @@ func (e *NoTargetsError) Error() string {
 	if more := e.Skipped.Total - len(named); more > 0 {
 		parts = append(parts, fmt.Sprintf("and %d more", more))
 	}
-	return "nmap scanned no targets: " + strings.Join(parts, ", ")
+	return ErrNoTargets.Error() + ": " + strings.Join(parts, ", ")
 }
 
 // noTargetsError returns a NoTargetsError when nmap scanned nothing and

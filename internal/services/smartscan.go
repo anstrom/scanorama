@@ -715,9 +715,6 @@ func (s *SmartScanService) queueHost(
 	if err != nil {
 		return uuid.Nil, "", fmt.Errorf("failed to load host: %w", err)
 	}
-	if err := scanning.ValidateTargetFamilies(host.IPAddress.String()); err != nil {
-		return uuid.Nil, "", err
-	}
 	excluded, err := s.loadExclusions(ctx, []*db.Host{host})
 	if err != nil {
 		return uuid.Nil, "", err
@@ -745,22 +742,9 @@ func (s *SmartScanService) queueHost(
 	return id, "", err
 }
 
-// ValidateScanHosts checks the full selection before the first job is queued.
-func ValidateScanHosts(hosts []*db.Host) error {
-	for _, host := range hosts {
-		if err := scanning.ValidateTargetFamilies(host.IPAddress.String()); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (s *SmartScanService) batchTargets(
 	ctx context.Context, filter BatchFilter, result *BatchResult,
 ) (*scanPlan, []*db.Host, error) {
-	if err := scanning.ValidateTargetFamilies(filter.NetworkCIDR); err != nil {
-		return nil, nil, err
-	}
 	hosts, err := s.resolveHosts(ctx, filter, result)
 	if err != nil {
 		return nil, nil, err
@@ -774,9 +758,6 @@ func (s *SmartScanService) batchTargets(
 	}
 	if filter.OSFamily != "" {
 		hosts = plan.filterByOSFamily(hosts, filter.OSFamily)
-	}
-	if err := ValidateScanHosts(hosts); err != nil {
-		return nil, nil, err
 	}
 	return plan, hosts, nil
 }
@@ -1261,9 +1242,6 @@ func (s *SmartScanService) createAndQueueScan(
 	ctx context.Context, host *db.Host, stage *ScanStage, source string,
 ) (uuid.UUID, error) {
 	ip := host.IPAddress.String()
-	if err := scanning.ValidateTargetFamilies(ip); err != nil {
-		return uuid.Nil, err
-	}
 	label := stage.Stage
 	if stage.variant != "" && stage.variant != db.VariantFull {
 		label = stage.variant

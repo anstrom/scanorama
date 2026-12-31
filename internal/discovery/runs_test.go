@@ -44,7 +44,7 @@ func TestDiscover_StopDuringCompletion(t *testing.T) {
 				close(started)
 				select {
 				case <-release:
-					return &nmap.Run{}, nil, nil
+					return &nmap.Run{Stats: nmap.Stats{Hosts: nmap.HostStats{Down: 1, Total: 1}}}, nil, nil
 				case <-ctx.Done():
 					return nil, nil, nmap.ErrScanInterrupt
 				}

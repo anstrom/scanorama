@@ -165,7 +165,7 @@ func TestEstimateNetworkTargets(t *testing.T) {
 		{
 			name:        "point-to-point /31",
 			network:     "192.168.1.0/31",
-			expected:    1, // (2^1) - 2 = 0, but clamped to 1
+			expected:    2, // (2^1) - 2 = 0, but clamped to 1
 			description: "Point-to-point link should return minimum 1",
 		},
 		{

@@ -17,7 +17,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/anstrom/scanorama/internal/scanning"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
 const (
@@ -227,7 +227,7 @@ type scanWait struct {
 }
 
 func profilesTest(client *APIClient, out io.Writer, nameOrID, target string, dryRun bool, wait scanWait) error {
-	if err := scanning.ValidateTargetFamilies(target); err != nil {
+	if err := nmapexec.RejectZoneID(target); err != nil {
 		return err
 	}
 	if err := validateIP(target); err != nil {
