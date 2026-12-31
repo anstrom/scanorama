@@ -93,7 +93,7 @@ func freshNegativeRow(dir Direction, key string) *sqlmock.Rows {
 // the greedy quantifier cannot swallow the next literal keyword.
 const (
 	selectPattern    = "SELECT .+ FROM dns_cache WHERE direction"
-	refreshPattern   = "SELECT direction, lookup_key FROM dns_cache"
+	refreshPattern   = "SELECT direction, lookup_key, .+ FROM dns_cache"
 	unusedPattern    = "DELETE FROM dns_cache WHERE resolved_at"
 	deletePattern    = "DELETE FROM dns_cache WHERE direction"
 	deleteAllPattern = "DELETE FROM dns_cache"
@@ -876,9 +876,9 @@ func expectRefresh(mock sqlmock.Sqlmock, removed int64, keys ...db.DNSCacheKey) 
 	mock.ExpectExec(unusedPattern).
 		WithArgs(int64(3 * 24 * 3600)).
 		WillReturnResult(sqlmock.NewResult(0, removed))
-	rows := sqlmock.NewRows([]string{"direction", "lookup_key"})
+	rows := sqlmock.NewRows([]string{"direction", "lookup_key", "no_answer"})
 	for _, k := range keys {
-		rows.AddRow(k.Direction, k.LookupKey)
+		rows.AddRow(k.Direction, k.LookupKey, k.NoAnswer)
 	}
 	mock.ExpectQuery(refreshPattern).WillReturnRows(rows)
 }
@@ -897,9 +897,12 @@ func forwardKeys(names ...string) []db.DNSCacheKey {
 func TestRefreshStale(t *testing.T) {
 	database, mock := newMockDB(t)
 	expectRefresh(mock, 7, append(forwardKeys("ok.example", "gone.example", "broken.example"),
-		db.DNSCacheKey{Direction: string(DirectionReverse), LookupKey: "192.0.2.1"})...)
+		db.DNSCacheKey{Direction: string(DirectionReverse), LookupKey: "192.0.2.1"},
+		db.DNSCacheKey{Direction: string(DirectionReverse), LookupKey: "192.0.2.2", NoAnswer: true})...)
 	expectCacheWrite(mock, "forward", "ok.example", pq.Array([]string{"192.0.2.1"}), 3600, nil, 3600)
 	expectAnswerWrite(mock, true, "reverse", "192.0.2.1", pq.Array([]string{"ok.example"}), 3600, nil, 3600)
+	mock.ExpectQuery("pg_current_snapshot").WillReturnRows(sqlmock.NewRows([]string{"snapshot"}).AddRow("1:1:"))
+	expectCacheWrite(mock, "reverse", "192.0.2.2", pq.Array([]string{""}), 900, nil, 86400)
 	expectCacheWrite(mock, "forward", "gone.example", pq.Array([]string{""}), 900, nil, 86400)
 	expectCacheWrite(mock, "forward", "broken.example", pq.Array([]string{""}), 300, sqlmock.AnyArg(), 21600)
 
@@ -914,7 +917,12 @@ func TestRefreshStale(t *testing.T) {
 				return nil, &net.DNSError{Err: "server misbehaving", IsTemporary: true}
 			}
 		},
-		func(context.Context, string) ([]string, error) { return []string{"ok.example."}, nil },
+		func(_ context.Context, ip string) ([]string, error) {
+			if ip == "192.0.2.2" {
+				return nil, &net.DNSError{Err: "no such host", IsNotFound: true}
+			}
+			return []string{"ok.example."}, nil
+		},
 	)
 	logs := captureLogs(r)
 
@@ -923,7 +931,7 @@ func TestRefreshStale(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 	out := logs.String()
 	assert.Equal(t, 1, strings.Count(out, "level=INFO"), out)
-	assert.Contains(t, out, "refreshed=2 no_records=1 failed=1 removed=7")
+	assert.Contains(t, out, "refreshed=2 no_records=2 failed=1 removed=7")
 	assert.Equal(t, 2, strings.Count(out, "level=WARN"), out)
 }
 
@@ -983,6 +991,34 @@ func TestRefreshStale_ScatteredFailuresAreCached(t *testing.T) {
 	require.NoError(t, r.RefreshStale(context.Background()))
 
 	assert.Contains(t, logs.String(), "refreshed=1 no_records=0 failed=4")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRefreshStaleStopsAfterCachingNamelessFailures(t *testing.T) {
+	database, mock := newMockDB(t)
+	keys := forwardKeys("ready.example.test")
+	for _, ip := range []string{"192.0.2.101", "192.0.2.102", "192.0.2.103", "192.0.2.104"} {
+		keys = append(keys, db.DNSCacheKey{Direction: "reverse", LookupKey: ip, NoAnswer: true})
+	}
+	expectRefresh(mock, 0, keys...)
+	expectCacheWrite(mock)
+	for range resolverDownAfter {
+		mock.ExpectQuery("pg_current_snapshot").WillReturnRows(sqlmock.NewRows([]string{"snapshot"}).AddRow("1:1:"))
+		expectCacheWrite(mock)
+	}
+	answered, failures := false, 0
+	r := newTestResolver(database, func(context.Context, string) ([]string, error) {
+		answered = true
+		return []string{"192.0.2.100"}, nil
+	}, func(context.Context, string) ([]string, error) {
+		assert.True(t, answered)
+		failures++
+		return nil, errors.New("test DNS failure")
+	})
+	logs := captureLogs(r)
+	require.NoError(t, r.RefreshStale(t.Context()))
+	assert.Equal(t, resolverDownAfter, failures)
+	assert.NotContains(t, logs.String(), "no longer resolves")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

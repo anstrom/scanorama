@@ -160,9 +160,12 @@ func TestDNSCacheKeysInUse_Integration(t *testing.T) {
 	suffix := "." + uuid.NewString()[:8] + ".example"
 	hostname, ptrName, unusedName, missingName := "Host"+suffix, "Ptr"+suffix, "unused"+suffix, "missing"+suffix
 
-	hostID, vacatedID, namelessID := uuid.New(), uuid.New(), uuid.New()
+	hostID, vacatedID, namelessID, sleepingID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	for id, ip := range map[uuid.UUID]string{
 		hostID: "100.64.249.10", vacatedID: "100.64.249.11", namelessID: "100.64.249.12",
+		sleepingID: "100.64.249.14",
+		uuid.New(): "192.0.2.138",
+		uuid.New(): "192.0.2.139",
 	} {
 		_, err := database.ExecContext(ctx,
 			`INSERT INTO hosts (id, ip_address, status, ip_vacated) VALUES ($1, $2, 'up', $3)`,
@@ -171,6 +174,8 @@ func TestDNSCacheKeysInUse_Integration(t *testing.T) {
 		t.Cleanup(func() { _, _ = database.ExecContext(ctx, `DELETE FROM hosts WHERE id = $1`, id) })
 	}
 	_, err := database.ExecContext(ctx, `UPDATE hosts SET hostname = $2 WHERE id = $1`, hostID, hostname)
+	require.NoError(t, err)
+	_, err = database.ExecContext(ctx, `UPDATE hosts SET status = 'gone' WHERE id = $1`, sleepingID)
 	require.NoError(t, err)
 	written, err := NewDNSRepository(database).UpsertDNSRecords(ctx, hostID,
 		IPAddr{IP: net.ParseIP("100.64.249.10")}, []DNSRecord{{RecordType: "PTR", Value: ptrName}})
@@ -188,36 +193,42 @@ func TestDNSCacheKeysInUse_Integration(t *testing.T) {
 		{"forward", lowerHostname, "100.64.249.10", 9 * day},
 		{"forward", lowerPTR, "100.64.249.10", 8 * day},
 		{"forward", lowerPTR, "100.64.249.99", 8 * day},
-		{"reverse", "100.64.249.12", "", 8 * day},
+		{"reverse", "100.64.249.12", "", 7 * day},
 		{"reverse", "100.64.249.11", "vacated" + suffix, 8 * day},
 		{"reverse", "100.64.249.13", "", 8 * day},
+		{"reverse", "100.64.249.14", "", 8 * day},
 		{"forward", unusedName, "100.64.249.10", 8 * day},
 		{"forward", missingName, "", time.Hour},
+		{"reverse", "192.0.2.138", "", 11 * day},
+		{"reverse", "192.0.2.139", "", 0},
 	}
 	for _, r := range rows {
 		_, err := database.ExecContext(ctx, `
-			INSERT INTO dns_cache (direction, lookup_key, resolved_value, resolved_at, ttl_seconds)
-			VALUES ($1, $2, $3, NOW() - $4::bigint * interval '1 second', 60)`,
+			INSERT INTO dns_cache (direction, lookup_key, resolved_value, resolved_at, ttl_seconds, last_error)
+			VALUES ($1, $2, $3, NOW() - $4::bigint * interval '1 second', 60,
+			        CASE WHEN $2 = '192.0.2.138' THEN 'test DNS failure' END)`,
 			r.direction, r.key, r.value, int64(r.age.Seconds()))
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = repo.Delete(ctx, r.direction, r.key) })
 	}
 	mine := make(map[DNSCacheKey]bool)
 	for _, r := range rows {
-		mine[DNSCacheKey{r.direction, r.key}] = true
+		mine[DNSCacheKey{Direction: r.direction, LookupKey: r.key}] = true
 	}
 
 	listed, err := repo.ListRefreshable(ctx)
 	require.NoError(t, err)
 	refreshable := make([]DNSCacheKey, 0, len(listed))
 	for _, k := range listed {
-		if mine[k] {
+		if mine[DNSCacheKey{Direction: k.Direction, LookupKey: k.LookupKey}] {
 			refreshable = append(refreshable, k)
 		}
 	}
 	assert.Equal(t, []DNSCacheKey{
-		{"reverse", "100.64.249.10"}, {"forward", lowerHostname}, {"forward", lowerPTR},
-	}, refreshable, "expired keys of current hosts that resolved, each once, oldest first")
+		{Direction: "reverse", LookupKey: "100.64.249.10"}, {Direction: "forward", LookupKey: lowerHostname},
+		{Direction: "forward", LookupKey: lowerPTR}, {Direction: "reverse", LookupKey: "192.0.2.138", NoAnswer: true},
+		{Direction: "reverse", LookupKey: "100.64.249.12", NoAnswer: true},
+	}, refreshable, "expired keys that resolved and nameless hosts that are up, each once, oldest first")
 
 	_, err = repo.DeleteUnused(ctx, 3*day)
 	require.NoError(t, err)
@@ -230,9 +241,28 @@ func TestDNSCacheKeysInUse_Integration(t *testing.T) {
 		}
 	}
 	assert.ElementsMatch(t, []DNSCacheKey{
-		{"reverse", "100.64.249.10"}, {"forward", lowerHostname}, {"forward", lowerPTR},
-		{"reverse", "100.64.249.12"}, {"forward", missingName},
+		{Direction: "reverse", LookupKey: "100.64.249.10"}, {Direction: "forward", LookupKey: lowerHostname},
+		{Direction: "forward", LookupKey: lowerPTR}, {Direction: "reverse", LookupKey: "100.64.249.12"},
+		{Direction: "reverse", LookupKey: "100.64.249.14"}, {Direction: "forward", LookupKey: missingName},
+		{Direction: "reverse", LookupKey: "192.0.2.138"}, {Direction: "reverse", LookupKey: "192.0.2.139"},
 	}, kept, "entries of current hosts and recent ones stay")
+}
+
+func TestDNSCacheRefreshLimitPrioritizesAnsweredKeys(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const answered = "192.0.2.145"
+	f.host(answered)
+	f.exec(`INSERT INTO hosts (ip_address, status)
+		SELECT '2001:db8:2356::'::inet + n, 'up' FROM generate_series(1,500) n`)
+	f.exec(`INSERT INTO dns_cache (direction, lookup_key, resolved_value, resolved_at, ttl_seconds)
+		SELECT 'reverse', host(ip_address), '', now() - interval '2 hours', 60 FROM hosts WHERE ip_address <> $1
+		UNION ALL SELECT 'reverse', host($1::inet), 'answer.example.test', now() - interval '1 hour', 60`, answered)
+
+	keys, err := NewDNSCacheRepository(f.db).ListRefreshable(f.ctx)
+	require.NoError(t, err)
+	require.Len(t, keys, 500)
+	assert.Equal(t, DNSCacheKey{Direction: "reverse", LookupKey: answered}, keys[0])
+	assert.True(t, keys[len(keys)-1].NoAnswer)
 }
 
 func TestReverseLookupAcrossAddressChange(t *testing.T) {
