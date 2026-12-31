@@ -80,11 +80,12 @@ func (d tlsData) any() bool { return d.certificate || d.httpsBanner }
 
 // plainGrab is one grab of a port that may no longer serve TLS.
 type plainGrab struct {
-	target  BannerTarget
-	port    PortInfo
-	addr    string
-	started time.Time // before anything was read from the port or the database
-	stored  tlsData
+	target   BannerTarget
+	port     PortInfo
+	addr     string
+	started  time.Time // before anything was read from the port or the database
+	stored   tlsData
+	extended db.ExtendedProbe
 }
 
 // firstBytesConn keeps the first bytes received from the peer, as many as a TLS
@@ -109,6 +110,7 @@ func (g *BannerGrabber) dialTLS(ctx context.Context, ip, addr string) (tls.Conne
 	if err != nil {
 		return tls.ConnectionState{}, tlsNoConnection
 	}
+	defer conn.Close() //nolint:errcheck
 	rawConn := &firstBytesConn{Conn: conn}
 
 	// Scanner intentionally accepts any TLS version and self-signed certs so
@@ -118,17 +120,14 @@ func (g *BannerGrabber) dialTLS(ctx context.Context, ip, addr string) (tls.Conne
 		InsecureSkipVerify: true,             //nolint:gosec // nosemgrep
 		ServerName:         ip,
 	})
-	err = tlsConn.SetDeadline(time.Now().Add(bannerDialTimeout))
+	err = tlsConn.SetDeadline(bannerDeadline(ctx, bannerDialTimeout))
 	if err == nil {
 		err = tlsConn.HandshakeContext(ctx)
 	}
 	if err != nil {
-		_ = rawConn.Close()
 		return tlsConn.ConnectionState(), handshakeFailure(err, rawConn.first)
 	}
-	state := tlsConn.ConnectionState()
-	_ = tlsConn.Close()
-	return state, tlsSpoken
+	return tlsConn.ConnectionState(), tlsSpoken
 }
 
 // handshakeFailure classifies a failed TLS handshake by its error and the first
@@ -166,27 +165,68 @@ func (g *BannerGrabber) storedTLSData(ctx context.Context, t BannerTarget, port 
 // grabTLSPort grabs a port that is expected to serve TLS: by its number, or
 // because TLS data is stored for it. A port that answers the handshake with
 // something else is grabbed as a plain one (see grabNotTLS).
-func (g *BannerGrabber) grabTLSPort(ctx context.Context, p *plainGrab) {
-	err := g.grabZGrabHTTPS(ctx, p.target, p.port.Number)
+func (g *BannerGrabber) grabTLSPort(ctx context.Context, p *plainGrab) *pendingBannerGrab {
+	knownTLS := p.stored.any() || p.extended.Service == serviceHTTPS
+	outcome := g.grabHTTPSWithFallback(ctx, p.target, p.port.Number, p.addr)
+	switch outcome {
+	case tlsNotSpoken:
+		if service, handled := g.grabNotTLS(ctx, p); handled {
+			if service != "" {
+				g.recordChangedProbe(ctx, p, service)
+			}
+			return nil
+		}
+	case tlsInconclusive, tlsNoConnection:
+		// Whatever the port says in plain text now, it may still serve TLS.
+		if knownTLS && !p.extended.Reopened {
+			g.keepUnconfirmedTLS(ctx, p, outcome)
+			return nil
+		}
+		if outcome == tlsInconclusive && !knownTLS {
+			if tlsPorts[p.port.Number] {
+				g.grabPlain(ctx, p.target, p.port.Number, p.addr, p.stored)
+				return nil
+			}
+			return g.grabService(ctx, p)
+		}
+	case tlsSpoken:
+		g.recordChangedProbe(ctx, p, serviceHTTPS)
+		return nil
+	}
+	return p.pendingTLSRecheck(knownTLS)
+}
+
+func (g *BannerGrabber) keepUnconfirmedTLS(ctx context.Context, p *plainGrab, outcome tlsOutcome) {
+	// A certificate alone can come from STARTTLS. Keep accepting passive
+	// greetings in that case, while leaving identified HTTPS banners alone.
+	if outcome == tlsInconclusive && !p.stored.httpsBanner && p.extended.Service == "" {
+		g.grabPlain(ctx, p.target, p.port.Number, p.addr, p.stored)
+	}
+}
+
+func (p *plainGrab) pendingTLSRecheck(knownTLS bool) *pendingBannerGrab {
+	if (p.extended.Reopened || p.extended.Service != "") && p.port.needsExtendedProbe() {
+		return &pendingBannerGrab{
+			addr: p.addr, stored: p.stored, attempted: serviceHTTPS, canProbe: true,
+			keepKnown: knownTLS && !p.extended.Reopened,
+		}
+	}
+	return nil
+}
+
+func (g *BannerGrabber) grabHTTPSWithFallback(ctx context.Context, t BannerTarget, port int, addr string) tlsOutcome {
+	err := g.grabZGrabHTTPS(ctx, t, port)
 	if err == nil {
-		return
+		return tlsSpoken
 	}
 	g.logger.Debug("zgrab HTTPS failed, falling back to stdlib TLS",
-		"host", p.target.IP, "port", p.port.Number, "error", err)
+		"host", t.IP, "port", port, "error", err)
+	return g.grabTLS(ctx, t, port, addr)
+}
 
-	switch g.grabTLS(ctx, p.target, p.port.Number, p.addr) {
-	case tlsNotSpoken:
-		g.grabNotTLS(ctx, p)
-	case tlsInconclusive:
-		// Whatever the port says in plain text now, it may still serve TLS.
-		switch {
-		case p.stored.httpsBanner:
-		case tlsPorts[p.port.Number]:
-			g.grabPlain(ctx, p.target, p.port.Number, p.addr, p.stored)
-		default:
-			g.grabService(ctx, p.target, p.port, p.addr, p.stored)
-		}
-	case tlsNoConnection, tlsSpoken:
+func (g *BannerGrabber) recordChangedProbe(ctx context.Context, p *plainGrab, service string) {
+	if p.extended.Reopened || (p.extended.Done && service != p.extended.Service) {
+		g.recordExtendedProbe(ctx, p.target, p.port.Number, service)
 	}
 }
 
@@ -194,43 +234,48 @@ func (g *BannerGrabber) grabTLSPort(ctx context.Context, p *plainGrab) {
 // stored TLS data is replaced only when the port also identifies itself as plain
 // HTTP or SSH, which have no upgrade to TLS. Any other service may serve the
 // certificate through STARTTLS.
-func (g *BannerGrabber) grabNotTLS(ctx context.Context, p *plainGrab) {
+func (g *BannerGrabber) grabNotTLS(ctx context.Context, p *plainGrab) (string, bool) {
 	isSSH := strings.EqualFold(p.port.Service, serviceSSH)
-	if !isSSH && g.grabHTTPNotTLS(ctx, p) {
-		return
+	if !isSSH {
+		if service, handled := g.grabHTTPNotTLS(ctx, p); handled {
+			return service, true
+		}
 	}
 	raw, _ := g.readPlainBanner(ctx, p.addr)
 	if isSSH || claimsSSH(raw) {
 		banner, identification, err := g.scanSSH(ctx, p.target, p.port.Number, p.addr)
 		if err == nil && (!p.stored.any() || sshIdentification.MatchString(identification)) {
 			g.replaceTLSData(ctx, p, banner, g.repo.ReplaceTLSWithSSH, g.storeSSHBanner)
-			return
+			return serviceSSH, true
 		}
 	}
 	if raw != nil {
 		g.storeGreeting(ctx, p, raw)
 	}
+	return "", false
 }
 
 // grabHTTPNotTLS tries plain HTTP on a port that answered a TLS handshake with
-// something else. It reports whether the port speaks HTTP.
-func (g *BannerGrabber) grabHTTPNotTLS(ctx context.Context, p *plainGrab) bool {
+// something else. Its second result reports whether HTTP answered, including
+// when the response was ambiguous and the known TLS result was preserved.
+func (g *BannerGrabber) grabHTTPNotTLS(ctx context.Context, p *plainGrab) (string, bool) {
 	results, scanErr, err := g.scanHTTP(ctx, p.target, p.port.Number, false)
 	if err != nil {
-		return false
+		return "", false
 	}
 	g.logPartialZGrabScan(p.target, p.port.Number, scanErr)
 	banner := zgrabHTTPBanner(p.target, p.port.Number, results)
 	switch {
 	case showsPlainHTTP(results, p.port.Number):
 		g.replaceTLSData(ctx, p, banner, g.repo.ReplaceTLSWithHTTP, g.storeHTTPBanner)
-	case p.stored.httpsBanner:
+	case p.stored.httpsBanner || p.extended.Service == serviceHTTPS:
 		g.logger.Debug("kept the TLS data of a port that points to TLS in plain HTTP",
 			"host", p.target.IP, "port", p.port.Number)
+		return "", true
 	default:
 		g.storeHTTPBanner(ctx, p.target, banner)
 	}
-	return true
+	return serviceHTTP, true
 }
 
 // replaceTLSData stores the banner of a port that no longer serves TLS. TLS data

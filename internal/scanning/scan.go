@@ -856,6 +856,8 @@ func convertNmapHost(h *nmap.Host, folded ...foldedPorts) *Host {
 			Protocol:       p.Protocol,
 			State:          normalizePortState(p.State.State),
 			Service:        p.Service.Name,
+			serviceMethod:  p.Service.Method,
+			serviceTLS:     p.Service.Tunnel == "ssl",
 			Version:        p.Service.Version,
 			ServiceInfo:    p.Service.Product,
 			NSE:            parsePortScripts(p.Scripts),
@@ -1892,6 +1894,19 @@ func enrichHostsMDNS(
 // banner-grabbing pass after a scan completes.
 const bannerEnrichmentTimeout = 5 * time.Minute
 
+func bannerPorts(ports []Port) []enrichment.PortInfo {
+	var openPorts []enrichment.PortInfo
+	for _, p := range ports {
+		if p.State == portStateOpen && p.Protocol == db.ProtocolTCP {
+			openPorts = append(openPorts, enrichment.PortInfo{
+				Number: int(p.Number), Service: p.Service, ServiceMethod: p.serviceMethod,
+				ServiceTLS: p.serviceTLS,
+			})
+		}
+	}
+	return openPorts
+}
+
 // runBannerEnrichment looks up host IDs for all scanned hosts with open ports
 // and runs banner grabbing asynchronously. Errors are logged, not propagated.
 func runBannerEnrichment(database *db.DB, hosts []Host) {
@@ -1916,15 +1931,7 @@ func runBannerEnrichment(database *db.DB, hosts []Host) {
 			continue
 		}
 
-		var openPorts []enrichment.PortInfo
-		for _, p := range h.Ports {
-			if p.State == portStateOpen && p.Protocol == db.ProtocolTCP {
-				openPorts = append(openPorts, enrichment.PortInfo{
-					Number:  int(p.Number),
-					Service: p.Service,
-				})
-			}
-		}
+		openPorts := bannerPorts(h.Ports)
 		if len(openPorts) == 0 {
 			continue
 		}

@@ -590,6 +590,43 @@ func (r *BannerRepository) IsExtendedProbeDone(ctx context.Context, hostID uuid.
 	return done, nil
 }
 
+// ExtendedProbe describes a completed check of the current listener. An
+// empty Service means that none of the active protocols answered.
+type ExtendedProbe struct {
+	Done     bool
+	Reopened bool
+	Service  string
+}
+
+func (r *BannerRepository) ExtendedProbeStatus(
+	ctx context.Context, hostID uuid.UUID, ip string, port int,
+) (ExtendedProbe, error) {
+	var status ExtendedProbe
+	// Legacy marks have no probe origin. A later script write may have updated
+	// scanned_at, so it cannot establish whether the check predates a closure.
+	err := r.db.QueryRowContext(ctx, `
+		SELECT b.extended_probe_done AND
+		       (p.closed_at >= (b.extended_probe_origin).observed_at) IS NOT TRUE,
+		       (b.extended_probe_done AND p.state = 'open' AND
+		         p.closed_at >= (b.extended_probe_origin).observed_at) IS TRUE,
+		       COALESCE(CASE WHEN b.extended_probe_done THEN b.extended_probe_service END, '')
+		FROM port_banners b
+		LEFT JOIN current_ports p ON p.host_id = b.host_id AND p.transport = b.protocol AND p.port = b.port
+		    AND p.ip_address = $4::inet
+		WHERE b.host_id = $1 AND b.port = $2 AND b.protocol = $3
+		    AND (b.extended_probe_origin).address = $4::inet
+		    AND (b.extended_probe_origin).period = address_period($4::inet)
+		    AND (b.extended_probe_origin).observed_at IS NOT NULL`,
+		hostID, port, ProtocolTCP, ip).Scan(&status.Done, &status.Reopened, &status.Service)
+	if stderrors.Is(err, sql.ErrNoRows) {
+		return ExtendedProbe{}, nil
+	}
+	if err != nil {
+		return ExtendedProbe{}, sanitizeDBError("read extended probe status", err)
+	}
+	return status, nil
+}
+
 // MarkExtendedProbeDone records that extended protocol probing has been
 // attempted for the given host/port pair at ip, by read. Inserts a minimal row if
 // none exists; otherwise sets extended_probe_done = true on the existing row. A new
@@ -605,4 +642,29 @@ func (r *BannerRepository) MarkExtendedProbeDone(
 			extended_probe_done = true`,
 		evidenceArgs(hostID, ip, read, now, uuid.New(), port, ProtocolTCP, now)...)
 	return anyRows(result, err, "mark extended probe done")
+}
+
+// RecordExtendedProbe records the protocol found by a full check, or an empty
+// service for a completed check with no active response.
+func (r *BannerRepository) RecordExtendedProbe(
+	ctx context.Context, hostID uuid.UUID, ip string, port int, read EvidenceRead, service string,
+) (bool, error) {
+	now := time.Now().UTC()
+	// A silent completion can only replace an identified protocol after the
+	// listener changes. This also covers a concurrent grab that found a service
+	// after this grab checked the state.
+	existing := originAt("port_banners.extended_probe_origin", "port_banners.protocol", "port_banners.port")
+	result, err := r.db.ExecContext(ctx, withEvidence+`
+		INSERT INTO port_banners (id, host_id, port, protocol, extended_probe_done, scanned_at,
+		                          extended_probe_origin, extended_probe_service)
+		SELECT $6, held.id, $7, $8, true, $9, held.origin, $10 FROM held
+		ON CONFLICT (host_id, port, protocol) DO UPDATE SET
+		    extended_probe_done = true,
+		    extended_probe_origin = EXCLUDED.extended_probe_origin,
+		    extended_probe_service = EXCLUDED.extended_probe_service
+		WHERE `+notOlder("port_banners", "extended_probe_origin")+`
+		  AND (EXCLUDED.extended_probe_service <> '' OR COALESCE(port_banners.extended_probe_service, '') = ''
+		       OR (`+existing.current()+`) IS NOT TRUE)`,
+		evidenceArgs(hostID, ip, read, now, uuid.New(), port, ProtocolTCP, now, service)...)
+	return evidenceWritten(ctx, r.db, result, err, "record extended probe", hostID, ip, read)
 }

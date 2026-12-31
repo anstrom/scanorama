@@ -109,13 +109,23 @@ func startSSHServer(t *testing.T) string {
 // grabZGrabHTTPS succeeds, enabling probeUnknown HTTPS-branch tests.
 func startTLSSniffingHTTPServer(t *testing.T) string {
 	t.Helper()
+	return startTLSSniffingPage(t, "TLS example")
+}
+
+func startTLSSniffingPage(t *testing.T, title string) string {
+	t.Helper()
+	return startMixedTLSPage(t, title, nil)
+}
+
+func startMixedTLSPage(t *testing.T, title string, plain func(net.Conn)) string {
+	t.Helper()
 
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "test.local"},
+		Subject:      pkix.Name{CommonName: title},
 		NotBefore:    time.Now().Add(-time.Hour),
 		NotAfter:     time.Now().Add(24 * time.Hour),
 	}
@@ -133,6 +143,7 @@ func startTLSSniffingHTTPServer(t *testing.T) string {
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Server", "TestHTTPSOnly/1.0")
 		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("<title>" + title + "</title>"))
 	})
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -154,11 +165,15 @@ func startTLSSniffingHTTPServer(t *testing.T) string {
 				if err != nil || n == 0 {
 					return // plain HTTP or timeout: drop connection
 				}
+				peeked := &prependByteConn{Conn: c, b: buf[0]}
 				if buf[0] != 0x16 {
+					if plain != nil {
+						plain(peeked)
+					}
 					return // not a TLS ClientHello: drop connection
 				}
 				// Reconnect as TLS, prepending the peeked byte.
-				tlsConn := tls.Server(&prependByteConn{Conn: c, b: buf[0]}, tlsCfg)
+				tlsConn := tls.Server(peeked, tlsCfg)
 				if err := tlsConn.Handshake(); err != nil {
 					return
 				}
@@ -590,7 +605,7 @@ func TestProbeUnknown_HTTP_StopsAfterSuccess(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	target := BannerTarget{HostID: uuid.New(), IP: host}
-	g.probeUnknown(context.Background(), target, port, tlsData{})
+	g.probeUnknown(context.Background(), target, port, tlsData{}, "", false)
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -622,7 +637,7 @@ func TestProbeUnknown_HTTPS_StopsAfterSuccess(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	target := BannerTarget{HostID: uuid.New(), IP: host}
-	g.probeUnknown(context.Background(), target, port, tlsData{})
+	g.probeUnknown(context.Background(), target, port, tlsData{}, "", false)
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -651,7 +666,7 @@ func TestProbeUnknown_SSH_StopsAfterSuccess(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	target := BannerTarget{HostID: uuid.New(), IP: host}
-	g.probeUnknown(context.Background(), target, port, tlsData{})
+	g.probeUnknown(context.Background(), target, port, tlsData{}, "", false)
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -835,7 +850,7 @@ func TestProbeUnknown_NoServer_SetsFlag(t *testing.T) {
 	parsePort(portStr, &port)
 
 	target := BannerTarget{HostID: uuid.New(), IP: "127.0.0.1"}
-	g.probeUnknown(ctx, target, port, tlsData{})
+	g.probeUnknown(ctx, target, port, tlsData{}, "", false)
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -858,8 +873,7 @@ func TestGrabOne_UnknownService_AllowedAndNotDone(t *testing.T) {
 	expectGrabStart(mock, false, false)
 
 	// IsExtendedProbeDone returns false (no row) → probeUnknown runs.
-	mock.ExpectQuery("SELECT extended_probe_done FROM port_banners").
-		WillReturnRows(sqlmock.NewRows([]string{"extended_probe_done"}))
+	expectExtendedProbe(mock, false)
 	// HTTP grab succeeds → banner INSERT.
 	mock.ExpectExec("INSERT INTO port_banners").
 		WillReturnResult(sqlmock.NewResult(1, 1))
@@ -889,8 +903,7 @@ func TestGrabOne_UnknownService_AlreadyDone(t *testing.T) {
 	expectGrabStart(mock, false, false)
 
 	// IsExtendedProbeDone returns true → skip probeUnknown, go to grabPlain.
-	mock.ExpectQuery("SELECT extended_probe_done FROM port_banners").
-		WillReturnRows(sqlmock.NewRows([]string{"extended_probe_done"}).AddRow(true))
+	expectExtendedProbe(mock, true)
 	// grabPlain stores the banner.
 	mock.ExpectExec("INSERT INTO port_banners").
 		WillReturnResult(sqlmock.NewResult(1, 1))
@@ -902,8 +915,7 @@ func TestGrabOne_UnknownService_AlreadyDone(t *testing.T) {
 }
 
 // TestGrabOne_UnknownService_CapExceeded verifies that when AllowExtendedProbe
-// is false (cap exceeded), grabOne goes directly to grabPlain without checking
-// the DB or running probeUnknown.
+// is false (cap exceeded), an unclassified port only receives a passive read.
 func TestGrabOne_UnknownService_CapExceeded(t *testing.T) {
 	banner := "CUSTOM PROTO 1.0\r\n"
 	addr := startTCPServer(t, banner)
@@ -917,7 +929,7 @@ func TestGrabOne_UnknownService_CapExceeded(t *testing.T) {
 	g := NewBannerGrabber(repo, newTestLogger(), "")
 	expectGrabStart(mock, false, false)
 
-	// No probe-status query expected — cap exceeded, probeUnknown skipped entirely.
+	expectExtendedProbe(mock, false)
 	mock.ExpectExec("INSERT INTO port_banners").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -942,6 +954,7 @@ func TestEnrichHosts_WithTCPTarget(t *testing.T) {
 	repo := db.NewBannerRepository(database)
 	g := NewBannerGrabber(repo, newTestLogger(), "")
 	expectGrabStart(mock, false, false)
+	expectExtendedProbe(mock, false)
 
 	mock.ExpectExec("INSERT INTO port_banners").
 		WillReturnResult(sqlmock.NewResult(1, 1))
@@ -1026,7 +1039,7 @@ func TestProbeUnknown_PlainBannerOverIPv6(t *testing.T) {
 	mock.ExpectExec("INSERT INTO port_banners .*extended_probe_done").WillReturnResult(sqlmock.NewResult(1, 1))
 	g := NewBannerGrabber(db.NewBannerRepository(database), newTestLogger(), "")
 
-	g.probeUnknown(context.Background(), BannerTarget{HostID: uuid.New(), IP: "::1"}, port, tlsData{})
+	g.probeUnknown(context.Background(), BannerTarget{HostID: uuid.New(), IP: "::1"}, port, tlsData{}, "", false)
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }

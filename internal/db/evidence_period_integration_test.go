@@ -169,23 +169,77 @@ func TestExtendedProbeBelongsToTheAddressPeriod(t *testing.T) {
 	const ip, port = "192.0.2.102", 9000
 	id := f.host(ip)
 	banners := NewBannerRepository(f.db)
-	done := func() bool {
-		done, err := banners.IsExtendedProbeDone(f.ctx, id, port)
+	status := func() ExtendedProbe {
+		status, err := banners.ExtendedProbeStatus(f.ctx, id, ip, port)
 		require.NoError(t, err)
-		return done
+		return status
 	}
 	before := f.read(time.Now())
-	requireHeld(t)(banners.MarkExtendedProbeDone(f.ctx, id, ip, port, before))
-	assert.True(t, done())
+	requireHeld(t)(banners.RecordExtendedProbe(f.ctx, id, ip, port, before, "https"))
+	assert.Equal(t, ExtendedProbe{Done: true, Service: "https"}, status())
 	f.exec(`UPDATE hosts SET mac_address = '02:00:00:00:00:0a' WHERE id = $1`, id)
-	assert.True(t, done(), "the first MAC is no other device")
+	assert.True(t, status().Done, "the first MAC is no other device")
 	f.reclaim(id)
-	assert.False(t, done(), "the period ended")
+	assert.Equal(t, ExtendedProbe{}, status(), "the period ended")
 
-	held, err := banners.MarkExtendedProbeDone(f.ctx, id, ip, port, before)
+	held, err := banners.RecordExtendedProbe(f.ctx, id, ip, port, before, "https")
 	require.NoError(t, err)
 	assert.False(t, held)
-	assert.False(t, done(), "probed in the ended period")
+	assert.Equal(t, ExtendedProbe{}, status(), "probed in the ended period")
+}
+
+func TestExtendedProbeKeepsOnlyTheMergedHostsCurrentAddress(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const retired, kept, port = "192.0.2.103", "192.0.2.104", 8006
+	target, source := f.host(retired), f.host(kept)
+	banners := NewBannerRepository(f.db)
+	requireHeld(t)(banners.RecordExtendedProbe(f.ctx, target, retired, port, f.read(time.Now()), "ssh"))
+	requireHeld(t)(banners.RecordExtendedProbe(f.ctx, source, kept, port, f.read(time.Now()), "https"))
+	f.exec("UPDATE hosts SET ip_vacated = true, status = 'gone' WHERE id = $1", target)
+	_, err := NewHostRepository(f.db).MergeHosts(f.ctx, target, source)
+	require.NoError(t, err)
+	status, err := banners.ExtendedProbeStatus(f.ctx, target, kept, port)
+	require.NoError(t, err)
+	assert.Equal(t, ExtendedProbe{Done: true, Service: "https"}, status)
+	status, err = banners.ExtendedProbeStatus(f.ctx, target, retired, port)
+	require.NoError(t, err)
+	assert.Equal(t, ExtendedProbe{}, status)
+}
+
+func TestLegacyExtendedProbeMarkWithoutOriginDoesNotCount(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip, port = "192.0.2.105", 3000
+	id := f.host(ip)
+	banners := NewBannerRepository(f.db)
+	requireHeld(t)(banners.MarkExtendedProbeDone(f.ctx, id, ip, port, f.read(time.Now())))
+	status, err := banners.ExtendedProbeStatus(f.ctx, id, ip, port)
+	require.NoError(t, err)
+	assert.Equal(t, ExtendedProbe{}, status)
+}
+
+func TestSilentExtendedProbeCanReplaceAServiceAfterReopening(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip, port = "192.0.2.106", 3000
+	id := f.host(ip)
+	banners := NewBannerRepository(f.db)
+	status := func() ExtendedProbe {
+		probe, err := banners.ExtendedProbeStatus(f.ctx, id, ip, port)
+		require.NoError(t, err)
+		return probe
+	}
+	record := func(service string) {
+		requireHeld(t)(banners.RecordExtendedProbe(f.ctx, id, ip, port, f.read(time.Now()), service))
+	}
+
+	record("http")
+	record("")
+	assert.Equal(t, ExtendedProbe{Done: true, Service: "http"}, status())
+
+	f.listener(id, port, "closed", time.Now())
+	f.listener(id, port, "open", time.Now())
+	assert.Equal(t, ExtendedProbe{Reopened: true, Service: "http"}, status())
+	record("")
+	assert.Equal(t, ExtendedProbe{Done: true}, status())
 }
 
 // A plugin reply of the new period counts next to one of the ended period that has

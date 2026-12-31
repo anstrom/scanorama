@@ -40,6 +40,7 @@ const (
 	bannerReadBytes          = 1024
 	bannerDialTimeout        = 5 * time.Second
 	bannerReadTimeout        = 3 * time.Second
+	bannerHTTPTimeout        = bannerDialTimeout + bannerReadTimeout
 	bannerConcurrency        = 10
 	maxExtendedProbesPerHost = 20
 
@@ -93,10 +94,12 @@ var interestingHTTPHeaders = []string{
 	"Content-Security-Policy", "Location",
 }
 
-// PortInfo carries a port number and its nmap-detected service name.
+// PortInfo carries a port number and the service information nmap reported.
 type PortInfo struct {
 	Number             int
-	Service            string // nmap-detected service name, e.g. "http", "ssh", ""
+	Service            string
+	ServiceMethod      string // "table" for a guess, "probed" for a detection
+	ServiceTLS         bool   // nmap reported an SSL tunnel
 	AllowExtendedProbe bool   // set by EnrichHosts; true when within per-host extended-probe cap
 }
 
@@ -165,131 +168,184 @@ func (g *BannerGrabber) dial(ctx context.Context, addr string) (net.Conn, error)
 // For each host, at most maxExtendedProbesPerHost ports with an unidentified
 // service are eligible for extended protocol probing.
 func (g *BannerGrabber) EnrichHosts(ctx context.Context, targets []BannerTarget) {
-	if len(targets) == 0 {
-		return
-	}
-
-	// Mark which unknown-service ports are within the per-host extended-probe cap.
-	unknownCount := make(map[uuid.UUID]int, len(targets))
-	for i := range targets {
-		for j := range targets[i].Ports {
-			if targets[i].Ports[j].Service == "" {
-				unknownCount[targets[i].HostID]++
-				if unknownCount[targets[i].HostID] <= maxExtendedProbesPerHost {
-					targets[i].Ports[j].AllowExtendedProbe = true
-				}
-			}
+	var jobs []bannerJob
+	for _, target := range targets {
+		for _, port := range target.Ports {
+			jobs = append(jobs, bannerJob{target: target, port: port})
 		}
 	}
 
-	sem := make(chan struct{}, bannerConcurrency)
-	var wg sync.WaitGroup
-
-	for _, t := range targets {
-		for _, pi := range t.Ports {
-			wg.Add(1)
-			sem <- struct{}{}
-			go func(target BannerTarget, p PortInfo) {
-				defer wg.Done()
-				defer func() { <-sem }()
-				g.grabOne(ctx, target, p)
-			}(t, pi)
-		}
-	}
-
-	wg.Wait()
+	known, other := partitionBannerJobs(jobs)
+	runBannerJobs(ctx, known, g.prepareJob)
+	runBannerJobs(ctx, other, g.prepareJob)
+	runBannerJobs(ctx, prioritizeExtended(jobs), g.finishJob)
 }
 
-// grabOne grabs one port. TLS ports, and ports with stored TLS data, get a TLS
+func runBannerJobs(ctx context.Context, jobs []*bannerJob, run func(context.Context, *bannerJob)) {
+	sem := make(chan struct{}, bannerConcurrency)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	for _, job := range jobs {
+		select {
+		case <-ctx.Done():
+			return
+		case sem <- struct{}{}:
+		}
+		wg.Go(func() {
+			defer func() { <-sem }()
+			if ctx.Err() == nil {
+				run(ctx, job)
+			}
+		})
+	}
+}
+
+func (g *BannerGrabber) prepareJob(ctx context.Context, job *bannerJob) {
+	job.pending = g.prepareGrab(ctx, job.target, job.port)
+}
+
+func (g *BannerGrabber) finishJob(ctx context.Context, job *bannerJob) {
+	if job.port.AllowExtendedProbe {
+		g.probeUnknown(ctx, job.pending.target, job.port.Number, job.pending.stored, job.pending.attempted,
+			job.pending.keepKnown)
+		return
+	}
+	if !job.pending.keepKnown {
+		g.grabPlain(ctx, job.pending.target, job.port.Number, job.pending.addr, job.pending.stored)
+	}
+}
+
+func (g *BannerGrabber) grabOne(ctx context.Context, t BannerTarget, pi PortInfo) {
+	job := bannerJob{target: t, port: pi, pending: g.prepareGrab(ctx, t, pi)}
+	if job.pending != nil {
+		job.port.AllowExtendedProbe = pi.AllowExtendedProbe && job.pending.canProbe
+		g.finishJob(ctx, &job)
+	}
+}
+
+// prepareGrab grabs one port. TLS ports, and ports with stored TLS data, get a TLS
 // grab first (see grabTLSPort); the rest is grabbed by service (see
 // grabService). A port of a service that upgrades to TLS is not: its certificate
 // can come from the upgrade.
-func (g *BannerGrabber) grabOne(ctx context.Context, t BannerTarget, pi PortInfo) {
+func (g *BannerGrabber) prepareGrab(ctx context.Context, t BannerTarget, pi PortInfo) (pending *pendingBannerGrab) {
 	read, err := g.repo.BeginRead(ctx)
 	if err != nil {
 		g.logger.Warn("skipped a banner grab, its results could not be attributed to the host",
 			"host_id", t.HostID, "host", t.IP, "port", pi.Number, "error", err)
-		return
+		return nil
 	}
 	t.read = read
+	defer func() {
+		if pending != nil {
+			pending.target = t
+		}
+	}()
 	addr := net.JoinHostPort(t.IP, strconv.Itoa(pi.Number))
+	if passiveBannerPort(pi.Number) {
+		return &pendingBannerGrab{addr: addr}
+	}
 	if certificatePorts[pi.Number] && g.grabTLS(ctx, t, pi.Number, addr) != tlsNotSpoken {
-		return
+		return nil
 	}
+	pi = pi.withEffectiveService()
 	stored := g.storedTLSData(ctx, t, pi.Number)
-	if tlsPorts[pi.Number] || (stored.any() && !upgradeServices[strings.ToLower(pi.Service)]) {
-		g.grabTLSPort(ctx, &plainGrab{target: t, port: pi, addr: addr, started: read.ObservedAt, stored: stored})
-		return
+	grab := &plainGrab{target: t, port: pi, addr: addr, started: read.ObservedAt, stored: stored}
+	if pi.needsExtendedProbe() {
+		grab.extended = g.extendedProbeStatus(ctx, t, pi.Number)
+		if grab.extended.Done && grab.extended.Service == "" {
+			return &pendingBannerGrab{addr: addr, stored: stored, silent: true, keepKnown: stored.any()}
+		}
 	}
-	g.grabService(ctx, t, pi, addr, stored)
+	upgrade := upgradeServices[strings.ToLower(pi.Service)]
+	if tlsPorts[pi.Number] || pi.tlsService() || (!upgrade && (stored.any() || grab.extended.Service == serviceHTTPS)) {
+		return g.grabTLSPort(ctx, grab)
+	}
+	return g.grabService(ctx, grab)
 }
 
-// grabService dispatches to the appropriate grabber based on service.
-// Precedence: SSH service → zgrab2 SSH (fallback to plain); HTTP service →
-// zgrab2 HTTP (fallback to plain); everything else → plain TCP.
-func (g *BannerGrabber) grabService(
-	ctx context.Context, t BannerTarget, pi PortInfo, addr string, stored tlsData,
-) {
-	svc := strings.ToLower(pi.Service)
+// grabService tries a named or previously discovered protocol before deciding
+// whether the port needs the extended sequence or a passive read.
+func (g *BannerGrabber) grabService(ctx context.Context, p *plainGrab) *pendingBannerGrab {
+	svc := strings.ToLower(p.port.Service)
+	if p.extended.Done {
+		svc = p.extended.Service
+	}
+	var attempted, found string
+	var err error
 	switch {
 	case svc == serviceSSH:
-		if err := g.grabZGrabSSH(ctx, t, pi.Number, addr); err != nil {
-			g.logger.Debug("zgrab SSH failed, falling back to plain grab",
-				"host", t.IP, "port", pi.Number, "error", err)
-			g.grabPlain(ctx, t, pi.Number, addr, stored)
-		}
-
+		attempted = serviceSSH
+		err = g.grabZGrabSSH(ctx, p.target, p.port.Number, p.addr)
+		found = serviceSSH
 	case httpServices[svc]:
-		if err := g.grabZGrabHTTP(ctx, t, pi.Number); err != nil {
-			g.logger.Debug("zgrab HTTP failed, falling back to plain grab",
-				"host", t.IP, "port", pi.Number, "error", err)
-			g.grabPlain(ctx, t, pi.Number, addr, stored)
-		}
-
-	default:
-		if pi.Service == "" && pi.AllowExtendedProbe {
-			done, err := g.repo.IsExtendedProbeDone(ctx, t.HostID, pi.Number)
-			if err != nil {
-				g.logger.Warn("failed to check extended probe status, proceeding with probe",
-					"host_id", t.HostID, "port", pi.Number, "error", err)
-			}
-			if !done {
-				g.probeUnknown(ctx, t, pi.Number, stored)
-				return
-			}
-		}
-		g.grabPlain(ctx, t, pi.Number, addr, stored)
+		attempted = serviceHTTP
+		found, err = g.grabHTTP(ctx, p.target, p.port.Number, p.port.guessed() || p.extended.Done)
+	}
+	if attempted != "" && err == nil {
+		g.recordChangedProbe(ctx, p, found)
+		return nil
+	}
+	if err != nil {
+		g.logger.Debug("banner grab failed", "service", attempted, "host", p.target.IP, "port", p.port.Number,
+			"error", err)
+	}
+	if !p.port.needsExtendedProbe() {
+		g.grabPlain(ctx, p.target, p.port.Number, p.addr, p.stored)
+		return nil
+	}
+	return &pendingBannerGrab{
+		addr: p.addr, stored: p.stored, attempted: attempted, canProbe: true,
+		keepKnown: p.extended.Done && p.extended.Service != "",
 	}
 }
 
-// probeUnknown tries HTTP → HTTPS → SSH → plain TCP in sequence for a port
-// with no nmap-identified service. Stops after the first probe that succeeds
-// (returns no error). Always calls MarkExtendedProbeDone when finished so the
-// sequence never repeats for this (host, port) pair.
-func (g *BannerGrabber) probeUnknown(ctx context.Context, t BannerTarget, port int, stored tlsData) {
+func (g *BannerGrabber) extendedProbeStatus(ctx context.Context, t BannerTarget, port int) db.ExtendedProbe {
+	status, err := g.repo.ExtendedProbeStatus(ctx, t.HostID, t.IP, port)
+	if err != nil && ctx.Err() == nil {
+		g.logger.Warn("failed to check extended probe status, proceeding with probe",
+			"host_id", t.HostID, "port", port, "error", err)
+	}
+	return status
+}
+
+// probeUnknown tries HTTP, HTTPS, SSH and a passive read, skipping a protocol
+// already tried. Silence on an identified listener leaves its last result
+// available to refresh on the next scan.
+func (g *BannerGrabber) probeUnknown(
+	ctx context.Context, t BannerTarget, port int, stored tlsData, attempted string, keepKnown bool,
+) {
+	if ctx.Err() != nil || passiveBannerPort(port) {
+		return
+	}
+	var service string
+	defer func() {
+		if ctx.Err() == nil && (service != "" || !keepKnown) {
+			g.recordExtendedProbe(ctx, t, port, service)
+		}
+	}()
+
 	addr := net.JoinHostPort(t.IP, strconv.Itoa(port))
-
-	if err := g.grabZGrabHTTP(ctx, t, port); err == nil {
-		g.markProbeDone(ctx, t, port)
-		return
+	if attempted != serviceHTTP {
+		if found, err := g.grabHTTP(ctx, t, port, true); err == nil {
+			service = found
+			return
+		}
 	}
-	if err := g.grabZGrabHTTPS(ctx, t, port); err == nil {
-		g.markProbeDone(ctx, t, port)
-		return
+	switch {
+	case attempted != serviceHTTPS && g.grabZGrabHTTPS(ctx, t, port) == nil:
+		service = serviceHTTPS
+	case attempted != serviceSSH && g.grabZGrabSSH(ctx, t, port, addr) == nil:
+		service = serviceSSH
+	default:
+		if !keepKnown {
+			g.grabPlain(ctx, t, port, addr, stored)
+		}
 	}
-	if err := g.grabZGrabSSH(ctx, t, port, addr); err == nil {
-		g.markProbeDone(ctx, t, port)
-		return
-	}
-	g.grabPlain(ctx, t, port, addr, stored)
-	g.markProbeDone(ctx, t, port)
 }
 
-// markProbeDone calls MarkExtendedProbeDone and logs a warning on failure.
-// Probe results are already stored; this is best-effort bookkeeping.
-func (g *BannerGrabber) markProbeDone(ctx context.Context, t BannerTarget, port int) {
-	held, err := g.repo.MarkExtendedProbeDone(ctx, t.HostID, t.IP, port, t.read)
-	g.logStored(t, port, "failed to mark extended probe done", held, err)
+func (g *BannerGrabber) recordExtendedProbe(ctx context.Context, t BannerTarget, port int, service string) {
+	held, err := g.repo.RecordExtendedProbe(ctx, t.HostID, t.IP, port, t.read, service)
+	g.logStored(t, port, "failed to record extended probe", held, err)
 }
 
 // logStored logs what went wrong with a write: its error, with the message
@@ -318,23 +374,27 @@ func (g *BannerGrabber) logMoved(t BannerTarget) {
 func (g *BannerGrabber) grabPlain(
 	ctx context.Context, t BannerTarget, port int, addr string, stored tlsData,
 ) {
+	g.storePlainBanner(ctx, t, g.readPlainEvidence(ctx, port, addr, stored))
+}
+
+func (g *BannerGrabber) readPlainEvidence(ctx context.Context, port int, addr string, stored tlsData) *db.PortBanner {
 	raw, connected := g.readPlainBanner(ctx, addr)
 	if !connected {
-		return // host/port unreachable — not an error worth logging
+		return nil
 	}
 	if stored.any() && malformedSSH(raw) {
-		if !stored.httpsBanner {
-			g.storePlainBanner(ctx, t, &db.PortBanner{Port: port, RawBanner: trimmedText(raw)})
+		if stored.httpsBanner {
+			return nil
 		}
-		return
+		return &db.PortBanner{Port: port, RawBanner: trimmedText(raw)}
 	}
 	raw = trimmedText(raw)
 	// Always attempt fingerprint matching: port-only rules (Pattern="") fire even
 	// when no banner was received (binary protocols that wait for the client to speak).
 	svc, ver, guessed := g.identifyPlainService(ctx, port, raw)
-	g.storePlainBanner(ctx, t, &db.PortBanner{
+	return &db.PortBanner{
 		Port: port, RawBanner: raw, Service: optionalText(svc), Version: optionalText(ver), ServiceGuessed: guessed,
-	})
+	}
 }
 
 // optionalText returns a pointer to s, or nil when s is empty.
@@ -363,7 +423,9 @@ func (g *BannerGrabber) readPlainBanner(ctx context.Context, addr string) (raw *
 	}
 	defer conn.Close() //nolint:errcheck
 
-	if err := conn.SetDeadline(time.Now().Add(bannerReadTimeout)); err != nil {
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	if err := conn.SetDeadline(bannerDeadline(ctx, bannerReadTimeout)); err != nil {
 		return nil, false
 	}
 
@@ -379,7 +441,7 @@ func (g *BannerGrabber) readPlainBanner(ctx context.Context, addr string) (raw *
 // storePlainBanner stores the banner of a plain TCP port, unless it has neither
 // text nor a service name.
 func (g *BannerGrabber) storePlainBanner(ctx context.Context, t BannerTarget, banner *db.PortBanner) {
-	if banner.RawBanner == nil && banner.Service == nil {
+	if banner == nil || (banner.RawBanner == nil && banner.Service == nil) {
 		return // nothing to store — no banner and no port-only rule matched
 	}
 	banner.HostID = t.HostID
@@ -387,6 +449,14 @@ func (g *BannerGrabber) storePlainBanner(ctx context.Context, t BannerTarget, ba
 	banner.Read = t.read
 	held, err := g.repo.UpsertPortBanner(ctx, t.IP, banner)
 	g.logStored(t, banner.Port, "failed to store port banner", held, err)
+}
+
+func bannerDeadline(ctx context.Context, timeout time.Duration) time.Time {
+	deadline := time.Now().Add(timeout)
+	if limit, ok := ctx.Deadline(); ok && limit.Before(deadline) {
+		return limit
+	}
+	return deadline
 }
 
 // identifyPlainService names the service behind a plain TCP banner. Fingerprint
@@ -417,6 +487,9 @@ func (g *BannerGrabber) identifyPlainService(
 // and stores both a banner and a certificate record. Used as fallback when the
 // zgrab2 HTTPS scanner fails. It returns what the handshake showed.
 func (g *BannerGrabber) grabTLS(ctx context.Context, t BannerTarget, port int, addr string) tlsOutcome {
+	if passiveBannerPort(port) {
+		return tlsNoConnection
+	}
 	cs, outcome := g.dialTLS(ctx, t.IP, addr)
 	if !cs.HandshakeComplete && !certificatePorts[port] {
 		return outcome
@@ -515,7 +588,7 @@ func newZGrabHTTPScanner(useHTTPS bool) *zgrabhttp.Scanner {
 	flags := &zgrabhttp.Flags{
 		BaseFlags: zgrab2.BaseFlags{
 			ConnectTimeout: bannerDialTimeout,
-			TargetTimeout:  bannerDialTimeout + bannerReadTimeout,
+			TargetTimeout:  bannerHTTPTimeout,
 		},
 		// The value zgrab2 defaults to. Left empty, each scan would fill it in,
 		// which is a data race between scans that share the scanner.
@@ -546,7 +619,7 @@ func newZGrabHTTPScanner(useHTTPS bool) *zgrabhttp.Scanner {
 // connection. The dialer group only dials targetIP (see pinDialsToTarget).
 // mapAddr is BannerGrabber.mapAddr.
 func zgrabHTTPScanner(
-	targetIP net.IP, useHTTPS bool, mapAddr func(string) string,
+	ctx context.Context, targetIP net.IP, useHTTPS bool, mapAddr func(string) string,
 ) (*zgrabhttp.Scanner, *zgrab2.DialerGroup, error) {
 	scanner := zgrabPlainHTTPScanner
 	if useHTTPS {
@@ -560,13 +633,14 @@ func zgrabHTTPScanner(
 	if mapAddr != nil {
 		mapDials(dialGroup, mapAddr)
 	}
-	pinDialsToTarget(dialGroup, targetIP)
+	pinDialsToTarget(ctx, dialGroup, targetIP)
 	return scanner, dialGroup, nil
 }
 
 // errZGrabOffTargetDial is returned when zgrab2 tries to dial anything other
 // than the scanned IP, which happens when an HTTP server redirects elsewhere.
 var errZGrabOffTargetDial = errors.New("refusing to dial outside the scanned host during banner grab")
+var errPassiveBannerPort = errors.New("refusing to send a probe to a passive-only banner port")
 
 // pinDialsToTarget wraps the dialer group's L4 dialer (which the TLS dialer
 // also goes through) so it only dials targetIP. Redirects can still change the
@@ -587,20 +661,27 @@ var errZGrabOffTargetDial = errors.New("refusing to dial outside the scanned hos
 //
 // targetIP is captured here because zgrab2 clears the ScanTarget's IP when it
 // follows a redirect.
-func pinDialsToTarget(dg *zgrab2.DialerGroup, targetIP net.IP) {
+func pinDialsToTarget(ctx context.Context, dg *zgrab2.DialerGroup, targetIP net.IP) {
 	if dg.L4Dialer == nil {
 		return
 	}
 	l4 := dg.L4Dialer
 	dg.L4Dialer = func(t *zgrab2.ScanTarget) func(ctx context.Context, network, addr string) (net.Conn, error) {
 		dial := l4(t)
-		return func(ctx context.Context, network, addr string) (net.Conn, error) {
-			host, _, err := net.SplitHostPort(addr)
+		return func(_ context.Context, network, addr string) (net.Conn, error) {
+			host, portText, err := net.SplitHostPort(addr)
 			if err != nil {
 				return nil, fmt.Errorf("split address %q: %w", addr, err)
 			}
 			if ip := net.ParseIP(host); ip == nil || !ip.Equal(targetIP) {
 				return nil, fmt.Errorf("%w: %s", errZGrabOffTargetDial, host)
+			}
+			port, err := strconv.Atoi(portText)
+			if err != nil {
+				return nil, fmt.Errorf("parse port %q: %w", portText, err)
+			}
+			if passiveBannerPort(port) {
+				return nil, errPassiveBannerPort
 			}
 			return dial(ctx, network, addr)
 		}
@@ -625,11 +706,18 @@ func mapDials(dg *zgrab2.DialerGroup, mapAddr func(string) string) {
 func (g *BannerGrabber) scanHTTP(
 	ctx context.Context, t BannerTarget, port int, useHTTPS bool,
 ) (results *zgrabhttp.Results, scanErr, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 	ip := net.ParseIP(t.IP)
 	if ip == nil {
 		return nil, nil, fmt.Errorf("invalid IP: %s", t.IP)
 	}
-	scanner, dialGroup, err := zgrabHTTPScanner(ip, useHTTPS, g.mapAddr)
+	// zgrab constructs its request without this context. Bind its dials and
+	// connection I/O directly to the attempt budget and enclosing scan deadline.
+	ctx, cancel := context.WithTimeout(ctx, bannerHTTPTimeout)
+	defer cancel()
+	scanner, dialGroup, err := zgrabHTTPScanner(ctx, ip, useHTTPS, g.mapAddr)
 	if err != nil {
 		return nil, nil, fmt.Errorf("build scanner: %w", err)
 	}
@@ -664,7 +752,6 @@ func (g *BannerGrabber) grabZGrabHTTPS(ctx context.Context, t BannerTarget, port
 	// Store HTTP banner regardless of TLS extraction success.
 	g.storeZGrabHTTPBanner(ctx, t, port, httpResults)
 
-	// Return the scan error only when we got absolutely nothing useful.
 	if scanErr != nil && tlsLog == nil {
 		return fmt.Errorf("scan: %w", scanErr)
 	}
@@ -674,13 +761,26 @@ func (g *BannerGrabber) grabZGrabHTTPS(ctx context.Context, t BannerTarget, port
 
 // grabZGrabHTTP scans a plain-HTTP port using the zgrab2 HTTP module.
 func (g *BannerGrabber) grabZGrabHTTP(ctx context.Context, t BannerTarget, port int) error {
+	_, err := g.grabHTTP(ctx, t, port, false)
+	return err
+}
+
+// grabHTTP keeps the plaintext response on hand when it could have come from
+// a TLS port. Only a successful TLS check supersedes it.
+func (g *BannerGrabber) grabHTTP(ctx context.Context, t BannerTarget, port int, checkTLS bool) (string, error) {
 	results, scanErr, err := g.scanHTTP(ctx, t, port, false)
 	if err != nil {
-		return err
+		return "", err
+	}
+	if checkTLS && !showsPlainHTTP(ownResponses(results, t.IP, port), port) {
+		addr := net.JoinHostPort(t.IP, strconv.Itoa(port))
+		if g.grabHTTPSWithFallback(ctx, t, port, addr) == tlsSpoken {
+			return serviceHTTPS, nil
+		}
 	}
 	g.storeZGrabHTTPBanner(ctx, t, port, results)
 	g.logPartialZGrabScan(t, port, scanErr)
-	return nil
+	return serviceHTTP, nil
 }
 
 // logPartialZGrabScan logs, at debug level, a scan error that a zgrab HTTP(S)
@@ -717,6 +817,9 @@ func (g *BannerGrabber) storeSSHBanner(ctx context.Context, t BannerTarget, bann
 func (g *BannerGrabber) scanSSH(
 	ctx context.Context, t BannerTarget, port int, addr string,
 ) (banner *db.PortBanner, identification string, err error) {
+	if passiveBannerPort(port) {
+		return nil, "", errPassiveBannerPort
+	}
 	var capturedFingerprint string
 
 	connLog := &zgrabSSH.HandshakeLog{}
@@ -737,8 +840,10 @@ func (g *BannerGrabber) scanSSH(
 		return nil, "", fmt.Errorf("tcp dial: %w", err)
 	}
 	defer netConn.Close() //nolint:errcheck
+	stop := context.AfterFunc(ctx, func() { _ = netConn.Close() })
+	defer stop()
 
-	if err := netConn.SetDeadline(time.Now().Add(bannerDialTimeout)); err != nil {
+	if err := netConn.SetDeadline(bannerDeadline(ctx, bannerDialTimeout)); err != nil {
 		return nil, "", fmt.Errorf("set deadline: %w", err)
 	}
 

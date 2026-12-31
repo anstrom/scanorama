@@ -31,13 +31,20 @@ var mergeEvidenceStatements = []struct{ name, query string }{
 		preferSourceRead("origin")},
 	{"choose merged banners", `UPDATE port_banners t SET
 		(raw_banner, service, service_guessed, version, http_status_code, http_redirect,
-		 http_response_headers, http_title, ssh_key_fingerprint, extended_probe_done, scanned_at, origin) =
+		 http_response_headers, http_title, ssh_key_fingerprint, scanned_at, origin) =
 		(s.raw_banner, s.service, s.service_guessed, s.version, s.http_status_code, s.http_redirect,
-		 s.http_response_headers, s.http_title, s.ssh_key_fingerprint, s.extended_probe_done, s.scanned_at, s.origin)
+		 s.http_response_headers, s.http_title, s.ssh_key_fingerprint, s.scanned_at, s.origin)
 		FROM port_banners s, hosts
 		WHERE hosts.id = $1 AND t.host_id = $1 AND s.host_id = $2
 		  AND t.port = s.port AND t.protocol = s.protocol AND ` +
 		preferSourceRead("origin")},
+	{"choose merged extended probes", `UPDATE port_banners t SET
+		(extended_probe_done, extended_probe_origin, extended_probe_service) =
+		(s.extended_probe_done, s.extended_probe_origin, s.extended_probe_service)
+		FROM port_banners s, hosts
+		WHERE hosts.id = $1 AND t.host_id = $1 AND s.host_id = $2
+		  AND t.port = s.port AND t.protocol = s.protocol AND ` +
+		preferSourceRead("extended_probe_origin")},
 	{"choose merged scripts", `UPDATE port_banners t SET
 		(script_origin, script_banner, script_title) = (s.script_origin, s.script_banner, s.script_title)
 		FROM port_banners s, hosts

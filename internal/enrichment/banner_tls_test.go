@@ -34,6 +34,11 @@ func expectGrabStart(mock sqlmock.Sqlmock, certificate, httpsBanner bool) {
 		WillReturnRows(sqlmock.NewRows([]string{"certificate", "https_banner"}).AddRow(certificate, httpsBanner))
 }
 
+func expectExtendedProbe(mock sqlmock.Sqlmock, done bool) {
+	mock.ExpectQuery("SELECT b.extended_probe_done").
+		WillReturnRows(sqlmock.NewRows([]string{"done", "reopened", "service"}).AddRow(done, false, ""))
+}
+
 // Only an answer that is not TLS counts as one; every other failure leaves open
 // whether the port serves TLS.
 func TestHandshakeFailure(t *testing.T) {

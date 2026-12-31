@@ -18,6 +18,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestConvertNmapHostPreservesServiceMethod(t *testing.T) {
+	var result nmap.Run
+	require.NoError(t, nmap.Parse([]byte(`<nmaprun><host><status state="up"/>
+	  <address addr="192.0.2.10" addrtype="ipv4"/>
+	  <ports><port protocol="tcp" portid="8006"><state state="open"/>
+	    <service name="example-table" method="table" tunnel="ssl"/></port>
+	  <port protocol="tcp" portid="8007"><state state="open"/>
+	    <service name="example-probed" method="probed"/></port></ports>
+	</host></nmaprun>`), &result))
+	require.Len(t, result.Hosts, 1)
+	host := convertNmapHost(&result.Hosts[0])
+	require.NotNil(t, host)
+	ports := bannerPorts(host.Ports)
+	require.Len(t, ports, 2)
+	assert.Equal(t, "table", ports[0].ServiceMethod)
+	assert.True(t, ports[0].ServiceTLS)
+	assert.Equal(t, "probed", ports[1].ServiceMethod)
+	assert.False(t, ports[1].ServiceTLS)
+}
+
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
 // scanArgs builds a throw-away nmap.Scanner using a non-nmap binary path so
