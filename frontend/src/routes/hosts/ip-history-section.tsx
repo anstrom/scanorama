@@ -41,11 +41,11 @@ export function IPHistorySection({ hostId }: { hostId: string }) {
                 {entry.ip_address}
               </span>
               {entry.is_current ? (
-                <span className="rounded-full bg-success/10 text-success border border-success/20 px-1.5 py-0.25 text-[10px] font-medium">
+                <span className="shrink-0 whitespace-nowrap rounded-full bg-success/10 text-success border border-success/20 px-1.5 py-0.25 text-[10px] font-medium">
                   Current
                 </span>
               ) : (
-                <span className="rounded-full bg-surface-raised text-text-muted border border-border px-1.5 py-0.25 text-[10px]">
+                <span className="shrink-0 whitespace-nowrap rounded-full bg-surface-raised text-text-muted border border-border px-1.5 py-0.25 text-[10px]">
                   Previous
                 </span>
               )}

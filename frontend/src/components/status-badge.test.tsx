@@ -8,6 +8,11 @@ describe("StatusBadge", () => {
     expect(screen.getByText("up")).toBeInTheDocument();
   });
 
+  it("keeps the status on one line in a narrow row", () => {
+    render(<StatusBadge status="completed" />);
+    expect(screen.getByText("completed")).toHaveClass("shrink-0", "whitespace-nowrap");
+  });
+
   it("applies success styling for 'up' status", () => {
     render(<StatusBadge status="up" />);
     const badge = screen.getByText("up");

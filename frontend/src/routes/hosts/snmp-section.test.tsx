@@ -27,6 +27,15 @@ describe("InterfacesSection", () => {
     expect(screen.getByText("02:00:5e:10:00:01")).toBeInTheDocument();
   });
 
+  it("scrolls sideways instead of breaking inside words", () => {
+    const host = { snmp_data: { interfaces: [{ name: "eth0", status: "up" }] } } as Host;
+
+    render(<InterfacesSection host={host} />);
+
+    expect(screen.getByRole("table")).toHaveClass("whitespace-nowrap");
+    expect(screen.getByRole("table").parentElement).toHaveClass("overflow-x-auto");
+  });
+
   it("does not number an interface without a name", () => {
     const host = { snmp_data: { interfaces: [{ status: "up" }] } } as Host;
 
