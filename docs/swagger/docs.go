@@ -2893,7 +2893,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Get the enabled exclusions a scan of the given targets must skip: every global exclusion, and\nthe exclusions of each registered network that overlaps a target. With a hostname among the\ntargets every enabled exclusion is returned, since the name may resolve into any network.\nA scanner on another machine (scanorama scan --local) asks this before it runs nmap.",
+                "description": "Get the enabled exclusions a scan of the given targets must skip: every global exclusion, and\nthe exclusions of each registered network that overlaps a target. With a hostname among the\ntargets every enabled exclusion is returned, since the name may resolve into any network.\nIPv4 ranges also skip network and broadcast addresses from registered networks with\nprefixes shorter than /31. Explicit addresses are scanned unless a user excludes them.\nA scanner on another machine (scanorama scan --local) asks this before it runs nmap.",
                 "produces": [
                     "application/json"
                 ],
@@ -2909,6 +2909,12 @@ const docTemplate = `{
                         "name": "targets",
                         "in": "query",
                         "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Return only user exclusions, for discovery clients",
+                        "name": "user_only",
+                        "in": "query"
                     }
                 ],
                 "responses": {

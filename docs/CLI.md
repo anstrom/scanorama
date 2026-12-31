@@ -254,6 +254,10 @@ A target list can include IPv4 and IPv6 addresses and CIDRs. A mixed scan runs n
 family under one timeout. If either run fails, the scan reports a failure. Use an IPv6 address or
 CIDR to select IPv6, since hostname targets use nmap's default IPv4 resolution.
 
+Range scans skip the network and broadcast addresses of registered IPv4 networks with prefixes
+shorter than /31. To scan one of those addresses, enter it as a separate target. The automatic
+skips do not appear in the list of user exclusions.
+
 #### Scanning from another machine (remote scans)
 
 The server can only scan what it can reach. `scan --local` runs nmap on the machine you are at,

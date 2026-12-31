@@ -136,7 +136,7 @@ func runNmapHere(
 	if err != nil {
 		return nil, fmt.Errorf("could not ask the server to mark its inventory, so nothing was scanned: %w", err)
 	}
-	excluded, err := fetchApplicableExclusions(client, cfg.Targets)
+	excluded, err := fetchApplicableExclusions(client, cfg.Targets, false)
 	if err != nil {
 		return nil, fmt.Errorf("could not read the server's exclusions, so nothing was scanned: %w", err)
 	}
@@ -277,9 +277,12 @@ func shellQuote(s string) string {
 
 // fetchApplicableExclusions returns the address ranges the server says a
 // scan of targets must skip.
-func fetchApplicableExclusions(client *APIClient, targets []string) ([]string, error) {
+func fetchApplicableExclusions(client *APIClient, targets []string, userOnly bool) ([]string, error) {
 	query := url.Values{}
 	query.Set("targets", strings.Join(targets, ","))
+	if userOnly {
+		query.Set("user_only", "true")
+	}
 	resp, err := client.Get(applicableExclusionsEndpoint + "?" + query.Encode())
 	if err != nil {
 		return nil, err

@@ -33,7 +33,7 @@ const wantNetworkExclusionsSQL = `
 	SELECT id, network_id, excluded_cidr::text, reason, enabled, created_at, updated_at, created_by FROM
 	network_exclusions WHERE network_id = $1 AND enabled = true ORDER BY excluded_cidr`
 
-const wantApplicableExclusionsSQL = `
+const wantApplicableUserExclusionsSQL = `
 	SELECT DISTINCT e.excluded_cidr::text FROM network_exclusions e LEFT JOIN networks n ON n.id =
 	e.network_id WHERE e.enabled = true AND ($2 OR e.network_id IS NULL OR n.cidr && ANY($1::cidr[]))`
 
@@ -185,28 +185,28 @@ func TestNetworkRepository_ListExclusions(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestNetworkRepository_ApplicableExclusions(t *testing.T) {
+func TestNetworkRepository_ApplicableUserExclusions(t *testing.T) {
 	database, mock := newMockDB(t)
 	repo := NewNetworkRepository(database)
 
 	// Hostnames are dropped and CIDRs lose their host bits before the cast.
-	mock.ExpectQuery(exactSQL(wantApplicableExclusionsSQL)).
+	mock.ExpectQuery(exactSQL(wantApplicableUserExclusionsSQL)).
 		WithArgs(pq.Array([]string{"10.0.1.0/24", "10.0.9.9/32"}), false).
 		WillReturnRows(sqlmock.NewRows([]string{"excluded_cidr"}).
 			AddRow("10.0.1.250/32").AddRow("10.0.1.128/28"))
-	got, err := repo.ApplicableExclusions(context.Background(), []string{"10.0.1.7/24", "10.0.9.9"})
+	got, err := repo.ApplicableUserExclusions(context.Background(), []string{"10.0.1.7/24", "10.0.9.9"})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"10.0.1.250/32", "10.0.1.128/28"}, got.Strings())
 
 	// A hostname may resolve into any network, so every exclusion applies.
-	mock.ExpectQuery(exactSQL(wantApplicableExclusionsSQL)).
+	mock.ExpectQuery(exactSQL(wantApplicableUserExclusionsSQL)).
 		WithArgs(pq.Array([]string{"10.0.9.9/32"}), true).
 		WillReturnRows(sqlmock.NewRows([]string{"excluded_cidr"}).AddRow("10.0.1.250/32"))
-	_, err = repo.ApplicableExclusions(context.Background(), []string{"10.0.9.9", "host.example"})
+	_, err = repo.ApplicableUserExclusions(context.Background(), []string{"10.0.9.9", "host.example"})
 	require.NoError(t, err)
 
-	mock.ExpectQuery(exactSQL(wantApplicableExclusionsSQL)).WillReturnError(errNetworkRepo)
-	_, err = repo.ApplicableExclusions(context.Background(), []string{"10.0.1.0/24"})
+	mock.ExpectQuery(exactSQL(wantApplicableUserExclusionsSQL)).WillReturnError(errNetworkRepo)
+	_, err = repo.ApplicableUserExclusions(context.Background(), []string{"10.0.1.0/24"})
 	require.ErrorIs(t, err, errNetworkRepo)
 	assert.NotContains(t, err.Error(), errNetworkRepo.Error(), "scan records show this error; it hides the driver's")
 

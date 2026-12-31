@@ -86,7 +86,7 @@ func discoverOneLocal(client *APIClient, out io.Writer, target *discoveryTarget,
 	if err != nil {
 		return err
 	}
-	excluded, err := fetchApplicableExclusions(client, []string{target.CIDR})
+	excluded, err := fetchApplicableExclusions(client, []string{target.CIDR}, true)
 	if err != nil {
 		return fmt.Errorf("could not read the server's exclusions, so nothing was swept: %w", err)
 	}

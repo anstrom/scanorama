@@ -121,6 +121,45 @@ func (c *MockNetworkServicerApplicableExclusionsCall) DoAndReturn(f func(context
 	return c
 }
 
+// ApplicableUserExclusions mocks base method.
+func (m *MockNetworkServicer) ApplicableUserExclusions(ctx context.Context, targets []string) (db.ExclusionList, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ApplicableUserExclusions", ctx, targets)
+	ret0, _ := ret[0].(db.ExclusionList)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ApplicableUserExclusions indicates an expected call of ApplicableUserExclusions.
+func (mr *MockNetworkServicerMockRecorder) ApplicableUserExclusions(ctx, targets any) *MockNetworkServicerApplicableUserExclusionsCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ApplicableUserExclusions", reflect.TypeOf((*MockNetworkServicer)(nil).ApplicableUserExclusions), ctx, targets)
+	return &MockNetworkServicerApplicableUserExclusionsCall{Call: call}
+}
+
+// MockNetworkServicerApplicableUserExclusionsCall wrap *gomock.Call
+type MockNetworkServicerApplicableUserExclusionsCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockNetworkServicerApplicableUserExclusionsCall) Return(arg0 db.ExclusionList, arg1 error) *MockNetworkServicerApplicableUserExclusionsCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockNetworkServicerApplicableUserExclusionsCall) Do(f func(context.Context, []string) (db.ExclusionList, error)) *MockNetworkServicerApplicableUserExclusionsCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockNetworkServicerApplicableUserExclusionsCall) DoAndReturn(f func(context.Context, []string) (db.ExclusionList, error)) *MockNetworkServicerApplicableUserExclusionsCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // CreateNetwork mocks base method.
 func (m *MockNetworkServicer) CreateNetwork(ctx context.Context, name, cidr, description, method string, active, scanEnabled bool, gatewayIP string) (*db.Network, error) {
 	m.ctrl.T.Helper()

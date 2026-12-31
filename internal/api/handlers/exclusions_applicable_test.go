@@ -51,6 +51,20 @@ func TestNetworkHandler_GetApplicableExclusions(t *testing.T) {
 		assert.Equal(t, "{\"exclusions\":[]}\n", w.Body.String())
 	})
 
+	t.Run("discovery gets only user exclusions", func(t *testing.T) {
+		h, svc, ctrl := newNetworkHandlerWithMock(t)
+		defer ctrl.Finish()
+		svc.EXPECT().ApplicableUserExclusions(gomock.Any(), []string{"192.0.2.0/24"}).
+			Return(db.ParseExclusionList([]string{"192.0.2.7"}), nil)
+
+		w := httptest.NewRecorder()
+		h.GetApplicableExclusions(w, httptest.NewRequest(http.MethodGet,
+			"/api/v1/exclusions/applicable?targets=192.0.2.0/24&user_only=true", nil))
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.JSONEq(t, `{"exclusions":["192.0.2.7/32"]}`, w.Body.String())
+	})
+
 	for name, targets := range map[string]string{
 		"no targets":       "",
 		"only separators":  " , ,",

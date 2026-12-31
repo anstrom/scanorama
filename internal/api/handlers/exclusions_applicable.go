@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/anstrom/scanorama/internal/nmapexec"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/anstrom/scanorama/internal/services"
@@ -21,10 +22,13 @@ type ApplicableExclusionsResponse struct {
 //	@Description	Get the enabled exclusions a scan of the given targets must skip: every global exclusion, and
 //	@Description	the exclusions of each registered network that overlaps a target. With a hostname among the
 //	@Description	targets every enabled exclusion is returned, since the name may resolve into any network.
+//	@Description	IPv4 ranges also skip network and broadcast addresses from registered networks with
+//	@Description	prefixes shorter than /31. Explicit addresses are scanned unless a user excludes them.
 //	@Description	A scanner on another machine (scanorama scan --local) asks this before it runs nmap.
 //	@Tags	Exclusions
 //	@Produce	json
 //	@Param	targets query string true "Comma-separated scan targets: IP addresses, CIDR ranges or hostnames (at most 100)"
+//	@Param	user_only query bool false "Return only user exclusions, for discovery clients"
 //	@Success	200 {object} ApplicableExclusionsResponse
 //	@Failure	400 {object} ErrorResponse
 //	@Failure	401 {object} ErrorResponse
@@ -39,7 +43,18 @@ func (h *NetworkHandler) GetApplicableExclusions(w http.ResponseWriter, r *http.
 		return
 	}
 
-	excluded, err := h.service.ApplicableExclusions(r.Context(), targets)
+	exclusions := h.service.ApplicableExclusions
+	if raw := r.URL.Query().Get("user_only"); raw != "" {
+		userOnly, err := strconv.ParseBool(raw)
+		if err != nil {
+			writeError(w, r, http.StatusBadRequest, fmt.Errorf("user_only must be a boolean"))
+			return
+		}
+		if userOnly {
+			exclusions = h.service.ApplicableUserExclusions
+		}
+	}
+	excluded, err := exclusions(r.Context(), targets)
 	if err != nil {
 		handleDatabaseError(w, r, err, "list", "applicable exclusions", h.logger)
 		return
@@ -72,5 +87,5 @@ func parseTargetsParam(raw string) ([]string, error) {
 			return nil, fmt.Errorf("target %d is not a valid IP address, CIDR range, or hostname", i+1)
 		}
 	}
-	return targets, nil
+	return services.CanonicalTargets(targets), nil
 }
