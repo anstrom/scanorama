@@ -48,7 +48,8 @@ func ConfigFromScan(scan *db.Scan, fallbackScanType string) *ScanConfig {
 	if cfg.ServiceDetection || cfg.DefaultScripts || len(cfg.Scripts) > 0 {
 		timeoutType = scanTypeComprehensive
 	}
-	cfg.TimeoutSec = pacedTimeout(cfg, CalculateTimeout(cfg.Ports, len(cfg.Targets), timeoutType))
+	ports := portsForScan(scanType, cfg.Ports)
+	cfg.TimeoutSec = pacedTimeout(cfg, CalculateTimeout(ports, len(cfg.Targets), timeoutType))
 	if (scan.RunOptions != nil && !cfg.ProbeIdentitySNMP) || (scan.ProfileID != nil && *scan.ProfileID != "") {
 		cfg.TimeoutSec = max(cfg.TimeoutSec, int(timingTimeoutFloor[cfg.Timing].Seconds()))
 	}
@@ -95,7 +96,7 @@ func pacedTimeout(cfg *ScanConfig, base int) int {
 	if interval <= 0 {
 		return base
 	}
-	ports := countPorts(cfg.Ports)
+	ports := countPorts(portsForScan(cfg.ScanType, cfg.Ports))
 	if ports <= 0 {
 		ports = nmapDefaultPortCount
 	}

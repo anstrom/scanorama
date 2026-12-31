@@ -250,6 +250,9 @@ scanorama scan --targets 192.168.1.1 --type aggressive    # OS + version + scrip
 scanorama scan --targets 192.168.1.1 --type comprehensive # Full 65535-port range
 ```
 
+Port lists can name protocols, for example `T:22,U:161,162`. Connect scans use the TCP
+entries and reject a UDP-only list. SYN scans can run both protocols when nmap has raw-socket rights.
+
 A target list can include IPv4 and IPv6 addresses and CIDRs. A mixed scan runs nmap once per
 family under one timeout. If either run fails, the scan reports a failure. Use an IPv6 address or
 CIDR to select IPv6, since hostname targets use nmap's default IPv4 resolution.

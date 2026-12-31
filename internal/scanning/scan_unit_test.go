@@ -356,11 +356,11 @@ func TestBuildScanOptions_UDPPortSpec_InjectsUDPScan(t *testing.T) {
 		"port spec with U: prefix should add -sU for syn scan; args=%v", args)
 }
 
-func TestBuildScanOptions_UDPPortSpec_ConnectScan_StripsPrefix(t *testing.T) {
-	// Connect scan is TCP-only: T:/U: prefixes must be stripped and -sU must NOT be added.
+func TestBuildScanOptions_UDPPortSpec_ConnectScan_KeepsOnlyTCP(t *testing.T) {
+	// Protocol switches apply to subsequent entries, including ranges.
 	cfg := &ScanConfig{
 		Targets:  []string{"127.0.0.1"},
-		Ports:    "T:80,443,U:53,161",
+		Ports:    "80,u:53,160-170,t:443,U:500-550,T:8080",
 		ScanType: scanTypeConnect,
 	}
 	args := scanArgs(t, buildScanOptions(cfg))
@@ -368,12 +368,17 @@ func TestBuildScanOptions_UDPPortSpec_ConnectScan_StripsPrefix(t *testing.T) {
 		"connect scan with U: prefix must not add -sU; args=%v", args)
 	assert.True(t, hasArg(args, "-sT"),
 		"connect scan must still add -sT; args=%v", args)
-	// Ports should be stripped of T:/U: prefixes.
+	// Only the TCP entries are passed to nmap.
 	assert.True(t, hasArg(args, "-p"),
 		"ports flag must be present; args=%v", args)
 	portIdx := slices.Index(args, "-p")
-	assert.Equal(t, "80,443,53,161", args[portIdx+1],
-		"port spec should have T:/U: prefixes stripped; args=%v", args)
+	assert.Equal(t, "80,443,8080", args[portIdx+1])
+}
+
+func TestConnectScanRefusesUDPOnlyList(t *testing.T) {
+	cfg := &ScanConfig{Targets: []string{"192.0.2.11"}, Ports: "T:,U:53,100-299", ScanType: scanTypeConnect}
+	_, err := RunScanWithContext(context.Background(), cfg, nil)
+	require.ErrorContains(t, err, "connect scan requires at least one TCP port")
 }
 
 func TestBuildScanOptions_UDPScanOption(t *testing.T) {
@@ -1257,7 +1262,7 @@ func TestBuildScanOptions_ProtocolPrefixStripping(t *testing.T) {
 		cfg.ScanType = scanTypeConnect
 		cfg.Ports = "T:22,80,U:53,161"
 		buildScanOptions(&cfg)
-		assert.Equal(t, "22,80,53,161", cfg.Ports)
+		assert.Equal(t, "22,80", cfg.Ports)
 	})
 
 	t.Run("T: prefix stripped for aggressive scan (same nmap 7.99 workaround)", func(t *testing.T) {
@@ -1283,4 +1288,9 @@ func TestBuildScanOptions_ProtocolPrefixStripping(t *testing.T) {
 		buildScanOptions(&cfg)
 		assert.Equal(t, "22,80,443", cfg.Ports)
 	})
+}
+
+func TestCalculateTimeoutConnectCountsOnlyTCP(t *testing.T) {
+	assert.Equal(t, CalculateTimeout("22", 1, scanTypeConnect),
+		CalculateTimeout("22,U:1-1000", 1, scanTypeConnect))
 }

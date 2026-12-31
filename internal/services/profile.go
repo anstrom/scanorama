@@ -88,6 +88,10 @@ func (s *ProfileService) CloneProfile(ctx context.Context, fromID, newName strin
 		Timing: source.Timing,
 	}
 
+	if err := scanning.ValidatePortSpecForScan(input.ScanType, input.Ports); err != nil {
+		return nil, err
+	}
+
 	if len(source.Options) > 0 {
 		var opts map[string]interface{}
 		if err := json.Unmarshal([]byte(source.Options), &opts); err == nil {

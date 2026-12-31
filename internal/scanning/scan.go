@@ -93,6 +93,7 @@ const (
 // UDP is ~4× slower due to retransmits and lack of RST responses.
 // A floor of minTimeoutSeconds and a ceiling of 1 hour are applied.
 func CalculateTimeout(ports string, targetCount int, scanType string) int {
+	ports = portsForScan(scanType, ports)
 	portCount := countPorts(ports)
 	if portCount <= 0 {
 		portCount = nmapDefaultPortCount
@@ -105,7 +106,7 @@ func CalculateTimeout(ports string, targetCount int, scanType string) int {
 	seconds := portCount * targetCount
 
 	// UDP is significantly slower — retransmit delays add up.
-	hasUDP := strings.Contains(ports, "U:")
+	hasUDP := HasUDPPorts(ports)
 	if scanType == scanTypeUDP || hasUDP {
 		seconds *= udpTimeoutMultiplier
 	}
@@ -162,30 +163,6 @@ func countPorts(ports string) int {
 		}
 	}
 	return total
-}
-
-// stripProtocolPrefixes removes nmap mixed-protocol prefixes (T: and U:) from a
-// port specification, returning a plain comma-separated port list suitable for a
-// TCP-only connect scan.  Example: "T:22,80,U:53,161" → "22,80,53,161".
-func stripProtocolPrefixes(ports string) string {
-	var out []string
-	for _, part := range strings.Split(ports, ",") {
-		part = strings.TrimSpace(part)
-		for _, prefix := range []string{"T:", "U:", "t:", "u:"} {
-			if strings.HasPrefix(part, prefix) {
-				part = part[len(prefix):]
-				break
-			}
-		}
-		if part != "" {
-			out = append(out, part)
-		}
-	}
-	// Bare prefixes stay, for nmap to refuse: an empty list means its default ports.
-	if len(out) == 0 {
-		return ports
-	}
-	return strings.Join(out, ",")
 }
 
 // RunScanWithDB is a convenience wrapper that includes database storage.
@@ -496,28 +473,10 @@ func (c *ScanConfig) Exclude(excluded db.ExclusionList) int {
 
 const allExcludedMessage = "every scan target is excluded"
 
-// normalizePortSpec drops the empty entries of config.Ports, which nmap refuses
-// and stored lists may still hold, strips redundant or unsupported T:/U:
-// protocol prefixes, and returns whether UDP ports remain after normalization.
-//
-// Two cases require stripping:
-//  1. TCP-only spec (no U: ports): the T: prefix is a no-op for TCP scans and
-//     triggers a nmap 7.99 regression where -sS --privileged produces "0 hosts up".
-//  2. Connect scan with UDP ports: -sU requires raw sockets and can't be combined
-//     with -sT unprivileged; drop the UDP ports and strip all prefixes.
-func normalizePortSpec(config *ScanConfig) (hasUDP bool) {
-	config.Ports = CompactPortList(config.Ports)
-	ports := strings.ToUpper(config.Ports)
-	hasUDP = strings.Contains(ports, "U:")
-	hasTCPPrefix := strings.Contains(ports, "T:")
-	switch {
-	case !hasUDP && hasTCPPrefix:
-		config.Ports = stripProtocolPrefixes(config.Ports)
-	case hasUDP && config.ScanType == scanTypeConnect:
-		config.Ports = stripProtocolPrefixes(config.Ports)
-		hasUDP = false
-	}
-	return hasUDP
+// normalizePortSpec prepares a validated list for nmap.
+func normalizePortSpec(config *ScanConfig) bool {
+	config.Ports = portsForScan(config.ScanType, config.Ports)
+	return HasUDPPorts(config.Ports)
 }
 
 // wantsUDPScan reports whether -sU is needed: the port spec has U: ports, or

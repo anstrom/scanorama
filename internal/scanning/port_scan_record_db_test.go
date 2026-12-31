@@ -4,14 +4,18 @@ package scanning
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/Ullaakut/nmap/v3"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
 // #1394: a scan records that it port-scanned a host even when it stores neither
@@ -54,4 +58,32 @@ func TestStoreHostResults_RecordsPortScan(t *testing.T) {
 			assert.Equal(t, tt.ports, *ports)
 		})
 	}
+}
+
+func TestConnectScanCoverageExcludesUDPPorts(t *testing.T) {
+	database := setupTestDB(t)
+	const address = "192.0.2.233"
+	t.Cleanup(func() {
+		_, _ = database.ExecContext(context.Background(), "DELETE FROM hosts WHERE ip_address=$1", address)
+	})
+	nmapexec.SetForTest(t, func(_ context.Context, _ string, opts ...nmap.Option) (*nmap.Run, []string, error) {
+		args := scanArgs(t, opts)
+		i := slices.Index(args, "-p")
+		require.GreaterOrEqual(t, i, 0)
+		report := fmt.Sprintf(`<nmaprun scanner="nmap"><host><status state="up" reason="syn-ack"/>
+			<address addr="%s" addrtype="ipv4"/><ports><extraports state="closed" count="%d"/></ports></host>
+			<runstats><hosts up="1" down="0" total="1"/></runstats></nmaprun>`, address, countPorts(args[i+1]))
+		run, err := nmapexec.Parse([]byte(report))
+		return run, nil, err
+	})
+
+	cfg := &ScanConfig{Targets: []string{address}, Ports: "T:1-99,U:161-200", ScanType: scanTypeConnect}
+	result, err := RunScanWithContext(t.Context(), cfg, database)
+	require.NoError(t, err)
+	require.Len(t, result.Hosts, 1)
+	assert.Equal(t, 99, result.Hosts[0].PortCount)
+	var recorded bool
+	require.NoError(t, database.QueryRowContext(t.Context(), `SELECT (regular_port_scan).period IS NOT NULL
+		FROM hosts WHERE ip_address=$1`, address).Scan(&recorded))
+	assert.False(t, recorded)
 }

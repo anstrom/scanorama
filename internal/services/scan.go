@@ -333,6 +333,22 @@ func (s *ScanService) UpdateScan(
 	if err := validateScanUpdate(input); err != nil {
 		return nil, err
 	}
+	if (input.ScanType == nil) != (input.Ports == nil) {
+		stored, err := s.repo.GetScan(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		scanType, ports := stored.ScanType, stored.Ports
+		if input.ScanType != nil {
+			scanType = *input.ScanType
+		}
+		if input.Ports != nil {
+			ports = *input.Ports
+		}
+		if err := scanning.ValidatePortSpecForScan(scanType, ports); err != nil {
+			return nil, err
+		}
+	}
 	return s.repo.UpdateScan(ctx, id, input)
 }
 
@@ -651,7 +667,7 @@ func validateScanInput(input db.CreateScanInput) error {
 		return errors.NewScanError(errors.CodeValidation, err.Error())
 	}
 
-	return nil
+	return scanning.ValidatePortSpecForScan(input.ScanType, input.Ports)
 }
 
 // validateScanNameAndTargets checks a scan's name and its targets: their
@@ -761,6 +777,9 @@ func validateScanUpdate(input db.UpdateScanInput) error {
 		if err := ParsePortSpec(*input.Ports); err != nil {
 			return errors.NewScanError(errors.CodeValidation, err.Error())
 		}
+	}
+	if input.ScanType != nil && input.Ports != nil {
+		return scanning.ValidatePortSpecForScan(*input.ScanType, *input.Ports)
 	}
 	return nil
 }
