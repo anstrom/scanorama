@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Search, X } from "lucide-react";
 import { isNotFound } from "../api/errors";
@@ -47,23 +47,35 @@ function ProductDetails({ id, close, products, selectLocal, count }: {
   products: CatalogProduct[];
   selectLocal: (id?: string) => void;
 }) {
-  const { data, isLoading, error } = useCatalogProduct(id);
+  const { data, isLoading, isFetching, error, refetch } = useCatalogProduct(id);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, [id]);
   const title = data?.product.name ?? "Product details";
   const product = data?.product;
   const parent = products.find((p) => p.id === product?.parent);
   return (
     <DetailDrawer label={title} onClose={close} returnFocusTo="#catalog">
       <div className="flex items-center justify-between gap-3 border-b border-border p-4">
-        <h2 className="font-semibold wrap-anywhere">{title}{product && product.source !== "bundled" && <LocalLabel />}</h2>
+        <h2 ref={heading} tabIndex={-1} className="font-semibold wrap-anywhere">
+          {title}{product && product.source !== "bundled" && <> <LocalLabel /></>}
+        </h2>
         <button type="button" onClick={close} aria-label="Close product details" className="p-2">
           <X className="size-4" />
         </button>
       </div>
       <div className="space-y-4 overflow-y-auto p-4 text-sm wrap-anywhere">
         {isLoading ? <Skeleton className="h-8 w-full" /> : error ? (
-          <p role="alert">{isNotFound(error)
-            ? "This entry is no longer in the catalog."
-            : "Could not load product details."}</p>
+          <div className="space-y-2">
+            <p role="alert" className="text-danger">{isNotFound(error)
+              ? "This entry is no longer in the catalog. Close these details and choose another product."
+              : "Could not load product details. Try again."}</p>
+            {!isNotFound(error) && (
+              <Button variant="secondary" loading={isFetching} onClick={() => {
+                heading.current?.focus();
+                void refetch();
+              }}>Retry product details</Button>
+            )}
+          </div>
         ) : product && data && (
           <>
             <Diagnostics items={data.diagnostics ?? []} />
@@ -110,7 +122,7 @@ function CatalogView() {
   const { signedIn, sessionKnown } = useAuth();
   const [localId, setLocalId] = useState<string>();
   const [rulesOpen, setRulesOpen] = useState(false);
-  const { data, isLoading, isError } = useCatalog();
+  const { data, isLoading, isFetching, isError, refetch } = useCatalog();
   const { data: inventory, isLoading: counting, isError: countsFailed } = useProductCounts();
   const counts = countsFailed ? undefined : inventory;
   const params = useSearch({ from: "/products" });
@@ -245,7 +257,13 @@ function CatalogView() {
             {isLoading || (!isError && counting) ? (
               <tr><Td colSpan={5}><Skeleton className="h-8 w-full" /></Td></tr>
             ) : isError ? (
-              <TableMessage colSpan={5} tone="danger">Could not load the product catalog.</TableMessage>
+              <TableMessage colSpan={5} tone="danger">
+                <p role="alert" className="mb-2">Could not load the product catalog. Try again.</p>
+                <Button variant="secondary" loading={isFetching} onClick={(event) => {
+                  event.currentTarget.closest("table")?.focus();
+                  void refetch();
+                }}>Retry catalog</Button>
+              </TableMessage>
             ) : !rows.length ? (
               <TableMessage colSpan={5}>
                 {data?.products.length ? "No entries match these filters." : "The product catalog is empty."}
@@ -272,7 +290,7 @@ function CatalogView() {
         </DataTable>
       </TableCard>
       {selected && (
-        <ProductDetails key={selected} id={selected} count={counts && (counts[selected] ?? 0)}
+        <ProductDetails id={selected} count={counts && (counts[selected] ?? 0)}
           products={data?.products ?? []} selectLocal={selectLocal} close={closeDetails} />
       )}
     </div>
