@@ -194,8 +194,7 @@ func (r *HostRepository) BulkSetOS(ctx context.Context, ids []uuid.UUID, os *Man
 	defer rollbackTx(tx)
 	// In this order, so that two bulk changes of the same hosts wait instead of blocking each other.
 	var hosts []uuid.UUID
-	if err := tx.SelectContext(ctx, &hosts, `SELECT id FROM hosts WHERE id = ANY($1::uuid[])
-		ORDER BY id FOR NO KEY UPDATE`, pq.Array(ids)); err != nil {
+	if err := tx.SelectContext(ctx, &hosts, orderedHostIDsForUpdateSQL, pq.Array(ids)); err != nil {
 		return 0, sanitizeDBError("lock hosts for manual os", err)
 	}
 	if pin == nil {

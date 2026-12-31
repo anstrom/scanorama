@@ -20,10 +20,8 @@ import (
 // Lock order:
 //
 //  1. The two hosts, in ascending order of their ID, in one statement and before
-//     anything else. A sighting by discovery (lockSightingHosts), changes of
-//     group members and adding or setting tags lock the hosts they need in the
-//     same order, so they wait for a merge or it waits for them. Who waited
-//     looks again at what the other one committed.
+//     anything else. Other multi-host writers take their host locks in the
+//     same order so either can wait for the other to commit.
 //  2. The rows about the two hosts. A transaction that locks such a row and
 //     then a host, if only through a foreign key, is out of order.
 //  3. The networks whose counts the two hosts' triggers update, in ID order,
@@ -357,10 +355,8 @@ var mergeHostSQL = func() string {
 func mergeHostFields(
 	ctx context.Context, tx *sqlx.Tx, target, source *mergeRecord, plan mergePlan,
 ) error {
-	const lockNetworks = `SELECT FROM networks WHERE $1::inet <<= cidr OR $2::inet <<= cidr
-		ORDER BY id FOR NO KEY UPDATE`
-	if _, err := tx.ExecContext(ctx, lockNetworks, target.IP, source.IP); err != nil {
-		return sanitizeDBError("lock network counts for merge", err)
+	if err := lockHostCountNetworks(ctx, tx, target.IP, source.IP); err != nil {
+		return err
 	}
 	adopts := plan.address.adoptsSource()
 	if adopts {
