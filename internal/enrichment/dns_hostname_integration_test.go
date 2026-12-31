@@ -68,6 +68,8 @@ func newPTRHostIn(t *testing.T, database *db.DB, hostname, source string) *ptrHo
 		_, err = database.ExecContext(ctx,
 			`DELETE FROM dns_cache WHERE lookup_key IN ($1, $2, $3)`, ip, oldPTRName, newPTRName)
 		assert.NoError(t, err)
+		_, err = database.ExecContext(ctx, `DELETE FROM reverse_name_observations WHERE ip_address = $1`, ip)
+		assert.NoError(t, err)
 	})
 	written, err := db.NewDNSRepository(database).UpsertDNSRecords(ctx, id,
 		db.IPAddr{IP: net.ParseIP(ip)}, []db.DNSRecord{{RecordType: "PTR", Value: oldPTRName}})
@@ -79,14 +81,17 @@ func newPTRHostIn(t *testing.T, database *db.DB, hostname, source string) *ptrHo
 // cache stores a fresh PTR answer; an empty name means "no records".
 func (h *ptrHost) cache(name string) {
 	h.t.Helper()
+	cache := db.NewDNSCacheRepository(h.database)
+	read, err := cache.BeginRead(h.t.Context())
+	require.NoError(h.t, err)
 	answer := &db.DNSCacheAnswer{
-		StartedAt: time.Now(),
+		StartedAt: read.ObservedAt, Snapshot: read.Snapshot,
 		Direction: string(internaldns.DirectionReverse), LookupKey: h.ip, TTLSeconds: 3600, MaxTTLSeconds: 3600,
 	}
 	if name != "" {
 		answer.Values = []string{name}
 	}
-	require.NoError(h.t, db.NewDNSCacheRepository(h.database).Replace(context.Background(), answer))
+	require.NoError(h.t, cache.Replace(h.t.Context(), answer))
 }
 
 // scan stores the host the way a scan that found the PTR name does, and returns
@@ -161,7 +166,7 @@ func (h *ptrHost) assertPTRRecords(want ...string) {
 // name without a recorded source.
 var keptSources = []string{"manual", "mdns", "snmp", "cert", ""}
 
-func TestEnrichHost_PTRRemoved(t *testing.T) {
+func TestEnrichHost_PTRRemovedWithoutObservation(t *testing.T) {
 	t.Run("ptr", func(t *testing.T) {
 		h := newPTRHost(t, oldPTRName, "ptr")
 		h.err = internaldns.ErrNoRecords
@@ -182,6 +187,107 @@ func TestEnrichHost_PTRRemoved(t *testing.T) {
 			h.enrich(h.load())
 			h.assertName(oldPTRName, source)
 			h.assertPTRRecords()
+		})
+	}
+}
+
+func TestEnrichHost_KeepsObservedPTRThroughEmptyAnswer(t *testing.T) {
+	h := newPTRHost(t, "", "")
+	h.names = []string{newPTRName}
+	h.enrich(h.load())
+	h.assertName(newPTRName, "ptr")
+	repo := db.NewHostRepository(h.database)
+	readNames := func() []db.ObservedName {
+		h.t.Helper()
+		evidence, err := repo.HostEvidence(t.Context(), []uuid.UUID{h.id}, time.Now())
+		require.NoError(t, err)
+		require.Contains(t, evidence, h.id)
+		return evidence[h.id].ReverseNames
+	}
+	observed := readNames()
+	require.Len(t, observed, 1)
+	require.Equal(t, newPTRName, observed[0].Name)
+
+	require.NoError(t, db.NewDNSCacheRepository(h.database).Delete(t.Context(), "reverse", h.ip))
+	h.names, h.err = nil, internaldns.ErrNoRecords
+	h.enrich(h.load())
+	h.enrich(h.load())
+	assert.Equal(t, 2, h.live, "the next enrichment honors the negative cache")
+	h.assertName(newPTRName, "ptr")
+	h.assertPTRRecords(newPTRName)
+	assert.Equal(t, observed, readNames())
+
+	_, err := h.database.ExecContext(t.Context(), `
+		WITH past AS (
+			UPDATE address_periods SET changed_at = now() - interval '32 days' WHERE ip_address = $1
+		)
+		UPDATE reverse_name_observations SET observed_at = now() - interval '31 days' WHERE ip_address = $1`, h.ip)
+	require.NoError(t, err)
+	h.enrich(h.load())
+	h.assertName("", "")
+	h.assertPTRRecords()
+	assert.Empty(t, readNames())
+}
+
+func TestEnrichHost_RevivesKeptNameAndConfirmsNewScanName(t *testing.T) {
+	h := newPTRHost(t, "", "")
+	h.cache(oldPTRName)
+	h.cache("")
+	h.enrich(h.load())
+	h.assertName(oldPTRName, "ptr")
+	h.assertPTRRecords(oldPTRName)
+	assert.Zero(t, h.live)
+
+	h.names = []string{newPTRName}
+	h.enrich(h.scan(newPTRName))
+	h.assertName(newPTRName, "ptr")
+	h.assertPTRRecords(newPTRName)
+	assert.Equal(t, 1, h.live, "a name outside the kept answer needs confirmation")
+}
+
+func TestEnrichHost_KeptNameReplacesUnconfirmedScanName(t *testing.T) {
+	h := newPTRHost(t, "", "")
+	h.cache(oldPTRName)
+	h.cache("")
+	h.err = internaldns.ErrNoRecords
+	h.enrich(h.scan(newPTRName))
+	assert.Equal(t, 1, h.live)
+	h.assertName(oldPTRName, "ptr")
+	h.assertPTRRecords(oldPTRName)
+}
+
+func TestEnrichHost_RejectsUnownedWarmPTR(t *testing.T) {
+	for _, mode := range []string{"before first holder", "transfer", "delete and recreate"} {
+		t.Run(mode, func(t *testing.T) {
+			h := newPTRHost(t, "", "")
+			ctx := t.Context()
+			if mode == "before first holder" {
+				_, err := h.database.ExecContext(ctx, "UPDATE hosts SET ip_vacated=true WHERE id=$1", h.id)
+				require.NoError(t, err)
+			}
+			h.cache(oldPTRName)
+
+			if mode == "delete and recreate" {
+				_, err := h.database.ExecContext(ctx, "DELETE FROM hosts WHERE id=$1", h.id)
+				require.NoError(t, err)
+			} else {
+				_, err := h.database.ExecContext(ctx, "UPDATE hosts SET ip_vacated=true WHERE id=$1", h.id)
+				require.NoError(t, err)
+			}
+			next := uuid.New()
+			_, err := h.database.ExecContext(ctx,
+				"INSERT INTO hosts (id, ip_address, custom_name) VALUES ($1,$2,'custom')", next, h.ip)
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				_, err := h.database.ExecContext(context.Background(), "DELETE FROM hosts WHERE id=$1", next)
+				assert.NoError(t, err)
+			})
+			h.id = next
+			h.names = []string{newPTRName}
+			h.enrich(h.load())
+			h.assertName(newPTRName, "ptr")
+			h.assertPTRRecords(newPTRName)
+			assert.Equal(t, 1, h.live)
 		})
 	}
 }

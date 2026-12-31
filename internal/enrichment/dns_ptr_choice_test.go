@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"slices"
+	"strings"
 	"testing"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
@@ -67,8 +68,13 @@ func storedPTR(t *testing.T, answer []string, current string) string {
 		host.Hostname, host.HostnameSource = &current, &source
 	}
 
-	noOpCacheExpect(resolverMock) // PTR
-	noOpCacheExpect(resolverMock) // A/AAAA
+	noOpCacheExpect(resolverMock, true) // PTR
+	noOpCacheExpect(resolverMock)       // A/AAAA
+	kept := make([]string, 0, len(answer))
+	for _, name := range answer {
+		kept = append(kept, strings.TrimSuffix(name, "."))
+	}
+	expectRetainedPTR(hostMock, kept...)
 	hostMock.ExpectExec("UPDATE hosts SET hostname = ").WillReturnResult(sqlmock.NewResult(0, 1))
 
 	var stored string

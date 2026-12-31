@@ -41,7 +41,7 @@ func TestDeviceTypeSignals_QueriesDoNotGrowWithHosts(t *testing.T) {
 			WillReturnRows(banners)
 		mock.ExpectQuery(`FROM identity_observations`).WithArgs(pq.Array(ids), since, at).
 			WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
-		mock.ExpectQuery(`JOIN dns_cache`).WithArgs(pq.Array(ids), since, at).
+		mock.ExpectQuery(`JOIN reverse_name_observations`).WithArgs(pq.Array(ids), since, at).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "name", "at"}))
 		mock.ExpectQuery(`FROM certificates`).WithArgs(pq.Array(ids), since, at).
 			WillReturnRows(sqlmock.NewRows(currentCertCols))
@@ -94,7 +94,7 @@ func TestHostEvidence_OneReadForAllHosts(t *testing.T) {
 		since := at.Add(-30 * 24 * time.Hour)
 		mock.ExpectBegin()
 		expectSignalsOf(mock, ids)
-		mock.ExpectQuery(`JOIN dns_cache`).WithArgs(pq.Array(ids), since, at).
+		mock.ExpectQuery(`JOIN reverse_name_observations`).WithArgs(pq.Array(ids), since, at).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "name", "at"}))
 		mock.ExpectQuery(`FROM certificates`).WithArgs(pq.Array(ids), since, at).WillReturnRows(certs)
 		mock.ExpectRollback()
@@ -138,13 +138,13 @@ func TestHostEvidence_Errors(t *testing.T) {
 		"reverse DNS": func(m sqlmock.Sqlmock) {
 			m.ExpectBegin()
 			expectSignalsOf(m, ids)
-			m.ExpectQuery(`JOIN dns_cache`).WillReturnError(sql.ErrConnDone)
+			m.ExpectQuery(`JOIN reverse_name_observations`).WillReturnError(sql.ErrConnDone)
 			m.ExpectRollback()
 		},
 		"certificates": func(m sqlmock.Sqlmock) {
 			m.ExpectBegin()
 			expectSignalsOf(m, ids)
-			m.ExpectQuery(`JOIN dns_cache`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+			m.ExpectQuery(`JOIN reverse_name_observations`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 			m.ExpectQuery(`FROM certificates`).WillReturnError(sql.ErrConnDone)
 			m.ExpectRollback()
 		},

@@ -14,14 +14,14 @@ import (
 
 // migratorThrough015 returns a Migrator with embedded migrations 001 through 015
 // so upgrade tests can seed pre-016 state before applying 016_default_retention.
-func migratorThrough015(t *testing.T, db *DB) *Migrator {
+func migratorBefore(t *testing.T, db *DB, before string) *Migrator {
 	t.Helper()
 	full := NewMigrator(db.DB)
 	files, err := full.getMigrationFiles()
 	require.NoError(t, err)
 	subset := fstest.MapFS{}
 	for _, f := range files {
-		if f >= "016_" {
+		if f >= before {
 			break
 		}
 		data, err := fs.ReadFile(full.files, f)
@@ -39,7 +39,7 @@ func simulatePre016ReleaseAt015(t *testing.T, database *DB) {
 	ctx := t.Context()
 	// Run the immutable baseline and record it as the old migrator did,
 	// without applying today's fresh-install defaults or touching settings.
-	m := migratorThrough015(t, database)
+	m := migratorBefore(t, database, "016_")
 	content, err := fs.ReadFile(m.files, baselineFile)
 	require.NoError(t, err)
 	tx, err := database.BeginTxx(ctx, nil)

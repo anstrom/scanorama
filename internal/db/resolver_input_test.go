@@ -127,7 +127,7 @@ func resolverQueries(ids []uuid.UUID) []func(sqlmock.Sqlmock) *sqlmock.ExpectedQ
 			query(`FROM current_ports`, rows(1, nil)),
 			query(`FROM port_banners`, rows(1, nil)),
 			query(`state='collected'`, rows(1, nil)),
-			query(`JOIN dns_cache`, rows(3, nil)),
+			query(`JOIN reverse_name_observations`, rows(3, nil)),
 			query(`FROM certificates`, rows(1, nil)))
 	}
 	return queries

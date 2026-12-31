@@ -145,14 +145,22 @@ func TestResolverInputHostFacts(t *testing.T) {
 
 func TestResolverInputFormHostname(t *testing.T) {
 	f := newMigratedRetentionFixture(t)
-	id := f.host("192.0.2.11")
+	const ip = "192.0.2.11"
+	id := f.host(ip)
 	rules := defaultRules(t)
 	for source, want := range map[string]string{
-		"mdns": "", "snmp": "", "ptr": "sample", "manual": "sample",
+		"mdns": "", "snmp": "", "ptr": "", "manual": "sample",
 	} {
 		f.exec(`UPDATE hosts SET hostname = 'sample', hostname_source = $2 WHERE id = $1`, id, source)
 		assert.Equal(t, want, f.input(id, rules).Form.Hostname, source)
 	}
+	f.exec(`UPDATE hosts SET hostname_source = 'ptr' WHERE id = $1`, id)
+	// A snapshot establishes ownership even if PostgreSQL's clock is ahead.
+	f.exec(`UPDATE address_periods SET changed_at = now() + interval '1 day' WHERE ip_address = $1`, ip)
+	f.reverseAnswer(ip, time.Now(), "iphone.local")
+	form := f.input(id, rules).Form
+	assert.Empty(t, form.Hostname)
+	assert.Equal(t, []string{"iphone.local"}, form.ReverseNames)
 }
 
 // The name that a host gives over mDNS counts like its other replies. The columns of the
@@ -657,8 +665,7 @@ func TestOverkizNameNeedsCurrentEvidence(t *testing.T) {
 	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.62"
 	id := f.host(ip)
-	f.exec(`INSERT INTO dns_cache(direction, lookup_key, resolved_value, resolved_at)
-		VALUES ('reverse',$1,'gateway-0000-0042-0007.example',now())`, ip)
+	f.reverseAnswer(ip, time.Now(), "gateway-0000-0042-0007.example")
 	answer := func() identity.Answer { return f.resolve(id).Identity.Hardware }
 	assert.Empty(t, answer().Suggestions)
 	f.certificate(id, ip, "example.test", "Overkiz Device Server CA")
@@ -683,8 +690,7 @@ func TestStoredHardwareNames(t *testing.T) {
         device_type_source='inferred', vendor='Example Networks', mac_address='02:00:5e:00:00:48' WHERE id=$1`, id)
 	f.exec(`UPDATE address_periods SET changed_at=$1 WHERE ip_address=$2`, at.Add(-time.Hour), ip)
 	f.scanned(id, ip, f.read(at.Add(-time.Minute)), 443, "open")
-	f.exec(`INSERT INTO dns_cache(direction, lookup_key, resolved_value, resolved_at)
-        VALUES ('reverse',$1,'roborock-vacuum-z9876.example',$2)`, ip, at)
+	f.reverseAnswer(ip, at, "roborock-vacuum-z9876.example")
 	answer := func() identity.Answer { return f.resolve(id).Identity.Hardware }
 	weak := answer()
 	assert.Equal(t, identity.AnswerUnidentified, weak.State)
@@ -828,8 +834,7 @@ func TestStoredHardwareFirstDiscovery(t *testing.T) {
 	var id uuid.UUID
 	require.NoError(t, f.db.QueryRowContext(f.ctx,
 		"UPDATE hosts SET device_type='appliance' WHERE ip_address=$1 RETURNING id", ip).Scan(&id))
-	f.exec(`INSERT INTO dns_cache(direction,lookup_key,resolved_value,resolved_at)
-        VALUES ('reverse',$1,'roborock-vacuum-z9876.example',clock_timestamp())`, ip)
+	f.reverseAnswer(ip, time.Now(), "roborock-vacuum-z9876.example")
 	a := f.resolve(id).Identity.Hardware
 	require.Equal(t, identity.AnswerAccepted, a.State)
 	assert.Equal(t, "roborock", valueOrEmpty(a.ProductID))
@@ -843,8 +848,7 @@ func TestStoredHardwareOwnership(t *testing.T) {
 	id := f.host(ip)
 	f.exec(`UPDATE hosts SET vendor='Denon', mac_address='02:00:5e:00:53:50' WHERE id=$1`, id)
 	f.exec("SELECT record_adapter_sighting($1,'02:00:5e:00:53:50','Denon',now(),NULL)", ip)
-	f.exec(`INSERT INTO dns_cache(direction,lookup_key,resolved_value,resolved_at)
-        VALUES ('reverse',$1,'AVC-X4800H.example',clock_timestamp())`, ip)
+	f.reverseAnswer(ip, time.Now(), "AVC-X4800H.example")
 	require.Equal(t, identity.AnswerAccepted, f.resolve(id).Identity.Hardware.State)
 	peer := f.host("192.0.2.51")
 	f.exec(`UPDATE hosts SET mac_address='02:00:5e:00:53:50' WHERE id=$1`, peer)
@@ -935,8 +939,7 @@ func TestPairedNameNeedsCurrentAdapter(t *testing.T) {
 	const ip, mac = "192.0.2.63", "d0:14:11:90:53:42"
 	id := f.host(ip)
 	f.exec("UPDATE hosts SET mac_address=$2 WHERE id=$1", id, mac)
-	f.exec(`INSERT INTO dns_cache(direction, lookup_key, resolved_value, resolved_at)
-		VALUES ('reverse',$1,'airthings-hub.example',now())`, ip)
+	f.reverseAnswer(ip, time.Now(), "airthings-hub.example")
 	answer := func() identity.Answer { return f.resolve(id).Identity.Hardware }
 	require.Empty(t, answer().Suggestions)
 	f.exec("SELECT record_adapter_sighting($1,$2,'Airthings',now(),NULL)", ip, mac)

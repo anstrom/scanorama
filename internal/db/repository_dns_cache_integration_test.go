@@ -240,17 +240,114 @@ func TestReverseLookupAcrossAddressChange(t *testing.T) {
 	const ip = "192.0.2.70"
 	id := f.host(ip)
 	repo := NewDNSCacheRepository(f.db)
-	answer := DNSCacheAnswer{Direction: "reverse", LookupKey: ip, Values: []string{"previous.example"}, TTLSeconds: 60,
-		StartedAt: time.Now()}
-	f.reclaim(id)
+	answer := DNSCacheAnswer{Direction: "reverse", LookupKey: ip, Values: []string{"previous.example"},
+		TTLSeconds: 60, StartedAt: time.Now().UTC().Truncate(time.Microsecond), Snapshot: f.read(time.Now()).Snapshot}
+	require.NoError(t, repo.Replace(f.ctx, &answer))
+	require.Len(t, f.evidence(id).ReverseNames, 1)
+	f.exec(`UPDATE hosts SET ip_address = '192.0.2.71' WHERE id = $1`, id)
+	next := f.host(ip)
 	require.NoError(t, repo.Replace(f.ctx, &answer))
 	assert.Empty(t, f.evidence(id).ReverseNames)
+	assert.Empty(t, f.evidence(next).ReverseNames)
 	answer.StartedAt = time.Now().UTC().Truncate(time.Microsecond)
+	answer.Snapshot = f.read(answer.StartedAt).Snapshot
 	answer.Values = []string{"current.example"}
 	require.NoError(t, repo.Replace(f.ctx, &answer))
-	names := f.evidence(id).ReverseNames
+	names := f.evidence(next).ReverseNames
 	require.Len(t, names, 1)
 	got := names[0]
 	assert.Equal(t, "current.example", got.Name)
 	assert.True(t, answer.StartedAt.Equal(got.ObservedAt))
+}
+
+func TestReverseNameObservationLifetime(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.72"
+	id := f.host(ip)
+	repo := NewDNSCacheRepository(f.db)
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	f.exec(`UPDATE address_periods SET changed_at = $1 WHERE ip_address = $2`, at.Add(-time.Hour), ip)
+	seen := at.Add(-time.Minute)
+	f.reverseAnswer(ip, seen, "first.example.test", "second.example.test", "second.example.test")
+	want := []ObservedName{{Name: "first.example.test", ObservedAt: seen},
+		{Name: "second.example.test", ObservedAt: seen}}
+	check := func() {
+		t.Helper()
+		names := f.evidence(id).ReverseNames
+		for i := range names {
+			names[i].ObservedAt = names[i].ObservedAt.UTC()
+		}
+		assert.Equal(t, want, names)
+	}
+	check()
+	f.reverseAnswer(ip, seen.Add(time.Second))
+	check()
+	require.NoError(t, repo.Replace(f.ctx, &DNSCacheAnswer{
+		Direction: "reverse", LookupKey: ip, StartedAt: seen.Add(2 * time.Second),
+		LastError: new("timeout"), TTLSeconds: 60, MaxTTLSeconds: 600,
+	}))
+	check()
+
+	f.reverseAnswer(ip, at, "third.example.test", "second.example.test")
+	want = []ObservedName{{Name: "second.example.test", ObservedAt: at},
+		{Name: "third.example.test", ObservedAt: at}}
+	check()
+	// Old evidence can still explain a decision while the host holds the address.
+	f.db.observationMaxAge = time.Microsecond
+	assert.Empty(t, f.evidence(id).ReverseNames)
+	_, err := repo.DeleteUnused(f.ctx, 72*time.Hour)
+	require.NoError(t, err)
+	assert.Equal(t, 1, f.count("SELECT count(*) FROM reverse_name_observations"))
+	old := &HostSignals{}
+	require.NoError(t, readReverseNames(f.ctx, f.db, []uuid.UUID{id}, evidenceWindow{until: at},
+		map[uuid.UUID]*HostSignals{id: old}))
+	assert.Len(t, old.ReverseNames, 2, "the historical resolver window can explain a decision")
+	f.exec("DELETE FROM hosts WHERE id = $1", id)
+	_, err = repo.DeleteUnused(f.ctx, 72*time.Hour)
+	require.NoError(t, err)
+	assert.Zero(t, f.count("SELECT count(*) FROM reverse_name_observations"))
+}
+
+func TestReverseNameObservationMigration(t *testing.T) {
+	database := baselineDatabase(t)
+	f := &retentionFixture{t: t, ctx: t.Context(), db: database}
+	require.NoError(t, baselineOnly(t, database).Up(f.ctx))
+	const currentIP, previousIP = "192.0.2.73", "192.0.2.74"
+	current := f.host(currentIP)
+	previous := f.host(previousIP)
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	f.exec(`UPDATE address_periods SET changed_at = $1 WHERE ip_address = $2`, at.Add(-time.Minute), currentIP)
+	f.exec(`INSERT INTO dns_cache (direction, lookup_key, resolved_value, resolved_at) VALUES
+		('reverse', $1, 'fresh.example.test', $3::timestamptz),
+		('reverse', $1, 'alias.example.test', $3 - interval '1 microsecond'),
+		('reverse', $2, 'previous.example.test', $3 - interval '1 hour')`, currentIP, previousIP, at)
+	f.exec(`INSERT INTO host_dns_records (host_id, record_type, value)
+		VALUES ($1, 'PTR', 'copied.example.test')`, previous)
+	require.NoError(t, NewMigrator(database.DB).Up(f.ctx))
+	names := f.evidence(current).ReverseNames
+	require.Len(t, names, 2)
+	assert.Equal(t, "alias.example.test", names[0].Name)
+	assert.Equal(t, "fresh.example.test", names[1].Name)
+	assert.True(t, names[0].ObservedAt.Equal(at))
+	assert.True(t, names[1].ObservedAt.Equal(at))
+	assert.Empty(t, f.evidence(previous).ReverseNames)
+}
+
+func (f *retentionFixture) reverseAnswer(ip string, at time.Time, names ...string) {
+	f.t.Helper()
+	require.NoError(f.t, NewDNSCacheRepository(f.db).Replace(f.ctx, &DNSCacheAnswer{
+		Direction: "reverse", LookupKey: ip, StartedAt: at.UTC().Truncate(time.Microsecond),
+		Snapshot: f.read(at).Snapshot,
+		Values:   names, TTLSeconds: 60, MaxTTLSeconds: 600,
+	}))
+}
+
+func TestReverseLookupDuringMACConflict(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.75"
+	id := f.host(ip)
+	f.exec(`INSERT INTO host_mac_conflicts (host_id, reported_mac, mac_source)
+		VALUES ($1, '02:00:5e:00:53:ab', 'arp')`, id)
+	f.reverseAnswer(ip, time.Now(), "unowned.example.test")
+	assert.Zero(t, f.count("SELECT count(*) FROM reverse_name_observations"))
 }

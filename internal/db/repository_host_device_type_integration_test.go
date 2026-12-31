@@ -334,14 +334,30 @@ func TestDeviceTypeUsesTheReverseLookupTime(t *testing.T) {
 	}
 	check(devicetype.Unknown) // neither copy dates a lookup
 	f.exec(`UPDATE address_periods SET changed_at=$1 WHERE ip_address=$2`, at.Add(-time.Minute), ip)
-	f.exec(`INSERT INTO dns_cache(direction, lookup_key, resolved_value, resolved_at)
-	        VALUES ('reverse', $1, 'sonos-kitchen.example', $2)`, ip, at)
+	f.reverseAnswer(ip, at, "sonos-kitchen.example")
 	check(devicetype.TVMedia)
-	for _, invalid := range []time.Time{at.Add(time.Minute), at.Add(-time.Minute)} {
-		f.exec(`UPDATE dns_cache SET resolved_at=$1`, invalid)
-		check(devicetype.Unknown)
-	}
-	f.exec(`UPDATE address_periods SET changed_at=$1 WHERE ip_address=$2`, at.Add(-32*day*time.Hour), ip)
-	f.exec(`UPDATE dns_cache SET resolved_at=$1`, at.Add(-31*day*time.Hour))
+	f.exec(`UPDATE reverse_name_observations SET observed_at=$1`, at.Add(time.Minute))
 	check(devicetype.Unknown)
+	f.exec(`UPDATE address_periods SET changed_at=$1 WHERE ip_address=$2`, at.Add(-32*day*time.Hour), ip)
+	f.exec(`UPDATE reverse_name_observations SET observed_at=$1`, at.Add(-31*day*time.Hour))
+	check(devicetype.Unknown)
+}
+
+func TestHardwareFormUsesEligibleReverseNames(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.39"
+	id := f.host(ip)
+	f.exec(`UPDATE hosts SET hostname='iphone', hostname_source='ptr' WHERE id=$1`, id)
+	signals := func() *HostSignals {
+		t.Helper()
+		out, err := NewHostRepository(f.db).DeviceTypeSignals(f.ctx, []uuid.UUID{id}, time.Now())
+		require.NoError(t, err)
+		return out[id]
+	}
+	assert.Empty(t, signals().HardwareHostname)
+	assert.Empty(t, signals().HardwareReverseNames)
+	f.reverseAnswer(ip, time.Now(), "iphone.local")
+	assert.Equal(t, []string{"iphone.local"}, signals().HardwareReverseNames)
+	f.db.observationMaxAge = time.Microsecond
+	assert.Empty(t, signals().HardwareReverseNames)
 }

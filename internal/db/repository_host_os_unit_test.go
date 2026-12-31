@@ -71,7 +71,7 @@ func TestBulkSetOS_SetsManualAndReclassifies(t *testing.T) {
 
 func expectOSEvidence(mock sqlmock.Sqlmock) {
 	expectSignalsOf(mock, nil)
-	mock.ExpectQuery("JOIN dns_cache").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectQuery("JOIN reverse_name_observations").WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	mock.ExpectQuery("FROM certificates").WillReturnRows(sqlmock.NewRows([]string{"id"}))
 }
 

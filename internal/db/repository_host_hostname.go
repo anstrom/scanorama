@@ -12,8 +12,8 @@ const (
 )
 
 // SetPTRHostname makes a host's hostname follow the PTR record of its address.
-// An empty name means the address has no PTR record. host is the host as the
-// caller read it before the lookup.
+// Pass an empty name to clear the PTR hostname after evaluating the lookup and
+// the retained names. host is the host as the caller read it before the lookup.
 //
 // Only a hostname with the source ptr is replaced or removed, and a host
 // without a hostname gets the name. Any other hostname stays, also one without

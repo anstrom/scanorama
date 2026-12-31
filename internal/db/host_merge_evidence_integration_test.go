@@ -270,10 +270,12 @@ func TestMergeHosts_AdapterAtKeptAddress(t *testing.T) {
 				f.scanAdapter(mergeIPB, mac, at.Add(-2*time.Hour))
 				// A stays up and holds the address in either merge direction.
 				f.set(m.b, "status='gone'")
-				f.exec(`DELETE FROM dns_cache WHERE lookup_key=$1`, mergeIPA)
-				f.exec(`INSERT INTO dns_cache(direction,lookup_key,resolved_value,resolved_at)
-					VALUES ('reverse',$1,'roborock-vacuum-z9876.example',$2)`, mergeIPA, at)
+				f.reverseAnswer(mergeIPA, at, "roborock-vacuum-z9876.example")
+				f.reverseAnswer(mergeIPA, time.Now())
 				f.merge(t, m.target, m.source)
+				names := f.evidence(m.target).ReverseNames
+				require.Len(t, names, 1)
+				assert.Equal(t, at, names[0].ObservedAt.UTC())
 				answer := func() identity.Answer { return f.resolve(m.target).Identity.Hardware }
 				// DHCP still needs the full history, even if the only sighting
 				// came from the retired address.

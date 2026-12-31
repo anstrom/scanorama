@@ -38,8 +38,8 @@ func (s *storedInventory) seedSensors(count int, at time.Time) {
 		       'Example Labs', 'up','arp' FROM generate_series(1,$1::int) n`, count)
 	s.exec(`UPDATE address_periods SET changed_at = $1::timestamptz - interval '1 hour'`, at)
 	s.exec(`SELECT record_adapter_sighting(ip_address,mac_address,vendor,$1,pg_current_snapshot()) FROM hosts`, at)
-	s.exec(`INSERT INTO dns_cache(direction,lookup_key,resolved_value,resolved_at)
-		SELECT 'reverse', host(ip_address), 'sensor-dns.example', $1 FROM hosts`, at)
+	s.exec(`INSERT INTO reverse_name_observations (ip_address, period, observed_at, names)
+		SELECT ip_address, period, $1, ARRAY['sensor-dns.example'] FROM address_periods`, at)
 	s.exec(`INSERT INTO identity_observations
 		(host_id,address,observed_mac,period,source,state,evidence,observed_at,probe_state)
 		SELECT id,ip_address,mac_address,address_period(ip_address),source,state,evidence,$1,0
@@ -92,7 +92,7 @@ func TestStoredHostSignals(t *testing.T) {
 	id := ids[0]
 	s.exec(`UPDATE hosts SET os_source='manual', os_family='Other', os_name='Pinned',
 		hostname='typed', hostname_source='manual', mdns_name='copied'`)
-	s.exec(`UPDATE dns_cache SET resolved_at=$1`, at.Add(time.Minute))
+	s.exec(`UPDATE reverse_name_observations SET observed_at=$1`, at.Add(time.Minute))
 	s.exec(`UPDATE host_snmp_data SET origin.observed_at=$1`, at.Add(2*time.Minute))
 	proposal, err := s.Preview(t.Context(), "user", LocalRuleRequest{
 		Action: LocalRuleUpsert, Revision: s.List().Revision, Rule: &sensorRule, TargetHost: id,
@@ -158,8 +158,8 @@ func TestStoredHostReadBoundaries(t *testing.T) {
 	assert.Equal(t, []string{"dns.reverse hostname", "host-os os_class", "host-os os_family", "host-os os_text",
 		"mac-vendor mac_vendor", "mdns.name hostname"}, s.signals(id), "only SNMP has a port")
 
-	s.exec(`UPDATE dns_cache SET resolved_at=(SELECT changed_at FROM address_periods)`)
-	assert.NotContains(t, s.signals(id), "dns.reverse hostname", "the lookup must follow the change")
+	s.exec(`UPDATE reverse_name_observations SET period=period-1`)
+	assert.NotContains(t, s.signals(id), "dns.reverse hostname", "the lookup must belong to the current period")
 	s.exec(`UPDATE address_ports SET mac=$1`, storedOtherMAC)
 	s.exec(`DELETE FROM adapter_sightings`)
 	s.exec(`UPDATE identity_observations SET observed_mac=$1`, storedOtherMAC)
@@ -175,15 +175,19 @@ func TestStoredHostReadBoundaries(t *testing.T) {
 	assert.Empty(t, s.signals(id))
 }
 
-func TestReverseRuleNamesFollowTheLastLookup(t *testing.T) {
+func TestReverseRuleNamesFollowTheLastPositiveLookup(t *testing.T) {
 	s := newStoredInventory(t)
 	const ip = "192.0.2.19"
 	id := s.host(ip)
 	dns := db.NewDNSCacheRepository(s.db)
-	answer := db.DNSCacheAnswer{StartedAt: time.Now(), Direction: "reverse", LookupKey: ip,
+	read, err := dns.BeginRead(t.Context())
+	require.NoError(t, err)
+	answer := db.DNSCacheAnswer{StartedAt: read.ObservedAt, Snapshot: read.Snapshot,
+		Direction: "reverse", LookupKey: ip,
 		Values: []string{"old.example"}, TTLSeconds: 60}
 	require.NoError(t, dns.Replace(t.Context(), &answer))
 	assert.Equal(t, []string{"dns.reverse hostname"}, s.signals(id))
+	answer.StartedAt = time.Now().UTC().Truncate(time.Microsecond)
 	answer.Values = []string{"sensor-a.example", "sensor-b.example"}
 	require.NoError(t, dns.Replace(t.Context(), &answer))
 	observations := s.evidence(id, time.Now()).Observations
@@ -200,9 +204,10 @@ rules: [{signal: hostname, operator: regex, pattern: 'sensor-a.*sensor-b'}]`}
 	require.NoError(t, err)
 	assert.Empty(t, lookup.Matches)
 	failure := "timed out"
+	answer.StartedAt = time.Now()
 	answer.Values, answer.LastError = nil, &failure
 	require.NoError(t, dns.Replace(t.Context(), &answer))
-	assert.Empty(t, s.signals(id))
+	assert.Equal(t, observations, s.evidence(id, time.Now()).Observations)
 }
 
 func TestStoredDetectionAcrossRuleLayers(t *testing.T) {

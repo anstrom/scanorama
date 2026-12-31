@@ -18,14 +18,19 @@ func TestStoredPortCorroboratedName(t *testing.T) {
 	const ip, port = "192.0.2.42", 62078
 	id := f.host(ip)
 	hosts := NewHostRepository(f.db)
+	cache := NewDNSCacheRepository(f.db)
 	name := func() {
-		f.exec(`INSERT INTO dns_cache(direction,lookup_key,resolved_value,resolved_at)
-			VALUES ('reverse',$1,'Watch',clock_timestamp())
-			ON CONFLICT (direction,lookup_key,resolved_value) DO UPDATE SET resolved_at = EXCLUDED.resolved_at`, ip)
+		require.NoError(t, cache.Replace(f.ctx, &DNSCacheAnswer{
+			Direction: "reverse", LookupKey: ip, Values: []string{"Watch"}, StartedAt: time.Now(), TTLSeconds: 60,
+			Snapshot: f.read(time.Now()).Snapshot,
+		}))
 	}
 	name()
 	assert.Nil(t, f.resolve(id).Identity.Hardware.ProductID)
 	f.listener(id, port, PortStateOpen, time.Now())
+	require.NoError(t, cache.Replace(f.ctx, &DNSCacheAnswer{
+		Direction: "reverse", LookupKey: ip, StartedAt: time.Now(), TTLSeconds: 60, MaxTTLSeconds: 600,
+	}))
 	a := f.resolve(id).Identity
 	assert.Equal(t, "apple-watch", valueOrEmpty(a.Hardware.ProductID))
 	assert.Equal(t, "watchOS", valueOrEmpty(a.OS.Label))

@@ -204,6 +204,23 @@ func TestDNSCacheRepository_Replace(t *testing.T) {
 	}
 }
 
+func TestDNSCacheRepository_ReplaceRollsBackOnObservationError(t *testing.T) {
+	database, mock := newMockDB(t)
+	dbErr := errors.New("connection reset")
+	mock.ExpectBegin()
+	mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("INSERT INTO dns_cache").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("INSERT INTO reverse_name_observations").WillReturnError(dbErr)
+	mock.ExpectRollback()
+
+	err := NewDNSCacheRepository(database).Replace(t.Context(), &DNSCacheAnswer{
+		Direction: "reverse", LookupKey: "192.0.2.1", Values: []string{"first.example.test"},
+		StartedAt: time.Now(), Snapshot: "1:1:", TTLSeconds: 60,
+	})
+	require.ErrorIs(t, err, dbErr)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestDNSCacheRepository_Delete(t *testing.T) {
 	database, mock := newMockDB(t)
 	repo := NewDNSCacheRepository(database)

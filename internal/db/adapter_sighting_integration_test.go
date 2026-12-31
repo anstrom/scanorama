@@ -29,8 +29,7 @@ func TestAdapterSightingMigration(t *testing.T) {
 	var id uuid.UUID
 	require.NoError(t, database.GetContext(ctx, &id, "SELECT id FROM hosts WHERE ip_address=$1", ip))
 	require.Zero(t, f.count("SELECT count(*) FROM adapter_sightings"))
-	f.exec(`INSERT INTO dns_cache(direction,lookup_key,resolved_value,resolved_at)
-		VALUES ('reverse',$1,'AVC-X4800H.example',clock_timestamp())`, ip)
+	f.reverseAnswer(ip, time.Now(), "AVC-X4800H.example")
 	answer := func() identity.AnswerState {
 		t.Helper()
 		a := f.resolve(id).Identity.Hardware
@@ -132,8 +131,7 @@ func TestAdapterVendorOnReturn(t *testing.T) {
 			require.Equal(t, vendor, f.evidence(id).Vendor)
 			discover(address, first, "")
 			assert.Empty(t, f.evidence(id).Vendor)
-			f.exec(`INSERT INTO dns_cache(direction,lookup_key,resolved_value,resolved_at)
-				VALUES ('reverse',$1,'AVC-X4800H.example',clock_timestamp())`, address)
+			f.reverseAnswer(address, time.Now(), "AVC-X4800H.example")
 			a := f.resolve(id).Identity.Hardware
 			assert.Equal(t, identity.AnswerUnidentified, a.State)
 			assert.Equal(t, []string{"denon-avc-x4800h"}, suggested(&a))
@@ -205,8 +203,7 @@ func TestAdapterCorroboration(t *testing.T) {
 	f := newMigratedRetentionFixture(t)
 	id := f.host(ip)
 	f.exec("UPDATE hosts SET mac_address=$1,vendor=$2 WHERE id=$3", mac, vendor, id)
-	f.exec(`INSERT INTO dns_cache(direction,lookup_key,resolved_value,resolved_at)
- VALUES ('reverse',$1,'AVC-X4800H.example',clock_timestamp())`, ip)
+	f.reverseAnswer(ip, time.Now(), "AVC-X4800H.example")
 	now := time.Now()
 	for _, tc := range []struct {
 		name, address, adapter, maker string

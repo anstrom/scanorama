@@ -54,10 +54,7 @@ func seedHostEvidence(
 		 $5::macaddr, 0, $6)`,
 		hostID, ip, observedAt, "mdns-"+tag+".local", mac, period, "Linux-"+tag)
 
-	f.exec(`INSERT INTO dns_cache (direction, lookup_key, resolved_value, resolved_at, last_error)
-		VALUES ('reverse', $1, $2, $3, NULL)
-		ON CONFLICT (direction, lookup_key, resolved_value) DO UPDATE SET resolved_at = EXCLUDED.resolved_at`,
-		ip, "ptr-"+tag+".example.test", observedAt)
+	f.reverseAnswer(ip, observedAt, "ptr-"+tag+".example.test")
 }
 
 func TestEvidenceQueriesEdgeCases(t *testing.T) {

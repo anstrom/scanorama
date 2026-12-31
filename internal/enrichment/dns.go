@@ -36,7 +36,7 @@ type netLookups interface {
 //   - Forward A/AAAA lookups on the discovered hostname.
 //   - TXT and MX record collection on the discovered hostname.
 //
-// All results are stored in host_dns_records (replacing any previous records).
+// Positive results replace the previous records in host_dns_records.
 type DNSEnricher struct {
 	resolver    *internaldns.Resolver
 	netResolver netLookups
@@ -68,18 +68,14 @@ func (e *DNSEnricher) WithNetResolver(r netLookups) *DNSEnricher {
 }
 
 // EnrichHost performs DNS enrichment for a single host. ctx should carry a
-// suitable deadline (the caller is responsible for timeout management). When
-// the host's address has no PTR record, its stored records and a hostname that
-// came from a PTR record are cleared. A failed PTR lookup changes nothing, and
-// neither does the answer for a host that moved, was renamed or has a MAC conflict.
+// suitable deadline (the caller is responsible for timeout management).
+// An empty answer can use names retained for the current address period.
 func (e *DNSEnricher) EnrichHost(ctx context.Context, host *db.Host) error {
 	ip := host.IPAddress.String()
 
-	hostname, err := e.ptrName(ctx, host)
-	if err != nil {
-		e.logger.Debug("enrichment: PTR lookup failed",
-			"ip", ip, "error", err)
-		return nil
+	hostname, keep, err := e.ptrName(ctx, host)
+	if keep {
+		return err
 	}
 	// The PTR record keeps the name as resolved; the hostname drops .local.
 	if !e.updateHostname(ctx, host, StripMDNSSuffix(hostname)) {
@@ -124,30 +120,65 @@ func (e *DNSEnricher) EnrichHosts(ctx context.Context, hosts []*db.Host) {
 	}
 }
 
-// ptrName returns the name in the PTR record of the host's address, or "" when
-// the address has none.
+// ptrName returns the name in the PTR record of the host's address. The keep
+// result tells EnrichHost to leave the stored name and records alone.
 //
 // When the address has several PTR records, matchingName picks one, the same
 // whatever order DNS returns them in.
 //
-// The cached answer can be older than a hostname a scan just read from the PTR
-// record, so a cached answer that would replace or remove such a hostname is
-// looked up again without the cache. The result settles it: the hostname
-// follows a new answer, and a failure is cached. The next such lookup needs
-// another scan that finds a PTR name.
-func (e *DNSEnricher) ptrName(ctx context.Context, host *db.Host) (string, error) {
+// Check cached answers against retained evidence before using them. A scan may
+// have read a newer name during the negative cache interval.
+func (e *DNSEnricher) ptrName(ctx context.Context, host *db.Host) (name string, keep bool, err error) {
 	ip, current := host.IPAddress.String(), ptrHostname(host)
 	names, fromCache, err := e.resolver.LookupAddrNames(ctx, ip)
-	name := matchingName(names, current)
-	answered := err == nil || errors.Is(err, internaldns.ErrNoRecords)
-	if fromCache && answered && current != "" && StripMDNSSuffix(name) != current {
+	name = matchingName(names, current)
+	if fromCache && (err == nil || errors.Is(err, internaldns.ErrNoRecords)) {
+		kept, checkErr := e.hostRepo.EligibleReverseNames(ctx, host.ID, host.IPAddress)
+		if checkErr != nil {
+			return "", true, checkErr
+		}
+		if err == nil && slices.Contains(kept, name) && matchesPTRHostname(name, current) {
+			return name, false, nil
+		}
+		if errors.Is(err, internaldns.ErrNoRecords) && matchesPTRHostname(matchingName(kept, current), current) {
+			return retainedPTR(host, kept)
+		}
 		names, err = e.resolver.LookupAddrLive(ctx, ip)
 		name = matchingName(names, current)
 	}
-	if errors.Is(err, internaldns.ErrNoRecords) {
-		return "", nil
+	empty := errors.Is(err, internaldns.ErrNoRecords)
+	if err != nil && !empty {
+		e.logger.Debug("enrichment: PTR lookup failed", "ip", ip, "error", err)
+		return "", true, nil
 	}
-	return name, err
+	kept, checkErr := e.hostRepo.EligibleReverseNames(ctx, host.ID, host.IPAddress)
+	if checkErr != nil {
+		return "", true, checkErr
+	}
+	if empty {
+		return retainedPTR(host, kept)
+	}
+	// A live lookup can also cross a transfer or share an in-flight result
+	// with another caller. Write only names the current period owns.
+	return name, !slices.Contains(kept, name), nil
+}
+
+func matchesPTRHostname(name, current string) bool {
+	return current == "" || StripMDNSSuffix(name) == current
+}
+
+// retainedPTR picks the kept name for a host whose address has no PTR record now.
+// It replaces a PTR hostname that the kept names do not confirm.
+func retainedPTR(host *db.Host, names []string) (name string, keep bool, err error) {
+	current := ptrHostname(host)
+	if len(names) == 0 {
+		return "", false, nil
+	}
+	if current == "" && host.Hostname != nil && *host.Hostname != "" {
+		return "", true, nil // another source named the host
+	}
+	name = matchingName(names, current)
+	return name, current != "" && StripMDNSSuffix(name) == current, nil
 }
 
 // matchingName returns the name that gives the hostname current, else the first

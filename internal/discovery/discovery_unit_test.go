@@ -1240,8 +1240,8 @@ func TestDnsScan_WithResolver_ReturnsDiscoveredHosts(t *testing.T) {
 		}),
 	)
 	// /30 has 2 usable host IPs — each triggers one cache-miss + upsert cycle.
-	expectCacheMissAndUpsert(mock)
-	expectCacheMissAndUpsert(mock)
+	expectCacheMissAndUpsert(mock, true)
+	expectCacheMissAndUpsert(mock, true)
 
 	engine := NewEngine(nil).WithDNSResolver(resolver)
 	ipnet := mustParseCIDR("192.168.1.0/30")
@@ -1310,7 +1310,7 @@ func TestClassifyDiscoveredHosts_ClassifiesVendorHost(t *testing.T) {
 	mock.ExpectQuery(`FROM current_ports`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectQuery(`FROM port_banners`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectQuery(`SELECT host_id,host`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
-	mock.ExpectQuery(`JOIN dns_cache`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectQuery(`JOIN reverse_name_observations`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	mock.ExpectQuery(`FROM certificates`).WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	mock.ExpectExec(`UPDATE hosts`).
 		WithArgs(containsArg(`"type":"nas"`)).

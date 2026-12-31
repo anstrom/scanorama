@@ -34,7 +34,7 @@ func TestNamedEvidence(t *testing.T) {
 	evidence := func(m sqlmock.Sqlmock) {
 		m.ExpectBegin()
 		expectSignalsOf(m, ids)
-		m.ExpectQuery(`JOIN dns_cache`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+		m.ExpectQuery(`JOIN reverse_name_observations`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 		m.ExpectQuery(`FROM certificates`).WillReturnRows(sqlmock.NewRows(currentCertCols))
 	}
 	names := func(m sqlmock.Sqlmock) {
