@@ -80,7 +80,8 @@ function NavLink({
   );
 }
 
-export function Sidebar() {
+/** Without `collapsible` (the phone menu) it always shows its labels. */
+export function Sidebar({ collapsible = true }: { collapsible?: boolean }) {
   const [collapsed, setCollapsed] = useState(false);
   // The router's location, not window.location.hash: in-app navigation
   // (navigate(), links) updates the URL with history.pushState, which fires
@@ -165,8 +166,7 @@ export function Sidebar() {
           </button>
         )}
 
-        {/* Collapse toggle */}
-        <button
+        {collapsible && <button
           aria-label={collapsed ? "Expand" : "Collapse"}
           onClick={() => setCollapsed(!collapsed)}
           className="flex items-center gap-2.5 px-2 py-1.5 rounded text-sm text-text-muted hover:text-text-secondary transition-colors w-full"
@@ -179,7 +179,7 @@ export function Sidebar() {
               <span className="truncate">Collapse</span>
             </>
           )}
-        </button>
+        </button>}
       </div>
     </aside>
   );
