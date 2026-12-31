@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Outlet, useRouterState, useNavigate } from "@tanstack/react-router";
+import { X } from "lucide-react";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 import { ToastProvider, useToast } from "../toast-provider";
@@ -230,12 +231,14 @@ export function RootLayout() {
           }}
         >
           <button
-            className="sr-only focus:not-sr-only focus:absolute focus:right-2 focus:top-2 focus:bg-surface"
+            type="button"
+            aria-label="Close navigation"
+            className="absolute right-2 top-2 p-2 text-text-secondary hover:text-text-primary"
             onClick={() => drawer.current?.close()}
           >
-            Close navigation
+            <X className="size-5" />
           </button>
-          <Sidebar />
+          <Sidebar collapsible={false} />
         </dialog>
         <div className="flex flex-col flex-1 min-w-0">
           <Topbar title={title} onOpenMenu={() => drawer.current?.showModal()} />

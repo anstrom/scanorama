@@ -192,6 +192,13 @@ it("offers a keyboard-accessible close button", async () => {
   expect(drawer.open).toBe(false);
 });
 
+it("offers no Collapse in the menu, where the close button would cover the logo", async () => {
+  const { menu, drawer } = await renderNavigation();
+  fireEvent.click(menu);
+  expect(within(drawer).getByText("Scanorama")).toBeInTheDocument();
+  expect(within(drawer).queryByRole("button", { name: "Collapse" })).toBeNull();
+});
+
 async function renderGroups() {
   const testRouter = createRouter({
     routeTree: router.routeTree,
