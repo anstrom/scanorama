@@ -14,16 +14,9 @@ import {
   type WebhookDeliveryLog,
 } from "./use-webhooks";
 
-vi.mock("../client", () => ({
-  api: {
-    GET: vi.fn(),
-    POST: vi.fn(),
-    PATCH: vi.fn(),
-    DELETE: vi.fn(),
-  },
-}));
+vi.mock("../client", () => import("../../test/api"));
 
-import { api } from "../client";
+import { api } from "../../test/api";
 import { ApiError } from "../errors";
 const mockGet = vi.mocked(api.GET);
 const mockPost = vi.mocked(api.POST);
@@ -82,10 +75,10 @@ describe("useWebhooks", () => {
   beforeEach(() => vi.resetAllMocks());
 
   it("returns the webhook list on success", async () => {
-    mockGet.mockImplementation(((path: string) => {
+    mockGet.mockImplementation((path: string) => {
       expect(path).toBe("/webhooks");
       return ok({ webhooks: [sampleEndpoint] });
-    }) as typeof mockGet);
+    });
 
     const { result } = renderHookWithQuery(() => useWebhooks());
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
@@ -94,7 +87,7 @@ describe("useWebhooks", () => {
   });
 
   it("returns empty array on empty response", async () => {
-    mockGet.mockImplementation((() => ok({ webhooks: [] })) as typeof mockGet);
+    mockGet.mockImplementation(() => ok({ webhooks: [] }));
 
     const { result } = renderHookWithQuery(() => useWebhooks());
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
@@ -102,7 +95,7 @@ describe("useWebhooks", () => {
   });
 
   it("surfaces errors", async () => {
-    mockGet.mockImplementation((() => fail()) as typeof mockGet);
+    mockGet.mockImplementation(() => fail());
     const { result } = renderHookWithQuery(() => useWebhooks());
     await waitFor(() => expect(result.current.isError).toBe(true));
   });
@@ -114,10 +107,10 @@ describe("useWebhook", () => {
   beforeEach(() => vi.resetAllMocks());
 
   it("returns endpoint detail on success", async () => {
-    mockGet.mockImplementation(((path: string) => {
-      expect(path).toBe("/webhooks/{id}");
+    mockGet.mockImplementation((path: string) => {
+      expect(path).toBe("/webhooks/ep-1");
       return ok(sampleEndpoint);
-    }) as typeof mockGet);
+    });
 
     const { result } = renderHookWithQuery(() => useWebhook("ep-1"));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
@@ -125,7 +118,7 @@ describe("useWebhook", () => {
   });
 
   it("surfaces errors", async () => {
-    mockGet.mockImplementation((() => fail()) as typeof mockGet);
+    mockGet.mockImplementation(() => fail());
     const { result } = renderHookWithQuery(() => useWebhook("ep-1"));
     await waitFor(() => expect(result.current.isError).toBe(true));
   });
@@ -179,8 +172,7 @@ describe("useUpdateWebhook", () => {
       await result.current.mutateAsync({ id: "ep-1", body: { enabled: false } });
     });
 
-    expect(mockPatch).toHaveBeenCalledWith("/webhooks/{id}", expect.objectContaining({
-      params: { path: { id: "ep-1" } },
+    expect(mockPatch).toHaveBeenCalledWith("/webhooks/ep-1", expect.objectContaining({
       body: expect.objectContaining({ enabled: false }),
     }));
   });
@@ -210,9 +202,7 @@ describe("useDeleteWebhook", () => {
       await result.current.mutateAsync("ep-1");
     });
 
-    expect(mockDelete).toHaveBeenCalledWith("/webhooks/{id}", expect.objectContaining({
-      params: { path: { id: "ep-1" } },
-    }));
+    expect(mockDelete).toHaveBeenCalledWith("/webhooks/ep-1");
   });
 
   it("throws on error", async () => {
@@ -240,10 +230,7 @@ describe("useTestWebhook", () => {
       await result.current.mutateAsync("ep-1");
     });
 
-    expect(mockPost).toHaveBeenCalledWith(
-      "/webhooks/{id}/test",
-      expect.objectContaining({ params: { path: { id: "ep-1" } } }),
-    );
+    expect(mockPost).toHaveBeenCalledWith("/webhooks/ep-1/test");
   });
 
   it("throws an ApiError carrying the 502 status and delivery message", async () => {
@@ -327,10 +314,10 @@ describe("useDeliveryLogs", () => {
   beforeEach(() => vi.resetAllMocks());
 
   it("returns log list on success", async () => {
-    mockGet.mockImplementation(((path: string) => {
-      expect(path).toBe("/webhooks/{id}/logs");
+    mockGet.mockImplementation((path: string) => {
+      expect(path).toBe("/webhooks/ep-1/logs");
       return ok({ logs: [sampleLog] });
-    }) as typeof mockGet);
+    });
 
     const { result } = renderHookWithQuery(() => useDeliveryLogs("ep-1"));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
@@ -339,7 +326,7 @@ describe("useDeliveryLogs", () => {
   });
 
   it("surfaces errors", async () => {
-    mockGet.mockImplementation((() => fail()) as typeof mockGet);
+    mockGet.mockImplementation(() => fail());
     const { result } = renderHookWithQuery(() => useDeliveryLogs("ep-1"));
     await waitFor(() => expect(result.current.isError).toBe(true));
   });

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { act, render } from "@testing-library/react";
 import { WsProvider } from "./use-ws";
 import { signOut } from "../api/session";
-import { api } from "../api/client";
+import { api } from "../test/api";
 import { useCan } from "./permissions";
 import {
   getAuthState,
@@ -13,7 +13,7 @@ import {
   setOIDCLabel,
 } from "./auth";
 
-vi.mock("../api/client", () => ({ api: { DELETE: vi.fn() }, API_BASE_URL: "/api/v1" }));
+vi.mock("../api/client", () => import("../test/api"));
 
 const created: string[] = [];
 const closed: string[] = [];

@@ -12,9 +12,9 @@ import { useAdminStatus, useVersion } from "../../api/hooks/use-system";
 import { StatusBadge, Skeleton } from "../../components";
 import { cn, formatRelativeTime } from "../../lib/utils";
 import { HealthBadge, InfoRow } from "./shared";
-import type { components } from "../../api/types";
+import type { ApiAdminNmapInfo } from "../../api/generated";
 
-type NmapInfo = components["schemas"]["api.AdminNmapInfo"];
+type NmapInfo = ApiAdminNmapInfo;
 
 // NmapValue shows the nmap version, flagging a missing or outdated nmap.
 function NmapValue({ nmap }: { nmap: NmapInfo | undefined }) {

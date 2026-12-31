@@ -11,14 +11,11 @@ import {
 
 // The real session check, sign-in prompt, onboarding wizard and top bar run
 // against a stubbed API, so the test sees every request the layout causes.
-vi.mock("../../api/client", () => ({
-  API_BASE_URL: "/api/v1",
-  api: { GET: vi.fn(), POST: vi.fn(), DELETE: vi.fn() },
-  apiFetch: vi.fn(),
-}));
+vi.mock("../../api/client", () => import("../../test/api"));
 vi.mock("../theme-toggle", () => ({ ThemeToggle: () => null }));
 
-import { api, apiFetch } from "../../api/client";
+import { apiFetch } from "../../api/client";
+import { api } from "../../test/api";
 import { SESSION_CHECK_RETRY_MS, signIn, signOut } from "../../api/session";
 import { createQueryClient } from "../../api/query-client";
 import { useGroups } from "../../api/hooks/use-groups";

@@ -1,4 +1,5 @@
-import { API_BASE_URL, api } from "./client";
+import { API_BASE_URL } from "./client";
+import { createAuthSession, deleteAuthSession, getAuthSession } from "./generated";
 import { RATE_LIMIT_RETRY_MS } from "./query-client";
 import {
   authGeneration,
@@ -31,9 +32,7 @@ async function fetchSession(timeoutMs: number) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const { data, response } = await api.GET("/auth/session", {
-      signal: controller.signal,
-    });
+    const { data, response } = await getAuthSession({ signal: controller.signal });
     return { data, status: response.status };
   } finally {
     clearTimeout(timer);
@@ -102,7 +101,7 @@ export async function checkSession(
 async function refreshUser(): Promise<void> {
   const gen = authGeneration();
   try {
-    const { data } = await api.GET("/auth/session");
+    const { data } = await getAuthSession();
     // Security fix: a previous session's response must not set or clear this user's name.
     if (authGeneration() !== gen) return;
     if (data?.authenticated) setSessionUser(data.user);
@@ -131,9 +130,7 @@ export async function signIn(
   if (getAuthState().signingOut) return;
   let status: number;
   try {
-    const { response } = await api.POST("/auth/session", {
-      body: { api_key: apiKey, remember },
-    });
+    const { response } = await createAuthSession({ api_key: apiKey, remember });
     status = response.status;
   } catch {
     if (!canApplySession(gen)) return;
@@ -174,7 +171,7 @@ export async function signOut(): Promise<SignOutResult | undefined> {
   beginSignOut();
   let response: Response;
   try {
-    ({ response } = await api.DELETE("/auth/session"));
+    ({ response } = await deleteAuthSession());
   } catch {
     if (authGeneration() !== gen) return;
     cancelSignOut();

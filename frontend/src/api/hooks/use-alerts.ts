@@ -1,14 +1,20 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "../client";
-import type { components } from "../types";
+import {
+  createAlertRule,
+  deleteAlertRule,
+  listAlertRules,
+  listHostAlertRules,
+  updateAlertRule,
+  type DbAlertRule,
+  type HandlersCreateAlertRuleRequest,
+  type HandlersUpdateAlertRuleRequest,
+} from "../generated";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-export type AlertRule = components["schemas"]["db.AlertRule"];
-export type CreateAlertRuleBody =
-  components["schemas"]["handlers.createAlertRuleRequest"];
-export type UpdateAlertRuleBody =
-  components["schemas"]["handlers.updateAlertRuleRequest"];
+export type AlertRule = DbAlertRule;
+export type CreateAlertRuleBody = HandlersCreateAlertRuleRequest;
+export type UpdateAlertRuleBody = HandlersUpdateAlertRuleRequest;
 
 // ── Query keys ────────────────────────────────────────────────────────────────
 
@@ -21,7 +27,7 @@ export function useAlertRules() {
   return useQuery({
     queryKey: ALERTS_KEY,
     queryFn: async () => {
-      const { data, error } = await api.GET("/alerts");
+      const { data, error } = await listAlertRules();
       if (error) throw error;
       return data?.alert_rules ?? [];
     },
@@ -33,9 +39,7 @@ export function useHostAlertRules(hostID: string) {
   return useQuery({
     queryKey: hostAlertsKey(hostID),
     queryFn: async () => {
-      const { data, error } = await api.GET("/hosts/{id}/alerts", {
-        params: { path: { id: hostID } },
-      });
+      const { data, error } = await listHostAlertRules(hostID);
       if (error) throw error;
       return data?.alert_rules ?? [];
     },
@@ -48,7 +52,7 @@ export function useCreateAlertRule() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (body: CreateAlertRuleBody) => {
-      const { data, error } = await api.POST("/alerts", { body });
+      const { data, error } = await createAlertRule(body);
       if (error) throw error;
       return data;
     },
@@ -73,10 +77,7 @@ export function useUpdateAlertRule() {
       id: string;
       body: UpdateAlertRuleBody;
     }) => {
-      const { data, error } = await api.PATCH("/alerts/{id}", {
-        params: { path: { id } },
-        body,
-      });
+      const { data, error } = await updateAlertRule(id, body);
       if (error) throw error;
       return data;
     },
@@ -90,9 +91,7 @@ export function useDeleteAlertRule() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ id }: { id: string; hostID?: string }) => {
-      const { error } = await api.DELETE("/alerts/{id}", {
-        params: { path: { id } },
-      });
+      const { error } = await deleteAlertRule(id);
       if (error) throw error;
     },
     onSuccess: (_data, { hostID }) => {

@@ -8,11 +8,9 @@ import {
   type WebSession,
 } from "./use-sessions";
 
-vi.mock("../client", () => ({
-  api: { GET: vi.fn(), DELETE: vi.fn() },
-}));
+vi.mock("../client", () => import("../../test/api"));
 
-import { api } from "../client";
+import { api } from "../../test/api";
 import { ApiError } from "../errors";
 const mockGet = vi.mocked(api.GET);
 const mockDelete = vi.mocked(api.DELETE);
@@ -88,9 +86,7 @@ describe("useRevokeSession", () => {
     await waitFor(() => expect(result.current.list.isSuccess).toBe(true));
 
     await result.current.revoke.mutateAsync("s-1");
-    expect(mockDelete).toHaveBeenCalledWith("/auth/sessions/{id}", {
-      params: { path: { id: "s-1" } },
-    });
+    expect(mockDelete).toHaveBeenCalledWith("/auth/sessions/s-1");
     await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
   });
 
@@ -108,9 +104,7 @@ describe("useRevokeUserSessions", () => {
     mockDelete.mockReturnValue(ok({ revoked: 3 }));
     const { result } = renderHookWithQuery(() => useRevokeUserSessions());
     await expect(result.current.mutateAsync("sub-ada")).resolves.toBe(3);
-    expect(mockDelete).toHaveBeenCalledWith("/auth/sessions", {
-      params: { query: { subject: "sub-ada" } },
-    });
+    expect(mockDelete).toHaveBeenCalledWith("/auth/sessions", { params: { subject: "sub-ada" } });
   });
 
   it("rejects when the server fails", async () => {

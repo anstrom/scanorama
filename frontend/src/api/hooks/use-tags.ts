@@ -6,9 +6,9 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { ApiError } from "../errors";
-import type { components } from "../types";
+import type { HandlersHostResponse } from "../generated";
 
-type HostResponse = components["schemas"]["handlers.HostResponse"];
+type HostResponse = HandlersHostResponse;
 
 const BASE = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
 
