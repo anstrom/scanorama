@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+
+	"github.com/anstrom/scanorama/internal/identity"
 )
 
 // ListHostIDsAfter returns up to limit hosts with an ID after the given one, in the
@@ -67,6 +69,9 @@ func (r *HostRepository) namedEvidence(ctx context.Context, tx rowsQueryer, ids 
 	if err != nil {
 		return nil, err
 	}
+	if err := omitRejectedSMB(ctx, tx, evidence); err != nil {
+		return nil, err
+	}
 	hosts, err := queryHostIdentities(ctx, tx, "WHERE h.id = ANY($1::uuid[])", pq.Array(ids))
 	if err != nil {
 		return nil, err
@@ -80,6 +85,37 @@ func (r *HostRepository) namedEvidence(ctx context.Context, tx rowsQueryer, ids 
 		out[host.ID] = &NamedEvidence{HostEvidence: evidence[host.ID], Host: host, Aliases: aliases[host.ID]}
 	}
 	return out, nil
+}
+
+func omitRejectedSMB(ctx context.Context, q rowsQueryer, evidence map[uuid.UUID]*HostEvidence) error {
+	var smb []uuid.UUID
+	for id, found := range evidence {
+		if found.Detection.smb {
+			smb = append(smb, id)
+		}
+	}
+	if len(smb) == 0 {
+		return nil
+	}
+	catalog, err := identity.DefaultCatalog()
+	if err != nil {
+		return err
+	}
+	live, err := liveDecisions(ctx, q, smb)
+	if err != nil {
+		return err
+	}
+	for id, decisions := range live {
+		evidence[id].hideRejectedSMB(catalog, decisions)
+	}
+	return nil
+}
+
+// Keep the observation available for technical details and the resolver.
+func (e *HostEvidence) hideRejectedSMB(catalog *identity.Catalog, decisions []identity.OperatorDecision) {
+	if e.Detection.smb && len(decisions) > 0 && catalog.OSReportRejected(e.Detection.Name, decisions) {
+		e.Detection = OSDetection{}
+	}
 }
 
 func readHostAliases(ctx context.Context, q rowsQueryer, ids []uuid.UUID) (map[uuid.UUID][]string, error) {

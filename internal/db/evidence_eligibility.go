@@ -263,6 +263,7 @@ type ObservedName struct {
 type OSDetection struct {
 	Name, Family, Class string
 	ObservedAt          time.Time
+	smb                 bool
 }
 
 // HostSignals are the classifier inputs of a host. Listeners, Reads and Replies
