@@ -52,7 +52,8 @@ func (v *view) osApplicability() string {
 		return OSGeneral
 	case devicetype.Router, devicetype.Switch, devicetype.AccessPoint, devicetype.Firewall, devicetype.NAS,
 		devicetype.Printer, devicetype.Camera, devicetype.TVMedia, devicetype.Appliance, devicetype.Climate,
-		devicetype.Energy, devicetype.IoT, devicetype.SmartHome, devicetype.GameConsole, devicetype.VoIP:
+		devicetype.Energy, devicetype.IoT, devicetype.SmartHome, devicetype.GameConsole, devicetype.VoIP,
+		devicetype.Wearable:
 		return OSEmbedded
 	}
 	return OSUndetermined

@@ -26,6 +26,7 @@ const (
 	Camera         = productrules.Camera
 	Phone          = productrules.Phone
 	Tablet         = productrules.Tablet
+	Wearable       = productrules.Wearable
 	TVMedia        = productrules.TVMedia
 	Appliance      = productrules.Appliance
 	Climate        = productrules.Climate

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { Watch } from "lucide-react";
 import { describe, it, expect } from "vitest";
 import {
   DEVICE_TYPES,
@@ -11,8 +12,8 @@ import {
 
 describe("device type metadata", () => {
   it("lists every backend type once, unknown last", () => {
-    expect(DEVICE_TYPES).toHaveLength(25);
-    expect(new Set(DEVICE_TYPES).size).toBe(25);
+    expect(DEVICE_TYPES).toHaveLength(26);
+    expect(new Set(DEVICE_TYPES).size).toBe(26);
     expect(DEVICE_TYPES[DEVICE_TYPES.length - 1]).toBe("unknown");
     for (const t of DEVICE_TYPES) {
       expect(DEVICE_TYPE_META[t].label).not.toBe("");
@@ -33,6 +34,11 @@ describe("device type metadata", () => {
     expect(deviceTypeLabel("virtual_machine")).toBe("Virtual machine");
     expect(deviceTypeLabel("tv_media")).toBe("TV / media");
     expect(deviceTypeLabel(undefined)).toBe("Unknown");
+  });
+
+  it("labels wearables and gives them a watch icon", () => {
+    expect(deviceTypeLabel("wearable")).toBe("Wearable");
+    expect(DEVICE_TYPE_META[toDeviceType("wearable")].icon).toBe(Watch);
   });
 
   it("labels the household types", () => {

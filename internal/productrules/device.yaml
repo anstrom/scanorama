@@ -312,9 +312,8 @@ text:
     add: {phone: 55}
   - keywords: ['ipad', 'ipados']
     add: {tablet: 55}
-  # There is no wearable type; a watch is a personal mobile device.
   - keywords: ['watchos', 'apple watch']
-    add: {phone: 45}
+    add: {wearable: 90}
   - keywords: ['android']
     add: {phone: 35, tablet: 10}
   # TV and media.
@@ -975,7 +974,7 @@ mdns_model:
     add: {tablet: 90}
   - pattern: '^Watch[0-9]+,[0-9]+$'
     hardware: physical
-    add: {iot: 90}
+    add: {wearable: 90}
 
 hostname:
   - pattern: 'iphone'

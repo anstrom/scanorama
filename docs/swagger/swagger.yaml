@@ -1826,6 +1826,7 @@ definitions:
         - camera
         - phone
         - tablet
+        - wearable
         - tv_media
         - appliance
         - climate
@@ -2098,6 +2099,7 @@ definitions:
         - camera
         - phone
         - tablet
+        - wearable
         - tv_media
         - appliance
         - climate
@@ -2701,6 +2703,7 @@ definitions:
         - camera
         - phone
         - tablet
+        - wearable
         - tv_media
         - appliance
         - climate
@@ -8796,6 +8799,7 @@ paths:
         - camera
         - phone
         - tablet
+        - wearable
         - tv_media
         - appliance
         - climate
@@ -10249,6 +10253,7 @@ paths:
         - camera
         - phone
         - tablet
+        - wearable
         - tv_media
         - appliance
         - climate
@@ -10389,6 +10394,7 @@ paths:
         - camera
         - phone
         - tablet
+        - wearable
         - tv_media
         - appliance
         - climate
@@ -10604,6 +10610,7 @@ paths:
         - camera
         - phone
         - tablet
+        - wearable
         - tv_media
         - appliance
         - climate
@@ -10779,6 +10786,7 @@ paths:
         - camera
         - phone
         - tablet
+        - wearable
         - tv_media
         - appliance
         - climate
@@ -10986,6 +10994,7 @@ paths:
         - camera
         - phone
         - tablet
+        - wearable
         - tv_media
         - appliance
         - climate
@@ -14622,6 +14631,7 @@ paths:
         - camera
         - phone
         - tablet
+        - wearable
         - tv_media
         - appliance
         - climate

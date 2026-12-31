@@ -39,6 +39,7 @@ const (
 	Camera         Type = "camera"
 	Phone          Type = "phone"
 	Tablet         Type = "tablet"
+	Wearable       Type = "wearable"
 	TVMedia        Type = "tv_media"
 	Appliance      Type = "appliance"
 	Climate        Type = "climate"
@@ -200,7 +201,7 @@ func decode(data []byte, target any) error {
 // (a NAS is also a server; a laptop is also a workstation).
 var typeOrder = []Type{
 	Printer, Camera, NAS, Hypervisor, Firewall, Router, AccessPoint, Switch,
-	VoIP, GameConsole, TVMedia, Appliance, Climate, Energy, SmartHome, IoT, Phone, Tablet, Laptop,
+	VoIP, GameConsole, TVMedia, Appliance, Climate, Energy, SmartHome, IoT, Wearable, Phone, Tablet, Laptop,
 	Workstation, Server, VirtualMachine, ClusterAddress, ServiceAddress, Unknown,
 }
 
