@@ -67,19 +67,19 @@ func TestDNSCacheRepository_List_Errors(t *testing.T) {
 }
 
 func TestDNSCacheRepository_ListRefreshable(t *testing.T) {
-	keyCols := []string{"direction", "lookup_key"}
+	keyCols := []string{"direction", "lookup_key", "no_answer"}
 
 	t.Run("keys", func(t *testing.T) {
 		database, mock := newMockDB(t)
-		mock.ExpectQuery("SELECT direction, lookup_key FROM dns_cache WHERE resolved_value <> '' .+ LIMIT 500").
+		mock.ExpectQuery("SELECT direction, lookup_key, .+ FROM dns_cache WHERE .+ LIMIT 500").
 			WillReturnRows(sqlmock.NewRows(keyCols).
-				AddRow("reverse", "192.0.2.1").
-				AddRow("forward", "host.example"))
+				AddRow("reverse", "192.0.2.1", true).
+				AddRow("forward", "host.example", false))
 
 		got, err := NewDNSCacheRepository(database).ListRefreshable(context.Background())
 
 		require.NoError(t, err)
-		assert.Equal(t, []DNSCacheKey{{"reverse", "192.0.2.1"}, {"forward", "host.example"}}, got)
+		assert.Equal(t, []DNSCacheKey{{"reverse", "192.0.2.1", true}, {"forward", "host.example", false}}, got)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
@@ -87,7 +87,7 @@ func TestDNSCacheRepository_ListRefreshable(t *testing.T) {
 	for name, expect := range map[string]func(*sqlmock.ExpectedQuery){
 		"query error": func(q *sqlmock.ExpectedQuery) { q.WillReturnError(dbErr) },
 		"iteration error": func(q *sqlmock.ExpectedQuery) {
-			q.WillReturnRows(sqlmock.NewRows(keyCols).AddRow("forward", "a").RowError(0, dbErr))
+			q.WillReturnRows(sqlmock.NewRows(keyCols).AddRow("forward", "a", false).RowError(0, dbErr))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

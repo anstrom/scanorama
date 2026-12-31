@@ -41,6 +41,7 @@ type DNSCacheAnswer struct {
 type DNSCacheKey struct {
 	Direction string
 	LookupKey string
+	NoAnswer  bool // the last lookup gave no records or failed
 }
 
 // dnsCacheKeyInUse is true for a dns_cache row whose key is the address, the
@@ -104,18 +105,20 @@ func (r *DNSCacheRepository) List(ctx context.Context, direction, key string) ([
 	return entries, nil
 }
 
-// ListRefreshable returns up to 500 keys of current hosts that resolved and
-// whose TTL has expired, oldest first. Keys without records and failed ones
-// are left to the next lookup that asks for them.
+// ListRefreshable returns up to 500 keys of current hosts whose TTL has expired,
+// with resolved keys first, then addresses without a name whose host is
+// up. Many routers name a device only while it is connected. Other keys without
+// an answer are left to the next lookup that asks for them. Each group is oldest first.
 func (r *DNSCacheRepository) ListRefreshable(ctx context.Context) ([]DNSCacheKey, error) {
 	const query = `
-		SELECT direction, lookup_key
+		SELECT direction, lookup_key, BOOL_AND(resolved_value = '') AS no_answer
 		FROM dns_cache
-		WHERE resolved_value <> ''
+		WHERE (resolved_value <> '' OR direction = 'reverse' AND lookup_key IN (
+		        SELECT host(ip_address) FROM hosts WHERE status = 'up' AND NOT ip_vacated))
 		  AND resolved_at + (ttl_seconds * interval '1 second') < NOW()
 		  AND ` + dnsCacheKeyInUse + `
 		GROUP BY direction, lookup_key
-		ORDER BY MIN(resolved_at) ASC
+		ORDER BY no_answer, MIN(resolved_at)
 		LIMIT 500`
 
 	rows, err := r.db.QueryContext(ctx, query)
@@ -127,7 +130,7 @@ func (r *DNSCacheRepository) ListRefreshable(ctx context.Context) ([]DNSCacheKey
 	var keys []DNSCacheKey
 	for rows.Next() {
 		var k DNSCacheKey
-		if err := rows.Scan(&k.Direction, &k.LookupKey); err != nil {
+		if err := rows.Scan(&k.Direction, &k.LookupKey, &k.NoAnswer); err != nil {
 			return nil, fmt.Errorf("list refreshable dns cache keys: scan row: %w", err)
 		}
 		keys = append(keys, k)

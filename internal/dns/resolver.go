@@ -307,9 +307,9 @@ func (r *Resolver) InvalidateAll(ctx context.Context) error {
 // background goroutine or scheduled job; it respects the supplied context for
 // cancellation.
 //
-// Keys that have no records or fail are left to the next lookup that asks for
-// them.  When several lookups in a row fail, the resolver is taken to be down:
-// the run ends without caching these failures.
+// Of the keys without an answer, only addresses of hosts that are up are asked
+// for again. Previously answered keys go first so they can detect an outage.
+// In the second group each failure is cached before checking the stop threshold.
 func (r *Resolver) RefreshStale(ctx context.Context) error {
 	removed, err := r.cache.DeleteUnused(ctx, unusedEntryAge)
 	if err != nil {
@@ -319,42 +319,72 @@ func (r *Resolver) RefreshStale(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("dns: failed to query stale entries: %w", err)
 	}
-	// Vary the order, so that a few names that always fail do not make every
-	// run look like an outage.
-	rand.Shuffle(len(keys), func(i, j int) { keys[i], keys[j] = keys[j], keys[i] })
+	// ListRefreshable places previously answered keys first.
+	split := len(keys)
+	for i, key := range keys {
+		if key.NoAnswer {
+			split = i
+			break
+		}
+	}
 
 	run := refreshRun{resolver: r}
-	for _, key := range keys {
-		if err := contextErr(ctx); err != nil {
+	for _, group := range [][]db.DNSCacheKey{keys[:split], keys[split:]} {
+		failure, err := run.refresh(ctx, group)
+		if err != nil {
 			return err
 		}
-		res := r.lookup(ctx, Direction(key.Direction), key.LookupKey)
-		if err := contextErr(ctx); err != nil {
-			return err
-		}
-		run.add(ctx, res)
-		if run.resolverDown() {
+		if failure != nil {
 			r.logger.Warn("dns: cache refresh stopped, the resolver does not answer",
 				"refreshed", run.refreshed, "no_records", run.noRecords, "failed", run.failed, "removed", removed,
-				"left", len(keys)-run.refreshed-run.noRecords-run.failed, "error", res.err)
+				"left", len(keys)-run.refreshed-run.noRecords-run.failed, "error", failure)
 			return nil
 		}
 	}
-	run.flush(ctx)
-
 	r.logger.Info("dns: cache refreshed",
 		"refreshed", run.refreshed, "no_records", run.noRecords, "failed", run.failed, "removed", removed)
 	return nil
 }
 
-// refreshRun counts the results of one RefreshStale run.  Failures are held
-// back in unconfirmed until another lookup is answered, because until then the
-// resolver may be down.
+// refreshRun counts the results of one RefreshStale run. Failures of previously
+// answered keys are held back until another lookup is answered.
 type refreshRun struct {
 	resolver    *Resolver
 	unconfirmed []lookupResult
 
 	refreshed, noRecords, failed int
+}
+
+// refresh returns a lookup failure when its group stops and a context error
+// when the refresh is canceled.
+func (run *refreshRun) refresh(ctx context.Context, keys []db.DNSCacheKey) (failure, canceled error) {
+	rand.Shuffle(len(keys), func(i, j int) { keys[i], keys[j] = keys[j], keys[i] })
+	consecutiveFailures := 0
+	for _, key := range keys {
+		if err := contextErr(ctx); err != nil {
+			return nil, err
+		}
+		res := run.resolver.lookup(ctx, Direction(key.Direction), key.LookupKey)
+		res.resolvedBefore = !key.NoAnswer
+		if err := contextErr(ctx); err != nil {
+			return nil, err
+		}
+		if key.NoAnswer {
+			run.store(ctx, res)
+		} else {
+			run.add(ctx, res)
+		}
+		if !res.failed() {
+			consecutiveFailures = 0
+			continue
+		}
+		consecutiveFailures++
+		if consecutiveFailures >= resolverDownAfter {
+			return res.err, nil
+		}
+	}
+	run.flush(ctx)
+	return nil, nil
 }
 
 func (run *refreshRun) add(ctx context.Context, res lookupResult) {
@@ -364,10 +394,6 @@ func (run *refreshRun) add(ctx context.Context, res lookupResult) {
 	}
 	run.flush(ctx)
 	run.store(ctx, res)
-}
-
-func (run *refreshRun) resolverDown() bool {
-	return len(run.unconfirmed) >= resolverDownAfter
 }
 
 // flush stores the failures held back so far.
@@ -387,8 +413,7 @@ func (run *refreshRun) store(ctx context.Context, res lookupResult) {
 	default:
 		run.noRecords++
 	}
-	// Only keys that resolved are refreshed.
-	run.resolver.store(ctx, res, true)
+	run.resolver.store(ctx, res)
 }
 
 // ─── internal helpers ─────────────────────────────────────────────────────────
@@ -428,6 +453,8 @@ type lookupResult struct {
 	key       string
 	values    []string
 	err       error
+
+	resolvedBefore bool // the previous answer had values
 }
 
 // failed reports whether the lookup got no answer.
@@ -440,7 +467,8 @@ func (r *Resolver) resolve(ctx context.Context, dir Direction, key string, resol
 	res := r.lookup(ctx, dir, key)
 	// The caller giving up says nothing about the key.
 	if contextErr(ctx) == nil {
-		r.store(ctx, res, resolvedBefore)
+		res.resolvedBefore = resolvedBefore
+		r.store(ctx, res)
 	}
 	return res.values, res.err
 }
@@ -498,7 +526,7 @@ func (r *Resolver) lookup(ctx context.Context, dir Direction, key string) lookup
 // store replaces the cached rows of a key with the result of a live lookup and
 // warns when a key that resolved before no longer does.  A cache write failure
 // is only logged.
-func (r *Resolver) store(ctx context.Context, res lookupResult, resolvedBefore bool) {
+func (r *Resolver) store(ctx context.Context, res lookupResult) {
 	answer := db.DNSCacheAnswer{
 		StartedAt: res.startedAt,
 		Snapshot:  res.snapshot,
@@ -519,7 +547,7 @@ func (r *Resolver) store(ctx context.Context, res lookupResult, resolvedBefore b
 	default:
 		answer.TTLSeconds, answer.MaxTTLSeconds = seconds(r.negativeTTL), seconds(maxNegativeTTL)
 	}
-	if res.err != nil && resolvedBefore {
+	if res.err != nil && res.resolvedBefore {
 		r.logger.Warn("dns: name or address no longer resolves",
 			"direction", res.direction, "key", res.key, "error", res.err)
 	}
