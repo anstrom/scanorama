@@ -218,6 +218,11 @@ func (r *DNSZoneRepository) Update(ctx context.Context, id uuid.UUID, prepare DN
 	}
 	defer rollbackTx(tx)
 
+	owners, err := lockZoneRecordOwners(ctx, tx, id, nil)
+	if err != nil {
+		return nil, err
+	}
+
 	current, stored, readErr := scanDNSZoneWithSecret(tx.QueryRowContext(ctx,
 		`SELECT `+dnsZoneColumns+` FROM dns_zones WHERE id = $1 FOR UPDATE`, id))
 	if current == nil {
@@ -251,7 +256,7 @@ func (r *DNSZoneRepository) Update(ctx context.Context, id uuid.UUID, prepare DN
 	if err != nil {
 		return nil, zoneError("dns zone update", err)
 	}
-	if z, err = refreshZoneRecords(ctx, tx, current, z); err != nil {
+	if z, err = refreshZoneRecords(ctx, tx, current, z, owners); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -265,12 +270,14 @@ func (r *DNSZoneRepository) Update(ctx context.Context, id uuid.UUID, prepare DN
 // provider makes the synced records another zone's: they and the sync state
 // describing them are cleared, as for a zone never synced. Another network
 // keeps the records and matches them to hosts in the new scope.
-func refreshZoneRecords(ctx context.Context, tx queryExecer, before, after *DNSZone) (*DNSZone, error) {
+func refreshZoneRecords(
+	ctx context.Context, tx queryExecer, before, after *DNSZone, owners pq.StringArray,
+) (*DNSZone, error) {
 	switch {
 	case before.ZoneName != after.ZoneName || before.Provider != after.Provider:
 		return clearZoneRecords(ctx, tx, after.ID)
 	case !sameNetwork(before.NetworkID, after.NetworkID):
-		return rematchZoneRecords(ctx, tx, after.ID)
+		return rematchZoneRecords(ctx, tx, after.ID, owners)
 	default:
 		return after, nil
 	}
@@ -306,13 +313,15 @@ func clearZoneRecords(ctx context.Context, tx queryExecer, zoneID uuid.UUID) (*D
 
 // rematchZoneRecords matches a zone's records to hosts anew, within the
 // zone's current network, and updates its matched host count.
-func rematchZoneRecords(ctx context.Context, tx queryExecer, zoneID uuid.UUID) (*DNSZone, error) {
+func rematchZoneRecords(
+	ctx context.Context, tx queryExecer, zoneID uuid.UUID, owners pq.StringArray,
+) (*DNSZone, error) {
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE dns_zone_records SET host_id = NULL WHERE zone_id = $1 AND host_id IS NOT NULL`,
 		zoneID); err != nil {
 		return nil, sanitizeDBError("clear dns zone record matches", err)
 	}
-	if err := matchZoneRecords(ctx, tx, zoneID); err != nil {
+	if err := matchZoneRecords(ctx, tx, zoneID, owners); err != nil {
 		return nil, err
 	}
 	z, err := scanDNSZone(tx.QueryRowContext(ctx, `
@@ -403,6 +412,17 @@ func (r *DNSZoneRepository) ReplaceZoneRecords(
 	}
 	defer rollbackTx(tx)
 
+	ips := make([]string, 0, len(records))
+	for _, record := range records {
+		if record.ResolvedIP != "" {
+			ips = append(ips, record.ResolvedIP)
+		}
+	}
+	owners, err := lockZoneRecordOwners(ctx, tx, zoneID, ips)
+	if err != nil {
+		return nil, err
+	}
+
 	// Lock the zone so a concurrent update or delete waits, or makes this a
 	// conflict or a not-found.
 	var version int64
@@ -422,7 +442,7 @@ func (r *DNSZoneRepository) ReplaceZoneRecords(
 		return nil, err
 	}
 
-	if err := matchZoneRecords(ctx, tx, zoneID); err != nil {
+	if err := matchZoneRecords(ctx, tx, zoneID, owners); err != nil {
 		return nil, err
 	}
 
@@ -448,16 +468,42 @@ func (r *DNSZoneRepository) ReplaceZoneRecords(
 }
 
 // matchedHostCount counts the hosts matched to the records of zone $1.
-const matchedHostCount = `(SELECT COUNT(DISTINCT host_id) FROM dns_zone_records WHERE zone_id = $1)`
+const matchedHostCount = `(SELECT COUNT(DISTINCT h.id) FROM dns_zone_records r
+	JOIN dns_zones z ON z.id = r.zone_id
+	JOIN hosts h ON ` + dnsZoneRecordOwner + `
+	WHERE r.zone_id = $1)`
+
+// Serialize zone edits and syncs before taking row locks. A zone's record
+// addresses must stay stable while an edit locks their candidate host rows.
+func lockZoneRecordOwners(ctx context.Context, tx queryExecer, zoneID uuid.UUID, ips []string) (pq.StringArray, error) {
+	const zoneLock = `SELECT pg_advisory_xact_lock(hashtextextended('dns-zone:' || $1::uuid::text, 0))`
+	if _, err := tx.ExecContext(ctx, zoneLock, zoneID); err != nil {
+		return nil, sanitizeDBError("serialize DNS zone record changes", err)
+	}
+
+	// Use key-share locks, the same mode the host foreign key needs. Take
+	// every candidate before any DNS rows, so a host delete can clear those
+	// rows without waiting on a rematch. NULL ips means an edit of existing records.
+	const lock = `SELECT ARRAY(
+		SELECT h.id FROM hosts h WHERE NOT h.ip_vacated AND h.ip_address IN (
+			SELECT resolved_ip FROM dns_zone_records WHERE zone_id = $1 AND $2::inet[] IS NULL
+			UNION ALL SELECT unnest($2::inet[])
+		)
+		ORDER BY h.id FOR KEY SHARE
+	)::text[]`
+	var owners pq.StringArray
+	err := tx.QueryRowContext(ctx, lock, zoneID, pq.Array(ips)).Scan(&owners)
+	return owners, sanitizeDBError("lock DNS record owners", err)
+}
 
 // matchZoneRecords stores, on each of a zone's records without a host, the
 // host now holding its address.
-func matchZoneRecords(ctx context.Context, tx execer, zoneID uuid.UUID) error {
+func matchZoneRecords(ctx context.Context, tx execer, zoneID uuid.UUID, owners pq.StringArray) error {
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE dns_zone_records r SET host_id = h.id
 		FROM dns_zones z, hosts h
 		WHERE r.zone_id = $1 AND z.id = r.zone_id AND r.host_id IS NULL
-		  AND `+dnsZoneRecordOwner, zoneID); err != nil {
+		  AND h.id = ANY($2::uuid[]) AND `+dnsZoneRecordOwner, zoneID, owners); err != nil {
 		return sanitizeDBError("match dns zone records to hosts", err)
 	}
 	return nil
