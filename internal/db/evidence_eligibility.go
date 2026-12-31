@@ -454,6 +454,25 @@ func (r *HostRepository) EligibleReverseNames(ctx context.Context, id uuid.UUID,
 	return names, nil
 }
 
+var unnamedHostsWithReverseNamesSQL = `SELECT hosts.id, hosts.ip_address, hosts.hostname, hosts.hostname_source` +
+	reverseNameObservationsJoin + `
+	WHERE hosts.id > $1 AND hosts.status = 'up' AND NULLIF(hosts.hostname, '') IS NULL
+	  AND ` + eligibleReverseName + `
+	ORDER BY hosts.id LIMIT $4`
+
+// ListUnnamedHostsWithReverseNames returns a page of hosts ready for PTR enrichment.
+func (r *HostRepository) ListUnnamedHostsWithReverseNames(
+	ctx context.Context, after uuid.UUID, limit int,
+) ([]*Host, error) {
+	window := r.db.evidenceWindow(time.Now())
+	hosts := make([]*Host, 0)
+	err := r.db.SelectContext(ctx, &hosts, unnamedHostsWithReverseNamesSQL, after, window.since, window.until, limit)
+	if err != nil {
+		return nil, sanitizeDBError("list unnamed hosts with reverse names", err)
+	}
+	return hosts, nil
+}
+
 func readReverseNames(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow,
 	out map[uuid.UUID]*HostSignals,
 ) error {
