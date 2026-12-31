@@ -146,10 +146,18 @@ it("opens by keyboard, restores focus and follows shared product links", async (
 });
 
 it.each([404, 503])("explains a failed detail request (%s)", async (status) => {
-  detail.mockReturnValue({ error: new ApiError(status, {}) });
+  const refetch = vi.fn();
+  detail.mockReturnValue({ error: new ApiError(status, {}), refetch });
   await renderPage();
   await userEvent.click(screen.getByText("iPhone 6"));
   expect(screen.getByRole("alert")).toHaveTextContent(status === 404 ? "no longer" : "Could not load");
+  if (status === 404) {
+    expect(screen.getByRole("alert")).toHaveTextContent("choose another product");
+  } else {
+    expect(screen.getByRole("alert")).toHaveTextContent("Try again");
+    await userEvent.click(screen.getByRole("button", { name: "Retry product details" }));
+    expect(refetch).toHaveBeenCalledOnce();
+  }
 });
 
 it("explains bundled-only mode and an empty catalog", async () => {
@@ -163,9 +171,12 @@ it("explains bundled-only mode and an empty catalog", async () => {
 });
 
 it("reports catalog failures", async () => {
-  catalog.mockReturnValue({ isError: true });
+  const refetch = vi.fn();
+  catalog.mockReturnValue({ isError: true, refetch });
   await renderPage();
-  expect(screen.getByText(/Could not load the product catalog/)).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent("Could not load the product catalog. Try again.");
+  await userEvent.click(screen.getByRole("button", { name: "Retry catalog" }));
+  expect(refetch).toHaveBeenCalledOnce();
 });
 
 it("shows loading states for the catalog and deep links", async () => {
@@ -193,6 +204,11 @@ it.each(["private", "administrator"])("keeps the %s selection and its parent out
   expect(within(drawer).getByRole("link").getAttribute("href")).not.toContain("local-");
   await user.click(within(drawer).getByRole("button", { name: "Sample family" }));
   expect(screen.getByRole("dialog", { name: "Sample family" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Sample family Local" })).toHaveFocus();
+  await user.tab();
+  expect(screen.getByRole("button", { name: "Close product details" })).toHaveFocus();
+  await user.keyboard("{Escape}");
+  expect(screen.getByRole("button", { name: "Sample Hi-Fi" })).toHaveFocus();
   expect(screen.getByRole("status")).not.toHaveTextContent("id=");
 });
 
