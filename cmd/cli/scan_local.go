@@ -104,7 +104,8 @@ func scanLocalRun(ctx context.Context, client *APIClient, out io.Writer, opts *s
 		return err
 	}
 	outf(out, "Scan %s received; waiting for the server to store it...\n", scanID)
-	if err := waitForScan(client, scanID, run.wait); err != nil {
+	deadline := time.Now().Add(run.wait.timeout)
+	if err := waitForScanUntil(client, scanID, deadline, run.wait); err != nil {
 		// The server took the report and then failed to store it.
 		var failed *scanFailedError
 		if errors.As(err, &failed) && opts.Report == "" && !report.partial {
@@ -113,7 +114,7 @@ func scanLocalRun(ctx context.Context, client *APIClient, out io.Writer, opts *s
 		return err
 	}
 
-	results, err := fetchScanResults(client, scanID)
+	results, err := fetchScanResults(client, scanID, deadline, run.wait.interval)
 	if err != nil {
 		return err
 	}

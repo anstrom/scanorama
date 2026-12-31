@@ -413,6 +413,9 @@ func TestOIDCHandler_RateLimit(t *testing.T) {
 	for range oidcCallbackRateLimit + 1 {
 		w := f.callback(t, "state=x&code=y")
 		last = w.Code
+		if last == http.StatusTooManyRequests {
+			assert.NotEmpty(t, w.Header().Get("Retry-After"))
+		}
 	}
 	assert.Equal(t, http.StatusTooManyRequests, last)
 
@@ -423,6 +426,9 @@ func TestOIDCHandler_RateLimit(t *testing.T) {
 		w := httptest.NewRecorder()
 		f.handler.Login(w, httptest.NewRequest(http.MethodGet, "/api/v1/auth/oidc/login", http.NoBody))
 		last = w.Code
+		if last == http.StatusTooManyRequests {
+			assert.NotEmpty(t, w.Header().Get("Retry-After"))
+		}
 	}
 	assert.Equal(t, http.StatusTooManyRequests, last)
 	f.handler.CleanupRateLimits()

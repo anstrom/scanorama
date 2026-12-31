@@ -223,7 +223,14 @@ These hints neither verify a certificate chain nor establish cluster membership.
 ### Scanning
 
 `scan` submits a scan job to the server and waits for the results. One scan job takes up to 100
-targets; with more live hosts, `--live-hosts` starts one job per 100 hosts.
+targets. With more live hosts, `--live-hosts` starts one job per 100 hosts.
+
+`scan`, `discover`, and `profiles test` check job status less often as a run continues.
+If the server rate-limits a status check, the command retries within its wait timeout and
+honors any `Retry-After` delay. At the deadline, the command makes one final short status check
+if the server has not asked it to wait longer. If the job is still running, the command prints its
+ID. If it could never read the status, it reports that separately. The same retry policy applies
+while reading scan results or waiting to submit a local discovery report.
 
 ```bash
 # Scan a specific target

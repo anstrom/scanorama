@@ -92,7 +92,8 @@ func (h *OIDCHandler) Login(w http.ResponseWriter, r *http.Request) {
 		writeOIDCNotEnabled(w)
 		return
 	}
-	if !h.loginLimiter.Allow(middleware.ClientIPFromRequest(r)) {
+	if allowed, delay := h.loginLimiter.Check(middleware.ClientIPFromRequest(r)); !allowed {
+		middleware.SetRetryAfter(w, delay)
 		writeOIDCPage(w, http.StatusTooManyRequests, "Too many sign-in attempts. Wait a minute and try again.")
 		return
 	}
@@ -138,7 +139,8 @@ func (h *OIDCHandler) Callback(w http.ResponseWriter, r *http.Request) {
 	}
 	// The login state is single-use whatever happens next.
 	http.SetCookie(w, oidcLoginCookie("", -1))
-	if !h.callbackLimiter.Allow(middleware.ClientIPFromRequest(r)) {
+	if allowed, delay := h.callbackLimiter.Check(middleware.ClientIPFromRequest(r)); !allowed {
+		middleware.SetRetryAfter(w, delay)
 		writeOIDCPage(w, http.StatusTooManyRequests, "Too many sign-in attempts. Wait a minute and try again.")
 		return
 	}

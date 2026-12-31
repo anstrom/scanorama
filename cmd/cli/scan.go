@@ -343,7 +343,7 @@ func awaitScanResults(client *APIClient, id string, deadline time.Time, wait sca
 	if err := waitForScanUntil(client, id, deadline, wait); err != nil {
 		return nil, err
 	}
-	return fetchScanResults(client, id)
+	return fetchScanResults(client, id, deadline, wait.interval)
 }
 
 // resolveScanTargets returns what opts asks to scan: its targets, or the live

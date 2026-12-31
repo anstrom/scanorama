@@ -492,7 +492,7 @@ func TestFetchScanResults_ReadsEveryPage(t *testing.T) {
 		})
 	}
 
-	results, err := fetchScanResults(client, "scan-1")
+	results, err := fetchScanResults(client, "scan-1", time.Time{}, fastScanWait.interval)
 	require.NoError(t, err)
 	assert.Len(t, results.Results, scanResultsPageSize+3)
 	assert.Equal(t, 103, results.OpenPorts)
@@ -548,7 +548,7 @@ func TestFetchScanResultsRequiresListAndCounts(t *testing.T) {
 		api.overrides["GET /scans/scan-1/results"] = func(w http.ResponseWriter, _ *http.Request) {
 			writeTestBody(w, http.StatusOK, body)
 		}
-		results, err := fetchScanResults(client, "scan-1")
+		results, err := fetchScanResults(client, "scan-1", time.Time{}, fastScanWait.interval)
 		require.ErrorContains(t, err, "failed to decode API response")
 		assert.Nil(t, results)
 	}
