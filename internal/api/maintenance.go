@@ -6,9 +6,12 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/google/uuid"
+
 	apihandlers "github.com/anstrom/scanorama/internal/api/handlers"
 	"github.com/anstrom/scanorama/internal/auth"
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/enrichment"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -19,6 +22,9 @@ const (
 	retentionInterval = time.Hour
 	// dnsRefreshInterval is how often stale DNS cache entries are re-resolved.
 	dnsRefreshInterval = 15 * time.Minute
+	// Bound each pass and give individual lookups a deadline.
+	dnsEnrichmentBatch   = 50
+	dnsEnrichmentTimeout = 10 * time.Second
 	// dnsZoneSyncCheckInterval is how often DNS zones are checked for a due
 	// periodic sync; each zone's own interval decides whether it syncs.
 	dnsZoneSyncCheckInterval = time.Minute
@@ -75,10 +81,15 @@ func (s *Server) startMaintenance(ctx context.Context) {
 	}()
 
 	if s.dnsResolver != nil {
+		hosts := db.NewHostRepository(s.database)
+		enricher := enrichment.NewDNSEnricher(s.dnsResolver, db.NewDNSRepository(s.database), hosts)
 		s.maintenanceWG.Add(1)
 		go func() {
 			defer s.maintenanceWG.Done()
-			runPeriodic(mctx, s.logger, "dns cache refresh", dnsRefreshInterval, s.dnsResolver.RefreshStale)
+			var after uuid.UUID
+			runPeriodic(mctx, s.logger, "dns cache refresh", dnsRefreshInterval, func(ctx context.Context) error {
+				return s.refreshDNS(ctx, hosts, enricher, &after)
+			})
 		}()
 	}
 
@@ -101,6 +112,36 @@ func (s *Server) startMaintenance(ctx context.Context) {
 				})
 		}()
 	}
+}
+
+func (s *Server) refreshDNS(
+	ctx context.Context, hosts *db.HostRepository, enricher *enrichment.DNSEnricher, after *uuid.UUID,
+) error {
+	refreshErr := s.dnsResolver.RefreshStale(ctx)
+	if ctx.Err() != nil {
+		return errors.Join(refreshErr, ctx.Err())
+	}
+	batch, err := hosts.ListUnnamedHostsWithReverseNames(ctx, *after, dnsEnrichmentBatch)
+	if err != nil {
+		return errors.Join(refreshErr, err)
+	}
+	for _, host := range batch {
+		if ctx.Err() != nil {
+			return errors.Join(refreshErr, ctx.Err())
+		}
+		hctx, cancel := context.WithTimeout(ctx, dnsEnrichmentTimeout)
+		refreshErr = errors.Join(refreshErr, enricher.EnrichHost(hctx, host))
+		cancel()
+		if ctx.Err() == nil {
+			refreshErr = errors.Join(refreshErr, hosts.RefreshDeviceType(ctx, host.ID))
+		}
+		*after = host.ID
+	}
+	// Advance even if a host failed enrichment, and wrap at the end.
+	if len(batch) < dnsEnrichmentBatch {
+		*after = uuid.Nil
+	}
+	return refreshErr
 }
 
 // Refresh roles before checking support. Both passes lock the same hosts, and

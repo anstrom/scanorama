@@ -223,6 +223,7 @@ func TestEnrichHost_ResolverError(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows(cacheQueryCols))
 	// upsert negative entry for the error case.
 	expectCacheWrite(resolverMock)
+	expectNoRetainedPTR(hostMock)
 
 	resolver := internaldns.New(resolverDB,
 		internaldns.WithLookupAddrFn(func(_ context.Context, _ string) ([]string, error) {

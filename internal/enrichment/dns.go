@@ -149,7 +149,7 @@ func (e *DNSEnricher) ptrName(ctx context.Context, host *db.Host) (name string, 
 	empty := errors.Is(err, internaldns.ErrNoRecords)
 	if err != nil && !empty {
 		e.logger.Debug("enrichment: PTR lookup failed", "ip", ip, "error", err)
-		return "", true, nil
+		return e.unnamedPTRAfterFailure(ctx, host)
 	}
 	kept, checkErr := e.hostRepo.EligibleReverseNames(ctx, host.ID, host.IPAddress)
 	if checkErr != nil {
@@ -161,6 +161,16 @@ func (e *DNSEnricher) ptrName(ctx context.Context, host *db.Host) (name string, 
 	// A live lookup can also cross a transfer or share an in-flight result
 	// with another caller. Write only names the current period owns.
 	return name, !slices.Contains(kept, name), nil
+}
+
+// A transient failure can leave an eligible name for a still-unnamed host.
+// Preserve existing names and records when the failed lookup offers no update.
+func (e *DNSEnricher) unnamedPTRAfterFailure(ctx context.Context, host *db.Host) (name string, keep bool, err error) {
+	if host.Hostname != nil && *host.Hostname != "" {
+		return "", true, nil
+	}
+	kept, err := e.hostRepo.EligibleReverseNames(ctx, host.ID, host.IPAddress)
+	return matchingName(kept, ""), len(kept) == 0 || err != nil, err
 }
 
 func matchesPTRHostname(name, current string) bool {
