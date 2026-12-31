@@ -304,7 +304,7 @@ func (s *stubGatewayNetworks) ListGatewayNetworks(_ context.Context, cidr string
 	return s.networks, s.err
 }
 
-func (*stubGatewayNetworks) ApplicableExclusions(context.Context, []string) (db.ExclusionList, error) {
+func (*stubGatewayNetworks) ApplicableUserExclusions(context.Context, []string) (db.ExclusionList, error) {
 	return db.ExclusionList{}, nil
 }
 

@@ -43,7 +43,7 @@ func TestApplyExclusions_DropsCoveredTargetsAndExcludesTheRest(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery(applicableExclusionsQuery).
-		WithArgs(pq.Array([]string{"10.0.1.0/24", "10.0.1.250/32", "10.0.2.5/32"}), false).
+		WithArgs(pq.Array([]string{"10.0.1.0/24", "10.0.1.250/32", "10.0.2.5/32"}), false, pq.Array([]string(nil))).
 		WillReturnRows(sqlmock.NewRows([]string{"excluded_cidr"}).
 			AddRow("10.0.1.250/32").AddRow("10.0.2.0/24"))
 

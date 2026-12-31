@@ -43,7 +43,7 @@ func (f *fakeOverviewStore) ListNetworks(_ context.Context, filters db.NetworkFi
 	return f.networks, f.fail("networks")
 }
 
-func (f *fakeOverviewStore) ApplicableExclusions(_ context.Context, targets []string) (db.ExclusionList, error) {
+func (f *fakeOverviewStore) ApplicableUserExclusions(_ context.Context, targets []string) (db.ExclusionList, error) {
 	var found []string
 	for _, target := range targets {
 		found = append(found, f.exclusions[target]...)

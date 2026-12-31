@@ -229,7 +229,7 @@ func hostMAC(value any) net.HardwareAddr {
 // *db.NetworkRepository is one.
 type routerARPNetworkStore interface {
 	ListGatewayNetworks(ctx context.Context, cidr string) ([]db.GatewayNetwork, error)
-	ApplicableExclusions(ctx context.Context, targets []string) (db.ExclusionList, error)
+	ApplicableUserExclusions(ctx context.Context, targets []string) (db.ExclusionList, error)
 }
 
 // routerARPHostStore reads and updates the hosts a gateway's ARP table may
@@ -379,7 +379,7 @@ func (e *RouterARPEnricher) EnrichNetwork(ctx context.Context, n db.GatewayNetwo
 	}
 	// Security fix: check exclusions before resolving the SNMP community or dialing.
 	// Include the network's own exclusions even when its gateway is outside its CIDR.
-	excluded, err := e.networks.ApplicableExclusions(ctx, []string{n.CIDR, n.GatewayIP})
+	excluded, err := e.networks.ApplicableUserExclusions(ctx, []string{n.CIDR, n.GatewayIP})
 	if err != nil {
 		return RouterARPResult{}, fmt.Errorf("load gateway exclusions: %w", err)
 	}

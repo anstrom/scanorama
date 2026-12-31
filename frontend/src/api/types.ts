@@ -804,6 +804,8 @@ export interface paths {
          * @description Get the enabled exclusions a scan of the given targets must skip: every global exclusion, and
          *     the exclusions of each registered network that overlaps a target. With a hostname among the
          *     targets every enabled exclusion is returned, since the name may resolve into any network.
+         *     IPv4 ranges also skip network and broadcast addresses from registered networks with
+         *     prefixes shorter than /31. Explicit addresses are scanned unless a user excludes them.
          *     A scanner on another machine (scanorama scan --local) asks this before it runs nmap.
          */
         get: operations["listApplicableExclusions"];
@@ -9368,6 +9370,8 @@ export interface operations {
             query: {
                 /** @description Comma-separated scan targets: IP addresses, CIDR ranges or hostnames (at most 100) */
                 targets: string;
+                /** @description Return only user exclusions, for discovery clients */
+                user_only?: boolean;
             };
             header?: never;
             path?: never;

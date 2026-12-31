@@ -45,7 +45,7 @@ type OverviewHostStore interface {
 // *db.NetworkRepository implements it.
 type OverviewNetworkStore interface {
 	ListNetworks(ctx context.Context, filters db.NetworkFilters) ([]*db.Network, error)
-	ApplicableExclusions(ctx context.Context, targets []string) (db.ExclusionList, error)
+	ApplicableUserExclusions(ctx context.Context, targets []string) (db.ExclusionList, error)
 	RunningDiscoveries(ctx context.Context) (map[uuid.UUID]time.Time, error)
 }
 
@@ -186,7 +186,7 @@ func (s *OverviewService) excludeCells(ctx context.Context, g *networkGrid) erro
 	if !g.prefix.Addr().Is4() {
 		return nil
 	}
-	exclusions, err := s.networks.ApplicableExclusions(ctx, []string{g.prefix.String()})
+	exclusions, err := s.networks.ApplicableUserExclusions(ctx, []string{g.prefix.String()})
 	if err != nil {
 		return err
 	}

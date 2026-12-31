@@ -86,7 +86,11 @@ func runFamily(ctx context.Context, config *ScanConfig, following bool) (*nmap.R
 	if following && ctx.Err() != nil {
 		return nil, nil, context.Cause(ctx)
 	}
-	options := buildScanOptions(config)
+	options, cleanup, err := scanOptionsWithExclusions(config)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer cleanup()
 	if nmapexec.IsIPv6Target(config.Targets[0]) {
 		options = append(options, nmap.WithIPv6Scanning())
 	}

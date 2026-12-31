@@ -28,7 +28,7 @@ func discoverMDNSLocal(client *APIClient, out io.Writer, opts *discoverOptions) 
 	if target.Disabled {
 		return fmt.Errorf("network %q has discovery disabled", target.Name)
 	}
-	excluded, err := fetchApplicableExclusions(client, []string{target.CIDR})
+	excluded, err := fetchApplicableExclusions(client, []string{target.CIDR}, true)
 	if err != nil {
 		return fmt.Errorf("cannot browse without server exclusions: %w", err)
 	}

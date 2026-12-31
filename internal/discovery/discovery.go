@@ -492,7 +492,7 @@ func (e *Engine) loadExclusions(ctx context.Context, ipnet net.IPNet) (db.Exclus
 	if e.db == nil {
 		return nil, nil
 	}
-	return db.NewNetworkRepository(e.db).ApplicableExclusions(ctx, targets)
+	return db.NewNetworkRepository(e.db).ApplicableUserExclusions(ctx, targets)
 }
 
 // sweep is what one discovery sweep of a network found.

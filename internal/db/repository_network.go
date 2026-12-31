@@ -227,22 +227,76 @@ func (r *NetworkRepository) RunningDiscoveries(ctx context.Context) (map[uuid.UU
 	return running, nil
 }
 
-// ApplicableExclusions returns the enabled exclusions that apply to a scan or
-// discovery of targets: every global exclusion, and the exclusions of each
-// registered network whose CIDR overlaps an IP or CIDR target. A hostname
-// target may resolve into any network, so when there is one every enabled
-// exclusion is returned; nmap's --exclude only skips the addresses it matches.
-func (r *NetworkRepository) ApplicableExclusions(ctx context.Context, targets []string) (ExclusionList, error) {
-	query := `
-		SELECT DISTINCT e.excluded_cidr::text
-		FROM network_exclusions e
-		LEFT JOIN networks n ON n.id = e.network_id
-		WHERE e.enabled = true
-		  AND ($2 OR e.network_id IS NULL OR n.cidr && ANY($1::cidr[]))`
+const applicableExclusionsSQL = `
+	SELECT DISTINCT e.excluded_cidr::text
+	FROM network_exclusions e
+	LEFT JOIN networks n ON n.id = e.network_id
+	WHERE e.enabled = true
+	  AND ($2 OR e.network_id IS NULL OR n.cidr && ANY($1::cidr[]))`
 
+// Compare the endpoints as /32s: network and broadcast retain n.cidr's mask.
+// An explicit address or /32 wins over a range target covering that address.
+const scanEdgeExclusionsSQL = `
+	UNION
+	SELECT edge::cidr::text
+	FROM networks n
+	CROSS JOIN LATERAL (VALUES
+	    (set_masklen(network(n.cidr)::inet, 32)),
+	    (set_masklen(broadcast(n.cidr), 32))
+	) AS endpoint(edge)
+	WHERE family(n.cidr) = 4 AND masklen(n.cidr) < 31
+	  AND (cardinality($3::text[]) > 0 OR n.cidr && ANY($1::cidr[]))
+	  AND NOT edge = ANY($1::cidr[])
+	  AND (
+	    EXISTS (SELECT 1 FROM unnest($1::cidr[]) AS target WHERE edge << target)
+	    OR EXISTS (
+	      SELECT 1 FROM unnest($3::text[]) AS octet_range
+	      CROSS JOIN LATERAL regexp_match(octet_range,
+	        '^([0-9]{1,3}(?:-[0-9]{1,3})?)\.([0-9]{1,3}(?:-[0-9]{1,3})?)\.'
+	        '([0-9]{1,3}(?:-[0-9]{1,3})?)\.([0-9]{1,3}(?:-[0-9]{1,3})?)$'
+	      ) AS matches(parts)
+	      WHERE NOT EXISTS (
+	        SELECT 1 FROM unnest(parts) WITH ORDINALITY AS octet(span, pos)
+	        WHERE split_part(host(edge), '.', pos::int)::int NOT BETWEEN split_part(span, '-', 1)::int
+	          AND COALESCE(NULLIF(split_part(span, '-', 2), ''), span)::int
+	      )
+	    )
+	  )`
+
+// ApplicableExclusions returns the addresses a port scan must skip, including
+// the network and broadcast addresses of registered IPv4 networks in its ranges.
+func (r *NetworkRepository) ApplicableExclusions(ctx context.Context, targets []string) (ExclusionList, error) {
 	cidrs, hasHostname := splitTargets(targets)
+	var octetRanges []string
+	for _, target := range targets {
+		if strings.Count(target, ".") == 3 && strings.Contains(target, "-") {
+			octetRanges = append(octetRanges, target)
+		}
+	}
+	query := applicableExclusionsSQL
+	args := []any{pq.Array(cidrs), hasHostname}
+	if len(octetRanges) > 0 || slices.ContainsFunc(cidrs, isIPv4Range) {
+		query += scanEdgeExclusionsSQL
+		args = append(args, pq.Array(octetRanges))
+	}
+	return r.selectExclusions(ctx, query, args...)
+}
+
+func isIPv4Range(cidr string) bool {
+	return !strings.Contains(cidr, ":") && !strings.HasSuffix(cidr, "/32")
+}
+
+// ApplicableUserExclusions returns the enabled global exclusions and those of
+// registered networks overlapping a target. A hostname may resolve into any
+// network, so when there is one every enabled exclusion is returned.
+func (r *NetworkRepository) ApplicableUserExclusions(ctx context.Context, targets []string) (ExclusionList, error) {
+	cidrs, hasHostname := splitTargets(targets)
+	return r.selectExclusions(ctx, applicableExclusionsSQL, pq.Array(cidrs), hasHostname)
+}
+
+func (r *NetworkRepository) selectExclusions(ctx context.Context, query string, args ...any) (ExclusionList, error) {
 	var excluded []string
-	if err := r.db.SelectContext(ctx, &excluded, query, pq.Array(cidrs), hasHostname); err != nil {
+	if err := r.db.SelectContext(ctx, &excluded, query, args...); err != nil {
 		return nil, sanitizeDBError("query applicable exclusions", err)
 	}
 	return ParseExclusionList(excluded), nil
