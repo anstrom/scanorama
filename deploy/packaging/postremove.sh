@@ -1,8 +1,8 @@
 #!/bin/sh
 #
-# nfpm postremove: reload systemd after unit removal. The scanorama user, its
-# data in /var/lib/scanorama, and /etc/scanorama/config.yaml are intentionally
-# left in place so an uninstall does not destroy scan history or configuration.
+# nfpm postremove: reload systemd after unit removal. Leave the service account,
+# database, state and generated env file alone. The package manager handles
+# config.yaml according to its conffile rules.
 set -e
 
 # The package owns the rule, helper, unit and sysctl file. Leave the live

@@ -19,9 +19,22 @@ func existsRows(exists bool) *sqlmock.Rows {
 func TestEnsureRoleAndDatabase(t *testing.T) {
 	ctx := context.Background()
 
+	t.Run("rejects an old server before checking or creating anything", func(t *testing.T) {
+		db, mock := newMockDB(t)
+		mock.ExpectQuery("server_version_num").WillReturnRows(
+			sqlmock.NewRows([]string{"num", "version"}).AddRow(140023, "14.23"))
+
+		res, err := EnsureRoleAndDatabase(ctx, db, "scanorama", "scanorama")
+
+		require.ErrorContains(t, err, "PostgreSQL 14.23 is not supported: Scanorama requires PostgreSQL 15 or later")
+		assert.Zero(t, res)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
 	t.Run("creates role and database when neither exists", func(t *testing.T) {
 		db, mock := newMockDB(t)
 
+		expectServerVersion(mock, 150000, "15.0")
 		mock.ExpectQuery("pg_roles").WithArgs("scanorama").WillReturnRows(existsRows(false))
 		mock.ExpectExec("CREATE ROLE \"scanorama\" LOGIN").WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectQuery("pg_database").WithArgs("scanorama").WillReturnRows(existsRows(false))
@@ -39,6 +52,7 @@ func TestEnsureRoleAndDatabase(t *testing.T) {
 	t.Run("no-op when role and database already exist", func(t *testing.T) {
 		db, mock := newMockDB(t)
 
+		expectServerVersion(mock, 150000, "15.0")
 		mock.ExpectQuery("pg_roles").WithArgs("scanorama").WillReturnRows(existsRows(true))
 		mock.ExpectQuery("pg_database").WithArgs("scanorama").WillReturnRows(existsRows(true))
 
@@ -53,6 +67,7 @@ func TestEnsureRoleAndDatabase(t *testing.T) {
 	t.Run("creates only the database when the role already exists", func(t *testing.T) {
 		db, mock := newMockDB(t)
 
+		expectServerVersion(mock, 150000, "15.0")
 		mock.ExpectQuery("pg_roles").WithArgs("scanorama").WillReturnRows(existsRows(true))
 		mock.ExpectQuery("pg_database").WithArgs("scanorama").WillReturnRows(existsRows(false))
 		mock.ExpectExec("CREATE DATABASE \"scanorama\" OWNER \"scanorama\"").
@@ -69,6 +84,7 @@ func TestEnsureRoleAndDatabase(t *testing.T) {
 	t.Run("wraps a query error", func(t *testing.T) {
 		db, mock := newMockDB(t)
 
+		expectServerVersion(mock, 150000, "15.0")
 		mock.ExpectQuery("pg_roles").WithArgs("scanorama").WillReturnError(errors.New("connection refused"))
 
 		_, err := EnsureRoleAndDatabase(ctx, db, "scanorama", "scanorama")

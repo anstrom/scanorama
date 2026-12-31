@@ -317,8 +317,9 @@ or rotate. `scanorama setup` creates the role and database idempotently:
 sudo -u postgres scanorama setup
 ```
 
-The package postinstall (and `deploy/install.sh`) run this for you on a fresh
-install. Re-running it is a no-op. The matching config is the default in
+The package postinstall (and `deploy/install.sh`) attempt this on a fresh
+install when PostgreSQL is running. Setup checks the server version before
+creating anything and is safe to rerun. The matching config is the default in
 `/etc/scanorama/config.yaml`: `host: /var/run/postgresql`, `username: scanorama`,
 empty `password`.
 
@@ -448,23 +449,86 @@ the install script described in Option B. All three install methods below use th
 
 Each release publishes Debian and RPM packages that install the binary to `/usr/bin/scanorama`, drop in
 the systemd unit and a default `/etc/scanorama/config.yaml`, create the `scanorama` system user, and grant
-the nmap binary access to raw sockets and low source ports. The package pulls in `nmap` and
-PostgreSQL (`postgresql` on Debian, `postgresql-server` on RHEL) automatically.
+the nmap binary access to raw sockets and low source ports. Scanorama requires
+PostgreSQL 15 or later.
+
+**Distro PostgreSQL.** Debian 12+ and Ubuntu 24.04+ ship supported versions.
+Ubuntu 22.04 ships PostgreSQL 14. Use PGDG or a remote server on that release.
+RHEL-family 9 defaults to PostgreSQL 13. Select the 15 stream on a fresh host.
 
 ```sh
-# Debian / Ubuntu
+# Debian 12+ / Ubuntu 24.04+
 sudo apt-get install ./scanorama_<version>_linux_amd64.deb
 
-# RHEL / Fedora (arm64 packages are also published)
+# Rocky Linux 9 / AlmaLinux 9 / RHEL 9 only
+sudo dnf module enable postgresql:15
+
+# RHEL family 9 or 10 / Fedora (arm64 packages are also published)
 sudo dnf install ./scanorama_<version>_linux_amd64.rpm
 ```
 
-On Debian/Ubuntu the postinstall bootstraps the database (`scanorama setup`) and
-enables and starts the service, so a fresh install comes up working with no
-further steps. On RHEL/Fedora the PostgreSQL cluster is not initialized by the
-package; run `sudo postgresql-setup --initdb && sudo systemctl enable --now
-postgresql`, then `sudo -u postgres scanorama setup` and `sudo systemctl enable
---now scanorama`.
+On a fresh Debian or Ubuntu host with a supported distro PostgreSQL, the
+single install command installs PostgreSQL, creates the Scanorama database, and
+enables and starts Scanorama. The RPM recommends the distro PostgreSQL packages
+and needs the initialization steps below for a new cluster.
+
+**PGDG PostgreSQL.** Configure the [APT repository](https://www.postgresql.org/download/linux/debian/)
+or the [RPM repository](https://www.postgresql.org/download/linux/redhat/) for your distro.
+For example, to use PostgreSQL 17:
+
+```sh
+# Debian / Ubuntu (the package normally creates the main cluster)
+sudo apt-get install postgresql-17 postgresql-client
+sudo systemctl enable --now postgresql@17-main
+sudo apt-get install ./scanorama_<version>_linux_amd64.deb
+
+# RHEL-family 9 only, on a fresh host with the PGDG repo configured
+sudo dnf module disable postgresql
+# RHEL family using PGDG
+sudo dnf install postgresql17-server postgresql17-contrib
+sudo /usr/pgsql-17/bin/postgresql-17-setup initdb   # new cluster only
+sudo systemctl enable --now postgresql-17
+sudo dnf --setopt=install_weak_deps=False install ./scanorama_<version>_linux_amd64.rpm
+```
+
+For PGDG RPMs, add `After=postgresql-17.service` under `[Unit]` in
+`sudo systemctl edit scanorama` so Scanorama starts after PostgreSQL on boot.
+Local setup expects peer authentication on the Unix socket at
+`/var/run/postgresql`. If PostgreSQL uses a different socket, pass
+`--host /path/to/socket` to `scanorama setup` and set `database.host` to that
+directory in `/etc/scanorama/config.yaml`.
+
+**Finish local setup.** For a new distro PostgreSQL cluster on RHEL/Fedora,
+initialize and start it:
+
+```sh
+sudo postgresql-setup --initdb
+sudo systemctl enable --now postgresql
+```
+
+If the package installs but Scanorama is stopped, make sure PostgreSQL is
+running with local peer authentication. Run `sudo systemctl start postgresql`
+for distro PostgreSQL or use the versioned service above for PGDG. Then run:
+
+```sh
+sudo -u postgres scanorama setup
+sudo systemctl enable --now scanorama
+sudo systemctl status scanorama
+```
+
+**Remote PostgreSQL.** On Debian/Ubuntu, install the `postgresql-client`
+metapackage before installing Scanorama to satisfy the package dependency. On RHEL/Fedora,
+use the Scanorama install command with `--setopt=install_weak_deps=False`.
+Create the database and set the connection details as described in
+[Remote or password-authenticated PostgreSQL](#remote-or-password-authenticated-postgresql).
+Then run `sudo systemctl enable --now scanorama` and `sudo systemctl status scanorama`.
+
+Use `sudo apt-get remove scanorama` or `sudo dnf remove --noautoremove scanorama` to stop and
+uninstall the service. Both keep the database, the service account,
+`/var/lib/scanorama`, and `/etc/scanorama/env`. A Debian removal keeps
+`/etc/scanorama/config.yaml` (purging removes it). An RPM removal saves an
+edited config as `/etc/scanorama/config.yaml.rpmsave` and drops an unedited
+config.
 
 #### Option B — Install script (release tarball or `sudo make install`)
 

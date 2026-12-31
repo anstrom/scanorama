@@ -51,6 +51,9 @@ func EnsureRoleAndDatabase(ctx context.Context, conn *DB, role, database string)
 	if err := validateIdentifier(database); err != nil {
 		return res, fmt.Errorf("invalid database name: %w", err)
 	}
+	if err := checkServerVersion(ctx, conn); err != nil {
+		return res, err
+	}
 
 	roleExists, err := existsQuery(ctx, conn,
 		"SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname = $1)", role)

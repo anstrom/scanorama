@@ -160,7 +160,7 @@ func classifyOperationalError(stage string, err error) error {
 	return fmt.Errorf("%s: %s", stage, operationalGuidance)
 }
 
-func (m *Migrator) checkServerVersion(ctx context.Context, conn migrationConn) error {
+func checkServerVersion(ctx context.Context, conn migrationConn) error {
 	var server struct {
 		Num     int    `db:"num"`
 		Version string `db:"version"`
@@ -186,7 +186,7 @@ func (m *Migrator) checkHistory(
 	if len(files) == 0 || files[0] != baselineFile {
 		return nil, nil, fmt.Errorf("missing embedded %s", baselineFile)
 	}
-	if err := m.checkServerVersion(ctx, conn); err != nil {
+	if err := checkServerVersion(ctx, conn); err != nil {
 		return nil, nil, err
 	}
 	var found []dbRelation
