@@ -73,8 +73,9 @@ func (c *Catalog) ProductInfo(id string) (ProductInfo, bool) {
 
 // ResolverInput is everything known about one host.
 type ResolverInput struct {
-	RoleSignals         *devicetype.Signals         // when refreshing the final role
-	Form                *devicetype.HardwareSignals // original clues, without a detected OS
+	ProductRole         func(string) devicetype.Type // configured role for a hardware product
+	RoleSignals         *devicetype.Signals          // when refreshing the final role
+	Form                *devicetype.HardwareSignals  // original clues, without a detected OS
 	FormOverride        string
 	Host                HostFacts
 	HardwareMaker       string // only for a physical candidate
@@ -110,11 +111,12 @@ func (h HostFacts) PhysicalCandidate() bool {
 type Strength string
 
 const (
-	StrengthDevice   Strength = "device"   // reviewed model or independently corroborated name
-	StrengthReported Strength = "reported" // a device's own unrecognized model
-	StrengthObserved Strength = "observed" // a structured report
-	StrengthHint     Strength = "hint"     // a reviewed rule
-	StrengthPrivate  Strength = "private"  // a rule of this installation
+	strengthPortName Strength = "port-name" // name with independent open-port evidence
+	StrengthDevice   Strength = "device"    // reviewed model or independently corroborated name
+	StrengthReported Strength = "reported"  // a device's own unrecognized model
+	StrengthObserved Strength = "observed"  // a structured report
+	StrengthHint     Strength = "hint"      // a reviewed rule
+	StrengthPrivate  Strength = "private"   // a rule of this installation
 )
 
 // AdapterSource identifies hints that require the host's own network adapter.
@@ -122,7 +124,7 @@ const AdapterSource = "mac-vendor"
 
 func (s Strength) known() bool {
 	return s == StrengthObserved || s == StrengthHint || s == StrengthPrivate ||
-		s == StrengthDevice || s == StrengthReported
+		s == StrengthDevice || s == StrengthReported || s == strengthPortName
 }
 
 // Report is what one source found at one time. Leave out a report whose period
@@ -149,6 +151,7 @@ type Report struct {
 	// PackageSource is where the software was packaged, "" for its own vendor.
 	PackageSource string
 	Source        string
+	portName      *nameHint  // the name rule whose listener still needs checking
 	AdapterSeen   time.Time  // set for a name supported by the adapter
 	Appliance     *Appliance // corroborated maker without a catalog product
 	// Service separates independent observations of one source, such as
@@ -263,7 +266,7 @@ func (r *Resolver) newView(in *ResolverInput, at time.Time, includePins bool) *v
 	v.form = resolveForm(in, direct, includePins)
 	v.host.Virtual = v.form.Hardware == devicetype.Virtual
 	v.resolveHardware(in)
-	v.finalize(direct, in.RoleSignals)
+	v.finalize(direct, in.RoleSignals, in.ProductRole)
 	return v
 }
 
@@ -337,6 +340,10 @@ func (v *view) resolveHardware(in *ResolverInput) {
 			}
 			return true
 		}
+		if r.Strength == strengthPortName {
+			p := v.Products.product(r.Kind, r.Target)
+			return !v.host.PhysicalCandidate() || p.Name == "" || p.Private || p.Overridden
+		}
 		return !v.weigh(r)
 	})
 	v.hardware = v.answer(s)
@@ -353,7 +360,7 @@ func (v *view) resolveHardware(in *ResolverInput) {
 
 // E. Only now may a fingerprint compete with a direct answer. Discarded
 // answers are never assessed, including a direct reply replaced by a scan.
-func (v *view) finalize(direct *answered, role *devicetype.Signals) {
+func (v *view) finalize(direct *answered, role *devicetype.Signals, productRole func(string) devicetype.Type) {
 	k := v.known(osSubject)
 	apple := v.addAppleSystems(k)
 	switch {
@@ -375,11 +382,38 @@ func (v *view) finalize(direct *answered, role *devicetype.Signals) {
 		signals := *role
 		signals.Form = &v.form
 		v.system().establishedOS().ApplyRoleEvidence(&signals)
-		result := devicetype.Classify(signals)
-		v.role = &result
+		v.role = v.finalRole(signals, productRole)
 	}
 	v.assess(v.hardware)
 	v.assess(v.os)
+}
+
+func (v *view) finalRole(signals devicetype.Signals, productRole func(string) devicetype.Type) *devicetype.Result {
+	source, detail := v.hardware.configuredRoleEvidence()
+	if source != "" && productRole != nil {
+		if typ := productRole(*v.hardware.ProductID); typ != "" {
+			const points = 90
+			return &devicetype.Result{
+				Type: typ, Confidence: points, Scores: map[devicetype.Type]int{typ: points},
+				Evidence: []devicetype.Evidence{{Source: source, Detail: detail, Points: points}},
+			}
+		}
+	}
+	result := devicetype.Classify(signals)
+	return &result
+}
+
+func (a *answered) configuredRoleEvidence() (source devicetype.EvidenceSource, detail string) {
+	switch {
+	case a.ProductID == nil:
+		return "", ""
+	case a.portName != nil:
+		return devicetype.EvidenceNamePort, "Network name and open " + a.portName.RequiredOpenPort
+	case a.Source != nil && *a.Source == SourceOperator:
+		return devicetype.EvidenceHardwareManual, *a.ProductID
+	default:
+		return "", ""
+	}
 }
 
 func (v *view) known(s subject) *knowledge {
@@ -418,15 +452,23 @@ func (v *view) closedSince(e Endpoint, at time.Time) bool {
 	return e.Port != 0 && !closed.IsZero() && !closed.Before(at)
 }
 
+// A name is host scoped. Only a current listener observation at that address
+// can corroborate it; a report about a service cannot supply the open port.
+func (v *view) portCorroborates(r *Report) bool {
+	port := r.portName.port
+	endpoint := Endpoint{Address: r.Address, Transport: port.Protocol, Port: port.Number}
+	opened := v.ports[endpoint].OpenedAt
+	return !opened.IsZero() && v.fresh(opened) && !v.closedSince(endpoint, opened)
+}
+
 // An advertisement names the listener whose closure invalidates it, but
 // cannot reopen that listener or reactivate a software decision.
 func (r *Report) opensPort() bool {
 	return r.Port != 0 && r.VirtualHost == "" && r.Source != mdnsServiceSource && r.Source != mdnsDeviceSource
 }
 
-// addReports keeps the newest report of each source on each endpoint and advertised
-// service, for software of each product there, unless its port closed since.
-func (v *view) addReports(reports []Report) {
+// Check explicit listeners before decoding any report as an open port.
+func (v *view) currentReports(reports []Report) []*Report {
 	current := make([]*Report, 0, len(reports))
 	for i := range reports {
 		report := reports[i]
@@ -439,10 +481,21 @@ func (v *view) addReports(reports []Report) {
 		if !report.Strength.known() || !v.current(report.Endpoint, report.Period) || report.ObservedAt.After(v.at) {
 			continue
 		}
+		if report.portName == nil || v.portCorroborates(&report) {
+			current = append(current, &report)
+		}
+	}
+	return current
+}
+
+// addReports keeps the newest report of each source on each endpoint and advertised
+// service, for software of each product there, unless its port closed since.
+func (v *view) addReports(reports []Report) {
+	current := v.currentReports(reports)
+	for _, report := range current {
 		if report.opensPort() {
 			v.addPort(PortState{Endpoint: report.Endpoint, OpenedAt: report.ObservedAt})
 		}
-		current = append(current, &report)
 	}
 	type reporter struct {
 		source, service string

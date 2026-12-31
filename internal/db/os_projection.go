@@ -60,7 +60,9 @@ var hasOSObservation = `EXISTS (SELECT 1 FROM identity_observations o
 	OR EXISTS (SELECT 1 FROM host_snmp_data sd WHERE sd.host_id = hosts.id)
 	OR EXISTS (SELECT 1 FROM adapter_sightings a WHERE a.host_id = hosts.id)
 	OR EXISTS (SELECT 1 FROM certificates cert
-		WHERE cert.host_id = hosts.id AND cert.port = ANY(ARRAY[` + osCertificatePorts() + `]::int[]))`
+		WHERE cert.host_id = hosts.id AND cert.port = ANY(ARRAY[` + osCertificatePorts() + `]::int[]))
+	OR EXISTS (SELECT 1 FROM address_ports p WHERE p.ip_address = hosts.ip_address
+		AND p.state = 'open' AND p.port = ANY(ARRAY[` + osNamePorts() + `]::int[]))`
 
 // The prefilter uses only validated port numbers from the embedded catalog.
 func osCertificatePorts() string {
@@ -70,6 +72,20 @@ func osCertificatePorts() string {
 		ports = append(ports, strconv.Itoa(rule.Port))
 	}
 	return strings.Join(ports, ",")
+}
+
+// Only prefilter by number. The resolver checks transport, ownership, freshness
+// and the name once the underlying observations have been loaded.
+func osNamePorts() string {
+	devices, err := identity.DefaultDeviceRecognition()
+	if err != nil {
+		return ""
+	}
+	var numbers []string
+	for _, port := range devices.RequiredNamePorts() {
+		numbers = append(numbers, strconv.Itoa(port.Number))
+	}
+	return strings.Join(numbers, ",")
 }
 
 // Include expired and replaced detections to mask their cached columns.

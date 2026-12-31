@@ -2060,6 +2060,7 @@ definitions:
         - vendor
         - mac_prefix
         - hostname
+        - name_port
         - port
         - port_category
         - closed_port
@@ -4878,6 +4879,8 @@ definitions:
       appliance:
         $ref: '#/definitions/identity.Appliance'
       observed_at:
+        type: string
+      open_port:
         type: string
       source:
         type: string

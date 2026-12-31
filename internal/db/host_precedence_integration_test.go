@@ -150,12 +150,12 @@ func TestPrecedence_ScopedChoice(t *testing.T) {
 	const ip = "192.0.2.10"
 	id := p.host(ip)
 	require.NoError(t, p.hosts.RefreshDeviceType(p.ctx, id))
-	role := p.role(id)
+	assert.Equal(t, [2]string{"unknown", "inferred"}, p.role(id))
 	d := hardwareChoice("")
 	d.Target.ProductID = "apple-iphone-6"
 	p.choose(id, d)
 	require.NoError(t, p.hosts.RefreshDeviceType(p.ctx, id))
-	assert.Equal(t, role, p.role(id))
+	assert.Equal(t, [2]string{"phone", "inferred"}, p.role(id))
 	p.pin(id, &ManualOS{Family: "Linux", Name: "Ubuntu"})
 	_, err := p.identity.Host(p.ctx, id, &identity.Observation{
 		Subject: identity.Subject{Address: ip}, ObservedAt: time.Now().Add(-time.Hour),

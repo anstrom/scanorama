@@ -27,6 +27,7 @@ function EvidenceLabel({ evidence, detailed }: { evidence: Evidence; detailed: b
     <span className={evidence.state === "stale" ? "text-warning" : "text-text-muted"}>
       {evidence.state === "stale" && "Stale evidence · "}
       {evidenceNames.get(evidence.source) ?? evidence.source}
+      {evidence.open_port && ` + open port ${evidence.open_port}`}
       {detailed && <> · <time dateTime={evidence.observed_at}>{new Date(evidence.observed_at).toLocaleString()}</time></>}
       {evidence.appliance?.matched_mac ? " + matching MAC" : adapter && " + adapter vendor"}
       {adapter && detailed && <> · <time dateTime={adapter}>{new Date(adapter).toLocaleString()}</time></>}

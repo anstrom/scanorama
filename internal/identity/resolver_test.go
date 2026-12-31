@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/lifecycle"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
@@ -539,4 +540,52 @@ func TestDeviceEvidenceAndFindings(t *testing.T) {
 		assert.Len(t, got, tc.want, tc.name)
 		assert.Len(t, *assessed, tc.want, tc.name)
 	}
+}
+
+func TestAcceptedWatchModelUsesClassifier(t *testing.T) {
+	const product, model = "apple-watch", "Watch7,1"
+	r, _ := testResolver(t)
+	report := hardwareReport(product, mdnsDeviceSource, StrengthDevice)
+	report.ReportedModel = model
+	in := testInput(report)
+	in.RoleSignals = &devicetype.Signals{
+		MDNSModel: model, OpenPorts: []devicetype.Port{{Number: 62078, Protocol: "tcp"}},
+	}
+	got := r.Resolve(in, resolvedAt)
+	require.Equal(t, AnswerAccepted, got.Identity.Hardware.State)
+	require.Equal(t, nullable(product), got.Identity.Hardware.ProductID)
+	require.NotNil(t, got.Established.Role)
+	assert.Equal(t, devicetype.Wearable, got.Established.Role.Type)
+	assert.Contains(t, got.Established.Role.Evidence, devicetype.Evidence{
+		Source: devicetype.EvidenceMDNSModel, Detail: model, Points: 90,
+	})
+}
+
+func TestSelectedIPadModelInheritsFamilyRole(t *testing.T) {
+	const model = "sample-ipad-model"
+	c, err := DefaultCatalog()
+	require.NoError(t, err)
+	modelInfo := productcatalog.Product{ID: model, Kind: productcatalog.Hardware, Name: "Example iPad model"}
+	modelInfo.Relations.Parent = "apple-ipad"
+	devices := &DeviceRecognition{
+		byID:  map[string]*productcatalog.Product{model: &modelInfo, "apple-ipad": c.byID["apple-ipad"]},
+		roles: map[string]devicetype.Type{"apple-ipad": devicetype.Tablet},
+	}
+	r := Resolver{Products: func(id string) (ProductInfo, bool) {
+		if id == model {
+			return ProductInfo{
+				Kind: productcatalog.Hardware, Name: modelInfo.Name, Parent: "apple-ipad", Model: true,
+			}, true
+		}
+		return c.ProductInfo(id)
+	}}
+	in := testInput()
+	in.Decisions = []OperatorDecision{selection("ipad-selection", model, time.Hour)}
+	in.ProductRole = devices.ProductRole
+	in.RoleSignals = &devicetype.Signals{}
+	got := r.Resolve(in, resolvedAt)
+	require.NotNil(t, got.Established.Role)
+	assert.Equal(t, devicetype.Tablet, got.Established.Role.Type)
+	assert.Equal(t, []devicetype.Evidence{{Source: devicetype.EvidenceHardwareManual, Detail: model, Points: 90}},
+		got.Established.Role.Evidence)
 }

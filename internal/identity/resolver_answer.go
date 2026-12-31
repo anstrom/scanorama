@@ -13,6 +13,7 @@ import (
 // answered is an answer with the release details of its subject.
 type answered struct {
 	Answer
+	portName     *nameHint
 	release      Release
 	stated       []string
 	assessment   lifecycle.Result
@@ -275,13 +276,16 @@ func (v *view) addObserved(a *answered, k *knowledge, rejected []Target) {
 	for _, d := range k.answers {
 		chosen = append(chosen, d.Target)
 	}
-	for _, strength := range []Strength{StrengthObserved, StrengthHint, StrengthPrivate} {
+	for _, strength := range []Strength{StrengthObserved, strengthPortName, StrengthHint, StrengthPrivate} {
 		if strength == StrengthObserved && len(chosen) > 0 && k.answers[0].Kind == productcatalog.Hardware {
 			claims, all := v.unsettled(k.reports, strength, nil, rejected)
 			if len(claims) > 1 && slices.ContainsFunc(claims, claims[0].disagrees) {
 				v.markConflict(a, claims, all, strength, chosen, rejected)
 				return
 			}
+		}
+		if strength == strengthPortName && a.State != AnswerUnidentified {
+			continue
 		}
 		found, all := v.unsettled(k.reports, strength, chosen, rejected)
 		if len(found) == 0 {
@@ -293,10 +297,11 @@ func (v *view) addObserved(a *answered, k *knowledge, rejected []Target) {
 			return
 		}
 		if newest.Strength == StrengthReported {
-			a.addReported(newest.Target.Label, newest.evidence())
+			a.addReported(newest)
 			continue
 		}
-		if strength == StrengthObserved && a.State == AnswerUnidentified {
+		if a.canAccept(strength) {
+			a.portName = newest.portName
 			v.accept(a, newest.Kind, newest.Target, SourceObserved, newestRelease(found), newest.evidence())
 			chosen = append(chosen, newest.Target)
 			continue
@@ -307,7 +312,14 @@ func (v *view) addObserved(a *answered, k *knowledge, rejected []Target) {
 	}
 }
 
+func (a *answered) canAccept(strength Strength) bool {
+	return a.State == AnswerUnidentified && (strength == StrengthObserved || strength == strengthPortName)
+}
+
 func (v *view) suggest(a *answered, r *Report, strength Strength, chosen []Target) {
+	if strength == strengthPortName {
+		strength = StrengthHint
+	}
 	evidence := r.evidence()
 	evidence.State = EvidenceFresh
 	a.Suggestions = append(a.Suggestions, Suggestion{
@@ -318,16 +330,20 @@ func (v *view) suggest(a *answered, r *Report, strength Strength, chosen []Targe
 }
 
 // Apply the display rules only after comparing all the device's claims.
-func (a *answered) addReported(model string, evidence AnswerEvidence) {
-	if a.State != AnswerUnidentified || !ValidReportedModel(model) {
+func (a *answered) addReported(r *Report) {
+	if a.State != AnswerUnidentified || !ValidReportedModel(r.Target.Label) {
 		return
 	}
+	evidence := r.evidence()
 	evidence.State = EvidenceFresh
-	a.State, a.Label, a.Evidence = AnswerReported, nullable(model), &evidence
+	a.State, a.Label, a.Evidence = AnswerReported, nullable(r.Target.Label), &evidence
 }
 
 func (r *Report) evidence() AnswerEvidence {
 	evidence := AnswerEvidence{ObservedAt: r.ObservedAt, Source: r.shownSource(), Appliance: r.Appliance}
+	if r.portName != nil {
+		evidence.OpenPort = r.portName.RequiredOpenPort
+	}
 	if !r.AdapterSeen.IsZero() {
 		evidence.AdapterObservedAt = &r.AdapterSeen
 	}

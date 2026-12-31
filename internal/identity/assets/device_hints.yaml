@@ -17,6 +17,16 @@ corporations:
     brands: [Denon, Marantz, Bowers & Wilkins, Polk Audio, Definitive Technology, HEOS, Classé, Boston Acoustics]
 # Match a complete first label on an observed mDNS or reverse DNS name.
 name_hints:
+  - {product: apple-watch, name: watch, required_open_port: 62078/tcp}
+  - product: apple-watch
+    pattern: '^(?:.*[^\p{L}\p{M}\p{N}])?apple-watch(?:[^\p{L}\p{M}\p{N}].*)?$'
+    required_open_port: 62078/tcp
+  - product: apple-iphone
+    pattern: '^(?:.*[^\p{L}\p{M}\p{N}])?iphone(?:[^\p{L}\p{M}\p{N}].*)?$'
+    required_open_port: 62078/tcp
+  - product: apple-ipad
+    pattern: '^(?:.*[^\p{L}\p{M}\p{N}])?ipad(?:[^\p{L}\p{M}\p{N}].*)?$'
+    required_open_port: 62078/tcp
   # Only suggest these families with a current adapter from the same maker.
   # https://www.raspberrypi.com/documentation/computers/remote-access.html
   - product: raspberry-pi
@@ -225,6 +235,7 @@ devices:
   # https://appledb.dev/device-selection/iPhone.html and https://ipswcore.com/models
   - device_id: apple-iphone
     brand: Apple
+    inferred_type: phone
     identifiers:
       source: mdns.device
       vendor_aliases: ["Apple, Inc.", "Apple Inc.", "Apple Inc", "Apple Computer, Inc."]
@@ -300,6 +311,7 @@ devices:
   # https://github.com/devicekit/DeviceKit/blob/master/Source/Device.generated.swift
   - device_id: apple-ipad
     brand: Apple
+    inferred_type: tablet
     identifiers:
       source: mdns.device
       field: model
@@ -308,6 +320,7 @@ devices:
   # https://github.com/devicekit/DeviceKit/blob/master/Source/Device.generated.swift
   - device_id: apple-watch
     brand: Apple
+    inferred_type: wearable
     identifiers:
       source: mdns.device
       field: model

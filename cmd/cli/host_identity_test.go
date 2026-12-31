@@ -39,7 +39,7 @@ func TestHostIdentityViews(t *testing.T) {
 	require.NoError(t, err)
 	cases := map[string][]string{
 		"saved-product-is-no-role-evidence": {
-			"unknown", "Hardware [host] accepted", "iPhone 15", "source=operator",
+			"unknown", "Hardware [host] accepted", "HP Printers", "source=operator",
 		},
 		"operator-choice-over-fresh-hint": {
 			"iPhone 6", "support=ended", "shown=accepted", "source=operator",

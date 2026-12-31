@@ -4538,7 +4538,7 @@ export interface components {
              * @description Source is the kind of signal.
              * @enum {string}
              */
-            source?: "os_guess" | "os_report" | "os_manual" | "hardware_manual" | "vendor" | "mac_prefix" | "hostname" | "port" | "port_category" | "closed_port" | "mdns" | "mdns_model" | "banner" | "snmp_sysdescr" | "snmp_sysobjectid" | "http_title" | "cert_issuer" | "openwrt" | "structured";
+            source?: "os_guess" | "os_report" | "os_manual" | "hardware_manual" | "vendor" | "mac_prefix" | "hostname" | "name_port" | "port" | "port_category" | "closed_port" | "mdns" | "mdns_model" | "banner" | "snmp_sysdescr" | "snmp_sysobjectid" | "http_title" | "cert_issuer" | "openwrt" | "structured";
         };
         "handlers.DeviceTypeRequest": {
             /**
@@ -5990,6 +5990,7 @@ export interface components {
             adapter_observed_at?: string;
             appliance?: components["schemas"]["identity.Appliance"];
             observed_at: string;
+            open_port?: string;
             source: string;
             /** @enum {string} */
             state: "fresh" | "stale";
