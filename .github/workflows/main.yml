@@ -89,6 +89,7 @@ jobs:
               - 'internal/evidencerules/fixtures/contributions/**'
             frontend:
               - 'frontend/**'
+              - '.nvmrc'
               # Contract fixtures shared by the API, web and CLI tests.
               - 'test/fixtures/identity/**'
               - '.github/workflows/**'

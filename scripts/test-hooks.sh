@@ -79,6 +79,7 @@ commit() {
 check "deletion only" "" "$(pre_push $zero)"
 check "Go change" "backend,docs" "$(pre_push "$(commit a.go)")"
 check "frontend change" "frontend" "$(pre_push "$(commit frontend/a.ts)")"
+check "Node version change" "frontend" "$(pre_push "$(commit .nvmrc)")"
 check "generated types change" "docs,frontend" "$(pre_push "$(commit frontend/src/api/types.ts)")"
 check "shipped config change" "backend" "$(pre_push "$(commit deploy/config.example.yaml)")"
 check "test data change" "backend" "$(pre_push "$(commit internal/x/testdata/a.json)")"
