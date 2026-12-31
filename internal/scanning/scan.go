@@ -22,6 +22,7 @@ import (
 	internaldns "github.com/anstrom/scanorama/internal/dns"
 	"github.com/anstrom/scanorama/internal/enrichment"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/localiface"
 	"github.com/anstrom/scanorama/internal/logging"
 	"github.com/anstrom/scanorama/internal/metrics"
 	"github.com/anstrom/scanorama/internal/nmapexec"
@@ -273,6 +274,11 @@ func RunScanWithContext(
 		}
 	}
 
+	var scannerMACs map[string]string
+	if config.Source != db.ScanSourceRemote {
+		scannerMACs = localiface.MACs(config.localInterfaces)
+	}
+
 	// Limit nmap's run without imposing its deadline on result storage.
 	nmapCtx := ctx
 	if config.TimeoutSec > 0 {
@@ -292,7 +298,7 @@ func RunScanWithContext(
 	if len(runs) == 0 || runCancelled(ctx) {
 		return nil, err
 	}
-	return finishScan(ctx, database, config, scanResult, runs, skipped, stale, err)
+	return finishScan(ctx, database, config, scanResult, runs, skipped, stale, err, scannerMACs)
 }
 
 func cancelledAfterScan(ctx context.Context, err error) bool {
@@ -301,7 +307,7 @@ func cancelledAfterScan(ctx context.Context, err error) bool {
 
 func finishScan(
 	ctx context.Context, database *db.DB, config *ScanConfig, result *ScanResult,
-	runs []*nmap.Run, skipped, stale nmapexec.Skipped, scanErr error,
+	runs []*nmap.Run, skipped, stale nmapexec.Skipped, scanErr error, scannerMACs map[string]string,
 ) (*ScanResult, error) {
 	for _, run := range runs {
 		var batch ScanResult
@@ -313,6 +319,7 @@ func finishScan(
 		result.Stats.Total += batch.Stats.Total
 		result.NmapVersion = batch.NmapVersion
 	}
+	applyScannerMACs(result.Hosts, localiface.StillAssigned(scannerMACs, config.localInterfaces))
 	result.SkippedTargets = skipped
 	result.SkippedTargets.Merge(stale)
 	result.Error = scanErr
@@ -325,6 +332,18 @@ func finishScan(
 		}
 	}
 	return result, scanErr
+}
+
+// applyScannerMACs supplies nmap's missing MAC for an up address owned by
+// the scanner. Imported reports go straight to storage, without this lookup.
+func applyScannerMACs(hosts []Host, macs map[string]string) {
+	for i := range hosts {
+		host := &hosts[i]
+		if mac := macs[host.Address]; mac != "" && host.Status == db.HostStatusUp && host.MACAddress == "" {
+			host.MACAddress = mac
+			host.localInterfaceMAC = true
+		}
+	}
 }
 
 // recordScanResults counts the work done by a local scan, even if storage
@@ -1405,6 +1424,9 @@ func processHostForScan(ctx context.Context, database *db.DB, hostRepo *db.HostR
 		hostRepo = hostRepo.ForRemoteScan(host.ownershipSnapshot, host.answeredAt)
 	} else {
 		hostRepo = hostRepo.ForScan(host.ownershipSnapshot, host.selectedHost)
+		if host.localInterfaceMAC {
+			hostRepo = hostRepo.WithLocalInterfaceMAC()
+		}
 	}
 
 	switch host.Status {

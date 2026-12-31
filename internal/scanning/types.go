@@ -11,6 +11,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/localiface"
 	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
@@ -45,6 +46,7 @@ func (e *ExecError) Unwrap() error {
 
 // ScanConfig represents the configuration for a network scan.
 type ScanConfig struct {
+	localInterfaces localiface.List // test override for the scanner's own interfaces
 	// Probes is provided by the local application, never by a report or
 	// profile. A nil engine leaves existing enrichment unchanged.
 	Probes *probe.Engine `json:"-" yaml:"-"`
@@ -306,9 +308,10 @@ type Host struct {
 	hostnameFromPTR bool
 	// targetName keeps nmap's exact user-supplied name before normalization.
 	targetName string
-	// MACAddress is the MAC that answered, when nmap saw one: only for a host
-	// on a local subnet, and only with raw sockets.
-	MACAddress string
+	// MACAddress is the MAC nmap saw answer or the MAC of the local interface
+	// that held the address during the scan.
+	MACAddress        string
+	localInterfaceMAC bool
 	// Status indicates whether the host is "up" or "down"
 	Status string
 	// Ports contains information about all scanned ports

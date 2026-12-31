@@ -2875,11 +2875,12 @@ definitions:
         type: string
       mac_source:
         description: |-
-          MACSource says how the MAC was learned: arp on the scanner's segment,
-          arp_router from a gateway's ARP table; omitted when unrecorded.
+          MACSource describes where the MAC was read: the scanner's own network
+          interface, its local segment via ARP or ND, or a gateway's ARP table.
         enum:
         - arp
         - arp_router
+        - interface
         type: string
       mdns_model:
         type: string

@@ -54,7 +54,7 @@ vi.mock("../../api/hooks/use-host-dhcp-identity", () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   mockPreview.mockImplementation((_id, { action, mac }) => ({ data: {
-    current: { ip_address: "192.0.2.10", vendor: "Current maker" },
+    current: { ip_address: "192.0.2.10", vendor: "Current maker", mac_source: "interface" },
     duplicate: action === "merge" ? { ip_address: "192.0.2.11", vendor: "Other maker" } : undefined,
     report: mac && { reported_mac: mac, vendor: "Reported maker" },
     result: { ip_address: "192.0.2.10", vendor: "Result maker" },
@@ -192,7 +192,7 @@ describe("MACConflictsSection", () => {
       screen.getByRole("button", { name: /same host \(update mac\)/i }),
     );
     expect(mockResolveConflict).not.toHaveBeenCalled();
-    expect(screen.getByText("Current maker")).toBeInTheDocument();
+    expect(screen.getByText(/Current maker.*scanner.s own network interface/)).toBeInTheDocument();
     expect(screen.getByText("Reported maker")).toBeInTheDocument();
     expect(screen.getByText("Result maker")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Confirm MAC update" }));

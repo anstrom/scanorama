@@ -831,6 +831,14 @@ describe("HostsPage", () => {
       expect(panel.getByText("(router ARP)")).toBeInTheDocument();
     });
 
+    it("marks a MAC read from the scanner's interface", async () => {
+      mockUseHost.mockReturnValue(makeUseHostResult({
+        data: { ...mockFullHost, mac_source: "interface" },
+      }));
+      const panel = within(await openPanel(technical));
+      expect(panel.getByTitle("Read from the scanner's own network interface")).toBeInTheDocument();
+    });
+
     it("shows no source hint for a MAC seen locally", async () => {
       mockUseHost.mockReturnValue(makeUseHostResult({
         data: { ...mockFullHost, mac_source: "arp" },

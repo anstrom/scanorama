@@ -19,6 +19,7 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/localiface"
 )
 
 // importNetwork returns a /29 in the benchmarking range for one test, and
@@ -477,4 +478,46 @@ func TestImportReport_RunsNoHooks_Integration(t *testing.T) {
 		t.Fatalf("the %s hook ran", hook)
 	case <-time.After(200 * time.Millisecond):
 	}
+}
+
+func TestDiscoveryRecordsScannerInterfaceOnlyForLocalSweep(t *testing.T) {
+	database := connectIntegrationDB(t)
+	cidr, hostIP := importNetwork(t, database)
+	ip := net.ParseIP(hostIP(1))
+	_, network, err := net.ParseCIDR(cidr)
+	require.NoError(t, err)
+	mac, err := net.ParseMAC("bc:24:11:00:53:01")
+	require.NoError(t, err)
+	engine := NewEngine(database)
+	lookups := 0
+	engine.localInterfaces = func() []localiface.Interface {
+		lookups++
+		return []localiface.Interface{{Flags: net.FlagUp, MAC: mac, IPs: []net.IP{ip}}}
+	}
+	runID := uuid.New()
+	sweep := sweep{started: time.Now(), remote: true, hosts: []Result{{
+		IPAddress: ip, Method: methodPing, Status: db.HostStatusUp,
+	}}}
+	_, err = engine.recordResults(t.Context(), *network, methodPing, sweep, runID)
+	require.NoError(t, err)
+	assert.Zero(t, lookups)
+	_, _, storedMAC, _ := hostRow(t, database, ip.String())
+	assert.False(t, storedMAC.Valid)
+
+	sweep.remote = false
+	// A DNS sweep still has direct evidence for an assigned interface address.
+	sweep.hosts[0].Method = methodDNS
+	sweep.started = time.Now().Truncate(time.Microsecond)
+	sweep.scannerMACs = localiface.MACs(engine.localInterfaces)
+	_, err = engine.recordResults(t.Context(), *network, methodDNS, sweep, runID)
+	require.NoError(t, err)
+	assert.Equal(t, 2, lookups)
+	_, _, storedMAC, _ = hostRow(t, database, ip.String())
+	assert.Equal(t, mac.String(), storedMAC.String)
+	repo := db.NewHostRepository(database)
+	host, err := repo.GetByIP(t.Context(), db.IPAddr{IP: ip})
+	require.NoError(t, err)
+	checkAdapterVendor(t, repo, host.ID, "Proxmox Server Solutions GmbH", sweep.started)
+	require.NotNil(t, host.DeviceType)
+	assert.Equal(t, string(devicetype.VirtualMachine), *host.DeviceType)
 }

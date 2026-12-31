@@ -122,12 +122,14 @@ func resolveMACConflictTx(
 	// were all seen locally.
 	var conflictVendor sql.NullString
 	var source string
+	var discovered bool
 	const lockConflict = `
-		SELECT vendor, COALESCE(mac_source, $3)
+		SELECT vendor, COALESCE(mac_source, $3),
+		       COALESCE(discovered, COALESCE(mac_source, $3) = $3)
 		FROM host_mac_conflicts
 		WHERE host_id = $1 AND reported_mac = $2::macaddr
 		FOR UPDATE`
-	err = tx.QueryRowContext(ctx, lockConflict, hostID, mac, MACSourceARP).Scan(&conflictVendor, &source)
+	err = tx.QueryRowContext(ctx, lockConflict, hostID, mac, MACSourceARP).Scan(&conflictVendor, &source, &discovered)
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return nil, apierrors.NewScanError(apierrors.CodeNotFound, "MAC conflict not found")
 	}
@@ -140,7 +142,7 @@ func resolveMACConflictTx(
 		vendor = oui.VendorFor(mac)
 	}
 
-	reported := reportedMAC{mac: mac, vendor: vendor, source: source}
+	reported := reportedMAC{mac: mac, vendor: vendor, source: source, discovered: discovered}
 	var result *ResolveMACConflictResult
 	if action == MACConflictActionSameHost {
 		result, err = applySameHostResolution(ctx, tx, hostID, reported, oldMAC)
@@ -165,6 +167,7 @@ func resolveMACConflictTx(
 // unknown, and its mac_source, who reported it.
 type reportedMAC struct {
 	mac, vendor, source string
+	discovered          bool
 }
 
 func applySameHostResolution(
@@ -241,14 +244,14 @@ func applyNewHostResolution(
 	}
 
 	var newHostID uuid.UUID
-	// The conflict is a sighting by discovery unless a router reported the MAC.
+	// Count discovery observations independently of the MAC source.
 	const createNew = `
 		INSERT INTO hosts (ip_address, mac_address, mac_source, vendor, status, first_seen, last_seen, discovery_count)
 		VALUES ($1::inet, $2::macaddr, $5::text, NULLIF($3, ''), $4, NOW(), NOW(),
-		        CASE WHEN $5::text = 'arp' THEN 1 ELSE 0 END)
+		        CASE WHEN $6::boolean THEN 1 ELSE 0 END)
 		RETURNING id`
-	err = tx.QueryRowContext(ctx, createNew, ipStr, mac, reported.vendor, HostStatusUp, reported.source).
-		Scan(&newHostID)
+	err = tx.QueryRowContext(ctx, createNew,
+		ipStr, mac, reported.vendor, HostStatusUp, reported.source, reported.discovered).Scan(&newHostID)
 	if err != nil {
 		return nil, sanitizeDBError("create replacement host", err)
 	}

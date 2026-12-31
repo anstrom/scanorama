@@ -4953,11 +4953,11 @@ export interface components {
             linked_hosts?: components["schemas"]["handlers.HostLink"][];
             mac_address?: string;
             /**
-             * @description MACSource says how the MAC was learned: arp on the scanner's segment,
-             *     arp_router from a gateway's ARP table; omitted when unrecorded.
+             * @description MACSource describes where the MAC was read: the scanner's own network
+             *     interface, its local segment via ARP or ND, or a gateway's ARP table.
              * @enum {string}
              */
-            mac_source?: "arp" | "arp_router";
+            mac_source?: "arp" | "arp_router" | "interface";
             mdns_model?: string;
             mdns_osxvers?: string;
             mdns_services?: components["schemas"]["handlers.HostMDNSService"][];

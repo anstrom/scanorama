@@ -30,6 +30,9 @@ const fallbackQuestions = {
 
 function RecordDetails({ title, host }: { title: string; host: Host }) {
   const identity = hostIdentity(host);
+  const macSource = host.mac_source === "interface"
+    ? "Read from the scanner's own network interface"
+    : host.mac_source;
   return (
     <div className="min-w-0 space-y-1.5 wrap-anywhere">
       <h4 className="font-semibold text-text-primary">{title}</h4>
@@ -39,7 +42,7 @@ function RecordDetails({ title, host }: { title: string; host: Host }) {
       </div>
       <div>
         <p className="font-mono">{host.mac_address || "No MAC"}</p>
-        <p>{host.vendor || "Unknown vendor"}{host.mac_source && ` · ${host.mac_source}`}</p>
+        <p>{host.vendor || "Unknown vendor"}{macSource && ` · ${macSource}`}</p>
       </div>
       {(host.custom_name || host.hostname) && <p>{[host.custom_name, host.hostname].filter(Boolean).join(" · ")}</p>}
       <div>

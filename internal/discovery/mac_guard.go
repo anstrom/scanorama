@@ -50,6 +50,12 @@ func countSweepMACs(results []Result) map[string]int {
 	return counts
 }
 
+// canMoveByMAC keeps a local interface observation from triggering a move:
+// a single interface can have several configured addresses.
+func (r *Result) canMoveByMAC(counts map[string]int) bool {
+	return !r.localInterfaceMAC && isEligibleMoveMAC(r.MACAddress, counts)
+}
+
 // isEligibleMoveMAC reports whether rawMAC is a unique, globally administered,
 // unicast, non-virtual-router hardware MAC that answered for exactly one IP in
 // this discovery sweep.
