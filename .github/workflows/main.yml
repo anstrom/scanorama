@@ -67,6 +67,7 @@ jobs:
               # Go tests load the shipped configs and run a deploy script.
               - 'config/**'
               - 'deploy/**'
+              - '.goreleaser.yml'
               # Compared to the backend's output by a Go test.
               - 'frontend/src/test/fixtures/activity-messages.json'
               - 'docker/docker-compose.ci.yml'
