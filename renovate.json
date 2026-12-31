@@ -31,8 +31,13 @@
     },
     {
       "matchManagers": ["gomod"],
-      "groupName": "Go modules",
       "labels": ["dependencies", "go"]
+    },
+    {
+      "description": "Majors stay out of the group, so that each can be approved by itself",
+      "matchManagers": ["gomod"],
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest", "lockFileMaintenance"],
+      "groupName": "Go modules"
     },
     {
       "description": "Keep toolchain bumps separate — they carry stdlib security fixes",
@@ -43,8 +48,13 @@
     },
     {
       "matchManagers": ["npm"],
-      "groupName": "npm dependencies",
       "labels": ["dependencies", "npm"]
+    },
+    {
+      "description": "Majors stay out of the group, so that each can be approved by itself",
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest", "lockFileMaintenance"],
+      "groupName": "npm dependencies"
     },
     {
       "description": "Hold tailwind: Renovate's npm cannot fetch @tailwindcss/oxide-wasm32-wasi (EALLOWREMOTE), so the lockfile is not regenerated and npm ci fails. Build-time tooling only; may also suppress its security PRs, bump by hand. Remove when #1117 is done.",
@@ -66,13 +76,13 @@
     },
     {
       "matchUpdateTypes": ["major"],
-      "enabled": false
+      "dependencyDashboardApproval": true
     },
     {
       "description": "Actions and base images ship majors routinely (checkout, setup-go, codecov); keep proposing them",
       "matchManagers": ["github-actions", "dockerfile", "docker-compose"],
       "matchUpdateTypes": ["major"],
-      "enabled": true
+      "dependencyDashboardApproval": false
     }
   ]
 }
