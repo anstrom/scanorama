@@ -40,6 +40,7 @@ export const EVIDENCE_LABELS: Record<EvidenceSource, string> = {
   vendor: "MAC vendor",
   mac_prefix: "MAC prefix",
   hostname: "hostname",
+  name_port: "network name and open port",
   port: "open port",
   port_category: "port category",
   closed_port: "closed port",

@@ -433,6 +433,12 @@ AirPlay. A shared printer's model stays with its service and does not conflict
 with the host's model. Two different models from reviewed services leave the
 model open, also when they come from a direct lookup of the host.
 
+A network name and a current open port can identify an Apple Watch, iPhone,
+or iPad family. The port observation must come from the same address period,
+and a known adapter maker must agree. A reported model takes precedence.
+Apple Watch appears as Wearable. The hardware catalog supplies watchOS for
+Apple Watch and iOS for iPhone, with no version from the name or port.
+
 The rule applies to IPv4 and IPv6 addresses. Only IPv4 hosts have structured
 replies: the UDP collectors, mDNS import and nmap targets do not support IPv6.
 

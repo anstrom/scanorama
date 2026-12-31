@@ -25,6 +25,7 @@ type deviceRule struct {
 	BrandID         string            `yaml:"brand_id"`
 	DeviceID        string            `yaml:"device_id"`
 	Brand           string            `yaml:"brand"`
+	InferredType    devicetype.Type   `yaml:"inferred_type"`
 	ModelHints      []string          `yaml:"model_hints"`
 	AmbiguousModels []string          `yaml:"ambiguous_models"`
 	Identifiers     *identifierConfig `yaml:"identifiers"`
@@ -55,6 +56,7 @@ type DeviceRecognition struct {
 	byID         map[string]*productcatalog.Product
 	models       map[string][]ModelMatch
 	ambiguous    map[string]bool // model names shared with longer variants
+	roles        map[string]devicetype.Type
 	names        []nameHint
 	brands       map[string][]brandHint
 	issuers      map[string][]brandHint
@@ -117,8 +119,8 @@ func loadDeviceRecognition(data []byte, byID map[string]*productcatalog.Product)
 	r := &DeviceRecognition{
 		brandIDs:  make(map[string]string),
 		byID:      byID,
-		ambiguous: make(map[string]bool),
-		models:    make(map[string][]ModelMatch), brands: make(map[string][]brandHint),
+		ambiguous: make(map[string]bool), roles: make(map[string]devicetype.Type),
+		models: make(map[string][]ModelMatch), brands: make(map[string][]brandHint),
 		issuers: make(map[string][]brandHint), adapters: make(map[string][]brandHint),
 		targets: make(map[ModelMatch]string), choices: make(map[string][]string), vendors: make(map[string]string),
 	}
@@ -155,6 +157,9 @@ func (r *DeviceRecognition) validRule(rule *deviceRule) bool {
 func (r *DeviceRecognition) addRule(rule *deviceRule) error {
 	id := rule.DeviceID
 	r.vendors[id] = rule.Brand
+	if err := r.addProductRole(id, rule.InferredType); err != nil {
+		return err
+	}
 	if rule.BrandID != "" {
 		r.brandIDs[id] = rule.BrandID
 	}
@@ -185,6 +190,18 @@ func (r *DeviceRecognition) addRule(rule *deviceRule) error {
 			return fmt.Errorf("structured hint %q: %w", hint.ID.Value, err)
 		}
 	}
+	return nil
+}
+
+func (r *DeviceRecognition) addProductRole(id string, role devicetype.Type) error {
+	if role == "" {
+		return nil
+	}
+	p := r.byID[id]
+	if p == nil || p.Kind != productcatalog.Hardware || !devicetype.Valid(string(role)) || role == devicetype.Unknown {
+		return fmt.Errorf("invalid inferred type %q for hardware", role)
+	}
+	r.roles[id] = role
 	return nil
 }
 
@@ -262,6 +279,16 @@ func (r *DeviceRecognition) Models(id string) []string { return slices.Clone(r.c
 
 // Vendor returns the manufacturer of the referenced hardware.
 func (r *DeviceRecognition) Vendor(id string) string { return r.vendors[id] }
+
+// ProductRole describes the configured role of a model or its family.
+func (r *DeviceRecognition) ProductRole(id string) devicetype.Type {
+	for p := r.byID[id]; p != nil; p = r.byID[p.Relations.Parent] {
+		if role := r.roles[p.ID]; role != "" {
+			return role
+		}
+	}
+	return ""
+}
 
 // MatchBrandName requires the appropriate device type and a unique whole-label match.
 func (r *DeviceRecognition) MatchBrandName(deviceType, name string) string {

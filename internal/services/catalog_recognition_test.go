@@ -71,7 +71,7 @@ func checkDeviceSources(t *testing.T, device map[string]yaml.Node, has func(stri
 	for key := range device {
 		node := device[key]
 		switch key {
-		case "brand", "brand_id", "device_id", "ambiguous_models":
+		case "brand", "brand_id", "device_id", "ambiguous_models", "inferred_type":
 		case "model_hints":
 			var ids []string
 			require.NoError(t, node.Decode(&ids))

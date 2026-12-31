@@ -192,6 +192,11 @@ func labelCondition(field, name, pattern string) RecognitionCondition {
 
 func (h *nameHint) paths() []RecognitionPath {
 	label := labelCondition(networkName, h.Name, h.Pattern)
+	if h.RequiredOpenPort != "" {
+		return []RecognitionPath{path("name", false, label,
+			condition("open_port", exactMatch, h.RequiredOpenPort),
+			condition(adapterMaker, "if_known_brand", h.brand))}
+	}
 	base := path("name", !h.ConfirmFamily, label)
 	if len(h.AdapterVendors) > 0 {
 		base.Conditions = append(base.Conditions, condition(adapterMaker, exactMatch, h.AdapterVendors...))

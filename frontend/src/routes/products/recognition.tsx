@@ -54,6 +54,10 @@ function describe(path: Path, { field, operator, values }: Condition, first: boo
   if (field === "port_state" && operator === "exact" && values[0] === "open") {
     return "a scan confirms the advertised port is open";
   }
+  if (field === "open_port" && operator === "exact") return `port ${values.join(" or ")} is open`;
+  if (field === "adapter_vendor" && operator === "if_known_brand") {
+    return `the adapter maker, if known, is ${values.join(" or ")}`;
+  }
   const label = field === "name" ? reports[path.signal ?? ""] ?? "OS name"
     : fields[field] ?? field.replaceAll("_", " ");
   const name = first || /^[A-Z]{2}/.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1);

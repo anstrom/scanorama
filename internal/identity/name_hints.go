@@ -8,9 +8,11 @@ import (
 	"regexp"
 	"regexp/syntax"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/oui"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
@@ -27,6 +29,9 @@ type nameHint struct {
 	OrIssuer             string   `yaml:"or_issuer"`
 	ConfirmFamily        bool     `yaml:"confirm_family"`
 	SuggestWithoutVendor bool     `yaml:"suggest_without_vendor"`
+	RequiredOpenPort     string   `yaml:"required_open_port"`
+	port                 devicetype.Port
+	brand                string
 	pattern              *regexp.Regexp
 	macGroup             int
 }
@@ -67,11 +72,36 @@ func (h *nameHint) compile(p *productcatalog.Product) error {
 	if p.Model != "" && !h.namesFamily(p) {
 		return errors.New("expected a family or the complete product name")
 	}
+	if h.RequiredOpenPort != "" {
+		return h.compilePort(p)
+	}
 	if h.DeviceType != "" && (!devicetype.Valid(h.DeviceType) || h.DeviceType == string(devicetype.Unknown) ||
 		p.Model != "" || h.SuggestWithoutVendor || len(h.MACPrefixes) != 0 || h.macGroup > 0) {
 		return errors.New("role-specific family hints require adapter vendors only")
 	}
 	return h.validateAdapter(p.Vendor)
+}
+
+func (h *nameHint) compilePort(p *productcatalog.Product) error {
+	port, err := parseNamePort(h.RequiredOpenPort)
+	if err != nil {
+		return err
+	}
+	if p.Model != "" || h.DeviceType != "" || len(h.AdapterVendors)+len(h.MACPrefixes) != 0 ||
+		h.macGroup > 0 || h.OrIssuer != "" || h.ConfirmFamily || h.SuggestWithoutVendor {
+		return errors.New("port-corroborated names require a family and no other corroboration rule")
+	}
+	h.port, h.brand = port, p.Vendor
+	return nil
+}
+
+func parseNamePort(key string) (devicetype.Port, error) {
+	raw, protocol, _ := strings.Cut(key, "/")
+	port, err := strconv.ParseUint(raw, 10, 16)
+	if err != nil || port == 0 || strconv.FormatUint(port, 10) != raw || protocol != "tcp" && protocol != "udp" {
+		return devicetype.Port{}, fmt.Errorf("invalid required open port %q", key)
+	}
+	return devicetype.Port{Number: int(port), Protocol: protocol}, nil
 }
 
 // A top-level product may already have a model code (GWY-01). Keep its
@@ -163,7 +193,7 @@ func (r *DeviceRecognition) ObservedName(name, vendor, mac string, issuers []str
 	var confirmed bool
 	for i := range r.names {
 		h := &r.names[i]
-		if !h.matches(label, mac, issuers) {
+		if h.RequiredOpenPort != "" || !h.matches(label, mac, issuers) {
 			continue
 		}
 		agrees := matchesVendor(h.AdapterVendors, vendor)
@@ -176,6 +206,40 @@ func (r *DeviceRecognition) ObservedName(name, vendor, mac string, issuers []str
 		product, confirmed = h.Product, confirmed || h.ConfirmFamily && agrees
 	}
 	return product, confirmed
+}
+
+// RequiredNamePorts lists the listeners that can corroborate a name rule.
+// Callers can use it to include candidates in a batched resolution.
+func (r *DeviceRecognition) RequiredNamePorts() []devicetype.Port {
+	var ports []devicetype.Port
+	for i := range r.names {
+		port := r.names[i].port
+		if port.Number != 0 && !slices.Contains(ports, port) {
+			ports = append(ports, port)
+		}
+	}
+	return ports
+}
+
+// PortNameReports interprets the name alone. The resolver checks the other
+// observation before any of these reports can compete for a hardware answer.
+func (r *DeviceRecognition) PortNameReports(name, vendor, mac string, base *Report) []*Report {
+	label, _, _ := strings.Cut(strings.TrimSpace(name), ".")
+	var reports []*Report
+	for i := range r.names {
+		h := &r.names[i]
+		if h.port.Number == 0 || !h.pattern.MatchString(label) {
+			continue
+		}
+		if mac != "" && !oui.IsLocallyAdministered(mac) && KnownVendor(vendor) && !VendorMatchesBrand(vendor, h.brand) {
+			continue
+		}
+		report := *base
+		report.Target = Target{ProductID: h.Product}
+		report.Service, report.Strength, report.portName = h.Product, strengthPortName, h
+		reports = append(reports, &report)
+	}
+	return reports
 }
 
 func adapterHex(mac string) string {

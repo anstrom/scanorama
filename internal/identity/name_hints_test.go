@@ -33,6 +33,13 @@ devices:
 name_hints:
   - `
 	for _, rule := range []string{
+		"{product: denon, name: player, required_open_port: 0/tcp}",
+		"{product: denon, name: player, required_open_port: 65536/tcp}",
+		"{product: denon, name: player, required_open_port: 80/sctp}",
+		"{product: denon, name: player, required_open_port: 080/tcp}",
+		"{product: denon, name: player, required_open_port: 80/tcp, adapter_vendors: [Denon]}",
+		"{product: denon, name: player, required_open_port: 80/tcp, confirm_family: true}",
+		"{product: denon, name: player, required_open_port: 80/tcp, device_type: tv_media}",
 		"{product: missing, name: player, mac_prefixes: ['02005e']}",
 		"{product: plex, name: player, mac_prefixes: ['02005e']}",
 		"{product: denon, name: player}",
@@ -146,4 +153,17 @@ func BenchmarkObservedNames(b *testing.B) {
 			r.ObservedName(names[i%len(names)], "", "80:a5:89:00:53:42", nil)
 		}
 	}
+}
+
+func TestPortNameRecognitionPath(t *testing.T) {
+	r, err := DefaultDeviceRecognition()
+	require.NoError(t, err)
+	require.Contains(t, r.RecognitionPaths("apple-watch"), RecognitionPath{
+		Source: "name",
+		Conditions: []RecognitionCondition{
+			{Field: "network_name", Operator: "exact", Values: []string{"watch"}},
+			{Field: "open_port", Operator: "exact", Values: []string{"62078/tcp"}},
+			{Field: "adapter_vendor", Operator: "if_known_brand", Values: []string{"Apple"}},
+		},
+	})
 }

@@ -82,18 +82,19 @@ func TestInventoryOfflineRestart(t *testing.T) {
 		require.Equal(t, "phone", decoded[handlers.HostResponse](t, updated).DeviceType)
 	})
 
-	// Shorten the window instead of sleeping or editing the evidence. The startup
-	// refresh must retire the inferred role even though the operator chose a phone.
+	// Shorten the window instead of sleeping or editing the evidence. The operator's
+	// choice of an iPhone outlives it and is then all that supports the role.
 	cfg.API.Lifecycle.ObservationMaxAge = time.Microsecond
 	runInventory(t, cfg, func(a inventoryAPI, database *db.DB, _ string) {
 		hosts := db.NewHostRepository(database)
 		require.Eventually(t, func() bool {
 			h, err := hosts.GetHost(t.Context(), uuid.MustParse(saved.ID))
-			return err == nil && h.DeviceType != nil && *h.DeviceType == "unknown"
+			return err == nil && h.DeviceType != nil && *h.DeviceType == "phone"
 		}, 5*time.Second, 20*time.Millisecond)
 		path := "/hosts/" + saved.ID
 		host := decoded[handlers.HostResponse](t, a.get(path))
-		require.Empty(t, host.DeviceTypeEvidence)
+		require.Len(t, host.DeviceTypeEvidence, 1)
+		require.Equal(t, "hardware_manual", host.DeviceTypeEvidence[0].Source)
 		hw := host.Identity.Hardware
 		require.Empty(t, hw.Suggestions)
 		require.Equal(t, identity.AnswerAccepted, hw.State)

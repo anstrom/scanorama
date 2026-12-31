@@ -283,6 +283,7 @@ func (hosts resolverHosts) readReportsWithFacts(
 func (hosts resolverHosts) addEvidence(evidence map[uuid.UUID]*HostEvidence, rules ResolverRules,
 	classifying bool,
 ) error {
+	productRole := rules.Devices.ProductRole
 	for id, stored := range evidence {
 		host := hosts[id]
 		if host == nil {
@@ -296,8 +297,9 @@ func (hosts resolverHosts) addEvidence(evidence map[uuid.UUID]*HostEvidence, rul
 		// A saved inferred type may itself have come from this fingerprint.
 		host.Host.ClusterAddress = found.KubernetesRole == clusterAddress || found.KubernetesRole == serviceAddress
 		host.setOSDeviceType(found, classifying)
-		if classifying {
+		if classifying && devicetype.ShouldApply(found.Source) {
 			host.RoleSignals = &stored.Signals
+			host.ProductRole = productRole
 		}
 		found.prepareOSContext()
 		if !found.Detection.ObservedAt.IsZero() {
@@ -533,12 +535,18 @@ const reverseNameSource = "dns.reverse"
 // A PTR lookup and an mDNS announcement have independent lifetimes.
 func (h *resolverHost) addName(e *HostEvidence, devices *identity.DeviceRecognition) {
 	role := string(e.Type)
+	hasPortName := false
 	add := func(source string, name ObservedName) {
 		if name.ObservedAt.IsZero() || name.Name == "" {
 			return
 		}
 		at := &EvidenceEndpoint{Source: source, Address: h.Host.Address, ObservedAt: name.ObservedAt}
 		h.addAppliance(at, name.Name, e)
+		base := hardwareAt(at, identity.Target{}, identity.StrengthHint)
+		for _, r := range devices.PortNameReports(name.Name, e.Adapter.Vendor, e.Adapter.MAC, base) {
+			h.add(r)
+			hasPortName = true
+		}
 		suggest := func(product string, corroborated bool) {
 			report := hardwareAt(at, identity.Target{ProductID: product}, identity.StrengthHint)
 			// The current PTR set can contain several names with different
@@ -566,6 +574,18 @@ func (h *resolverHost) addName(e *HostEvidence, devices *identity.DeviceRecognit
 	add(mdnsNameSource, e.MDNS)
 	for _, name := range e.ReverseNames {
 		add(reverseNameSource, name)
+	}
+	if hasPortName {
+		required := devices.RequiredNamePorts()
+		for _, l := range e.Listeners {
+			if !slices.Contains(required, devicetype.Port{Number: l.Port, Protocol: l.Transport}) {
+				continue
+			}
+			h.Ports = append(h.Ports, identity.PortState{
+				Endpoint: identity.Endpoint{Address: l.Address, Transport: l.Transport, Port: l.Port},
+				Period:   e.Period, OpenedAt: l.ObservedAt,
+			})
+		}
 	}
 }
 

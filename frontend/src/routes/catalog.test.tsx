@@ -285,6 +285,15 @@ it.each([
     ] },
   },
   {
+    name: "Apple Watch", kind: "hardware", suggestion: false,
+    message: "Network name is watch and port 62078/tcp is open and the adapter maker, if known, is Apple",
+    path: { source: "name", conditions: [
+      { field: "network_name", operator: "exact", values: ["watch"] },
+      { field: "open_port", operator: "exact", values: ["62078/tcp"] },
+      { field: "adapter_vendor", operator: "if_known_brand", values: ["Apple"] },
+    ] },
+  },
+  {
     name: "ESP8266", kind: "hardware", suggestion: true,
     message: "Network name is esp_ followed by the last six digits of the MAC address and network adapter maker is Espressif Inc.",
     path: { source: "name", conditions: [

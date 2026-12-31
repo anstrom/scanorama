@@ -152,6 +152,7 @@ var generatedEvidence = map[devicetype.EvidenceSource]bool{
 	devicetype.EvidencePortCategory: true, // a rule table key
 	devicetype.EvidenceClosedPort:   true, // a constant
 	devicetype.EvidenceStructured:   true, // reviewed source and rule IDs only
+	devicetype.EvidenceNamePort:     true, // generated text and a validated port key
 	devicetype.EvidenceOpenWrt:      true, // a constant
 	devicetype.EvidenceCertIssuer:   true, // catalog name only
 }

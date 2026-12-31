@@ -135,6 +135,7 @@ const (
 	EvidenceSNMPDescr  EvidenceSource = "snmp_sysdescr"
 	EvidenceSNMPOID    EvidenceSource = "snmp_sysobjectid"
 	EvidenceStructured EvidenceSource = "structured"
+	EvidenceNamePort   EvidenceSource = "name_port"
 	EvidenceHTTPTitle  EvidenceSource = "http_title"
 	EvidenceCertIssuer EvidenceSource = "cert_issuer"
 	EvidenceOpenWrt    EvidenceSource = "openwrt"

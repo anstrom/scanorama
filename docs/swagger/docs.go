@@ -15617,6 +15617,7 @@ const docTemplate = `{
                         "vendor",
                         "mac_prefix",
                         "hostname",
+                        "name_port",
                         "port",
                         "port_category",
                         "closed_port",
@@ -19279,6 +19280,9 @@ const docTemplate = `{
                     "$ref": "#/definitions/identity.Appliance"
                 },
                 "observed_at": {
+                    "type": "string"
+                },
+                "open_port": {
                     "type": "string"
                 },
                 "source": {

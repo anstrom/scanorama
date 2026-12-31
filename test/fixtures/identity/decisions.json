@@ -6517,7 +6517,7 @@
     },
     {
       "name": "saved-product-is-no-role-evidence",
-      "rule": "A saved product keeps no inferred role alive.",
+      "rule": "A saved product without a configured role keeps no inferred role alive.",
       "issues": [2161],
       "hosts": [
         {
@@ -6530,7 +6530,7 @@
       ],
       "events": [
         {"at": "2026-01-01T12:00:00Z", "type": "observe", "host": "phone", "observed_at": "2026-01-01T12:00:00Z", "address": "192.0.2.10", "source": "mdns.name", "strength": "hint", "kind": "hardware", "product_id": "apple-iphone-15", "label": "iPhone 15"},
-        {"at": "2026-01-03T12:00:00Z", "type": "decide", "host": "phone", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "apple-iphone-15", "supersedes": []}}
+        {"at": "2026-01-03T12:00:00Z", "type": "decide", "host": "phone", "id": "d1", "decision": {"action": "select", "kind": "hardware", "scope": {"type": "host"}, "product_id": "hp-printers", "supersedes": []}}
       ],
       "checks": [
         {
@@ -6538,18 +6538,21 @@
           "host": "phone",
           "identity": {
             "hardware": {
-              "shown": {"state": "accepted", "source": "operator", "label": "iPhone 15", "target": {"product_id": "apple-iphone-15", "label": "iPhone 15"}, "observed_at": "2026-01-03T12:00:00Z"},
+              "shown": {"state": "accepted", "source": "operator", "label": "HP Printers", "target": {"product_id": "hp-printers", "label": "HP Printers"}, "observed_at": "2026-01-03T12:00:00Z"},
               "state": "accepted",
               "source": "operator",
-              "product_id": "apple-iphone-15",
-              "label": "iPhone 15",
+              "product_id": "hp-printers",
+              "label": "HP Printers",
               "scope": {"type": "host"},
               "evidence": {"state": "fresh", "observed_at": "2026-01-03T12:00:00Z", "source": "operator"},
-              "support": "supported",
+              "support": "unknown",
               "decision_ids": ["d1"],
               "choices": [],
-              "suggestion_state": "empty",
-              "suggestions": [],
+              "suggestion_state": "available",
+              "suggestions": [
+                {"product_id": "apple-iphone-15", "label": "iPhone 15", "source": "hint",
+                  "evidence": {"state": "fresh", "observed_at": "2026-01-01T12:00:00Z", "source": "mdns.name"}, "refines": false}
+              ],
               "rejected": []
             },
             "os": {"shown": null, "state": "unidentified", "source": null, "product_id": null, "label": null, "family": null, "version": null, "stated": [], "scope": {"type": "host"}, "evidence": null, "support": "not-assessed", "decision_ids": [], "choices": [], "suggestion_state": "empty", "suggestions": [], "rejected": []},
@@ -6563,14 +6566,14 @@
           "host": "phone",
           "identity": {
             "hardware": {
-              "shown": {"state": "accepted", "source": "operator", "label": "iPhone 15", "target": {"product_id": "apple-iphone-15", "label": "iPhone 15"}, "observed_at": "2026-01-03T12:00:00Z"},
+              "shown": {"state": "accepted", "source": "operator", "label": "HP Printers", "target": {"product_id": "hp-printers", "label": "HP Printers"}, "observed_at": "2026-01-03T12:00:00Z"},
               "state": "accepted",
               "source": "operator",
-              "product_id": "apple-iphone-15",
-              "label": "iPhone 15",
+              "product_id": "hp-printers",
+              "label": "HP Printers",
               "scope": {"type": "host"},
               "evidence": {"state": "fresh", "observed_at": "2026-01-03T12:00:00Z", "source": "operator"},
-              "support": "supported",
+              "support": "unknown",
               "decision_ids": ["d1"],
               "choices": [],
               "suggestion_state": "empty",
