@@ -150,6 +150,9 @@ may get a port scan if its old history could not establish coverage. Schedules
 that fill gaps include addresses that need this scan even when their scores
 are high.
 
+OS detection includes known open TCP ports on the address alongside its
+configured ports.
+
 Smart Scan chooses the next check after the host's running checks finish. Full
 TCP scans and timing samples run in the background and don't hold it back.
 

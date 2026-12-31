@@ -5,6 +5,8 @@ package services
 import (
 	"context"
 	"fmt"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -321,4 +323,36 @@ func (s *storedInventory) completedStage(ip, stage string) {
 		VALUES('completed',now(),now(),now(),$2,CASE WHEN $2='device_identification' THEN 'full' END,
 			$1::inet,address_period($1::inet),jsonb_build_object('ports',$3::text))`,
 		ip, stage, devicetype.IdentificationPortSpec())
+}
+
+func TestSmartScanOSUsesKnownOpenTCPPorts(t *testing.T) {
+	s := newStoredInventory(t)
+	id := s.host("192.0.2.10")
+	s.exec(`UPDATE hosts SET custom_name='fixture', device_type='server', device_type_source='inferred',
+		device_type_confidence=95 WHERE id=$1`, id)
+	s.osProbePorts(id, "closed")
+	s.namedPort(id)
+	s.completeCoverageScan(id, "", db.RegularPortScanMinPorts)
+
+	svc := NewSmartScanService(s.db, nil, stubEnqueuer{}, discardLogger())
+	check := func(t *testing.T) {
+		t.Helper()
+		got := s.nextStage(svc, id)
+		require.Equal(t, stageOSDetection, got.Stage)
+		port := strconv.Itoa(storedPort)
+		ports := strings.Split(strings.ReplaceAll(got.Ports, "T:", ""), ",")
+		assert.Contains(t, ports, port, "OS detection needs a currently open TCP port")
+		assert.Equal(t, 1, strings.Count(got.Ports, port))
+	}
+	t.Run("built-in fallback", check)
+	svc.WithPortListResolver(NewPortListResolver(s.db, discardLogger()))
+	t.Run("fleet augmentation", check)
+	s.exec(`UPDATE settings SET value='"1-1024"' WHERE key='smartscan.os_detection.ports'`)
+	t.Run("configured range", check)
+	s.exec(`UPDATE settings SET value='"T:22,U:161"' WHERE key='smartscan.os_detection.ports'`)
+	t.Run("configured protocol selectors", func(t *testing.T) {
+		stage := s.nextStage(svc, id)
+		require.Equal(t, stageOSDetection, stage.Stage)
+		assert.Equal(t, "T:22,U:161,T:"+strconv.Itoa(storedPort), stage.Ports)
+	})
 }

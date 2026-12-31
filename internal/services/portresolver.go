@@ -12,6 +12,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/scanning"
 )
 
 // portResolverTimeout caps all DB queries inside Resolve.
@@ -102,6 +103,19 @@ func (r *PortListResolver) Resolve(ctx context.Context, stage string, host *db.H
 		augPorts = slices.DeleteFunc(augPorts, func(port int) bool { return port == snmpUDPPort })
 	}
 
+	if strings.Contains(base, ":") {
+		// Protocol selectors apply to subsequent entries as well. Preserve
+		// the base specification and add only TCP ports to it.
+		slots := limit - len(strings.Split(base, ","))
+		if slots <= 0 {
+			return base
+		}
+		var ports []int64
+		for _, port := range augPorts {
+			ports = append(ports, int64(port))
+		}
+		return scanning.IncludeTCPPorts(base, ports, slots)
+	}
 	return mergeWithBase(basePorts, augPorts, limit)
 }
 

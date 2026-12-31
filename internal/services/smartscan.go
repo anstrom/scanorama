@@ -490,7 +490,7 @@ func (s *scanPlan) evaluate(
 	var stage *ScanStage
 	switch d.Stage {
 	case stageOSDetection:
-		stage = s.stageOSDetection(ctx, host)
+		stage = s.stageOSDetection(ctx, host, s.knowledge[host.ID].OpenTCPPorts)
 		if s.knowledge[host.ID].HasOS() {
 			stage.Reason = "OS detection is due for renewal"
 		}
@@ -601,12 +601,12 @@ func (s *SmartScanService) stageIdentityEnrichment(ctx context.Context, host *db
 
 // stageOSDetection returns a ScanStage configured for OS fingerprinting.
 // SYN scan is required because OS detection needs raw socket access (-O flag).
-func (s *SmartScanService) stageOSDetection(ctx context.Context, host *db.Host) *ScanStage {
+func (s *SmartScanService) stageOSDetection(ctx context.Context, host *db.Host, openTCP []int64) *ScanStage {
 	ports := portListStr(ctx, s.portListResolver, stageOSDetection, host, osDetectionPorts)
 	return &ScanStage{
 		Stage:       stageOSDetection,
 		ScanType:    scanTypeSYN,
-		Ports:       ports,
+		Ports:       scanning.IncludeTCPPorts(ports, openTCP, 0),
 		OSDetection: true,
 		Reason:      "no current OS information — running OS fingerprint scan",
 	}
