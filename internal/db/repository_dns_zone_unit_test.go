@@ -225,9 +225,16 @@ func TestDNSZoneRepository_RecordSyncError(t *testing.T) {
 	})
 }
 
+func expectLockZoneRecordOwners(mock sqlmock.Sqlmock) {
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery(`SELECT ARRAY\( SELECT h.id FROM hosts .*FOR KEY SHARE`).
+		WillReturnRows(sqlmock.NewRows([]string{"owners"}).AddRow("{}"))
+}
+
 func TestDNSZoneRepository_ReplaceZoneRecordsRollsBackOnMissingZone(t *testing.T) {
 	database, mock := newMockDB(t)
-	mock.ExpectBegin()
+	expectLockZoneRecordOwners(mock)
 	mock.ExpectQuery(`SELECT config_version FROM dns_zones WHERE id = \$1 FOR UPDATE`).
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectRollback()
@@ -240,7 +247,7 @@ func TestDNSZoneRepository_ReplaceZoneRecordsRollsBackOnMissingZone(t *testing.T
 func TestDNSZoneRepository_ReplaceZoneRecordsStaleVersion(t *testing.T) {
 	database, mock := newMockDB(t)
 	id := uuid.New()
-	mock.ExpectBegin()
+	expectLockZoneRecordOwners(mock)
 	mock.ExpectQuery(`SELECT config_version FROM dns_zones WHERE id = \$1 FOR UPDATE`).
 		WithArgs(id).
 		WillReturnRows(sqlmock.NewRows([]string{"config_version"}).AddRow(int64(4)))
@@ -267,7 +274,7 @@ func TestDNSZoneRepository_UpdateLocksAndBumpsVersion(t *testing.T) {
 
 	t.Run("prepares from the locked row and stores", func(t *testing.T) {
 		database, mock := newMockDB(t)
-		mock.ExpectBegin()
+		expectLockZoneRecordOwners(mock)
 		mock.ExpectQuery(lockQuery).WithArgs(id).WillReturnRows(lockedRow())
 		mock.ExpectQuery(`UPDATE dns_zones SET .*config_version\s+= config_version \+ 1`).
 			WillReturnRows(sqlmock.NewRows(dnsZoneCols).AddRow(dnsZoneRow(id, nil)...))
@@ -290,7 +297,7 @@ func TestDNSZoneRepository_UpdateLocksAndBumpsVersion(t *testing.T) {
 
 	t.Run("a prepare error rolls back and is returned as is", func(t *testing.T) {
 		database, mock := newMockDB(t)
-		mock.ExpectBegin()
+		expectLockZoneRecordOwners(mock)
 		mock.ExpectQuery(lockQuery).WithArgs(id).WillReturnRows(lockedRow())
 		mock.ExpectRollback()
 
@@ -303,7 +310,7 @@ func TestDNSZoneRepository_UpdateLocksAndBumpsVersion(t *testing.T) {
 
 	t.Run("missing zone is not found", func(t *testing.T) {
 		database, mock := newMockDB(t)
-		mock.ExpectBegin()
+		expectLockZoneRecordOwners(mock)
 		mock.ExpectQuery(lockQuery).WillReturnError(sql.ErrNoRows)
 		mock.ExpectRollback()
 
@@ -327,7 +334,7 @@ func TestDNSZoneRepository_UpdateRefreshesRecords(t *testing.T) {
 		resetState  = `UPDATE dns_zones SET\s+last_synced_at\s+= NULL,.*last_error\s+= NULL`
 		unmatchRecs = `UPDATE dns_zone_records SET host_id = NULL WHERE zone_id = \$1`
 		matchRecs   = `UPDATE dns_zone_records r SET host_id = h\.id .*NOT h\.ip_vacated.*z\.network_id IS NULL`
-		countHosts  = `UPDATE dns_zones SET last_matched_hosts = \(SELECT COUNT\(DISTINCT host_id\)`
+		countHosts  = `UPDATE dns_zones SET last_matched_hosts = \(SELECT COUNT\(DISTINCT h.id\)`
 	)
 	// zoneRow is the zone's row holding in's settings.
 	zoneRow := func(in DNSZoneInput) []driver.Value {
@@ -341,7 +348,7 @@ func TestDNSZoneRepository_UpdateRefreshesRecords(t *testing.T) {
 	run := func(t *testing.T, in DNSZoneInput, expect func(mock sqlmock.Sqlmock, after *sqlmock.Rows)) error {
 		t.Helper()
 		database, mock := newMockDB(t)
-		mock.ExpectBegin()
+		expectLockZoneRecordOwners(mock)
 		mock.ExpectQuery(`SELECT .*secret_enc.* FROM dns_zones WHERE id = \$1 FOR UPDATE`).
 			WillReturnRows(sqlmock.NewRows(dnsZoneCols).
 				AddRow(zoneRow(base)...))
@@ -376,7 +383,7 @@ func TestDNSZoneRepository_UpdateRefreshesRecords(t *testing.T) {
 		in.NetworkID = &network
 		require.NoError(t, run(t, in, func(mock sqlmock.Sqlmock, after *sqlmock.Rows) {
 			mock.ExpectExec(unmatchRecs).WithArgs(id).WillReturnResult(sqlmock.NewResult(0, 2))
-			mock.ExpectExec(matchRecs).WithArgs(id).WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectExec(matchRecs).WithArgs(id, "{}").WillReturnResult(sqlmock.NewResult(0, 1))
 			mock.ExpectQuery(countHosts).WithArgs(id).WillReturnRows(after)
 			mock.ExpectCommit()
 		}))
@@ -464,7 +471,7 @@ func TestDNSZoneRepository_MissingKey(t *testing.T) {
 	require.ErrorIs(t, err, appcrypto.ErrMissingKey)
 
 	id := uuid.New()
-	mock.ExpectBegin()
+	expectLockZoneRecordOwners(mock)
 	mock.ExpectQuery(`FROM dns_zones WHERE id = \$1 FOR UPDATE`).WithArgs(id).
 		WillReturnRows(sqlmock.NewRows(dnsZoneCols).AddRow(dnsZoneRow(id, "old")...))
 	mock.ExpectRollback()
@@ -479,7 +486,7 @@ func TestDNSZoneRepository_ReplaceUnreadableSecret(t *testing.T) {
 	id := uuid.New()
 	enc, err := appcrypto.Encrypt("replacement")
 	require.NoError(t, err)
-	mock.ExpectBegin()
+	expectLockZoneRecordOwners(mock)
 	mock.ExpectQuery(`FROM dns_zones WHERE id = \$1 FOR UPDATE`).WithArgs(id).
 		WillReturnRows(sqlmock.NewRows(dnsZoneCols).AddRow(dnsZoneRow(id, "broken")...))
 	mock.ExpectQuery(`UPDATE dns_zones SET`).
