@@ -1,14 +1,14 @@
 import { DeviceAction } from "./device-addresses";
 import { useHostDecisionPreview, type HostDecision } from "../../api/hooks/use-host-dhcp-identity";
-import type { components } from "../../api/types";
+import type { DbHostDecisionPreview, DbPreviewHost } from "../../api/generated";
 import { ApiError, getErrorMessage } from "../../api/errors";
 import { Button } from "../../components/button";
 import { Skeleton } from "../../components/skeleton";
 import { AnswerSummary } from "./answer-summary";
 import { hostIdentity, scopeLabel } from "./identity";
 
-type Host = components["schemas"]["db.PreviewHost"];
-type Preview = components["schemas"]["db.HostDecisionPreview"];
+type Host = DbPreviewHost;
+type Preview = DbHostDecisionPreview;
 
 const confirmLabels = {
   merge: "Confirm merge",

@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { api } from "../client";
+import { getHostCoverage, getHostCoverageDetails } from "../generated";
 import { ApiError } from "../errors";
 import type { HostListFilters } from "./use-hosts";
 
@@ -12,9 +12,7 @@ export function useHostCoverage(filters: HostListFilters, enabled = true) {
     enabled,
     queryKey: ["hosts", "coverage", filters],
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/hosts/coverage", {
-        params: { query: filters },
-      });
+      const { data, error, response } = await getHostCoverage(filters);
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -29,9 +27,7 @@ export function useHostCoverageDetails(ids: string[]) {
     enabled: ids.length > 0,
     queryKey: ["hosts", "coverage-details", ids],
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/hosts/coverage/details", {
-        params: { query: { ids: ids.join(",") } },
-      });
+      const { data, error, response } = await getHostCoverageDetails({ ids: ids.join(",") });
       if (error) throw new ApiError(response.status, error);
       return data;
     },

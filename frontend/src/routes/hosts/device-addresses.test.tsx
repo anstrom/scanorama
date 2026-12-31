@@ -2,12 +2,12 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "../../api/client";
+import { api } from "../../test/api";
 import { createTestQueryClient, renderWithRouter } from "../../test/utils";
 import { DeviceAddresses } from "./device-addresses";
 import type { HostResponse } from "./types";
 
-vi.mock("../../api/client", () => ({ api: { GET: vi.fn(), POST: vi.fn() } }));
+vi.mock("../../api/client", () => import("../../test/api"));
 
 const addresses = ["192.0.2.1", "198.51.100.1", "203.0.113.1"].map((ip_address, i) => ({
   ip_address, id: String(i), status: "up", ports: [{ port: 80 + i, protocol: "tcp", service: "http" }],
@@ -42,9 +42,7 @@ describe("Device addresses", () => {
     await user.click(screen.getAllByRole("button", { name: "Separate" })[1]);
     expect(screen.getByText(/won't join this address automatically/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Confirm separation" }));
-    expect(api.POST).toHaveBeenCalledWith("/hosts/{id}/separate", {
-      params: { path: { id: "1" } }, body: { all: false },
-    });
+    expect(api.POST).toHaveBeenCalledWith("/hosts/1/separate", { body: { all: false } });
   });
 
   it("explains how to rejoin after separating all addresses", async () => {

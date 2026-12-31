@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "../client";
+import { listHosts } from "../generated";
 import { ApiError } from "../errors";
 import { retryRateLimitedOnly } from "../query-client";
 
@@ -21,18 +21,13 @@ export function useSlowTargets(targets: string[], activeOnly = false, scanId?: s
     staleTime: 0,
     retry: retryRateLimitedOnly,
     queryFn: async ({ signal }) => {
-      const { data, error, response } = await api.GET("/hosts", {
-        signal,
-        params: {
-          query: {
+      const { data, error, response } = await listHosts({
             ...(scanId ? { slow_scan_id: scanId } : { slow_targets: selection }),
             status: activeOnly ? "up" : undefined,
             page_size: 5,
             sort_by: "scan_ms_per_port",
             sort_order: "desc",
-          },
-        },
-      });
+          }, { signal });
       if (error) throw new ApiError(response.status, error);
       const hosts = data?.data ?? [];
       return { hosts, total: data?.pagination?.total_items ?? hosts.length };

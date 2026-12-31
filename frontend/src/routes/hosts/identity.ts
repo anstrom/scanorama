@@ -1,8 +1,8 @@
 import { deviceTypeLabel } from "../../lib/device-types";
-import type { components } from "../../api/types";
+import type { IdentityHostIdentity } from "../../api/generated";
 import type { HostResponse } from "./types";
 
-export type Identity = components["schemas"]["identity.HostIdentity"];
+export type Identity = IdentityHostIdentity;
 export type Answer = Identity["hardware"] | Identity["os"] | Identity["software"][number];
 export type Scope = Answer["scope"];
 export type Target = Pick<Answer, "product_id" | "label">;

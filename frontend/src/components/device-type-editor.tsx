@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pencil, RefreshCw } from "lucide-react";
 import { useReclassifyDeviceType, useSetDeviceType } from "../api/hooks/use-hosts";
-import type { components } from "../api/types";
+import type { HandlersDeviceTypeEvidenceResponse } from "../api/generated";
 import { getErrorMessage } from "../api/errors";
 import { cn, overLimit } from "../lib/utils";
 import { useCan } from "../lib/permissions";
@@ -22,7 +22,7 @@ import { useToast } from "./toast-provider";
 const AUTOMATIC = "";
 
 /** One signal behind an inferred device type, as the API returns it. */
-type DeviceTypeEvidence = components["schemas"]["handlers.DeviceTypeEvidenceResponse"];
+type DeviceTypeEvidence = HandlersDeviceTypeEvidenceResponse;
 
 interface DeviceTypeEditorProps {
   hostId: string;

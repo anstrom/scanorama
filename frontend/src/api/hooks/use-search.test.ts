@@ -3,15 +3,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHookWithQuery } from "../../test/utils";
 import { useSearch } from "./use-search";
 
-vi.mock("../client", () => ({
-  api: {
-    GET: vi.fn(),
-  },
-}));
+vi.mock("../client", () => import("../../test/api"));
 
-import { api } from "../client";
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const mockGet = vi.mocked((api as any).GET);
+import { api } from "../../test/api";
+const mockGet = vi.mocked(api.GET);
 
 const ok = (data: unknown) =>
   Promise.resolve({ data, error: undefined, response: new Response() });

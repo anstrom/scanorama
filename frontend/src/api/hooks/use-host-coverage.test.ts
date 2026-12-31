@@ -1,10 +1,10 @@
 import { waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHookWithQuery } from "../../test/utils";
-import { api } from "../client";
+import { api } from "../../test/api";
 import { useHostCoverage, useHostCoverageDetails } from "./use-host-coverage";
 
-vi.mock("../client", () => ({ api: { GET: vi.fn() } }));
+vi.mock("../client", () => import("../../test/api"));
 const mockGet = vi.mocked(api.GET);
 type Result = Awaited<ReturnType<typeof mockGet>>;
 
@@ -18,7 +18,7 @@ describe("useHostCoverage", () => {
     expect(result.current.isLoading).toBe(true);
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(data);
-    expect(mockGet).toHaveBeenCalledWith("/hosts/coverage", { params: { query: { status: "up" } } });
+    expect(mockGet).toHaveBeenCalledWith("/hosts/coverage", { params: { status: "up" } });
   });
 
   it("reports an error", async () => {
@@ -43,7 +43,7 @@ describe("useHostCoverageDetails", () => {
     expect(result.current.isLoading).toBe(true);
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(data);
-    expect(mockGet).toHaveBeenCalledWith("/hosts/coverage/details", { params: { query: { ids: "a,b" } } });
+    expect(mockGet).toHaveBeenCalledWith("/hosts/coverage/details", { params: { ids: "a,b" } });
   });
 
   it("reports an error", async () => {

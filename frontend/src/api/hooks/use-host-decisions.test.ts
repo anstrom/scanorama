@@ -3,11 +3,11 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { renderHookWithQuery } from "../../test/utils";
 import fixtures from "../../../../test/fixtures/identity/requests.json";
 import { useDecideIdentity, useHostDecisions, type DecisionRequest } from "./use-host-decisions";
+import { api } from "../../test/api";
 
-const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
-vi.mock("../client", () => ({ api: { GET: get, POST: post } }));
-const path = "/hosts/{hostId}/identity/decisions";
-const params = { path: { hostId: "device" } };
+vi.mock("../client", () => import("../../test/api"));
+const { GET: get, POST: post } = api;
+const path = "/hosts/device/identity/decisions";
 const example = (name: string) => fixtures.requests.find((item) => item.name === name)!;
 function reply(name: string) {
   const { status, body } = example(name).response;
@@ -21,7 +21,7 @@ it("reads one page of the shared history without browser caching", async () => {
   const { result } = renderHookWithQuery(() => useHostDecisions("device", 1));
   expect(result.current.isLoading).toBe(true);
   await waitFor(() => expect(result.current.isSuccess).toBe(true));
-  expect(get).toHaveBeenCalledWith(path, { params: { ...params, query: { page: 1, page_size: 50 } }, cache: "no-store" });
+  expect(get).toHaveBeenCalledWith(path, { params: { page: 1, page_size: 50 }, cache: "no-store" });
   expect(result.current.data?.data?.map((d) => d.state)).toEqual(["inactive", null, "revoked", "live", "superseded"]);
 });
 
@@ -43,7 +43,7 @@ it.each(["select-product", "correct-software-version", "revoke-choice", "losing-
         await expect(mutation).rejects.toMatchObject({ status: 409, body: { current_decision_ids: ["d2"] } });
       } else await mutation;
     });
-    expect(post).toHaveBeenCalledExactlyOnceWith(path, { params, body });
+    expect(post).toHaveBeenCalledExactlyOnceWith(path, { body });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["hosts"] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["stats"] });
   },

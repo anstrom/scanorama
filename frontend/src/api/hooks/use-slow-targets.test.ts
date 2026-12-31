@@ -1,10 +1,10 @@
 import { waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHookWithQuery } from "../../test/utils";
-import { api } from "../client";
+import { api } from "../../test/api";
 import { useSlowTargets } from "./use-slow-targets";
 
-vi.mock("../client", () => ({ api: { GET: vi.fn() } }));
+vi.mock("../client", () => import("../../test/api"));
 const get = vi.mocked(api.GET);
 const ok = (data: unknown) =>
   ({ data, response: new Response() }) as Awaited<ReturnType<typeof get>>;
@@ -20,10 +20,8 @@ describe("useSlowTargets", () => {
     const { result } = renderHookWithQuery(() => useSlowTargets(["192.0.2.0/24", "::1"], true));
     expect(result.current.isLoading).toBe(true);
     await waitFor(() => expect(result.current.data).toEqual({ hosts, total: 7 }));
-    expect(get).toHaveBeenCalledWith("/hosts", expect.objectContaining({
-      params: { query: { slow_targets: "192.0.2.0/24,::1", status: "up",
-        sort_by: "scan_ms_per_port", sort_order: "desc", page_size: 5 } },
-    }));
+    expect(get).toHaveBeenCalledWith("/hosts", expect.objectContaining({ params: { slow_targets: "192.0.2.0/24,::1", status: "up",
+        sort_by: "scan_ms_per_port", sort_order: "desc", page_size: 5 } }));
   });
 
   it("does not query all hosts for empty input", () => {
@@ -45,6 +43,6 @@ it("checks the stored scan without re-sending its target list", async () => {
   const { result } = renderHookWithQuery(() => useSlowTargets([], false, "scan-id"));
   await waitFor(() => expect(result.current.data?.total).toBe(0));
   expect(get).toHaveBeenCalledWith("/hosts", expect.objectContaining({
-    params: { query: expect.objectContaining({ slow_scan_id: "scan-id" }) },
+    params: expect.objectContaining({ slow_scan_id: "scan-id" }),
   }));
 });

@@ -1,6 +1,6 @@
-import type { components } from "../../api/types";
+import type { HandlersHostResponse } from "../../api/generated";
 
-export type HostResponse = components["schemas"]["handlers.HostResponse"];
+export type HostResponse = HandlersHostResponse;
 
 export interface PortInfo {
   port?: number;

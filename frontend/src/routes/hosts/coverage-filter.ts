@@ -1,10 +1,13 @@
 // The coverage panel's filters: conditions it adds to and removes from the
 // advanced filter in the URL.
 
-import type { components } from "../../api/types";
+import type {
+  HandlersHostCoverageResponse,
+  HandlersTriggerFilteredRequest,
+} from "../../api/generated";
 import { isFilterGroup, type FilterCondition, type FilterExpr, type FilterGroup } from "../../lib/filter-expr";
 
-type Coverage = components["schemas"]["handlers.HostCoverageResponse"];
+type Coverage = HandlersHostCoverageResponse;
 
 const missing = (value: string): FilterCondition => ({ field: "missing", cmp: "is", value });
 
@@ -49,7 +52,7 @@ export const SCAN_GAPS: readonly {
   },
 ];
 
-export type SmartStage = NonNullable<components["schemas"]["handlers.triggerFilteredRequest"]["stage"]>;
+export type SmartStage = NonNullable<HandlersTriggerFilteredRequest["stage"]>;
 
 const MISSING_STAGES: Record<string, SmartStage> = {
   name: "identity_enrichment",

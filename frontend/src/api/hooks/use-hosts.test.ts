@@ -18,24 +18,13 @@ import {
   useBulkSetHostOS,
 } from "./use-hosts";
 
-vi.mock("../client", () => ({
-  api: {
-    GET: vi.fn(),
-    POST: vi.fn(),
-    PUT: vi.fn(),
-    PATCH: vi.fn(),
-    DELETE: vi.fn(),
-  },
-}));
+vi.mock("../client", () => import("../../test/api"));
 
-import { api } from "../client";
+import { api } from "../../test/api";
 const mockGet = vi.mocked(api.GET);
 const mockPut = vi.mocked(api.PUT);
 const mockDelete = vi.mocked(api.DELETE);
-// PATCH is not declared on the openapi-fetch client type until the generated
-// types are regenerated — cast here to keep the tests typed.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const mockPatch = vi.mocked((api as any).PATCH);
+const mockPatch = vi.mocked(api.PATCH);
 const mockPost = vi.mocked(api.POST);
 
 const ok = (data: unknown): Awaited<ReturnType<typeof mockGet>> =>
@@ -166,10 +155,7 @@ describe("useHosts", () => {
     const { result } = renderHookWithQuery(() => useHosts({ status: "up" }));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith(
-      "/hosts",
-      expect.objectContaining({ params: { query: { status: "up" } } }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/hosts", expect.objectContaining({ params: { status: "up" } }));
   });
 
   it("forwards page and page_size as query params", async () => {
@@ -180,12 +166,9 @@ describe("useHosts", () => {
     );
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith(
-      "/hosts",
-      expect.objectContaining({
-        params: { query: { page: 2, page_size: 10 } },
-      }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/hosts", expect.objectContaining({
+      params: { page: 2, page_size: 10 },
+    }));
   });
 
   it("forwards search as a query param", async () => {
@@ -196,10 +179,9 @@ describe("useHosts", () => {
     );
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith(
-      "/hosts",
-      expect.objectContaining({ params: { query: { search: "server01" } } }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/hosts", expect.objectContaining({
+      params: { search: "server01" },
+    }));
   });
 
   it("caches the result under the ['hosts', params] query key", async () => {
@@ -261,10 +243,7 @@ describe("useHost", () => {
     const { result } = renderHookWithQuery(() => useHost("host-1"));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith(
-      "/hosts/{hostId}",
-      expect.objectContaining({ params: { path: { hostId: "host-1" } } }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/hosts/host-1", { cache: "no-store" });
   });
 
   it("caches the result under the ['hosts', id] query key", async () => {
@@ -294,12 +273,7 @@ describe("useHostScans", () => {
     const { result } = renderHookWithQuery(() => useHostScans("host-1"));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith(
-      "/hosts/{hostId}/scans",
-      expect.objectContaining({
-        params: { path: { hostId: "host-1" }, query: {} },
-      }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/hosts/host-1/scans", expect.objectContaining({ params: {} }));
   });
 
   it("forwards page and page_size as query params", async () => {
@@ -310,15 +284,9 @@ describe("useHostScans", () => {
     );
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(mockGet).toHaveBeenCalledWith(
-      "/hosts/{hostId}/scans",
-      expect.objectContaining({
-        params: {
-          path: { hostId: "host-1" },
-          query: { page: 2, page_size: 10 },
-        },
-      }),
-    );
+    expect(mockGet).toHaveBeenCalledWith("/hosts/host-1/scans", expect.objectContaining({
+      params: { page: 2, page_size: 10 },
+    }));
   });
 
   it("is disabled and does not fetch when hostId is empty", () => {
@@ -367,13 +335,9 @@ describe("useUpdateHost", () => {
       });
     });
 
-    expect(mockPut).toHaveBeenCalledWith(
-      "/hosts/{hostId}",
-      expect.objectContaining({
-        params: { path: { hostId: "host-1" } },
-        body: { hostname: "newname.local" },
-      }),
-    );
+    expect(mockPut).toHaveBeenCalledWith("/hosts/host-1", expect.objectContaining({
+      body: { hostname: "newname.local" },
+    }));
   });
 
   it("reloads the scanning flags from GET after changing active", async () => {
@@ -387,8 +351,8 @@ describe("useUpdateHost", () => {
     await actHook(async () => {
       await result.current.update.mutateAsync({ hostId: host.id, body: { active: false } });
     });
-    expect(mockPut).toHaveBeenCalledExactlyOnceWith("/hosts/{hostId}", {
-      params: { path: { hostId: host.id } }, body: { active: false },
+    expect(mockPut).toHaveBeenCalledExactlyOnceWith(`/hosts/${host.id}`, {
+      body: { active: false },
     });
     await waitFor(() => expect(result.current.detail.data).toEqual({ ...host, ignore_scanning: true }));
     expect(mockGet).toHaveBeenCalledTimes(2);
@@ -487,10 +451,7 @@ describe("useDeleteHost", () => {
       await result.current.mutateAsync("host-1");
     });
 
-    expect(mockDelete).toHaveBeenCalledWith(
-      "/hosts/{hostId}",
-      expect.objectContaining({ params: { path: { hostId: "host-1" } } }),
-    );
+    expect(mockDelete).toHaveBeenCalledWith("/hosts/host-1");
   });
 
   it("invalidates ['hosts'] queries on success", async () => {
@@ -551,13 +512,9 @@ describe("useUpdateCustomName", () => {
       });
     });
 
-    expect(mockPatch).toHaveBeenCalledWith(
-      "/hosts/{hostId}/custom-name",
-      expect.objectContaining({
-        params: { path: { hostId: "host-1" } },
-        body: { custom_name: "office-router" },
-      }),
-    );
+    expect(mockPatch).toHaveBeenCalledWith("/hosts/host-1/custom-name", expect.objectContaining({
+      body: { custom_name: "office-router" },
+    }));
   });
 
   it("sends null in body when clearing the override", async () => {
@@ -574,7 +531,7 @@ describe("useUpdateCustomName", () => {
     });
 
     expect(mockPatch).toHaveBeenCalledWith(
-      "/hosts/{hostId}/custom-name",
+      "/hosts/host-1/custom-name",
       expect.objectContaining({
         body: { custom_name: null },
       }),
@@ -647,12 +604,7 @@ describe("useRefreshIdentity", () => {
       await result.current.mutateAsync("host-1");
     });
 
-    expect(mockPost).toHaveBeenCalledWith(
-      "/smart-scan/hosts/{id}/refresh-identity",
-      expect.objectContaining({
-        params: { path: { id: "host-1" } },
-      }),
-    );
+    expect(mockPost).toHaveBeenCalledWith("/smart-scan/hosts/host-1/refresh-identity");
   });
 
   it("invalidates ['hosts', hostId] on success so the Identity tab refetches", async () => {
@@ -719,8 +671,7 @@ describe("useSetDeviceType", () => {
       await result.current.mutateAsync({ hostId: "host-1", deviceType: "nas", confirm: true });
     });
 
-    expect(mockPut).toHaveBeenCalledWith("/hosts/{id}/device-type", {
-      params: { path: { id: "host-1" } },
+    expect(mockPut).toHaveBeenCalledWith("/hosts/host-1/device-type", {
       body: { device_type: "nas", confirm: true },
     });
   });
@@ -755,7 +706,7 @@ describe("useSetDeviceType", () => {
     });
 
     expect(mockPut).toHaveBeenCalledWith(
-      "/hosts/{id}/device-type",
+      "/hosts/host-1/device-type",
       expect.objectContaining({
         body: { device_type: "printer", reason: "SSH banner" },
       }),
@@ -776,13 +727,9 @@ describe("useSetDeviceType", () => {
       });
     });
 
-    expect(mockPut).toHaveBeenCalledWith(
-      "/hosts/{id}/device-type",
-      expect.objectContaining({
-        params: { path: { id: "host-1" } },
-        body: { device_type: "printer" },
-      }),
-    );
+    expect(mockPut).toHaveBeenCalledWith("/hosts/host-1/device-type", expect.objectContaining({
+      body: { device_type: "printer" },
+    }));
     expect(returned).toMatchObject({ device_type: "printer", device_type_source: "manual" });
   });
 
@@ -795,7 +742,7 @@ describe("useSetDeviceType", () => {
     });
 
     expect(mockPut).toHaveBeenCalledWith(
-      "/hosts/{id}/device-type",
+      "/hosts/host-1/device-type",
       expect.objectContaining({ body: { device_type: null } }),
     );
   });
@@ -865,9 +812,7 @@ describe("useReclassifyDeviceType", () => {
       returned = await result.current.mutateAsync("host-1");
     });
 
-    expect(mockPost).toHaveBeenCalledWith("/hosts/{id}/device-type/reclassify", {
-      params: { path: { id: "host-1" } },
-    });
+    expect(mockPost).toHaveBeenCalledWith("/hosts/host-1/device-type/reclassify");
     expect(returned).toMatchObject({ device_type: "tv_media" });
     expect(invalidateSpy).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["hosts"] }));
   });
@@ -897,7 +842,7 @@ describe("useBulkSetDeviceType", () => {
     });
 
     expect(mockPost).toHaveBeenCalledWith("/hosts/bulk/device-type", {
-      params: { query: {} },
+      params: {},
       body: { host_ids: ["a", "b"], device_type: "smart_home" },
     });
     expect(returned).toEqual({ updated: 2, device_type: "smart_home" });
@@ -915,7 +860,7 @@ describe("useBulkSetDeviceType", () => {
     });
 
     expect(mockPost).toHaveBeenCalledWith("/hosts/bulk/device-type", {
-      params: { query: { device_type: "camera", search: "heater" } },
+      params: { device_type: "camera", search: "heater" },
       body: { all_matching: true, device_type: "automatic" },
     });
   });
@@ -943,9 +888,7 @@ describe("useReclassifyAllDeviceTypes", () => {
       returned = await result.current.mutateAsync({ status: "up" });
     });
 
-    expect(mockPost).toHaveBeenCalledWith("/hosts/device-type/reclassify", {
-      params: { query: { status: "up" } },
-    });
+    expect(mockPost).toHaveBeenCalledWith("/hosts/device-type/reclassify", { params: { status: "up" } });
     expect(returned).toEqual({ queued: 30 });
   });
 
@@ -972,8 +915,7 @@ describe("useSetHostOS", () => {
       });
     });
 
-    expect(mockPut).toHaveBeenCalledWith("/hosts/{id}/os", {
-      params: { path: { id: "host-1" } },
+    expect(mockPut).toHaveBeenCalledWith("/hosts/host-1/os", {
       body: { confirm: true, family: "Linux", name: "Linux 5.4" },
     });
   });
@@ -1007,7 +949,7 @@ describe("useSetHostOS", () => {
     });
 
     expect(mockPut).toHaveBeenCalledWith(
-      "/hosts/{id}/os",
+      "/hosts/host-1/os",
       expect.objectContaining({ body: { automatic: true } }),
     );
   });
@@ -1043,7 +985,7 @@ describe("useBulkSetHostOS", () => {
     });
 
     expect(mockPost).toHaveBeenCalledWith("/hosts/bulk/os", {
-      params: { query: {} },
+      params: {},
       body: { host_ids: ["a", "b"], family: "Embedded", name: "Shelly" },
     });
     expect(returned).toEqual({ updated: 2 });
@@ -1058,7 +1000,7 @@ describe("useBulkSetHostOS", () => {
     });
 
     expect(mockPost).toHaveBeenCalledWith("/hosts/bulk/os", {
-      params: { query: { vendor: "shelly" } },
+      params: { vendor: "shelly" },
       body: { all_matching: true, automatic: true },
     });
   });

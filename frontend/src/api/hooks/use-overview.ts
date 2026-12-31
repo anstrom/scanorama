@@ -1,13 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
 import { usePollInterval } from "../poll";
-import { api } from "../client";
+import {
+  getAddressMap,
+  listHostChanges,
+  type ServicesAddressCell,
+  type ServicesAddressMap,
+  type ServicesAddressMapNetwork,
+  type ServicesHostChange,
+} from "../generated";
 import { ApiError } from "../errors";
-import type { components } from "../types";
 
-export type AddressMap = components["schemas"]["services.AddressMap"];
-export type AddressMapNetwork = components["schemas"]["services.AddressMapNetwork"];
-export type AddressCell = components["schemas"]["services.AddressCell"];
-export type HostChange = components["schemas"]["services.HostChange"];
+export type AddressMap = ServicesAddressMap;
+export type AddressMapNetwork = ServicesAddressMapNetwork;
+export type AddressCell = ServicesAddressCell;
+export type HostChange = ServicesHostChange;
 
 const OVERVIEW_POLL_MS = 60_000;
 
@@ -16,7 +22,7 @@ export function useAddressMap() {
   return useQuery({
     queryKey: ["networks", "address-map"],
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/networks/address-map");
+      const { data, error, response } = await getAddressMap();
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -29,7 +35,7 @@ export function useHostChanges() {
   return useQuery({
     queryKey: ["hosts", "changes"],
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/hosts/changes");
+      const { data, error, response } = await listHostChanges();
       if (error) throw new ApiError(response.status, error);
       return data;
     },

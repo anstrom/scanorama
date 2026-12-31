@@ -1,18 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "../client";
+import {
+  getHostsIdDuplicates,
+  getHostsIdIpHistory,
+  getHostsIdMacConflicts,
+  postHostsIdDuplicatesOtherIdDismiss,
+  postHostsIdIdentityPreview,
+  postHostsIdMacConflictsMacResolve,
+  postHostsIdMerge,
+  type DbHostDecision,
+} from "../generated";
 import { ApiError } from "../errors";
-import type { components } from "../types";
 
-export type HostDecision = components["schemas"]["db.HostDecision"];
+export type HostDecision = DbHostDecision;
 
 // Only mounted for an explicit review. Never reuse a previous comparison on reopen.
 export function useHostDecisionPreview(hostId: string, body: HostDecision) {
   return useQuery({
     queryKey: ["identity-preview", hostId, body],
     queryFn: async ({ signal }) => {
-      const { data, error, response } = await api.POST("/hosts/{id}/identity-preview", {
-        params: { path: { id: hostId } }, body, signal,
-      });
+      const { data, error, response } = await postHostsIdIdentityPreview(hostId, body, { signal });
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -27,10 +33,7 @@ export function useHostIPHistory(hostId: string) {
   return useQuery({
     queryKey: ["hosts", hostId, "ip-history"],
     queryFn: async () => {
-      const { data, error, response } = await api.GET(
-        "/hosts/{id}/ip-history",
-        { params: { path: { id: hostId } } },
-      );
+      const { data, error, response } = await getHostsIdIpHistory(hostId);
       if (error) throw new ApiError(response.status, error);
       return data ?? [];
     },
@@ -43,10 +46,7 @@ export function useHostMACConflicts(hostId: string) {
   return useQuery({
     queryKey: ["hosts", hostId, "mac-conflicts"],
     queryFn: async () => {
-      const { data, error, response } = await api.GET(
-        "/hosts/{id}/mac-conflicts",
-        { params: { path: { id: hostId } } },
-      );
+      const { data, error, response } = await getHostsIdMacConflicts(hostId);
       if (error) throw new ApiError(response.status, error);
       return data ?? [];
     },
@@ -67,13 +67,7 @@ export function useResolveHostMACConflict() {
       mac: string;
       action: "same_host" | "new_host";
     }) => {
-      const { data, error, response } = await api.POST(
-        "/hosts/{id}/mac-conflicts/{mac}/resolve",
-        {
-          params: { path: { id: hostId, mac } },
-          body: { action },
-        },
-      );
+      const { data, error, response } = await postHostsIdMacConflictsMacResolve(hostId, mac, { action });
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -91,10 +85,7 @@ export function useHostDuplicates(hostId: string) {
   return useQuery({
     queryKey: ["hosts", hostId, "duplicates"],
     queryFn: async () => {
-      const { data, error, response } = await api.GET(
-        "/hosts/{id}/duplicates",
-        { params: { path: { id: hostId } } },
-      );
+      const { data, error, response } = await getHostsIdDuplicates(hostId);
       if (error) throw new ApiError(response.status, error);
       return data ?? [];
     },
@@ -113,10 +104,7 @@ export function useMergeHosts() {
       targetHostId: string;
       sourceHostId: string;
     }) => {
-      const { data, error, response } = await api.POST("/hosts/{id}/merge", {
-        params: { path: { id: targetHostId } },
-        body: { source_host_id: sourceHostId },
-      });
+      const { data, error, response } = await postHostsIdMerge(targetHostId, { source_host_id: sourceHostId });
       if (error) throw new ApiError(response.status, error);
       return data;
     },
@@ -139,10 +127,7 @@ export function useDismissHostDuplicate() {
       hostId: string;
       otherId: string;
     }) => {
-      const { error, response } = await api.POST(
-        "/hosts/{id}/duplicates/{otherId}/dismiss",
-        { params: { path: { id: hostId, otherId } } },
-      );
+      const { error, response } = await postHostsIdDuplicatesOtherIdDismiss(hostId, otherId);
       if (error) throw new ApiError(response.status, error);
     },
     onSuccess: (_data, { hostId, otherId }) => {

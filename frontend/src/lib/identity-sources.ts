@@ -1,6 +1,6 @@
-import type { components } from "../api/types";
+import type { DbHostDNSRecord } from "../api/generated";
 
-type HostDNSRecord = components["schemas"]["db.HostDNSRecord"];
+type HostDNSRecord = DbHostDNSRecord;
 
 // Where a host's display name or a name candidate came from, as the identity
 // resolver tags it (services.Source in internal/services/identity.go).
