@@ -87,9 +87,17 @@ func (h *nameHint) compilePort(p *productcatalog.Product) error {
 	if err != nil {
 		return err
 	}
-	if p.Model != "" || h.DeviceType != "" || len(h.AdapterVendors)+len(h.MACPrefixes) != 0 ||
+	if p.Model != "" || h.DeviceType != "" || len(h.MACPrefixes) != 0 ||
 		h.macGroup > 0 || h.OrIssuer != "" || h.ConfirmFamily || h.SuggestWithoutVendor {
 		return errors.New("port-corroborated names require a family and no other corroboration rule")
+	}
+	// Additional makers may supply modules for the brand. They do not corroborate the name.
+	makers := []string{p.Vendor}
+	for _, vendor := range h.AdapterVendors {
+		if strings.TrimSpace(vendor) != vendor || !KnownVendor(vendor) || matchesPortNameMaker(vendor, makers) {
+			return fmt.Errorf("invalid or redundant adapter vendor %q", vendor)
+		}
+		makers = append(makers, vendor)
 	}
 	h.port, h.brand = port, p.Vendor
 	return nil
@@ -231,7 +239,7 @@ func (r *DeviceRecognition) PortNameReports(name, vendor, mac string, base *Repo
 		if h.port.Number == 0 || !h.pattern.MatchString(label) {
 			continue
 		}
-		if mac != "" && !oui.IsLocallyAdministered(mac) && KnownVendor(vendor) && !VendorMatchesBrand(vendor, h.brand) {
+		if !h.allowsPortNameAdapter(vendor, mac) {
 			continue
 		}
 		report := *base
@@ -240,6 +248,33 @@ func (r *DeviceRecognition) PortNameReports(name, vendor, mac string, base *Repo
 		reports = append(reports, &report)
 	}
 	return reports
+}
+
+func (h *nameHint) allowsPortNameAdapter(vendor, mac string) bool {
+	return mac == "" || oui.IsLocallyAdministered(mac) || !KnownVendor(vendor) ||
+		vendorMatchesPortBrand(vendor, h.brand) || matchesPortNameMaker(vendor, h.AdapterVendors)
+}
+
+func matchesPortNameMaker(vendor string, makers []string) bool {
+	return slices.ContainsFunc(makers, func(maker string) bool { return vendorMatchesPortBrand(vendor, maker) })
+}
+
+func vendorMatchesPortBrand(vendor, maker string) bool {
+	if VendorMatchesBrand(vendor, maker) {
+		return true
+	}
+	// A multiword maker such as Hon Hai must match a contiguous phrase.
+	phrase := vendorWords(maker)
+	if len(phrase) < 2 {
+		return false
+	}
+	words := vendorWords(vendor)
+	for end := len(phrase); end <= len(words); end++ {
+		if slices.EqualFunc(words[end-len(phrase):end], phrase, strings.EqualFold) {
+			return true
+		}
+	}
+	return false
 }
 
 func adapterHex(mac string) string {

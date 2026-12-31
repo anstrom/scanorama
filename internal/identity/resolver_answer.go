@@ -340,9 +340,8 @@ func (a *answered) addReported(r *Report) {
 }
 
 func (r *Report) evidence() AnswerEvidence {
-	evidence := AnswerEvidence{ObservedAt: r.ObservedAt, Source: r.shownSource(), Appliance: r.Appliance}
-	if r.portName != nil {
-		evidence.OpenPort = r.portName.RequiredOpenPort
+	evidence := AnswerEvidence{
+		ObservedAt: r.ObservedAt, Source: r.shownSource(), Appliance: r.Appliance, OpenPort: r.requiredOpenPort(),
 	}
 	if !r.AdapterSeen.IsZero() {
 		evidence.AdapterObservedAt = &r.AdapterSeen

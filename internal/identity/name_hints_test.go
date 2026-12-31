@@ -37,7 +37,11 @@ name_hints:
 		"{product: denon, name: player, required_open_port: 65536/tcp}",
 		"{product: denon, name: player, required_open_port: 80/sctp}",
 		"{product: denon, name: player, required_open_port: 080/tcp}",
-		"{product: denon, name: player, required_open_port: 80/tcp, adapter_vendors: [Denon]}",
+		"{product: denon, name: player, required_open_port: 80/tcp, adapter_vendors: ['']}",
+		"{product: denon, name: player, required_open_port: 80/tcp, adapter_vendors: [Unknown]}",
+		"{product: denon, name: player, required_open_port: 80/tcp, adapter_vendors: [Maker, maker]}",
+		"{product: denon, name: player, required_open_port: 80/tcp, adapter_vendors: [Denon Corp.]}",
+		"{product: denon, name: player, required_open_port: 80/tcp, adapter_vendors: [Hon Hai, Hon Hai Precision]}",
 		"{product: denon, name: player, required_open_port: 80/tcp, confirm_family: true}",
 		"{product: denon, name: player, required_open_port: 80/tcp, device_type: tv_media}",
 		"{product: missing, name: player, mac_prefixes: ['02005e']}",
@@ -164,6 +168,21 @@ func TestPortNameRecognitionPath(t *testing.T) {
 			{Field: "network_name", Operator: "exact", Values: []string{"watch"}},
 			{Field: "open_port", Operator: "exact", Values: []string{"62078/tcp"}},
 			{Field: "adapter_vendor", Operator: "if_known_brand", Values: []string{"Apple"}},
+		},
+	})
+}
+
+func TestPortNameRecognitionListsModuleMakers(t *testing.T) {
+	r, err := DefaultDeviceRecognition()
+	require.NoError(t, err)
+	require.Contains(t, r.RecognitionPaths("sony-playstation"), RecognitionPath{
+		Source: "name",
+		Conditions: []RecognitionCondition{
+			{Field: "network_name", Operator: "regex", Values: []string{"^(?:ps4-[a-z0-9]{6}|ps5-[0-9]{3})$"}},
+			{Field: "open_port", Operator: "exact", Values: []string{"9295/tcp"}},
+			{Field: "adapter_vendor", Operator: "if_known_brand", Values: []string{
+				"Sony", "AzureWave", "Foxconn", "Hon Hai",
+			}},
 		},
 	})
 }

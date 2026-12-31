@@ -111,9 +111,13 @@ func (r *DeviceRecognition) CorroboratesName(role, name, vendor, product string)
 	return VendorMatchesBrand(vendor, p.Vendor)
 }
 
+func vendorWords(vendor string) []string {
+	return strings.FieldsFunc(vendor, func(c rune) bool { return !unicode.IsLetter(c) && !unicode.IsDigit(c) })
+}
+
 // VendorMatchesBrand accepts the full registered name or a whole brand word.
 func VendorMatchesBrand(vendor, brand string) bool {
-	words := strings.FieldsFunc(vendor, func(c rune) bool { return !unicode.IsLetter(c) && !unicode.IsDigit(c) })
+	words := vendorWords(vendor)
 	return slices.ContainsFunc(words, func(word string) bool { return strings.EqualFold(word, brand) }) ||
 		strings.EqualFold(strings.TrimSpace(vendor), brand)
 }

@@ -56,7 +56,8 @@ function describe(path: Path, { field, operator, values }: Condition, first: boo
   }
   if (field === "open_port" && operator === "exact") return `port ${values.join(" or ")} is open`;
   if (field === "adapter_vendor" && operator === "if_known_brand") {
-    return `the adapter maker, if known, is ${values.join(" or ")}`;
+    const makers = new Intl.ListFormat("en-US", { type: "disjunction" }).format(values);
+    return `the adapter maker matches ${makers}, unless the maker is unknown or the MAC address is missing or randomized`;
   }
   const label = field === "name" ? reports[path.signal ?? ""] ?? "OS name"
     : fields[field] ?? field.replaceAll("_", " ");

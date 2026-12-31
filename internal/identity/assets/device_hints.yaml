@@ -52,6 +52,17 @@ name_hints:
   - product: sony-playstation
     pattern: '^(?:ps3|ps[45]-[a-z0-9]+)$'
     adapter_vendors: [Sony Computer Entertainment America, Sony Interactive Entertainment Inc.]
+  # https://www.giga.de/tech/playstation-ip-und-mac-adresse-von-ps5-und-ps4-herausfinden--01J5QJQZ5AVG6P3P6FZ5WKD02C
+  # Example of a numeric PS5 suffix: https://www.reddit.com/r/playstation/comments/1p2oj0t/
+  # https://www.playstation.com/en-ie/support/games/ps4-vita-remote-play-second-screen/
+  # https://streamingdv.github.io/mirrorplay/index
+  # PS4 Pro module: https://oemdrivers.com/network-azurewave-aw-cb319
+  # PS5 modules: https://www.playstation.com/content/dam/global_pdc/es/corporate/support/manuals/ps5-docs/2000ab/CFI-20XX-B30_PS5_Safety_Guide_Web%24es.pdf#page=54
+  # Foxconn also registers adapters as Hon Hai: https://www.netify.ai/resources/macs/brands/foxconn
+  - product: sony-playstation
+    pattern: '^(?:ps4-[a-z0-9]{6}|ps5-[0-9]{3})$'
+    required_open_port: 9295/tcp
+    adapter_vendors: [AzureWave, Foxconn, Hon Hai]
   # https://github.com/home-assistant/core/blob/68d39055ca6a8875d727f7a27bfdc6a856778362/homeassistant/generated/dhcp.py#L887-L898
   - product: tesla-powerwall
     pattern: '^teslapw_[a-z0-9]+$'

@@ -286,11 +286,22 @@ it.each([
   },
   {
     name: "Apple Watch", kind: "hardware", suggestion: false,
-    message: "Network name is watch and port 62078/tcp is open and the adapter maker, if known, is Apple",
+    message: "Network name is watch and port 62078/tcp is open and the adapter maker matches Apple, " +
+      "unless the maker is unknown or the MAC address is missing or randomized",
     path: { source: "name", conditions: [
       { field: "network_name", operator: "exact", values: ["watch"] },
       { field: "open_port", operator: "exact", values: ["62078/tcp"] },
       { field: "adapter_vendor", operator: "if_known_brand", values: ["Apple"] },
+    ] },
+  },
+  {
+    name: "Sony PlayStation", kind: "hardware", suggestion: false,
+    message: "port 9295/tcp is open and the adapter maker matches Sony, AzureWave, Foxconn, or Hon Hai, " +
+      "unless the maker is unknown or the MAC address is missing or randomized",
+    path: { source: "name", conditions: [
+      { field: "network_name", operator: "regex", values: ["^(?:ps4-[a-z0-9]{6}|ps5-[0-9]{3})$"] },
+      { field: "open_port", operator: "exact", values: ["9295/tcp"] },
+      { field: "adapter_vendor", operator: "if_known_brand", values: ["Sony", "AzureWave", "Foxconn", "Hon Hai"] },
     ] },
   },
   {
