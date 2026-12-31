@@ -47,7 +47,8 @@ affects() {
 backend='\.go$|^go\.(mod|sum)$|^(internal|test|config)/|^deploy/|^\.(golangci|goreleaser)\.yml$|^Makefile$'
 backend+='|^frontend/src/test/fixtures/activity-messages\.json$'
 frontend='^frontend/|^test/fixtures/identity/|^\.nvmrc$'
-docs='\.go$|^(tools/)?go\.(mod|sum)$|^docs/|^frontend/(package|package-lock)\.json$|^frontend/src/api/types\.ts$|^Makefile$'
+docs='\.go$|^(tools/)?go\.(mod|sum)$|^docs/|^frontend/(package|package-lock)\.json$|^Makefile$'
+docs+='|^frontend/orval\.config\.ts$|^frontend/src/api/(client\.ts$|generated)|^scripts/docs-drift\.sh$'
 # A change to the checks themselves runs all of them.
 gate='^\.githooks/|^\.github/workflows/main\.yml$'
 
@@ -95,14 +96,8 @@ if affects "$docs|$gate"; then
         echo "make docs failed — fix before pushing."
         exit 1
     fi
-    if ! git diff --exit-code docs/swagger/ frontend/src/api/types.ts > /dev/null 2>&1; then
-        echo ""
-        echo "Swagger spec is out of sync with code annotations."
-        echo "Run 'make docs' and commit the updated files before pushing:"
-        echo "  docs/swagger/swagger.json"
-        echo "  docs/swagger/swagger.yaml"
-        echo "  docs/swagger/docs.go"
-        echo "  frontend/src/api/types.ts"
+    if ! drift=$(./scripts/docs-drift.sh); then
+        tail -n 5 <<<"$drift"
         exit 1
     fi
 else

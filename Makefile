@@ -416,7 +416,7 @@ product-docs: ## Refresh the scoped catalog reference
 	@$(GO) run ./cmd/productdocs
 
 .PHONY: docs
-docs: frontend-deps ## Generate Swagger/OpenAPI docs and regenerate frontend types
+docs: frontend-deps ## Generate Swagger/OpenAPI docs and regenerate the frontend API client
 	@$(MAKE) --no-print-directory docs-generate
 
 # Generation step without the `npm install` from frontend-deps, so docs-check
@@ -427,15 +427,15 @@ docs-generate:
 		-d ./,../internal/api -o ./swagger --parseDependency --parseInternal
 	@echo "✓ Swagger docs generated"
 	@cd frontend && npm run generate-types
-	@echo "✓ Frontend types regenerated (src/api/types.ts)"
+	@echo "✓ Frontend API client regenerated (src/api/generated.ts)"
 
 # ─── CI / Workflows ─────────────────────────────────────────────────────────
 
-# Read-only: fails instead of rewriting. docs-check regenerates swagger/types,
+# Read-only: fails instead of rewriting. docs-check regenerates swagger and the client,
 # but any change it makes fails the drift check. Integration tests need the test
 # DB and are not included; run `make test` for those.
 # The checks run one after another even under -j: docs-check rewrites
-# docs/swagger/docs.go and types.ts, which the Go and frontend checks read.
+# docs/swagger/docs.go and generated.ts, which the Go and frontend checks read.
 CI_CHECKS := fmt-check vet lint tidy-check test-unit frontend-check docs-check
 
 .PHONY: ci
@@ -467,9 +467,8 @@ frontend-check: ## Run frontend lint, build and tests (needs npm ci --prefix fro
 	@echo "✓ Frontend checks passed"
 
 .PHONY: docs-check
-docs-check: docs-generate ## Regenerate swagger + frontend types, fail if they differ from git
-	@git diff --exit-code docs/swagger/ frontend/src/api/types.ts \
-		|| (echo "✗ Swagger drift (run make docs and commit the result)" && exit 1)
+docs-check: docs-generate ## Regenerate swagger + frontend API client, fail if they differ from git
+	@./scripts/docs-drift.sh
 	@echo "✓ No swagger drift"
 
 .PHONY: setup-hooks
