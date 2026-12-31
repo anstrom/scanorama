@@ -167,34 +167,6 @@ func TestRunScanWithContext_CancelledRunIsNotAFailure(t *testing.T) {
 	assert.ErrorIs(t, err, nmap.ErrScanInterrupt)
 }
 
-func TestIPv6ValidationBoundsQuotedTarget(t *testing.T) {
-	target := "2001:db8::/" + strings.Repeat("1", 4096)
-	err := ValidateTargetFamilies(target)
-	require.ErrorContains(t, err, "IPv6 targets are not supported")
-	require.Less(t, len(err.Error()), 300)
-}
-
-func TestScanRejectsIPv6BeforeNmap(t *testing.T) {
-	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
-		t.Fatal("unexpected nmap call")
-		return nil, nil, nil
-	})
-	cfg := fakeScanConfig(scanTypeConnect, 0)
-	for _, target := range []string{
-		"2001:db8::1", "[2001:db8::1]", "2001:db8::/64", "::ffff:192.0.2.1", "[2001:db8::1]/128",
-	} {
-		cfg.Targets = []string{"192.0.2.1", target}
-		_, err := RunScanWithContext(t.Context(), cfg, nil)
-		require.ErrorContains(t, err, "IPv6 targets are not supported")
-		require.ErrorContains(t, err, target)
-		_, err = RunReport(t.Context(), cfg)
-		require.ErrorContains(t, err, target)
-	}
-	cfg.Targets = []string{"192.0.2.1", "192.0.2.0/24", "192.0.2.5-10", "host.example"}
-	cfg.Exclusions = []string{"2001:db8::1"}
-	require.NoError(t, cfg.Validate())
-}
-
 func TestScanRejectsZeroTargets(t *testing.T) {
 	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmap.Run, []string, error) {
 		return &nmap.Run{}, []string{"WARNING: No targets were specified, so 0 hosts scanned."}, nil

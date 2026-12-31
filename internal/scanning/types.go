@@ -3,7 +3,6 @@ package scanning
 import (
 	"fmt"
 	"net"
-	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -145,36 +144,23 @@ func (c *ScanConfig) Validate() error {
 	return c.validatePorts()
 }
 
-// ValidateTargetFamilies rejects IPv6 scan targets before any part of a
-// selection runs. Keep IPv4-mapped literals in their original family and
-// leave name resolution to nmap. Exclusions and inventory filters are separate.
-func ValidateTargetFamilies(targets ...string) error {
-	for _, target := range targets {
-		if !strings.Contains(target, ":") {
-			continue
-		}
-		host, _, _ := strings.Cut(strings.TrimSpace(target), "/")
-		addr, err := netip.ParseAddr(strings.Trim(host, "[]"))
-		if err == nil && addr.Is6() {
-			// Some callers check the target length only after this validation.
-			msg := fmt.Sprintf("IPv6 targets are not supported: %.200q", target)
-			return errors.NewScanError(errors.CodeValidation, msg)
-		}
-	}
-	return nil
-}
+// MaxTargetHostBits is the maximum address space of a single CIDR target.
+const MaxTargetHostBits = 16
 
 // validateTargets also rejects flags for callers that bypass the API.
 func (c *ScanConfig) validateTargets() error {
-	if err := ValidateTargetFamilies(c.Targets...); err != nil {
-		return err
-	}
 	for _, target := range c.Targets {
-		if strings.HasPrefix(target, "-") {
+		if err := nmapexec.RejectZoneID(target); err != nil {
+			return errors.NewScanError(errors.CodeValidation, err.Error())
+		}
+		if strings.HasPrefix(strings.TrimSpace(target), "-") {
 			return &ExecError{
 				Op:  opValidateConfig,
 				Err: fmt.Errorf("invalid target %q: targets must not start with '-'", target),
 			}
+		}
+		if err := validateIPv6Size(target); err != nil {
+			return errors.NewScanError(errors.CodeValidation, err.Error())
 		}
 	}
 	return nil

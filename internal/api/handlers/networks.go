@@ -20,6 +20,8 @@ import (
 	"github.com/anstrom/scanorama/internal/metrics"
 	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/services"
+
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
 // NetworkHandler handles network-related API requests.
@@ -314,6 +316,9 @@ func normalizeGatewayIP(gatewayIP *string) error {
 // validateNetworkCIDR checks that cidr parses and names a range: a /32 or
 // /128 is a single host, not a network.
 func validateNetworkCIDR(cidr string) error {
+	if err := nmapexec.RejectZoneID(cidr); err != nil {
+		return err
+	}
 	_, ipNet, err := net.ParseCIDR(cidr)
 	if err != nil {
 		return fmt.Errorf("invalid cidr %q: %w", cidr, err)
@@ -1004,7 +1009,7 @@ func (h *NetworkHandler) CreateGlobalExclusion(w http.ResponseWriter, r *http.Re
 //	@Summary	Start a discovery run for a network
 //	@Description	Creates a discovery job linked to the network, immediately transitions it to running, and
 //	@Description	returns the job. If a discovery engine is configured the actual nmap scan executes
-//	@Description	asynchronously. A network larger than /16 is refused with 400, and a network that
+//	@Description	asynchronously. A network larger than IPv4 /16 or IPv6 /112 returns 400, and a network that
 //	@Description	already has a running discovery job with 409.
 //	@Tags	Networks
 //	@Produce	json
@@ -1155,7 +1160,7 @@ func checkNetworkDiscoverable(network *db.Network) (int, error) {
 	// Refuse a network the engine would reject, before a job is created:
 	// otherwise the client is told discovery started and the job fails a
 	// moment later.
-	if err := discovery.ValidateNetworkSize(network.CIDR.IPNet); err != nil {
+	if err := discovery.ValidateNetworkMethod(network.CIDR.IPNet, network.DiscoveryMethod); err != nil {
 		return http.StatusBadRequest, fmt.Errorf("cannot discover network %q: %w", network.Name, err)
 	}
 	return 0, nil
@@ -1408,10 +1413,6 @@ func (h *NetworkHandler) StartNetworkScan(w http.ResponseWriter, r *http.Request
 	}
 	cidr := network.CIDR.String()
 
-	if err := scanning.ValidateTargetFamilies(cidr); err != nil {
-		writeError(w, r, http.StatusBadRequest, err)
-		return
-	}
 	targets, hostIDs, status, err := h.networkScanTargets(r.Context(), cidr, req.ExcludeSlow)
 	if err != nil {
 		if status == http.StatusInternalServerError {

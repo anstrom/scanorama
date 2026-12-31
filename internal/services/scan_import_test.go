@@ -122,7 +122,7 @@ func TestScanService_ImportScan_AcceptsNmapsDefaultPorts(t *testing.T) {
 
 func TestScanService_ImportScan_RejectsInvalidInput(t *testing.T) {
 	for name, change := range map[string]func(*ImportScanInput){
-		"mixed IPv6":        func(in *ImportScanInput) { in.Targets = []string{"192.0.2.1", "2001:db8::1"} },
+		"oversized IPv6":    func(in *ImportScanInput) { in.Targets = []string{"192.0.2.1", "2001:db8::/64"} },
 		"no targets":        func(in *ImportScanInput) { in.Targets = nil },
 		"target is a flag":  func(in *ImportScanInput) { in.Targets = []string{"--script=evil"} },
 		"network too large": func(in *ImportScanInput) { in.Targets = []string{"10.0.0.0/8"} },

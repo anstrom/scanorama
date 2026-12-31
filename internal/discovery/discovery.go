@@ -28,7 +28,7 @@ import (
 const (
 	defaultConcurrency    = 10
 	defaultTimeoutSeconds = 60
-	maxNetworkSizeBits    = 16
+	maxNetworkHostBits    = 16
 	retryInterval         = 5 * time.Second
 	ciConsistencyDelay    = 1 * time.Second
 	nullValue             = "NULL"
@@ -43,15 +43,12 @@ const (
 	timeoutDivisor        = 100.0
 	maxHostBits           = 24
 	rfc3021NetworkSize    = 31
-	singleHostNetworkSize = 32
 	minNmapOutputFields   = 5
 
 	// hostTimeout bounds how long nmap spends on a single host. A -sn probe
 	// set completes in a few RTTs, so this only cuts off pathological hosts;
 	// it is independent of how many targets are in the sweep.
 	hostTimeout = 15 * time.Second
-	// hostTimeoutOSDetect allows for the extra probes OS detection sends.
-	hostTimeoutOSDetect = 60 * time.Second
 
 	// The discovery methods, as named everywhere else (db.DiscoveryMethods).
 	methodDNS  = db.DiscoveryMethodDNS
@@ -183,13 +180,16 @@ func (e *Engine) Discover(ctx context.Context, config *Config) (*db.DiscoveryJob
 	}
 
 	// Parse and validate network
+	if err := nmapexec.RejectZoneID(network); err != nil {
+		return nil, err
+	}
 	_, ipnet, err := net.ParseCIDR(network)
 	if err != nil {
 		return nil, fmt.Errorf("invalid network CIDR: %w", err)
 	}
 
 	// Check network size limits
-	if err := e.validateNetworkSize(*ipnet); err != nil {
+	if err := validateDiscoveryConfig(*ipnet, config); err != nil {
 		return nil, err
 	}
 
@@ -256,12 +256,15 @@ func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config, runID uuid.UUID) 
 		return RunSummary{}, fmt.Errorf("no network specified for discovery")
 	}
 
+	if err := nmapexec.RejectZoneID(network); err != nil {
+		return RunSummary{}, err
+	}
 	_, ipnet, err := net.ParseCIDR(network)
 	if err != nil {
 		return RunSummary{}, fmt.Errorf("invalid network CIDR: %w", err)
 	}
 
-	if err := e.validateNetworkSize(*ipnet); err != nil {
+	if err := validateDiscoveryConfig(*ipnet, cfg); err != nil {
 		return RunSummary{}, err
 	}
 
@@ -441,24 +444,42 @@ func withCanonicalMethod(cfg *Config) (*Config, error) {
 	return &c, nil
 }
 
-// validateNetworkSize checks if the network is within acceptable size limits.
-func (e *Engine) validateNetworkSize(ipnet net.IPNet) error {
-	return ValidateNetworkSize(ipnet)
-}
-
-// ValidateNetworkSize reports whether discovery can run on ipnet: it must be
-// an IPv4 or IPv6 network no larger than /16. Callers check it before they
-// create a discovery job, so an oversized network is refused up front instead
-// of failing once the job has started.
+// ValidateNetworkSize bounds a discovery network before its job is created.
 func ValidateNetworkSize(ipnet net.IPNet) error {
 	ones, bits := ipnet.Mask.Size()
-	if ones < maxNetworkSizeBits {
-		return fmt.Errorf("network size too large (/%d), maximum allowed is /%d", ones, maxNetworkSizeBits)
-	}
-	if bits != singleHostNetworkSize && bits != 128 {
+	if bits != net.IPv4len*8 && bits != net.IPv6len*8 {
 		return fmt.Errorf("unsupported IP version")
 	}
+	if bits-ones > maxNetworkHostBits {
+		if bits == net.IPv4len*8 {
+			return fmt.Errorf("network size too large (/%d), maximum allowed is /%d", ones, bits-maxNetworkHostBits)
+		}
+		return fmt.Errorf("network size too large: IPv6 /%d (largest supported network is /%d)",
+			ones, bits-maxNetworkHostBits)
+	}
 	return nil
+}
+
+// ValidateNetworkMethod checks the network size and probe compatibility.
+func ValidateNetworkMethod(ipnet net.IPNet, method string) error {
+	if err := ValidateNetworkSize(ipnet); err != nil {
+		return err
+	}
+	canonical, _ := db.NormalizeDiscoveryMethod(method)
+	_, bits := ipnet.Mask.Size()
+	if bits == net.IPv6len*8 && canonical == methodARP {
+		return stderrors.New(arpIPv6Message)
+	}
+	return nil
+}
+
+const arpIPv6Message = "ARP discovery is IPv4 only; use ping, ICMP, TCP, or DNS for IPv6"
+
+func validateDiscoveryConfig(ipnet net.IPNet, cfg *Config) error {
+	if cfg.DetectOS {
+		slog.Warn("ignoring discovery OS detection because nmap requires a port scan")
+	}
+	return ValidateNetworkMethod(ipnet, cfg.Method)
 }
 
 // loadExclusions returns the enabled exclusions that apply to ipnet: the
@@ -716,56 +737,59 @@ func (e *Engine) calculateDynamicTimeout(targetCount int, baseTimeout time.Durat
 // generateTargetsFromCIDR generates individual IP addresses from a CIDR block.
 func (e *Engine) generateTargetsFromCIDR(ipnet net.IPNet, maxHosts int) ([]string, error) {
 	ones, bits := ipnet.Mask.Size()
-
-	// Handle special case of /31 networks (RFC 3021)
-	if ones == rfc3021NetworkSize && bits == singleHostNetworkSize {
-		ip := ipnet.IP.Mask(ipnet.Mask)
-		return []string{
-			ip.String(),
-			e.nextIP(ip).String(),
-		}, nil
+	if bits == net.IPv6len*8 {
+		if err := ValidateNetworkSize(ipnet); err != nil {
+			return nil, err
+		}
 	}
-
-	// Handle /32 single host
-	if ones == singleHostNetworkSize {
-		return []string{ipnet.IP.String()}, nil
-	}
-
-	// Calculate network size
-	hostBits := bits - ones
-	if hostBits > maxHostBits {
+	if bits-ones > maxHostBits {
 		return nil, fmt.Errorf("network too large: /%d (max /8)", ones)
 	}
 
-	maxPossibleHosts := 1 << hostBits
-
-	// For regular networks, subtract 2 for network and broadcast addresses
-	usableHosts := maxPossibleHosts
-	if ones < rfc3021NetworkSize {
-		usableHosts = maxPossibleHosts - 2
-	}
-
-	// Apply maxHosts limit
-	targetCount := usableHosts
-	if maxHosts > 0 && maxHosts < usableHosts {
-		targetCount = maxHosts
-	}
-
-	// Generate target list
+	targetCount := usableHostCount(ipnet, maxHosts)
 	targets := make([]string, 0, targetCount)
 	ip := ipnet.IP.Mask(ipnet.Mask)
-
-	// Skip network address for regular networks
-	if ones < rfc3021NetworkSize {
+	if skipsIPv4Edges(ones, bits) {
 		ip = e.nextIP(ip)
 	}
-
-	for i := 0; i < targetCount && ipnet.Contains(ip); i++ {
+	for range targetCount {
 		targets = append(targets, ip.String())
 		ip = e.nextIP(ip)
 	}
-
 	return targets, nil
+}
+
+func skipsIPv4Edges(ones, bits int) bool {
+	return bits == net.IPv4len*8 && ones < rfc3021NetworkSize
+}
+
+// usableHostCount returns the number of addresses a discovery sweep can
+// generate, capped at limit (or the default sweep limit for invalid networks).
+func usableHostCount(ipnet net.IPNet, limit int) int {
+	ones, bits := ipnet.Mask.Size()
+	if bits == 0 {
+		return 1
+	}
+	hostBits := bits - ones
+	if hostBits > maxHostBits {
+		if limit > 0 {
+			return limit
+		}
+		return defaultMaxHosts
+	}
+	count := 1 << hostBits
+	if skipsIPv4Edges(ones, bits) {
+		count -= 2
+	}
+	if limit > 0 {
+		return min(count, limit)
+	}
+	return count
+}
+
+// EstimatedTargetCount returns how many addresses a default sweep can probe.
+func EstimatedTargetCount(ipnet net.IPNet) int {
+	return usableHostCount(ipnet, defaultMaxHosts)
 }
 
 // dropExcludedTargets returns the target addresses that no exclusion covers.
@@ -809,6 +833,9 @@ func (e *Engine) nmapDiscoveryWithTargets(ctx context.Context, targets []string,
 	timeout time.Duration) (sweep, error) {
 	if len(targets) == 0 {
 		return sweep{hosts: []Result{}}, nil
+	}
+	if nmapexec.IsIPv6Target(targets[0]) && config.Method == methodARP {
+		return sweep{}, stderrors.New(arpIPv6Message)
 	}
 
 	// A retry shares the run's time budget instead of getting a fresh one.
@@ -869,6 +896,10 @@ func (e *Engine) runNmapDiscovery(ctx context.Context, targets []string, config 
 		slog.Warn("discovery scan completed with warnings", "warnings", warnings)
 	}
 
+	if err := nmapexec.CheckTargets(result, warnings); err != nil {
+		return found, warnings, err
+	}
+
 	found.run = result
 	found.hosts = e.convertNmapResultsToDiscovery(result, config.Method)
 	found.silent = probedInSilence(result, warnings, len(targets))
@@ -926,6 +957,10 @@ func (e *Engine) buildNmapLibraryOptions(
 		nmap.WithPingScan(), // Host discovery only (equivalent to -sn)
 	}
 
+	if len(targets) > 0 && nmapexec.IsIPv6Target(targets[0]) {
+		options = append(options, nmap.WithIPv6Scanning())
+	}
+
 	// Add method-specific options
 	switch config.Method {
 	case methodTCP:
@@ -939,11 +974,6 @@ func (e *Engine) buildNmapLibraryOptions(
 		options = append(options, nmap.WithCustomArguments("-PR")) //nolint:staticcheck
 	}
 
-	// Add OS detection if requested
-	if config.DetectOS {
-		options = append(options, nmap.WithOSDetection())
-	}
-
 	if privileged {
 		options = append(options, nmap.WithPrivileged())
 	} else {
@@ -952,7 +982,7 @@ func (e *Engine) buildNmapLibraryOptions(
 
 	options = append(options,
 		nmap.WithTimingTemplate(discoveryTiming(config.Method)),
-		nmap.WithHostTimeout(discoveryHostTimeout(config.DetectOS, timeout)))
+		nmap.WithHostTimeout(discoveryHostTimeout(timeout)))
 
 	return options
 }
@@ -975,15 +1005,11 @@ func discoveryTiming(method string) nmap.Timing {
 // in parallel, so dividing the overall timeout by the target count gives a
 // meaningless value; a fixed per-host bound is used instead, never longer
 // than the overall scan timeout.
-func discoveryHostTimeout(detectOS bool, scanTimeout time.Duration) time.Duration {
-	perHost := hostTimeout
-	if detectOS {
-		perHost = hostTimeoutOSDetect
+func discoveryHostTimeout(scanTimeout time.Duration) time.Duration {
+	if scanTimeout <= 0 {
+		return hostTimeout
 	}
-	if scanTimeout > 0 && scanTimeout < perHost {
-		return scanTimeout
-	}
-	return perHost
+	return min(hostTimeout, scanTimeout)
 }
 
 // convertNmapResultsToDiscovery converts nmap library results to discovery results.

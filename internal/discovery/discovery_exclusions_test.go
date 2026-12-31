@@ -21,20 +21,25 @@ import (
 // line, to the returned file and reports no hosts up.
 func argRecordingNmap(t *testing.T) (argsFile string) {
 	t.Helper()
-	return argRecordingNmapUp(t)
+	return argRecordingNmapResult(t, `<runstats><hosts down="1" total="1"/></runstats>`)
 }
 
 // argRecordingNmapUp is argRecordingNmap reporting the given hosts up.
 func argRecordingNmapUp(t *testing.T, upIPs ...string) (argsFile string) {
 	t.Helper()
-	argsFile = filepath.Join(t.TempDir(), "args")
 	hosts := ""
 	for _, ip := range upIPs {
 		hosts += `<host><status state="up"/><address addr="` + ip + `" addrtype="ipv4"/></host>`
 	}
+	return argRecordingNmapResult(t, hosts)
+}
+
+func argRecordingNmapResult(t *testing.T, body string) string {
+	t.Helper()
+	argsFile := filepath.Join(t.TempDir(), "args")
 	writeFakeNmap(t,
 		`printf '%s\n' "$@" > '`+argsFile+`'`+"\n"+
-			`printf '%s' '<?xml version="1.0"?><nmaprun>`+hosts+`</nmaprun>'`)
+			`printf '%s' '<?xml version="1.0"?><nmaprun>`+body+`</nmaprun>'`)
 	return argsFile
 }
 

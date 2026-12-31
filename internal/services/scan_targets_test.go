@@ -79,8 +79,8 @@ func TestOctetRangeSize(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.target, func(t *testing.T) {
-			size, ok := octetRangeSize(tt.target)
-			assert.Equal(t, tt.ok, ok)
+			size := db.OctetRangeSize(tt.target)
+			assert.Equal(t, tt.ok, size > 0)
 			assert.Equal(t, tt.size, size)
 		})
 	}
@@ -156,8 +156,8 @@ func TestScanService_UpdateScan_Validation(t *testing.T) {
 		input   db.UpdateScanInput
 		wantErr string
 	}{
-		{"mixed IPv6", db.UpdateScanInput{Targets: []string{"192.0.2.1", "[2001:db8::1]"}},
-			"IPv6 targets are not supported"},
+		{"oversized IPv6", db.UpdateScanInput{Targets: []string{"192.0.2.1", "2001:db8::/64"}},
+			"too large"},
 		{"ports with nmap flag", db.UpdateScanInput{Ports: str("22 --script=x")}, "whitespace"},
 		{"ports out of range", db.UpdateScanInput{Ports: str("0-99999")}, "between 1 and 65535"},
 		{"unknown scan type", db.UpdateScanInput{ScanType: str("stealth")}, "invalid scan type"},

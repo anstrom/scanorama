@@ -215,3 +215,10 @@ func TestDNSSweep_SkipsExcludedIPs(t *testing.T) {
 	assert.Len(t, results, 3)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestEnumerateIPs_IPv6(t *testing.T) {
+	ips := enumerateIPs(mustParseCIDR("2001:db8::/127"), 0)
+	require.Len(t, ips, 2)
+	assert.Equal(t, "2001:db8::", ips[0].String())
+	assert.Equal(t, "2001:db8::1", ips[1].String())
+}

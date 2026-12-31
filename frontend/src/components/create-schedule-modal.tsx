@@ -174,7 +174,6 @@ export function ScheduleFormModal({
 
   // Discovery
   const [method, setMethod] = useState<DiscoveryMethod | "">(settings.method ?? "");
-  const [detectOS, setDetectOS] = useState(settings.detect_os ?? false);
   // Scan
   const [profileId, setProfileId] = useState(
     settings.profile_id ? settings.profile_id : AUTO_PROFILE,
@@ -291,7 +290,7 @@ export function ScheduleFormModal({
     };
     const body =
       type === "discovery"
-        ? { ...common, ...(method ? { method } : {}), detect_os: detectOS }
+        ? { ...common, ...(method ? { method } : {}) }
         : {
             ...common,
             ...(profileId !== AUTO_PROFILE ? { profile_id: profileId } : {}),
@@ -510,12 +509,6 @@ export function ScheduleFormModal({
                   ))}
                 </select>
               </div>
-              <Checkbox
-                id={`${id}-detect-os`}
-                checked={detectOS}
-                onChange={setDetectOS}
-                label="Detect operating systems"
-              />
             </fieldset>
           )}
 

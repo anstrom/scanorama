@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/anstrom/scanorama/internal/errors"
-	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -78,12 +77,6 @@ func (h *HostHandler) TriggerFilteredSmartScan(w http.ResponseWriter, r *http.Re
 	if req.Stage != "" && !services.IsSelectableStage(req.Stage) {
 		writeError(w, r, http.StatusBadRequest, fmt.Errorf("unknown stage %q", req.Stage))
 		return
-	}
-	if req.AllMatching {
-		if err := scanning.ValidateTargetFamilies(r.URL.Query().Get("network")); err != nil {
-			writeError(w, r, http.StatusBadRequest, err)
-			return
-		}
 	}
 	ids, ok := h.resolveBulkHostIDs(w, r, req.HostIDs, req.AllMatching)
 	if !ok {

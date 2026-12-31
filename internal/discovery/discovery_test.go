@@ -246,11 +246,10 @@ func TestNetworkSizeValidation(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			engine := NewEngine(nil)
 			_, ipnet, err := net.ParseCIDR(tt.cidr)
 			require.NoError(t, err)
 
-			err = engine.validateNetworkSize(*ipnet)
+			err = ValidateNetworkSize(*ipnet)
 			if tt.shouldError {
 				assert.Error(t, err)
 			} else {
@@ -576,21 +575,16 @@ func TestNmapDiscoveryWithTargetsError(t *testing.T) {
 }
 
 func TestDiscoverValidation(t *testing.T) {
-	// Test only the validation logic without calling full Discover
-	engine := NewEngine(nil)
-
 	// Test network size validation directly
 	_, ipnet, err := net.ParseCIDR("10.0.0.0/8")
 	require.NoError(t, err)
 
-	err = engine.validateNetworkSize(*ipnet)
+	err = ValidateNetworkSize(*ipnet)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "network size too large")
 }
 
 func TestValidateNetworkSizeEdgeCases(t *testing.T) {
-	engine := NewEngine(nil)
-
 	// Test various network sizes without calling full Discover
 	tests := []struct {
 		cidr        string
@@ -607,7 +601,7 @@ func TestValidateNetworkSizeEdgeCases(t *testing.T) {
 			_, ipnet, err := net.ParseCIDR(tt.cidr)
 			require.NoError(t, err)
 
-			err = engine.validateNetworkSize(*ipnet)
+			err = ValidateNetworkSize(*ipnet)
 			if tt.shouldError {
 				assert.Error(t, err)
 			} else {
@@ -659,7 +653,7 @@ func TestErrorHandling(t *testing.T) {
 	assert.Contains(t, err.Error(), "invalid network CIDR")
 
 	// Test network too large
-	err = engine.validateNetworkSize(net.IPNet{
+	err = ValidateNetworkSize(net.IPNet{
 		IP:   net.ParseIP("10.0.0.0"),
 		Mask: net.CIDRMask(7, 32),
 	})

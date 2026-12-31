@@ -55,7 +55,10 @@ scanorama networks stats
 
 ### Discovery
 
-`discover` starts a discovery job on the server and waits for it to finish.
+`discover` starts a discovery job on the server and waits for it to finish. Discovery accepts
+IPv4 networks up to /16 and IPv6 networks up to /112. Use ping, ICMP, TCP, or DNS for IPv6.
+ARP works only on a local IPv4 segment.
+OS detection requires a port scan. Discovery schedules ignore the legacy `--detect-os` flag.
 
 ```bash
 # Discover a CIDR
@@ -246,6 +249,10 @@ scanorama scan --targets 192.168.1.1 --type udp           # UDP port scan (requi
 scanorama scan --targets 192.168.1.1 --type aggressive    # OS + version + scripts
 scanorama scan --targets 192.168.1.1 --type comprehensive # Full 65535-port range
 ```
+
+A target list can include IPv4 and IPv6 addresses and CIDRs. A mixed scan runs nmap once per
+family under one timeout. If either run fails, the scan reports a failure. Use an IPv6 address or
+CIDR to select IPv6, since hostname targets use nmap's default IPv4 resolution.
 
 #### Scanning from another machine (remote scans)
 

@@ -162,17 +162,11 @@ func TestBuildScanOptions(t *testing.T) {
 	assert.Equal(t, "22,80", opts.Ports, "an explicit flag overrides the profile")
 	assert.Equal(t, "connect", opts.ScanType)
 
-	for _, target := range []string{"2001:db8::1", "[2001:db8::1]", "2001:db8::/64", "::ffff:192.0.2.1"} {
-		reset()
-		scanTargets = "192.0.2.1," + target
-		_, err = buildScanOptions(false, false)
-		require.ErrorContains(t, err, "IPv6 targets are not supported")
-		require.ErrorContains(t, err, target)
-		_, err = resolveScanTargets(nil, &bytes.Buffer{}, &scanOptions{Targets: []string{target}})
-		require.ErrorContains(t, err, target)
-		err = profilesTest(nil, &bytes.Buffer{}, "test", target, true, scanWait{})
-		require.ErrorContains(t, err, target)
-	}
+	reset()
+	scanTargets = "192.0.2.1,2001:db8::1"
+	opts, err = buildScanOptions(false, false)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"192.0.2.1", "2001:db8::1"}, opts.Targets)
 	reset()
 	scanTargets = "192.0.2.1,192.0.2.0/24,192.0.2.5-10,host.example"
 	_, err = buildScanOptions(false, false)
@@ -382,7 +376,7 @@ func TestScanRun_StartFailureAndTimeout(t *testing.T) {
 	assert.Contains(t, err.Error(), "keeps running on the server")
 }
 
-func TestScanRunRefusesMixedLiveHostsBeforeFirstBatch(t *testing.T) {
+func TestLocalScanRejectsTooManyMixedLiveHosts(t *testing.T) {
 	hosts := make([]hostRecord, 0, maxScanTargets+1)
 	for i := 1; i <= maxScanTargets; i++ {
 		hosts = append(hosts, hostSeen("192.0.2."+strconv.Itoa(i), "up", time.Hour))
@@ -395,8 +389,6 @@ func TestScanRunRefusesMixedLiveHostsBeforeFirstBatch(t *testing.T) {
 	})
 	client := &APIClient{baseURL: "https://server.example", httpClient: &http.Client{Transport: handlerTransport{api}}}
 	opts := &scanOptions{LiveHosts: true}
-	err := scanRun(client, &bytes.Buffer{}, opts, scanWait{})
-	require.ErrorContains(t, err, "2001:db8::1")
-	err = scanLocalRun(t.Context(), client, &bytes.Buffer{}, opts, localRun{})
-	require.ErrorContains(t, err, "2001:db8::1")
+	err := scanLocalRun(t.Context(), client, &bytes.Buffer{}, opts, localRun{})
+	require.ErrorContains(t, err, "more than one scan accepts")
 }

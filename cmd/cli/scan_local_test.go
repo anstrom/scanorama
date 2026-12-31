@@ -681,3 +681,35 @@ func TestScanLocal_SaysWhichTargetsTheServerExcludes(t *testing.T) {
 	assert.NotContains(t, nmapRuns.runs[0], "10.0.5.11", "the excluded target is not scanned")
 	assert.Contains(t, nmapRuns.runs[0], "10.0.5.10")
 }
+
+func TestLocalScanUploadsPartialReport(t *testing.T) {
+	api, client := newFakeImportAPI(t)
+	api.scanStatuses = []apiScan{{ID: "scan-1", Status: "failed"}}
+	nmapexec.SetForTest(t, func(ctx context.Context, _ string, opts ...nmap.Option) (*nmap.Run, []string, error) {
+		scanner, err := nmap.NewScanner(ctx, append(opts, nmap.WithBinaryPath("/bin/true"))...)
+		require.NoError(t, err)
+		for _, arg := range scanner.Args() {
+			if arg == "-6" {
+				return nil, nil, errors.New("IPv6 unavailable")
+			}
+		}
+		run := &nmap.Run{}
+		require.NoError(t, nmap.Parse([]byte(localReport), run))
+		return run, nil, nil
+	})
+	api.overrides["POST /scans/import"] = func(w http.ResponseWriter, _ *http.Request) {
+		raw := api.bodies["POST /scans/import"]["nmap_xml"]
+		assert.Contains(t, raw, "IPv6 failed: IPv6 unavailable")
+		assert.Contains(t, raw, "10.0.5.10")
+		writeTestJSON(w, http.StatusCreated, apiScan{ID: "scan-1", Status: "running"})
+	}
+	err := scanLocalRun(t.Context(), client, &bytes.Buffer{}, &scanOptions{
+		Targets: []string{"10.0.5.10", "2001:db8::1"}, ScanType: "connect",
+	}, localRun{wait: fastScanWait, reportDir: t.TempDir()})
+	require.ErrorContains(t, err, "failed")
+	assert.Contains(t, api.calls, "POST /scans/import")
+}
+
+func TestLocalScanTimeoutCountsOctetRange(t *testing.T) {
+	assert.Equal(t, 8, targetAddressCount([]string{"192.0.2.1-7", "2001:db8::1"}))
+}

@@ -953,14 +953,14 @@ func TestScanDispatcher_FailUnqueuedScansError(t *testing.T) {
 }
 
 func TestScanDispatcher_StoredIPv6(t *testing.T) {
-	for _, target := range []string{"2001:db8::1", "[2001:db8::1]", "2001:db8::/64", "::ffff:192.0.2.1"} {
+	for _, target := range []string{"2001:db8::/64", "2001:db8::/111"} {
 		d, repo, queue, spy := newTestDispatcher(1)
 		repo.targets = []string{"192.0.2.1", target}
 		id := uuid.New()
 		repo.add(id)
 		require.NoError(t, repo.QueueScan(t.Context(), id))
 		d.DispatchPending(t.Context())
-		require.ErrorContains(t, queue.runNext(t), "IPv6 targets are not supported")
+		require.ErrorContains(t, queue.runNext(t), "too large")
 		status, _ := repo.get(id)
 		assert.Equal(t, db.ScanJobStatusFailed, status)
 		assert.Contains(t, repo.errMsg[id], target)

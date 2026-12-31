@@ -214,9 +214,6 @@ func buildScanOptions(portsSet, typeSet bool) (*scanOptions, error) {
 	}
 	if !scanLiveHosts {
 		opts.Targets = parseTargets(scanTargets)
-		if err := scanning.ValidateTargetFamilies(opts.Targets...); err != nil {
-			return nil, err
-		}
 		if len(opts.Targets) == 0 {
 			return nil, fmt.Errorf("no valid targets found in '%s'", scanTargets)
 		}
@@ -368,9 +365,6 @@ func resolveScanTargets(client *APIClient, out io.Writer, opts *scanOptions) ([]
 			outln(out, "No live hosts found. Run discovery first.")
 		}
 		return nil, nil
-	}
-	if err := scanning.ValidateTargetFamilies(targets...); err != nil {
-		return nil, err
 	}
 	return targets, nil
 }

@@ -4,6 +4,7 @@ package scheduler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net"
@@ -186,4 +187,30 @@ func TestScheduledDiscoveryStop(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, exists, "the same answer is stored by the next run")
 	assert.Equal(t, http.StatusConflict, stop(nextID))
+}
+
+func TestStoredDiscoveryScheduleWithDetectOSCompletes(t *testing.T) {
+	database := connectIntegrationDB(t)
+	s := newIntegrationScheduler(t, database)
+	s.discovery = discovery.NewEngine(database)
+	var cfg DiscoveryJobConfig
+	require.NoError(t, json.Unmarshal([]byte(`{"network":"2001:db8::42/128","method":"tcp","detect_os":true}`), &cfg))
+	nmapexec.SetForTest(t, func(ctx context.Context, _ string, opts ...nmap.Option) (*nmap.Run, []string, error) {
+		scanner, err := nmap.NewScanner(ctx, append(opts, nmap.WithBinaryPath("/bin/true"))...)
+		if err != nil {
+			return nil, nil, err
+		}
+		assert.Contains(t, scanner.Args(), "-6")
+		assert.NotContains(t, scanner.Args(), "-O")
+		return &nmap.Run{Stats: nmap.Stats{Hosts: nmap.HostStats{Down: 1, Total: 1}}}, nil, nil
+	})
+	t.Cleanup(func() {
+		_, err := database.ExecContext(context.Background(),
+			"DELETE FROM discovery_jobs WHERE network = $1::cidr", cfg.Network)
+		assert.NoError(t, err)
+	})
+
+	outcome := s.runDiscoveryJob("stored discovery", cfg)
+	require.NoError(t, outcome.err)
+	assert.Equal(t, db.ScheduledRunSuccess, outcome.status)
 }

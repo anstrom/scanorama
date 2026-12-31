@@ -19,7 +19,6 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/metrics"
-	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/anstrom/scanorama/internal/services"
 )
 
@@ -87,10 +86,11 @@ type ScheduleRequest struct {
 	Tags         []string          `json:"tags,omitempty"`
 	NotifyOnFail bool              `json:"notify_on_fail"`
 	NotifyEmails []string          `json:"notify_emails,omitempty"`
-	// Method and DetectOS apply to discovery schedules. An empty method uses
+	// Method applies to discovery schedules. An empty method uses
 	// the network's own discovery method.
-	Method   string `json:"method,omitempty" enums:"ping,tcp,arp,icmp,dns"`
-	DetectOS bool   `json:"detect_os,omitempty"`
+	Method string `json:"method,omitempty" enums:"ping,tcp,arp,icmp,dns"`
+	// DetectOS is accepted for compatibility and ignored for discovery.
+	DetectOS bool `json:"detect_os,omitempty"`
 	// LiveHostsOnly, ProfileID, OSFamily and MaxAgeHours apply to scan
 	// schedules: which of the network's hosts to scan, and with which profile.
 	LiveHostsOnly bool     `json:"live_hosts_only,omitempty"`
@@ -117,10 +117,11 @@ type ScheduleResponse struct {
 	Tags         []string          `json:"tags,omitempty"`
 	NotifyOnFail bool              `json:"notify_on_fail"`
 	NotifyEmails []string          `json:"notify_emails,omitempty"`
-	// Method and DetectOS apply to discovery schedules. An empty method uses
+	// Method applies to discovery schedules. An empty method uses
 	// the network's own discovery method.
-	Method   string `json:"method,omitempty" enums:"ping,tcp,arp,icmp,dns"`
-	DetectOS bool   `json:"detect_os,omitempty"`
+	Method string `json:"method,omitempty" enums:"ping,tcp,arp,icmp,dns"`
+	// DetectOS is accepted for compatibility and ignored for discovery.
+	DetectOS bool `json:"detect_os,omitempty"`
 	// LiveHostsOnly, ProfileID, OSFamily and MaxAgeHours apply to scan
 	// schedules: which of the network's hosts to scan, and with which profile.
 	LiveHostsOnly bool     `json:"live_hosts_only,omitempty"`
@@ -721,9 +722,6 @@ func (h *ScheduleHandler) validateSmartScanScheduleRequest(req *SmartScanSchedul
 	}
 	if req.Limit > services.MaxBatchLimit {
 		return fmt.Errorf("limit too high (max %d)", services.MaxBatchLimit)
-	}
-	if err := scanning.ValidateTargetFamilies(req.NetworkCIDR); err != nil {
-		return err
 	}
 	if req.NetworkCIDR != "" {
 		if _, _, err := net.ParseCIDR(req.NetworkCIDR); err != nil {

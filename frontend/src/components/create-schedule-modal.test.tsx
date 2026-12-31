@@ -493,7 +493,7 @@ describe("ScheduleFormModal — discovery settings", () => {
     expect(screen.queryByLabelText("Profile")).not.toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("Method"), "tcp");
-    await user.click(screen.getByLabelText("Detect operating systems"));
+    expect(screen.queryByLabelText("Detect operating systems")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Create schedule" }));
 
     await waitFor(() => expect(create).toHaveBeenCalled());
@@ -504,7 +504,6 @@ describe("ScheduleFormModal — discovery settings", () => {
       network_id: "net-1",
       enabled: true,
       method: "tcp",
-      detect_os: true,
     });
   });
 
@@ -520,11 +519,12 @@ describe("ScheduleFormModal — discovery settings", () => {
       />,
     );
 
-    expect(screen.getByLabelText("Detect operating systems")).toBeChecked();
+    expect(screen.queryByLabelText("Detect operating systems")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     await waitFor(() => expect(update).toHaveBeenCalled());
     expect(update.mock.calls[0][0].body).not.toHaveProperty("method");
+    expect(update.mock.calls[0][0].body).not.toHaveProperty("detect_os");
   });
 });
 

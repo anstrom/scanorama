@@ -1855,34 +1855,3 @@ func TestExecuteScanJob_NetworkIDResolution(t *testing.T) {
 		assert.False(t, running, "job should not be marked as running after executeScanJob returns")
 	})
 }
-
-func TestStoredIPv6ScheduleFailsBeforeDiscoveryOrScan(t *testing.T) {
-	s := NewScheduler(nil, nil, nil)
-	const cidr = "2001:db8::/64"
-	cfg := &ScanJobConfig{Networks: []string{"192.0.2.0/24", cidr}, DiscoverFirst: true}
-	out := s.runScanJob(t.Context(), "test", cfg)
-	require.ErrorContains(t, out.err, "IPv6 targets are not supported")
-	require.ErrorContains(t, out.err, cidr)
-	smart := SmartScanJobConfig{NetworkCIDR: cidr}
-	require.ErrorContains(t, s.runSmartScanJob(uuid.New(), smart).err, cidr)
-	require.ErrorContains(t, s.AddScanJob(t.Context(), "test", "0 2 * * *", cfg), cidr)
-	require.ErrorContains(t, s.AddSmartScanJob(t.Context(), "test", "0 2 * * *", smart), cidr)
-}
-
-func TestScanScheduleNetworkIDRejectsIPv6(t *testing.T) {
-	conn, mock, err := sqlmock.New()
-	require.NoError(t, err)
-	defer conn.Close()
-	s := NewScheduler(&db.DB{DB: sqlx.NewDb(conn, "sqlmock")}, nil, nil)
-	cfg := &ScanJobConfig{NetworkID: uuid.NewString(), DiscoverFirst: true}
-	const cidr = "2001:db8::/64"
-	for range 2 {
-		mock.ExpectQuery("SELECT cidr::text").WithArgs(cfg.NetworkID).
-			WillReturnRows(sqlmock.NewRows([]string{"cidr", "allowed"}).AddRow(cidr, true))
-	}
-	require.ErrorContains(t, s.AddScanJob(t.Context(), "test", "0 2 * * *", cfg), "IPv6 targets are not supported")
-	out := s.runScanJob(t.Context(), "test", cfg)
-	require.Equal(t, db.ScheduledRunFailed, out.status)
-	require.ErrorContains(t, out.err, cidr)
-	require.NoError(t, mock.ExpectationsWereMet())
-}

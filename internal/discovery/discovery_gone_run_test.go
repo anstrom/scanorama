@@ -9,6 +9,8 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Ullaakut/nmap/v3"
+
+	"github.com/anstrom/scanorama/internal/nmapexec"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
@@ -305,19 +307,17 @@ func TestProbedInSilence(t *testing.T) {
 }
 
 // Without run statistics nothing shows that nmap probed the network.
-func TestScanNetwork_NoStatisticsSkipsGonePass(t *testing.T) {
-	argRecordingNmap(t)
+func TestScanNetwork_NoStatisticsFails(t *testing.T) {
+	writeFakeNmap(t, `echo "<nmaprun></nmaprun>"`)
 	database, mock := newMockDB(t)
 	expectRunStart(mock)
 	engine := &Engine{db: database, exclusions: staticExclusions(), rawSockets: rawSockets(true)}
-	mock.ExpectExec(`WITH updated AS`).WillReturnResult(sqlmock.NewResult(0, 0))
-
 	found, err := engine.ScanNetwork(context.Background(),
 		&Config{Network: "10.0.1.0/29", Method: methodTCP}, uuid.New())
 
-	require.NoError(t, err)
+	require.ErrorIs(t, err, nmapexec.ErrNoTargets)
 	assert.Equal(t, 0, found.HostsFound)
-	assertGonePassSkipped(t, mock)
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestScanNetwork_FailedSweepSkipsGonePass(t *testing.T) {

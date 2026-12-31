@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"net"
 	"net/netip"
@@ -142,6 +143,13 @@ func (e *Engine) ImportMDNS(ctx context.Context, in MDNSReport) (MDNSResult, err
 	network, err := sweepNetwork(in.Network)
 	if err != nil {
 		return result, err
+	}
+	// Keep the existing scope limit for imports. Unlike an nmap sweep,
+	// an mDNS report does not enumerate every address of its network.
+	const minMDNSPrefix = 16
+	if ones, _ := network.Mask.Size(); ones < minMDNSPrefix {
+		return result, errors.NewScanError(errors.CodeValidation,
+			fmt.Sprintf("network size too large (/%d), maximum allowed is /%d", ones, minMDNSPrefix))
 	}
 	now := time.Now().UTC()
 	hosts, err := in.group(network, now, &result)

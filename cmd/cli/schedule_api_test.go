@@ -117,7 +117,7 @@ func TestScheduleAdd_Discovery(t *testing.T) {
 	assert.Contains(t, got, "Successfully created scheduled discovery job 'weekly-sweep'")
 	assert.Contains(t, got, "Network: office (192.168.1.0/24)")
 	assert.Contains(t, got, "Method: arp")
-	assert.Contains(t, got, "OS Detection: enabled")
+	assert.Contains(t, got, "OS Detection: ignored for discovery")
 }
 
 func TestScheduleAdd_Scan(t *testing.T) {
@@ -225,15 +225,19 @@ func (s handlerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return w.Result(), nil
 }
 
-func TestScheduleAddRejectsIPv6ScanOnly(t *testing.T) {
+func TestScheduleAddSupportsIPv6(t *testing.T) {
 	const cidr = "2001:db8::/64"
 	api := &fakeSchedulesAPI{networks: []apiNetwork{testNetwork("net-1", "test", cidr, true)}}
 	client := &APIClient{baseURL: "https://server.example", httpClient: &http.Client{Transport: handlerTransport{api}}}
 	spec := &scheduleSpec{Type: scheduleTypeScan, Network: "test"}
-	err := scheduleAdd(client, &bytes.Buffer{}, spec)
-	require.ErrorContains(t, err, cidr)
-	assert.Nil(t, api.posted)
+	require.NoError(t, scheduleAdd(client, &bytes.Buffer{}, spec))
+	assert.NotNil(t, api.posted)
 	spec.Type = scheduleTypeDiscovery
 	require.NoError(t, scheduleAdd(client, &bytes.Buffer{}, spec))
 	assert.NotNil(t, api.posted)
+}
+
+func TestProfileTestRejectsIPv6ZoneID(t *testing.T) {
+	err := profilesTest(nil, &bytes.Buffer{}, "test", "fe80::1%eth0", true, scanWait{})
+	require.ErrorContains(t, err, "IPv6 zone IDs")
 }

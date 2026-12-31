@@ -161,7 +161,7 @@ func TestRunScanWithContext_FailedScheduledScanIsRecorded(t *testing.T) {
 	assert.Nil(t, result)
 	require.ErrorIs(t, scanErr, nmapErr, "the caller still gets the scan's error")
 	job := requireOneFailedJob(t, database, config.Name,
-		"[SCAN_FAILED] scanner execution failed: run scan failed: nmap exited with status 2")
+		"[SCAN_FAILED] scanner execution failed: nmap exited with status 2")
 	assert.WithinRange(t, *job.StartedAt, startedAfter, time.Now())
 	assert.Equal(t, &networkID, job.NetworkID)
 	require.NotNil(t, job.Source)
@@ -193,12 +193,12 @@ func TestRunScanWithContext_InvalidScheduledScanIsRecorded(t *testing.T) {
 func TestRunScanWithContext_RejectedScheduledScanIsRecorded(t *testing.T) {
 	database := setupTestDB(t)
 	config := scheduledTestConfig(t)
-	config.Targets = []string{"2001:db8::1"}
+	config.Targets = []string{"2001:db8::/64"}
 	ranMarker := guardNmap(t)
 	_, scanErr := RunScanWithContext(t.Context(), config, database)
-	require.ErrorContains(t, scanErr, "IPv6 targets are not supported")
+	require.ErrorContains(t, scanErr, "too large")
 	job := requireOneFailedJob(t, database, config.Name, scanErr.Error())
-	assert.Contains(t, *job.ErrorMessage, "2001:db8::1")
+	assert.Contains(t, *job.ErrorMessage, "2001:db8::/64")
 	assert.NoFileExists(t, ranMarker)
 }
 
@@ -439,4 +439,44 @@ func TestRunScanWithContext_FailureRecordTimesOut(t *testing.T) {
 	assert.Equal(t, "Failed to record failed scan", lastError()["msg"])
 	lock.release()
 	assert.Empty(t, scanJobsNamed(t, database, config.Name), "no running row is left behind")
+}
+
+func TestRunScanWithContext_PartialScheduledScanIsRecorded(t *testing.T) {
+	database := setupTestDB(t)
+	config := scheduledTestConfig(t)
+	config.Targets = []string{"192.0.2.1", "2001:db8::1"}
+	installFakeNmap(t, `
+case " $* " in
+  *" -6 "*) `+fakeReport(0)+`;;
+  *) `+fakeReport(1)+`;;
+esac
+`)
+	result, scanErr := RunScanWithContext(t.Context(), config, database)
+
+	require.ErrorContains(t, scanErr, "IPv4 finished: 1 hosts. IPv6 failed: nmap scanned no targets")
+	require.NotNil(t, result)
+	assert.Equal(t, 1, result.Stats.Total)
+	job := requireOneFailedJob(t, database, config.Name, scanErr.Error())
+	assert.NotEmpty(t, job.ScanStats)
+}
+
+func TestImportedPartialScanStoresStatsAndFailure(t *testing.T) {
+	database := setupTestDB(t)
+	cfg := scheduledTestConfig(t)
+	cfg.Targets = []string{"192.0.2.1", "2001:db8::1"}
+	installFakeNmap(t, `
+case " $* " in
+  *" -6 "*) `+fakeReport(0)+`;;
+  *) `+fakeReport(1)+`;;
+esac
+`)
+	report, scanErr := RunReport(t.Context(), cfg)
+	require.ErrorContains(t, scanErr, "IPv6 failed")
+	snapshot, err := db.NewHostRepository(database).ScanSnapshot(t.Context())
+	require.NoError(t, err)
+	imported, err := PrepareImport(t.Context(), database, cfg, report, snapshot)
+	require.NoError(t, err)
+	require.ErrorContains(t, imported.Store(t.Context()), "IPv6 failed")
+	job := requireOneFailedJob(t, database, cfg.Name, scanErr.Error())
+	assert.NotEmpty(t, job.ScanStats)
 }

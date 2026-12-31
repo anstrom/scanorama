@@ -1616,8 +1616,14 @@ func TestStartHostScanIPv6(t *testing.T) {
 			case apiPrefix + "/hosts/" + testHostID:
 				body = `{"ip_address":"2001:db8::1"}`
 			case apiPrefix + "/smart-scan/hosts/" + testHostID + "/trigger":
-				code = http.StatusBadRequest
-				body = `{"message":"IPv6 targets are not supported: \"2001:db8::1\""}`
+				body = `{"scan_id":"` + testHostID + `"}`
+			case apiPrefix + "/scans":
+				raw, err := io.ReadAll(r.Body)
+				require.NoError(t, err)
+				require.Contains(t, string(raw), "2001:db8::1")
+				body = `{"id":"` + testHostID + `"}`
+			case apiPrefix + "/scans/" + testHostID + "/start":
+				body = `{}`
 			default:
 				t.Fatalf("unexpected request %s", r.URL.Path)
 			}
@@ -1627,7 +1633,6 @@ func TestStartHostScanIPv6(t *testing.T) {
 		require.NoError(t, err)
 		in := StartHostScanInput{HostID: testHostID, ProfileID: profile}
 		_, _, err = (&tools{c: client}).startHostScan(t.Context(), nil, in)
-		require.ErrorContains(t, err, "IPv6 targets are not supported")
-		require.ErrorContains(t, err, "2001:db8::1")
+		require.NoError(t, err)
 	}
 }
