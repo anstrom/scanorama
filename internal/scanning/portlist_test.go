@@ -56,3 +56,21 @@ func TestCompactPortList(t *testing.T) {
 		assert.Equal(t, tt.want, CompactPortList(tt.spec), "spec %q", tt.spec)
 	}
 }
+
+func TestIncludeTCPPorts(t *testing.T) {
+	for _, tc := range []struct {
+		spec string
+		want string
+	}{
+		{spec: "22,80", want: "22,80,10250"},
+		{spec: "1-1024", want: "1-1024,10250"},
+		{spec: "T:1-1024,U:10250", want: "T:1-1024,U:10250,T:10250"},
+		{spec: "T:22,10250,U:161", want: "T:22,10250,U:161"},
+	} {
+		t.Run(tc.spec, func(t *testing.T) {
+			if got := IncludeTCPPorts(tc.spec, []int64{22, 10250}, 0); got != tc.want {
+				t.Errorf("IncludeTCPPorts(%q) = %q, want %q", tc.spec, got, tc.want)
+			}
+		})
+	}
+}

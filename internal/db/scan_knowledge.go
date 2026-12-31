@@ -37,6 +37,7 @@ type ScanKnowledge struct {
 	History                   StageHistory
 	HasOpenPorts, HasServices bool
 	NeedsRegularPortScan      bool
+	OpenTCPPorts              []int64
 }
 
 // HasOS accepts a detection with a name alone, even without a family.
@@ -77,6 +78,12 @@ func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID, net
 	// Keep the closure check inside each banner's eligibility test with
 	// IS TRUE. Otherwise PostgreSQL can join every banner to every port.
 	banner := originAt("pb.origin", "pb.protocol", "pb.port").inPeriod("held.period").eligibleWithin(since, until)
+	openTCP := "NULL::int[]"
+	if ids != nil {
+		openTCP = `ARRAY(SELECT p.port FROM current_ports p WHERE p.host_id=hosts.id AND p.transport='tcp'
+			AND p.state='open' AND p.observed_at > ` + since + ` AND p.observed_at <= ` + until + `
+			ORDER BY p.port)`
+	}
 	return `SELECT hosts.id, COALESCE(hosts.status,''), hosts.ip_vacated,
 		COALESCE(hosts.ignore_scanning,false),
 		hosts.knowledge_score, hosts.last_seen, hosts.exclude_scheduled_scans,
@@ -105,6 +112,7 @@ func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID, net
 			AND (hosts.regular_port_scan).observed_at <= ` + until + `
 			AND (hosts.is_vip OR ((hosts.regular_port_scan).mac <> hosts.mac_address) IS NOT TRUE))
 			IS NOT TRUE AS needs_regular_port_scan,
+		` + openTCP + ` AS open_tcp_ports,
 		hosts.id IN (SELECT pb.host_id FROM port_banners pb
 			JOIN hosts ON hosts.id = pb.host_id
 			JOIN address_periods held ON held.ip_address = hosts.ip_address
@@ -128,7 +136,8 @@ func (s *scanHost) read(rows *sql.Rows) error {
 		&h.DeviceType, &h.DeviceTypeSource, &h.DeviceTypeConfidence,
 		&s.Period, &s.resolveOS, &s.excluded,
 		&s.Evidence.Vendor, &s.pluginSignal, &s.priorReply,
-		&s.Family, &s.Name, &s.OSDue, &s.HasOpenPorts, &s.NeedsRegularPortScan, &s.HasServices)
+		&s.Family, &s.Name, &s.OSDue, &s.HasOpenPorts, &s.NeedsRegularPortScan,
+		pq.Array(&s.OpenTCPPorts), &s.HasServices)
 }
 
 // Knowledge reads the same facts as the gap projection, limited to a batch.
