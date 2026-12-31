@@ -440,6 +440,9 @@ var observedSQL = `
 	            'method', COALESCE(hosts.os_details->>'method', hosts.os_method),
 	            'ambiguous_classes', hosts.os_details->'ambiguous_classes',
 	            'vendor', hosts.os_details->>'vendor')) || (latest.evidence->0))
+	       WHEN scan_name.parts IS NOT NULL
+	       THEN jsonb_set(latest.evidence, '{0}', latest.evidence->0 || jsonb_build_object(
+	            'name', scan_name.parts[1], 'version', scan_name.parts[2]))
 	       ELSE latest.evidence END
 	FROM hosts CROSS JOIN LATERAL (
 		SELECT DISTINCT ON (o.source, (o.evidence->0->>'method' = 'smb') IS TRUE, o.transport, o.port, o.virtual_host,
@@ -451,6 +454,8 @@ var observedSQL = `
 			jsonb_path_query_array(o.evidence, '$[*].signal'), jsonb_path_query_array(o.evidence, '$[*].name'),
 			o.period DESC NULLS LAST, o.observed_at DESC, o.id DESC
 	) latest
+	` + splitScanProductSQL("CASE WHEN latest.source = 'port-scan' AND latest.evidence->0->>'signal' = 'service' "+
+	"THEN latest.evidence->0->>'name' END", "latest.evidence->0->>'version'") + `
 	WHERE hosts.id = ANY($1::uuid[]) AND ` + latestObservation("latest.transport", "latest.port").eligible()
 
 func (hosts resolverHosts) readObserved(
