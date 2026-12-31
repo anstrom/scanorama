@@ -12,6 +12,7 @@ import (
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
 	"github.com/anstrom/scanorama/internal/evidencerules"
 	"github.com/anstrom/scanorama/internal/identity"
+	"github.com/anstrom/scanorama/internal/osfamily"
 	"github.com/anstrom/scanorama/internal/structured"
 )
 
@@ -130,7 +131,7 @@ func addHostReads(host *db.HostEvidence, add func(*db.EvidenceEndpoint, evidence
 	if os := host.Detection; !os.ObservedAt.IsZero() {
 		signals := make(evidencerules.Signals)
 		signals.AddText(evidencerules.SignalOSText, os.Name)
-		signals.AddText(evidencerules.SignalOSFamily, os.Family)
+		signals.AddText(evidencerules.SignalOSFamily, osfamily.Refine(os.Family, os.Name))
 		signals.AddText(evidencerules.SignalOSClass, os.Class)
 		emit("host-os", os.ObservedAt, signals)
 	}

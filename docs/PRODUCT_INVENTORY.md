@@ -750,16 +750,21 @@ of a host show the original **Nmap guess** (`os_detected` in the detail API).
   An exact match such as Windows Server can still help identify the device
   type. The evidence list shows the family and the points it contributed.
 - A contradictory family or ambiguous class rules out the match.
-  Android can use a Linux kernel. Ubuntu cannot be a Windows release.
+  The Android TV fingerprint is a media-device match. Its Android family
+  and the original name, including any version, appear in technical details.
+  Windows CE, Windows XP Embedded and real-time systems such as VxWorks are recorded
+  in the Embedded family. Hardware and device type still determine
+  whether Scanorama shows an OS answer.
   Scanorama also checks mobile guesses against hardware, adapter vendor
   and device type.
 - Scanorama records a Windows report only if the SMB reply names Windows
   and the LAN manager does not identify Samba. Rules can read the OS name
-  and family even when nmap found no match.
+  and family even when nmap found no match, unless an operator rejected
+  the reported OS.
 
-These rules apply when Scanorama reads stored observations. No new scan is
-needed. Smart Scan uses the most recent SMB report or OS detection attempt
-to decide when to check again. A scan that found no match on a host that
+Scanorama applies these rules to stored observations, including system names
+inside fingerprint labels. Smart Scan uses the most recent SMB report or OS
+detection attempt to decide when to check again. A scan that found no match on a host that
 was up still counts. The OS scan waits until ports, services, the
 host name and the device have been checked.
 

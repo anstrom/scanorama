@@ -113,7 +113,9 @@ func (v *view) system() OSAnswer {
 	answer.Applicability = v.applicability
 	answer.hostReported = answer.State == AnswerAccepted && *answer.Source != SourceCatalog && v.hostReports(answer)
 	if scan := v.fingerprint; scan != nil && v.fresh(scan.ObservedAt) {
-		answer.NmapGuess = scan.Guess
+		guess := *scan.Guess
+		guess.Family = osfamily.Refine(guess.Family, guess.Name)
+		answer.NmapGuess = &guess
 		answer.FingerprintAccepted = v.fullOS && answer.State == AnswerAccepted &&
 			answer.Evidence != nil && answer.Evidence.Source == NmapSource
 	}
@@ -162,7 +164,8 @@ func (v *view) filterOSGuesses() {
 	}
 	direct := slices.ContainsFunc(k.reports, func(r *Report) bool {
 		return r.Guess == nil && r.Strength == StrengthObserved && r.Source != ImportSource && eligible(r) &&
-			(r.Source != smbSource || !scan.Guess.ReplacesSMB(scan.ObservedAt, r.ObservedAt, r.Release.Family))
+			(r.Source != smbSource ||
+				!scan.Guess.ReplacesSMB(scan.ObservedAt, r.ObservedAt, r.Release.Family, r.Target.Label))
 	})
 	if direct || !eligible(scan) || !v.keepGuess(scan) {
 		k.reports = slices.Delete(k.reports, i, i+1)
@@ -173,11 +176,15 @@ func (v *view) filterOSGuesses() {
 
 // ReplacesSMB lets a later exact fingerprint establish an OS change.
 // An equally recent reply or a more specific name for the same OS wins.
-func (g *ObservedItem) ReplacesSMB(at, smbAt time.Time, family string) bool {
+func (g *ObservedItem) ReplacesSMB(at, smbAt time.Time, family, smbName string) bool {
+	guess := osfamily.Refine(g.Family, g.Name)
+	if family == osfamily.Embedded && osfamily.IsEmbeddedWindows(smbName) {
+		family = osfamily.Windows
+	}
 	return at.After(smbAt) && g.Accuracy == 100 && g.PortEvidence() == devicetype.OSPortsOpenAndClosed &&
-		!g.AmbiguousClasses && g.Family != "" && g.Family != osfamily.Embedded &&
-		g.Family != osfamily.Other && g.Family != family &&
-		!stackName.MatchString(g.Name) && !g.conflictingNames(g.Family)
+		!g.AmbiguousClasses && guess != "" && guess != osfamily.Embedded &&
+		guess != osfamily.Other && guess != family &&
+		!stackName.MatchString(g.Name) && !g.conflictingNames(guess)
 }
 
 var (

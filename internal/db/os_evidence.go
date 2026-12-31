@@ -80,19 +80,22 @@ func currentOSInPeriod(since, until, heldPeriod string) string {
 	}
 	return `LEFT JOIN LATERAL (
 		SELECT latest.observed_at, max(latest.observed_at) OVER () AS checked_at,
-		       COALESCE(latest.source = 'smb' OR latest.evidence->0->>'method' = 'smb', false) AS smb,
+		       latest.is_smb AS smb,
 		       latest.evidence->0->>'family' AS family, latest.evidence->0->>'name' AS name,
 		       (latest.evidence->0->>'accuracy')::int AS accuracy, latest.evidence->0->>'device_class' AS device_class,
 		       latest.evidence->0->>'open_and_closed_tcp' AS open_and_closed_tcp,
-		       lead(latest.evidence->0) OVER (ORDER BY (latest.source = 'smb') DESC) AS fingerprint
+		       lead(jsonb_build_object('at', latest.observed_at, 'guess', latest.evidence->0))
+		           OVER (ORDER BY latest.is_smb DESC) AS fingerprint
 		FROM (
-			SELECT DISTINCT ON (o.source) o.* FROM identity_observations o
+			SELECT DISTINCT ON (is_smb) o.*,
+			       (o.source = 'smb' OR o.evidence->0->>'method' = 'smb') IS TRUE AS is_smb
+			FROM identity_observations o
 			WHERE o.host_id = hosts.id AND o.address = hosts.ip_address AND o.state = ''
 			  AND o.source IN ('host-os', 'smb') AND o.observed_at <= ` + until + `
-			ORDER BY o.source, o.period DESC NULLS LAST, o.observed_at DESC, o.id DESC
+			ORDER BY is_smb, o.period DESC NULLS LAST, o.observed_at DESC, o.id DESC
 		) latest
 		WHERE ` + elig.eligibleWithin(since, until) + `
-		ORDER BY (latest.source = 'smb') DESC, latest.observed_at DESC LIMIT 1
+		ORDER BY latest.is_smb DESC, latest.observed_at DESC LIMIT 1
 	) os ON true`
 }
 

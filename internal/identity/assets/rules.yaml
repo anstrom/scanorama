@@ -187,6 +187,12 @@
   match: {field: name, exact: Synology DiskStation Manager}
   outputs: *synology-dsm
 
+- id: android-tv-os-host-os
+  scope: host
+  signal: os
+  match: {field: name, exact: Android TV OS}
+  outputs: [{product: android-tv, version_from: version}]
+
 - id: talos-linux-host-os
   scope: host
   signal: os

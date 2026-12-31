@@ -66,7 +66,18 @@ func (c *Catalog) OSTarget(name string) Target {
 
 // OSReportRejected checks whether a live host decision rejects a report by name.
 func (c *Catalog) OSReportRejected(name string, decisions []OperatorDecision) bool {
-	target := c.OSTarget(name).key()
+	return osTargetRejected(c.OSTarget(name), decisions)
+}
+
+// OSFingerprintRejected recognizes the target with the same release parsing
+// as the resolver before comparing it with the live decisions.
+func (c *Catalog) OSFingerprintRejected(name string, decisions []OperatorDecision) bool {
+	var release Release
+	return osTargetRejected(c.versionedTarget(name, c.OSTarget(name), &release), decisions)
+}
+
+func osTargetRejected(target Target, decisions []OperatorDecision) bool {
+	target = target.key()
 	return slices.ContainsFunc(decisions, func(d OperatorDecision) bool {
 		return d.Kind == productcatalog.OS && d.Scope == HostScope() &&
 			d.Action == ActionReject && d.Target.key() == target

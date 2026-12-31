@@ -188,12 +188,13 @@ func applySSBOSDiscovery(s *nmap.Script, host *Host) {
 			if samba || !windowsName.MatchString(e.Value) {
 				continue
 			}
+			family := osfamily.Refine(osfamily.Windows, e.Value)
 			if host.OSMethod == osMethodNmap {
-				host.smbOS, host.smbFamily = e.Value, osfamily.Windows
+				host.smbOS, host.smbFamily = e.Value, family
 			} else if host.OSAccuracy == 0 && host.OSName == "" {
 				host.OSName = e.Value
 				host.OSAccuracy = 60 // SMB OS is reliable but not fingerprint-grade
-				host.OSFamily = osfamily.Windows
+				host.OSFamily = family
 				host.OSMethod = osMethodSMB
 			}
 		case "domain":

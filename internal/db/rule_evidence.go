@@ -115,6 +115,9 @@ func omitRejectedSMB(ctx context.Context, q rowsQueryer, evidence map[uuid.UUID]
 func (e *HostEvidence) hideRejectedSMB(catalog *identity.Catalog, decisions []identity.OperatorDecision) {
 	if e.Detection.smb && len(decisions) > 0 && catalog.OSReportRejected(e.Detection.Name, decisions) {
 		e.Detection = OSDetection{}
+		if !catalog.OSFingerprintRejected(e.fingerprint.Name, decisions) {
+			e.Detection = e.fingerprint
+		}
 	}
 }
 
