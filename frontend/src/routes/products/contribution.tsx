@@ -78,6 +78,7 @@ function Report({ report, acknowledge }: {
 export function Contribution({ hostId }: { hostId: string }) {
   const preview = useRuleContribution();
   const submitting = useRef(false);
+  const announcement = useRef<HTMLParagraphElement>(null);
   const [kind, setKind] = useState<ContributionRequest["kind"]>("hardware");
   const [vendor, setVendor] = useState("");
   const [product, setProduct] = useState("");
@@ -145,9 +146,14 @@ export function Contribution({ hostId }: { hostId: string }) {
         </fieldset>
       </form>
       {failure && <p role="alert" className="text-warning">{failure}</p>}
-      <div aria-live="polite">
-        {report && <Report report={report} acknowledge={() => void submit(report.local_names)} />}
-      </div>
+      <p ref={announcement} role="status" tabIndex={-1} className="sr-only focus:not-sr-only">
+        {preview.isPending ? "Preparing preview." : report?.export ? "Public draft ready."
+          : report?.local_names?.length ? "Review the public names." : report ? "Preview ready." : ""}
+      </p>
+      {report && <Report report={report} acknowledge={() => {
+        announcement.current?.focus();
+        void submit(report.local_names);
+      }} />}
     </section>
   );
 }

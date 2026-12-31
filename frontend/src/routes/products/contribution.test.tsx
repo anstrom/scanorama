@@ -62,12 +62,18 @@ it("asks again for a changed list and copies exactly the export", async () => {
   await user.click(acknowledge());
   expect(submit).toHaveBeenLastCalledWith({ ...request, acknowledged_names: changed });
   expect(screen.getByLabelText("Proposed changes").textContent).toBe(report.export.diff);
+  const announcement = screen.getByRole("status");
+  expect(announcement).toHaveTextContent("Public draft ready.");
+  expect(announcement).toHaveFocus();
+  expect(announcement).not.toContainElement(screen.getByLabelText("Proposed changes"));
+  await user.tab();
+  expect(screen.getByLabelText("Proposed changes")).toHaveFocus();
   expect(screen.getByText("Local impact across 7 hosts")).toBeVisible();
   expect(screen.queryByText("I confirm these names are public")).toBeNull();
   const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   await user.click(button("Copy public draft"));
   expect(copy).toHaveBeenCalledExactlyOnceWith(JSON.stringify(report.export, null, 2));
-  expect(screen.getByRole("status")).toHaveTextContent("copied");
+  expect(screen.getByText("Public draft copied.")).toHaveAttribute("role", "status");
 });
 
 it("drops the old confirmation and draft when input changes", async () => {
