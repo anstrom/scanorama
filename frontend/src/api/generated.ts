@@ -1471,7 +1471,8 @@ export interface HandlersCreateSessionRequest {
 }
 
 export interface HandlersCustomNameRequest {
-  custom_name?: string;
+  /** @nullable */
+  custom_name?: string | null;
 }
 
 export interface HandlersDNSZoneListResponse {

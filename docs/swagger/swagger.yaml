@@ -1984,6 +1984,7 @@ definitions:
     properties:
       custom_name:
         type: string
+        x-nullable: true
     type: object
   handlers.DNSZoneListResponse:
     properties:

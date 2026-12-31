@@ -15518,7 +15518,8 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "custom_name": {
-                    "type": "string"
+                    "type": "string",
+                    "x-nullable": true
                 }
             }
         },

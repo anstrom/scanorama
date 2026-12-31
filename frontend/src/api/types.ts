@@ -4505,7 +4505,7 @@ export interface components {
             remember?: boolean;
         };
         "handlers.CustomNameRequest": {
-            custom_name?: string;
+            custom_name?: string | null;
         };
         "handlers.DNSZoneListResponse": {
             zones?: components["schemas"]["db.DNSZone"][];
