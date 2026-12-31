@@ -440,6 +440,7 @@ At startup and every hour, Scanorama checks all inferred and unclassified
 device types in batches. This picks up changes to the rules, the observation
 window and the evidence, even if a host has not been scanned again. Independent
 evidence can keep a type while its confidence and supporting details change.
+The Wearable type is available in host filters and exports.
 
 Scanorama only locks hosts whose results differ, checks them again under the
 lock and saves changes. A failed host is logged and tried again next time.

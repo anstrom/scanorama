@@ -414,7 +414,7 @@ func TestValid(t *testing.T) {
 
 func TestAll_ReturnsCopy(t *testing.T) {
 	a := All()
-	require.Len(t, a, 25)
+	require.Len(t, a, 26)
 	assert.Equal(t, Unknown, a[len(a)-1])
 	a[0] = "mutated"
 	assert.Equal(t, Printer, All()[0])
@@ -841,8 +841,11 @@ func TestClassify_ManualOSCountsAsReliable(t *testing.T) {
 }
 
 func TestClassify_WatchOS(t *testing.T) {
-	res := Classify(Signals{OSManual: true, OSFamily: "iOS", OSName: "watchOS 10"})
-	assert.Equal(t, Phone, res.Type)
+	res := Classify(Signals{
+		OSManual: true, OSFamily: "iOS", OSName: "watchOS 10",
+		OpenPorts: ports(tcp(62078)),
+	})
+	assert.Equal(t, Wearable, res.Type)
 }
 
 func TestClassify_OSXName(t *testing.T) {
@@ -1176,7 +1179,7 @@ func TestClassifyMDNSModel(t *testing.T) {
 		{"Mac17,12x", Unknown}, {"Mac18,5 Pro", Unknown},
 		{"WatchGuard", Unknown}, {"iPhoneCase", Unknown}, {"iPadStand", Unknown}, {"iMacPro", Unknown},
 		{"AppleTV11,1", TVMedia}, {"AudioAccessory5,1", TVMedia},
-		{"iPhone15,2", Phone}, {"iPad13,4", Tablet}, {"Watch6,1", IoT},
+		{"iPhone15,2", Phone}, {"iPad13,4", Tablet}, {"Watch6,1", Wearable},
 		{"mACbookAir10,1", Laptop},
 		{"MacBook10,1", Laptop}, {"MacBookPro", Laptop},
 		{"Mac14", Unknown}, {"Macintosh", Unknown}, {"not-iPad", Unknown}, {"", Unknown},
