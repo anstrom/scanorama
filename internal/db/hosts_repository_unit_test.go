@@ -232,7 +232,10 @@ func TestGetHost_Unit(t *testing.T) {
 
 	t.Run("not found returns CodeNotFound", func(t *testing.T) {
 		db, mock := newMockDB(t)
+		expectKnowledgeBegin(mock)
 		mock.ExpectQuery("SELECT").WillReturnError(sql.ErrNoRows)
+
+		mock.ExpectRollback()
 
 		_, err := NewHostRepository(db).GetHost(context.Background(), id)
 
@@ -244,7 +247,10 @@ func TestGetHost_Unit(t *testing.T) {
 
 	t.Run("db error is wrapped", func(t *testing.T) {
 		db, mock := newMockDB(t)
+		expectKnowledgeBegin(mock)
 		mock.ExpectQuery("SELECT").WillReturnError(fmt.Errorf("db error"))
+
+		mock.ExpectRollback()
 
 		_, err := NewHostRepository(db).GetHost(context.Background(), id)
 
@@ -259,8 +265,12 @@ func TestGetHost_Unit(t *testing.T) {
 func TestListHosts_Unit(t *testing.T) {
 	t.Run("count error is propagated", func(t *testing.T) {
 		db, mock := newMockDB(t)
+		expectKnowledgeBegin(mock)
+		expectKnowledgeMembers(mock)
 		mock.ExpectQuery("SELECT COUNT").
 			WillReturnError(fmt.Errorf("count failed"))
+
+		mock.ExpectRollback()
 
 		_, _, err := NewHostRepository(db).ListHosts(context.Background(), &HostFilters{}, 0, 10)
 
@@ -269,10 +279,14 @@ func TestListHosts_Unit(t *testing.T) {
 
 	t.Run("list query error is propagated", func(t *testing.T) {
 		db, mock := newMockDB(t)
+		expectKnowledgeBegin(mock)
+		expectKnowledgeMembers(mock)
 		mock.ExpectQuery("SELECT COUNT").
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 		mock.ExpectQuery("SELECT").
 			WillReturnError(fmt.Errorf("list failed"))
+
+		mock.ExpectRollback()
 
 		_, _, err := NewHostRepository(db).ListHosts(context.Background(), &HostFilters{}, 0, 10)
 
@@ -629,6 +643,8 @@ func TestBuildHostFilters_VendorFilter(t *testing.T) {
 
 func TestListHosts_WithVendorFilter(t *testing.T) {
 	db, mock := newMockDB(t)
+	expectKnowledgeBegin(mock)
+	expectKnowledgeMembers(mock)
 
 	// COUNT query issued first.
 	mock.ExpectQuery("SELECT COUNT").
@@ -637,6 +653,8 @@ func TestListHosts_WithVendorFilter(t *testing.T) {
 	// SELECT query issued second — return empty rows so scanHostRows exits cleanly.
 	mock.ExpectQuery("SELECT").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+	mock.ExpectRollback()
 
 	hosts, total, err := NewHostRepository(db).ListHosts(
 		context.Background(),
@@ -656,10 +674,14 @@ func TestListHosts_OrdersTiesByID(t *testing.T) {
 	for _, sortBy := range []string{"", "status", "vendor"} {
 		t.Run("sort_by="+sortBy, func(t *testing.T) {
 			db, mock := newMockDB(t)
+			expectKnowledgeBegin(mock)
+			expectKnowledgeMembers(mock)
 			mock.ExpectQuery("SELECT COUNT").
 				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 			mock.ExpectQuery(`ORDER BY sort_value (ASC|DESC) NULLS LAST, h\.id LIMIT`).
 				WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+			mock.ExpectRollback()
 
 			_, _, err := NewHostRepository(db).ListHosts(
 				context.Background(), &HostFilters{SortBy: sortBy}, 0, 10)
@@ -672,10 +694,14 @@ func TestListHosts_OrdersTiesByID(t *testing.T) {
 
 func TestListHosts_SortsByID(t *testing.T) {
 	db, mock := newMockDB(t)
+	expectKnowledgeBegin(mock)
+	expectKnowledgeMembers(mock)
 	mock.ExpectQuery("SELECT COUNT").
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectQuery(`h\.id AS sort_value .*ORDER BY sort_value ASC NULLS LAST LIMIT`).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+	mock.ExpectRollback()
 
 	_, _, err := NewHostRepository(db).ListHosts(
 		context.Background(), &HostFilters{SortBy: "id", SortOrder: "asc"}, 0, 10)
@@ -698,7 +724,7 @@ var getHostColumns = []string{
 	"first_seen", "last_seen", "status",
 	"status_changed_at", "previous_status", "timeout_count",
 	"tags",
-	"knowledge_score", "last_port_scan_at", "last_port_scan_ports",
+	"last_port_scan_at", "last_port_scan_ports",
 	"mdns_name", "mdns_model", "mdns_osxvers",
 	"custom_name", "hostname_source", "notes",
 	"device_type", "device_type_source", "device_type_confidence", "hardware_override", "shared_mac",
@@ -728,6 +754,7 @@ func TestGetHost_Success(t *testing.T) {
 	notes := "rack 4, owned by infra"
 
 	db, mock := newMockDB(t)
+	expectKnowledgeBegin(mock)
 
 	// Main SELECT — one fully-populated row (includes tags and mDNS columns).
 	mock.ExpectQuery(`SELECT`).
@@ -741,7 +768,7 @@ func TestGetHost_Success(t *testing.T) {
 			now, now, "up",
 			&now, &prevStatus, 3,
 			pq.StringArray{},
-			60,         // knowledge_score
+
 			&now, 1000, // last_port_scan_at, last_port_scan_ports
 			nil,             // mdns_name
 			"Mac14,2", "23", // mdns_model, mdns_osxvers
@@ -766,7 +793,7 @@ func TestGetHost_Success(t *testing.T) {
 	mock.ExpectQuery(`SELECT hg.id`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "color"}))
 
-	expectNoOSObservations(mock)
+	expectNoHostScore(mock)
 	host, err := NewHostRepository(db).GetHost(context.Background(), id)
 
 	require.NoError(t, err)
@@ -849,7 +876,11 @@ func TestValidHostSortColumns_DeviceTypeConfidence(t *testing.T) {
 
 func TestSlowTargetsLookupFailure(t *testing.T) {
 	database, mock := newMockDB(t)
+	expectKnowledgeBegin(mock)
+	expectKnowledgeMembers(mock)
 	mock.ExpectQuery("SELECT host").WillReturnError(sql.ErrConnDone)
+
+	mock.ExpectRollback()
 	_, _, err := NewHostRepository(database).ListHosts(
 		context.Background(), &HostFilters{SlowTargets: []string{"::1"}}, 0, 1)
 	require.ErrorContains(t, err, "look up slow targets")

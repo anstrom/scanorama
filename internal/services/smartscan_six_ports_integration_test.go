@@ -26,7 +26,7 @@ func TestSmartScanExpandsOSOnlyPorts(t *testing.T) {
 		s.osProbePorts(id, "open")
 	}
 	s.exec(`UPDATE hosts SET custom_name='fixture', device_type='server', device_type_source='inferred',
-		device_type_confidence=95, knowledge_score=90, os_source='manual', os_family='Linux'
+		device_type_confidence=95, os_source='manual', os_family='Linux'
 		WHERE id IN ($1,$2)`, confident, scanned)
 	// The only published port is from OS detection. A remote scan may
 	// summarize all closed ports in its report without saving any port rows.
@@ -59,12 +59,15 @@ func TestSmartScanExpandsOSOnlyPorts(t *testing.T) {
 	assert.ElementsMatch(t, listed, queued)
 
 	queued = nil
+	host, err := s.hosts.GetHost(ctx, confident)
+	require.NoError(t, err)
+	require.Positive(t, host.KnowledgeScore)
 	_, err = svc.QueueBatch(ctx, BatchFilter{HostIDs: []uuid.UUID{confident},
-		Source: db.ScanSourceScheduled, ScoreThreshold: 80})
+		Source: db.ScanSourceScheduled, ScoreThreshold: host.KnowledgeScore})
 	require.NoError(t, err)
 	assert.Empty(t, queued, "an explicit score threshold still applies")
 	_, err = svc.QueueBatch(ctx, BatchFilter{HostIDs: []uuid.UUID{confident},
-		Source: db.ScanSourceScheduled, ScoreThreshold: 80, FillGaps: true})
+		Source: db.ScanSourceScheduled, ScoreThreshold: host.KnowledgeScore, FillGaps: true})
 	require.NoError(t, err)
 	assert.Equal(t, []uuid.UUID{confident}, queued, "the default schedule fills the regular port scan gap")
 

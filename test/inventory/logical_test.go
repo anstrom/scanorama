@@ -33,7 +33,7 @@ type Host struct {
 	Status string `json:"status"`
 	// SeenMinutesAgo is when the host was last seen. Many hosts share a value.
 	SeenMinutesAgo int    `json:"seen_minutes_ago"`
-	Score          int    `json:"score"`
+	RegularScan    bool   `json:"regular_scan,omitempty"`
 	MAC            string `json:"mac,omitempty"`
 	Vendor         string `json:"vendor,omitempty"`
 	DeviceType     string `json:"device_type,omitempty"`
@@ -164,8 +164,10 @@ func generateHost(i int) *Host {
 		Index:  i,
 		ID:     uuid.NewSHA1(uuid.NameSpaceOID, fmt.Appendf(nil, "scanorama-2100/%d/%d", seed, i)).String(),
 		IP:     fmt.Sprintf("10.%d.%d.%d", part>>16, (part>>8)&0xff, part&0xff),
-		Status: "up", SeenMinutesAgo: 5 + r.IntN(500), Score: r.IntN(101),
+		Status: "up", SeenMinutesAgo: 5 + r.IntN(500), RegularScan: i%3 == 0,
 	}
+	// Keep the original draws for the fields after the removed stored score.
+	_ = r.IntN(101)
 	if chance(15) {
 		h.Status = "down"
 	}
@@ -384,8 +386,8 @@ func workloadDigest(hosts []*Host) string {
 // The pinned digests are what lets a later build show it measured the same data.
 func TestInventoryDigest(t *testing.T) {
 	hosts := generate(1000)
-	assert.Equal(t, "1994f68091551491a29c43cd940e10ebc7666ea00662e78315d4a807c79f58f1", digest(hosts))
-	assert.Equal(t, "8a493b0c3fc36cc243b3a1e9a196852de0bedb7a1c83cc96e5abe3c9060f62e6", workloadDigest(hosts))
+	assert.Equal(t, "5f09b930f59ecddaaabfebfc248b1f7cb0343f13e2dc9f83ee690c2fc4bf03cf", digest(hosts))
+	assert.Equal(t, "b15f6713a5b0eb3f16f25dbc67853e1db104cb1ade812ec068f19265b6a270cd", workloadDigest(hosts))
 	assert.Equal(t, digest(hosts[:100]), digest(generate(100)), "a smaller size is a prefix")
 
 	var unnamed, shared, products, reviews, certs, services int

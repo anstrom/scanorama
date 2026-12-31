@@ -2,8 +2,10 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"testing"
+	"time"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/stretchr/testify/assert"
@@ -41,6 +43,29 @@ func expectNoOSObservations(mock sqlmock.Sqlmock) {
 	mock.ExpectQuery("SELECT hosts.id FROM hosts WHERE .*os_source").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	mock.ExpectRollback()
+}
+
+func expectKnowledgeBegin(mock sqlmock.Sqlmock) {
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT transaction_timestamp").
+		WillReturnRows(sqlmock.NewRows([]string{"time"}).AddRow(time.Now()))
+}
+
+func expectKnowledgeMembers(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery("WITH decisions AS MATERIALIZED").WillReturnRows(sqlmock.NewRows([]string{"host", "member"}))
+}
+
+func expectNoHostScore(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery("SELECT snapshot FROM identity_schedules").WillReturnError(sql.ErrNoRows)
+	mock.ExpectQuery("SELECT h.id, CASE WHEN h.ip_vacated").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	expectEmptyScoreInputs(mock)
+	mock.ExpectRollback()
+}
+
+func expectKnowledgeStats(mock sqlmock.Sqlmock) {
+	expectKnowledgeBegin(mock)
+	expectKnowledgeMembers(mock)
+	mock.ExpectQuery("SELECT id FROM hosts").WillReturnRows(sqlmock.NewRows([]string{"id"}))
 }
 
 func expectEmptyInventory(mock sqlmock.Sqlmock) {
@@ -150,18 +175,22 @@ func TestStatsRepository_KnowledgeScoreStats(t *testing.T) {
 	repo := NewStatsRepository(database)
 	cols := []string{"avg", "d0", "d25", "d50", "d75"}
 
+	expectKnowledgeStats(mock)
 	mock.ExpectQuery("AVG\\(knowledge_score\\),\\s+" +
 		"COUNT\\(\\*\\) FILTER \\(WHERE knowledge_score < 25\\),\\s+" +
 		"COUNT\\(\\*\\) FILTER \\(WHERE knowledge_score >= 25 AND knowledge_score < 50\\),\\s+" +
 		"COUNT\\(\\*\\) FILTER \\(WHERE knowledge_score >= 50 AND knowledge_score < 75\\),\\s+" +
-		"COUNT\\(\\*\\) FILTER \\(WHERE knowledge_score >= 75\\)\\s+FROM hosts").
+		"COUNT\\(\\*\\) FILTER \\(WHERE knowledge_score >= 75\\)\\s+FROM").
 		WillReturnRows(sqlmock.NewRows(cols).AddRow(60.0, 2, 3, 5, 4))
+	mock.ExpectRollback()
 	got, err := repo.KnowledgeScoreStats(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, KnowledgeScoreStats{Average: 60, Band0to25: 2, Band25to50: 3, Band50to75: 5, Band75to100: 4}, got)
 
 	// No hosts: AVG is NULL and reads as 0.
+	expectKnowledgeStats(mock)
 	mock.ExpectQuery("AVG\\(knowledge_score\\)").WillReturnRows(sqlmock.NewRows(cols).AddRow(nil, 0, 0, 0, 0))
+	mock.ExpectRollback()
 	got, err = repo.KnowledgeScoreStats(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, KnowledgeScoreStats{}, got)
@@ -190,7 +219,13 @@ func TestStatsRepository_QueryErrorsAreWrapped(t *testing.T) {
 			if name == "HostsByOSFamily" {
 				expectEmptyInventory(mock)
 			}
+			if name == "KnowledgeScoreStats" {
+				expectKnowledgeStats(mock)
+			}
 			mock.ExpectQuery("SELECT").WillReturnError(errStatsQuery)
+			if name == "KnowledgeScoreStats" {
+				mock.ExpectRollback()
+			}
 
 			err := call(NewStatsRepository(database))
 

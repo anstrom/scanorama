@@ -90,13 +90,13 @@ func TestUbiquitiLocalDiscovery(t *testing.T) {
 		result.StartTime, result.ownershipSnapshot = time.Now(), scanSnapshot(t, database)
 		_, storeErr := storeResults(ctx, database, cfg, result, nil)
 		require.NoError(t, storeErr)
-		// Run only the plugin and rating stages. A full local follow-up
+		// Run only the plugin and type refresh stages. A full local follow-up
 		// would also discover the test machine's real DNS and mDNS identity.
 		host, getErr := hosts.GetHost(ctx, id)
 		require.NoError(t, getErr)
 		enrichThenReEvaluate(database, ids, func() []uuid.UUID {
 			return runPluginEnrichment(ctx, database, cfg, []*db.Host{host}, result.Hosts)
-		}, func() { runKnowledgeScoreUpdate(database, ids) })
+		}, func() { refreshScanDeviceTypes(database, ids) })
 	}
 	local(xml)
 	require.EqualValues(t, 1, requests.Load())
@@ -113,9 +113,9 @@ func TestUbiquitiLocalDiscovery(t *testing.T) {
 	const role = "access_point"
 	assert.Equal(t, role, *h.DeviceType)
 	assert.Contains(t, string(h.DeviceTypeEvidence), source)
-	// An open|filtered port and a plugin reply do not establish an
-	// open service. Only the recent sighting scores on this embedded host.
-	assert.Equal(t, 25, h.KnowledgeScore)
+	// The type, hardware product, and embedded OS applicability earn 55.
+	// The open|filtered port contributes no service points.
+	assert.Equal(t, 55, h.KnowledgeScore)
 	assert.Nil(t, h.MACAddress)
 
 	items, err := repo.HostPlatform(ctx, ids)

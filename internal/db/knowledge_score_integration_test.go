@@ -61,9 +61,11 @@ func TestKnowledgeScoreReadsIdentityWithoutRescan(t *testing.T) {
 func TestKnowledgeScoreMatchesViewsAndSchedule(t *testing.T) {
 	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.21"
-	id, other := f.host(ip), f.host("192.0.2.22")
+	id := f.host(ip)
+	f.host("192.0.2.22")
 	f.exec(`UPDATE hosts SET device_type='printer', device_type_source='manual', vendor='Example' WHERE id=$1`, id)
-	f.exec(`UPDATE hosts SET knowledge_score=100 WHERE id=$1`, other)
+	var now time.Time
+	require.NoError(t, f.db.GetContext(f.ctx, &now, "SELECT clock_timestamp()"))
 	ports := NewPortScanRepository(f.db)
 	os := f.job("running", 0, "OS check")
 	f.exec("UPDATE scan_jobs SET smart_stage=$2 WHERE id=$1", os, StageOS)
@@ -71,10 +73,9 @@ func TestKnowledgeScoreMatchesViewsAndSchedule(t *testing.T) {
 
 	record := func(job uuid.UUID, probed int, scans ...*PortScan) {
 		t.Helper()
-		held, err := ports.StoreRegularScan(f.ctx, id, ip, f.read(time.Now()), scans, job, probed)
+		held, err := ports.StoreRegularScan(f.ctx, id, ip, f.read(now.Add(-time.Minute)), scans, job, probed)
 		require.NoError(t, err)
 		require.True(t, held)
-		require.NoError(t, NewScanRepository(f.db).CompleteScan(f.ctx, job))
 	}
 	record(os, 6)
 	assertScoreViews(t, f, id, 45)
@@ -82,6 +83,10 @@ func TestKnowledgeScoreMatchesViewsAndSchedule(t *testing.T) {
 	record(narrow, 1, &PortScan{JobID: narrow, Port: 81, Protocol: ProtocolTCP, State: "closed"})
 	assertScoreViews(t, f, id, 45)
 	record(scan, RegularPortScanMinPorts)
+	assertScoreViews(t, f, id, 90)
+	f.exec("INSERT INTO host_mac_conflicts(host_id,reported_mac) VALUES($1,'02:00:5e:00:53:01')", id)
+	assertScoreViews(t, f, id, 45)
+	f.exec("DELETE FROM host_mac_conflicts WHERE host_id=$1", id)
 	assertScoreViews(t, f, id, 90)
 	choose := func(d identity.OperatorDecision) string {
 		t.Helper()
@@ -99,9 +104,11 @@ func TestKnowledgeScoreMatchesViewsAndSchedule(t *testing.T) {
 
 	// The service fraction credits identified ports only, using the same
 	// definition as coverage. A guessed service name earns no service points.
-	f.listener(id, 80, "open", time.Now())
-	f.listener(id, 443, "open", time.Now())
-	f.grabProduct(id, ip, time.Now(), PortBanner{Port: 80, Service: new("http"), Version: new("nginx/1.26.3")})
+	f.listener(id, 80, "open", now.Add(-time.Minute))
+	f.listener(id, 443, "open", now.Add(-time.Minute))
+	f.grabProduct(id, ip, now.Add(-time.Second), PortBanner{
+		Port: 80, Service: new("http"), Version: new("nginx/1.26.3"),
+	})
 	assertScoreViews(t, f, id, 77)
 	f.exec(`UPDATE port_banners SET origin.observed_at=now()-interval '40 days' WHERE host_id=$1`, id)
 	assertScoreViews(t, f, id, 65)
@@ -142,4 +149,77 @@ func assertScoreViews(t *testing.T, f *retentionFixture, id uuid.UUID, want int)
 	host := &Host{KnowledgeScore: 100}
 	require.False(t, knowledge[id].MatchesScope(host, want, nil, false, v.at))
 	require.True(t, knowledge[id].MatchesScope(host, want+1, nil, false, v.at))
+}
+
+func TestKnowledgeScoreUsesCurrentListenersAndFreshServices(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.45"
+	id := f.host(ip)
+	f.host("192.0.2.44")
+	f.exec("UPDATE hosts SET device_type='printer', device_type_source='manual', vendor='Example' WHERE id=$1", id)
+	var now time.Time
+	require.NoError(t, f.db.GetContext(f.ctx, &now, "SELECT clock_timestamp()"))
+	old := f.job("completed", 2, "previous address period")
+	f.port(old, id, 80, "open", "1")
+	f.exec("UPDATE address_periods SET period=period+1 WHERE ip_address=$1", ip)
+	repo := NewHostRepository(f.db)
+	ports := NewPortScanRepository(f.db)
+	broad := f.job("completed", 1, "regular scan")
+	read := f.read(now.Add(-time.Minute))
+	held, err := ports.StoreRegularScan(f.ctx, id, ip, read, nil, broad, RegularPortScanMinPorts)
+	requireHeld(t)(held, err)
+	assertScoreViews(t, f, id, 90)
+	assertPortCoverage(t, f, repo, id, 0, 0)
+
+	age := f.job("completed", 40*24, "old service observation")
+	f.port(age, id, 443, "open", "1")
+	assertScoreViews(t, f, id, 65)
+	assertPortCoverage(t, f, repo, id, 1, 0)
+	f.grabProduct(id, ip, now.Add(-time.Second), PortBanner{
+		Port: 443, Service: new("http"), Version: new("nginx/1.26.3"),
+	})
+	assertScoreViews(t, f, id, 90)
+	assertPortCoverage(t, f, repo, id, 1, 1)
+}
+
+func assertPortCoverage(t *testing.T, f *retentionFixture, repo *HostRepository, id uuid.UUID, open, identified int) {
+	t.Helper()
+	details, err := repo.HostCoverageDetails(f.ctx, []uuid.UUID{id})
+	require.NoError(t, err)
+	require.Len(t, details, 1)
+	require.Equal(t, open, details[0].OpenPorts)
+	require.Equal(t, identified, details[0].IdentifiedPorts)
+	coverage, err := repo.HostCoverage(f.ctx, &HostFilters{})
+	require.NoError(t, err)
+	require.Equal(t, min(1, open), coverage.WithOpenPorts)
+	require.Equal(t, min(1, open-identified), coverage.MissingServices)
+	_, total, err := repo.ListHosts(f.ctx, &HostFilters{
+		Expr: &FilterExpr{Field: "missing", Cmp: "is", Value: "services"},
+	}, 0, 10)
+	require.NoError(t, err)
+	require.EqualValues(t, coverage.MissingServices, total)
+}
+
+func TestHostCoverageAddressesOnlyMatchesScoreFilter(t *testing.T) {
+	f := newMergeFixture(t)
+	a, b := f.host("192.0.2.46"), f.host("192.0.2.47")
+	if a.String() > b.String() {
+		a, b = b, a
+	}
+	f.set(b, "device_type='printer', device_type_source='manual', vendor='Example'")
+	f.listener(a, 80, "open", time.Now().Add(-time.Minute))
+	require.NoError(t, f.hosts.JoinHosts(f.ctx, []uuid.UUID{a, b}))
+	filters := &HostFilters{AddressesOnly: true, Expr: &FilterExpr{Field: "knowledge_score", Cmp: "gt", Value: "40"}}
+	page, total, err := f.hosts.ListHosts(f.ctx, filters, 0, 10)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, total)
+	require.Equal(t, b, page[0].ID)
+	c, err := f.hosts.HostCoverage(f.ctx, filters)
+	require.NoError(t, err)
+	require.Equal(t, 1, c.Total)
+	require.Equal(t, float64(45), c.Score.Average)
+	require.Zero(t, c.WithOpenPorts, "coverage excludes the other address's open listener")
+	raw, err := f.hosts.GetByIP(f.ctx, page[0].IPAddress)
+	require.NoError(t, err)
+	require.Zero(t, raw.KnowledgeScore, "an address owner lookup does not calculate the score")
 }

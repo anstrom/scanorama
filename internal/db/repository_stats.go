@@ -55,7 +55,7 @@ func NewStatsRepository(db *DB) *StatsRepository {
 // retain individual endpoints until COUNT(DISTINCT device).
 func (db *DB) statsSource(ctx context.Context, params *sqlArgs, withScore bool) (string, error) {
 	d, where, err := db.deviceSelection(ctx, params, "")
-	if err != nil || d == "" && (!withScore || db.inventory(ctx) == nil) {
+	if err != nil || d == "" && !withScore {
 		return "hosts", err
 	}
 	columns := "(SELECT h.id," + d.sort(filterColStatus) + " AS status," + d.sort(filterColDeviceType) +
@@ -274,6 +274,12 @@ func (r *StatsRepository) AvgScanDurationSeconds(ctx context.Context) (float64, 
 // KnowledgeScoreStats returns the average knowledge score and its
 // distribution. The average is 0 when there are no hosts.
 func (r *StatsRepository) KnowledgeScoreStats(ctx context.Context) (KnowledgeScoreStats, error) {
+	ctx, release, err := r.db.knowledgeInventory(ctx)
+	if err != nil {
+		return KnowledgeScoreStats{}, err
+	}
+	defer release()
+
 	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
 	defer cancel()
 

@@ -133,13 +133,17 @@ var coverageColumns = []string{
 
 func TestHostCoverage(t *testing.T) {
 	database, mock := newMockDB(t)
-	expectEmptyInventory(mock)
+	expectKnowledgeBegin(mock)
+	expectKnowledgeMembers(mock)
+	mock.ExpectQuery("SELECT id FROM hosts").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectQuery("SELECT id FROM hosts").WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	mock.ExpectQuery(`WITH h AS .+FROM hosts h WHERE h.status = \$1 AND \(h.mac_address IS NULL\)\s+\)\s+`+
 		`SELECT COUNT\(\*\).+FROM h LEFT JOIN`).
-		WithArgs("up", sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WithArgs("up", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows(coverageColumns).
 			AddRow(120, 30, 60, 10, 40, 120, 5, 6, 7, 80, 41.5, 50, 40, 20, 10))
 
+	mock.ExpectRollback()
 	got, err := NewHostRepository(database).HostCoverage(context.Background(), &HostFilters{
 		Status: "up", Expr: &FilterExpr{Field: "missing", Cmp: "is", Value: "mac"},
 	})
@@ -154,8 +158,12 @@ func TestHostCoverage(t *testing.T) {
 
 func TestHostCoverage_NilFiltersAndDBError(t *testing.T) {
 	database, mock := newMockDB(t)
-	expectEmptyInventory(mock)
+	expectKnowledgeBegin(mock)
+	expectKnowledgeMembers(mock)
+	mock.ExpectQuery("SELECT id FROM hosts").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectQuery("SELECT id FROM hosts").WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	mock.ExpectQuery(`FROM h LEFT JOIN`).WillReturnError(errors.New("boom"))
+	mock.ExpectRollback()
 	_, err := NewHostRepository(database).HostCoverage(context.Background(), nil)
 	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())

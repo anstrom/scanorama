@@ -48,6 +48,16 @@ func (k ScanKnowledge) HasOS() bool {
 	return k.Family != nil && *k.Family != "" || k.Name != nil && *k.Name != ""
 }
 
+// regularPortScanCurrentSQL checks coverage for the address period held by
+// hosts. Callers join its current address_periods row as held.
+func regularPortScanCurrentSQL(until string) string {
+	return `((hosts.regular_port_scan).address = hosts.ip_address
+		AND (hosts.regular_port_scan).period = held.period
+		AND NOT hosts.ip_vacated AND (` + noMACConflictSQL + `)
+		AND (hosts.regular_port_scan).observed_at <= ` + until + `
+		AND (hosts.is_vip OR ((hosts.regular_port_scan).mac <> hosts.mac_address) IS NOT TRUE))`
+}
+
 // scanKnowledgeSQL feeds stage selection, suggestion counts and smart_gap.
 // Only a current open listener and a dated, identified service count.
 func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID, network string) string {
@@ -109,12 +119,7 @@ func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID, net
 			OR os.checked_at < ` + due + `)) AS os_due,
 		hosts.id IN (SELECT p.host_id FROM current_ports p WHERE p.state = 'open'
 			AND p.observed_at > ` + since + ` AND p.observed_at <= ` + until + ports + `) AS has_ports,
-		((hosts.regular_port_scan).address = hosts.ip_address
-			AND (hosts.regular_port_scan).period = held.period
-			AND NOT hosts.ip_vacated AND (` + noMACConflictSQL + `)
-			AND (hosts.regular_port_scan).observed_at <= ` + until + `
-			AND (hosts.is_vip OR ((hosts.regular_port_scan).mac <> hosts.mac_address) IS NOT TRUE))
-			IS NOT TRUE AS needs_regular_port_scan,
+		` + regularPortScanCurrentSQL(until) + ` IS NOT TRUE AS needs_regular_port_scan,
 		` + openTCP + ` AS open_tcp_ports,
 		hosts.id IN (SELECT pb.host_id FROM port_banners pb
 			JOIN hosts ON hosts.id = pb.host_id
@@ -223,20 +228,29 @@ func (v *InventoryRead) scanHosts(ctx context.Context, window evidenceWindow, id
 	if err := rows.Err(); err != nil {
 		return nil, sanitizeDBError("read scan knowledge", err)
 	}
-	if len(resolve) > 0 {
-		if err := v.resolveScanHosts(ctx, hosts, resolve, prior); err != nil {
-			return nil, err
-		}
-	}
 	if len(hosts) > 0 {
-		err = v.completeScanKnowledge(ctx, hosts, window.until)
+		err = v.completeScanKnowledge(ctx, hosts, resolve, prior, window.until)
 	}
 	return hosts, err
 }
 
-func (v *InventoryRead) completeScanKnowledge(ctx context.Context, hosts map[uuid.UUID]*scanHost, at time.Time) error {
-	if err := v.addressScores(ctx, slices.Collect(maps.Keys(hosts))); err != nil {
+func (v *InventoryRead) completeScanKnowledge(
+	ctx context.Context, hosts map[uuid.UUID]*scanHost, resolve, prior []uuid.UUID, at time.Time,
+) error {
+	// The score needs every selected host's identity. Include the other
+	// addresses of planner candidates in the same resolver batch.
+	if len(resolve) > 0 {
+		if _, err := v.repo.database.devicesFor(ctx); err != nil {
+			return err
+		}
+	}
+	if err := v.addressScores(ctx, v.groups.expand(slices.Collect(maps.Keys(hosts)))); err != nil {
 		return err
+	}
+	if len(resolve) > 0 {
+		if err := v.applyScanEvidence(ctx, hosts, resolve, prior); err != nil {
+			return err
+		}
 	}
 	for id, h := range hosts {
 		h.host.KnowledgeScore = v.scores[id]
@@ -245,16 +259,10 @@ func (v *InventoryRead) completeScanKnowledge(ctx context.Context, hosts map[uui
 	return readStageHistory(ctx, v.tx.Tx, hosts, at)
 }
 
-// Read classifier inputs once for the union of OS and plugin candidates.
-func (v *InventoryRead) resolveScanHosts(ctx context.Context, hosts map[uuid.UUID]*scanHost,
-	ids, prior []uuid.UUID,
+// Reuse the resolved answers for hosts that need OS or plugin decisions.
+func (v *InventoryRead) applyScanEvidence(
+	ctx context.Context, hosts map[uuid.UUID]*scanHost, ids, prior []uuid.UUID,
 ) error {
-	if _, err := v.repo.database.devicesFor(ctx); err != nil {
-		return err
-	}
-	if err := v.resolve(ctx, v.groups.expand(ids)); err != nil {
-		return err
-	}
 	if len(prior) > 0 {
 		if err := readReplyAges(ctx, v.tx, prior, v.at, v.facts); err != nil {
 			return err

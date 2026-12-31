@@ -32,6 +32,12 @@ type HostCoverage struct {
 // HostCoverage counts every host matching filters, except MissingName, which
 // it leaves at 0.
 func (r *HostRepository) HostCoverage(ctx context.Context, filters *HostFilters) (*HostCoverage, error) {
+	ctx, release, err := r.db.knowledgeInventory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
 	if filters == nil {
 		filters = &HostFilters{}
 	}
@@ -44,9 +50,12 @@ func (r *HostRepository) HostCoverage(ctx context.Context, filters *HostFilters)
 		return out, nil
 	}
 	window, params := r.db.evidenceWindow(InventoryTime(ctx)), &sqlArgs{values: args}
-	devices, where, err := r.db.deviceSelection(ctx, params, where)
-	if err != nil {
-		return nil, err
+	var devices deviceSQL
+	if !filters.AddressesOnly {
+		devices, where, err = r.db.deviceSelection(ctx, params, where)
+		if err != nil {
+			return nil, err
+		}
 	}
 	ports := devices.coveragePorts(params.add(window.since), params.add(window.until))
 	selection, err := r.db.bindOSFamily(ctx, `

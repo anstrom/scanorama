@@ -127,16 +127,13 @@ func (s *SmartScanService) runTier0AndRefresh(database *db.DB, hosts []*db.Host)
 		enrichCancel()
 	}
 
-	// Dedicated budget so a slow DNS/mDNS pass does not discard score and
+	// Dedicated budget so a slow DNS/mDNS pass does not discard
 	// device-type refreshes for hosts that were enriched before timeout.
 	refreshCtx, cancel := context.WithTimeout(context.Background(), postDiscoveryRefreshTimeout)
 	defer cancel()
 	for _, h := range hosts {
 		if refreshCtx.Err() != nil {
 			return
-		}
-		if err := s.hostRepo.RecalculateKnowledgeScore(refreshCtx, h.ID); err != nil {
-			s.logger.Warn("Post-discovery knowledge score update failed", "host_id", h.ID, "error", err)
 		}
 		if err := s.hostRepo.RefreshDeviceType(refreshCtx, h.ID); err != nil {
 			s.logger.Warn("Post-discovery device type refresh failed", "host_id", h.ID, "error", err)

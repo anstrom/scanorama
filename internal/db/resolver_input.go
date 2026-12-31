@@ -142,6 +142,9 @@ func (r *IdentityRepository) readResolverPage(
 	if err != nil {
 		return nil, err
 	}
+	if len(hosts) == 0 {
+		return page, nil
+	}
 	if err := hosts.readDecisions(ctx, tx, ids); err != nil {
 		return nil, err
 	}

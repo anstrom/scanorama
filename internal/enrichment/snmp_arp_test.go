@@ -320,25 +320,17 @@ func (s *stubCommunity) GetEffectiveCommunity(_ context.Context, networkID *uuid
 }
 
 // recordingHosts is a real *db.HostRepository over sqlmock whose device type
-// and knowledge score refreshes are recorded instead of run.
+// refreshes are recorded instead of run.
 type recordingHosts struct {
 	*db.HostRepository
 	mu        sync.Mutex
 	refreshed []uuid.UUID
-	scored    []uuid.UUID
 }
 
 func (h *recordingHosts) RefreshDeviceType(_ context.Context, id uuid.UUID) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.refreshed = append(h.refreshed, id)
-	return nil
-}
-
-func (h *recordingHosts) RecalculateKnowledgeScore(_ context.Context, id uuid.UUID) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.scored = append(h.scored, id)
 	return nil
 }
 
@@ -417,7 +409,6 @@ func TestRouterARPEnricher_FillsMatchingHosts(t *testing.T) {
 	require.NotNil(t, creds.network)
 	assert.Equal(t, network.ID, *creds.network, "the network's own credentials are looked up")
 	assert.Equal(t, []uuid.UUID{matched}, hosts.refreshed)
-	assert.Equal(t, []uuid.UUID{matched}, hosts.scored)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

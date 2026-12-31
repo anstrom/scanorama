@@ -3,10 +3,10 @@
 package db
 
 import (
+	"context"
 	"maps"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -56,6 +56,10 @@ func TestListHostsPageMatchesUnpaginatedQuery(t *testing.T) {
 	t.Run("unique across pages", func(t *testing.T) {
 		checkHostPageUniqueness(t, f, repo)
 	})
+	read, err := NewIdentityRepository(f.db).BeginInventory(f.ctx)
+	require.NoError(t, err)
+	defer read.Close()
+	ctx := read.Context(f.ctx)
 	sorts := append([]string{"", "unrecognized"}, slices.Sorted(maps.Keys(validHostSortColumns))...)
 	const pageSize = 2
 	for _, sortBy := range sorts {
@@ -63,15 +67,15 @@ func TestListHostsPageMatchesUnpaginatedQuery(t *testing.T) {
 			for name, filter := range filters {
 				t.Run(sortBy+"/"+direction+"/"+name, func(t *testing.T) {
 					filter.SortBy, filter.SortOrder = sortBy, direction
-					want, count := listHostsBeforePaging(t, repo, &filter)
+					want, count := listHostsBeforePaging(t, ctx, repo, &filter)
 					require.Len(t, want, int(count))
 					for offset := 0; offset < len(want); offset += pageSize {
-						got, total, err := repo.ListHosts(f.ctx, &filter, offset, pageSize)
+						got, total, err := repo.ListHosts(ctx, &filter, offset, pageSize)
 						require.NoError(t, err)
 						require.Equal(t, count, total)
 						require.Equal(t, want[offset:min(offset+pageSize, len(want))], got)
 					}
-					got, total, err := repo.ListHosts(f.ctx, &filter, len(want), pageSize)
+					got, total, err := repo.ListHosts(ctx, &filter, len(want), pageSize)
 					require.NoError(t, err)
 					require.Equal(t, count, total)
 					require.Empty(t, got)
@@ -83,9 +87,10 @@ func TestListHostsPageMatchesUnpaginatedQuery(t *testing.T) {
 
 // listHostsBeforePaging uses the former list and count queries, reading the
 // full ordered result so page boundaries can be checked independently.
-func listHostsBeforePaging(t *testing.T, repo *HostRepository, filters *HostFilters) (hosts []*Host, total int64) {
+func listHostsBeforePaging(
+	t *testing.T, ctx context.Context, repo *HostRepository, filters *HostFilters,
+) (hosts []*Host, total int64) {
 	t.Helper()
-	ctx := t.Context()
 	where, args, none, err := repo.hostListWhere(ctx, filters)
 	require.NoError(t, err)
 	if none {
@@ -109,15 +114,18 @@ func listHostsBeforePaging(t *testing.T, repo *HostRepository, filters *HostFilt
 	if filters.SortBy != sortColHostID {
 		nulls += ", h.id"
 	}
-	window, params := repo.db.evidenceWindow(time.Now()), &sqlArgs{values: args}
+	window, params := repo.db.evidenceWindow(InventoryTime(ctx)), &sqlArgs{values: args}
 	query := listHostsBaseQuery(params.add(window.since), params.add(window.until)) +
 		" " + where + " ORDER BY " + column + order + nulls
+	query, err = repo.db.bindScore(ctx, query, params, false)
+	require.NoError(t, err)
 	rows, err := repo.db.QueryContext(ctx, query, params.values...)
 	require.NoError(t, err)
 	defer closeRows(rows)
 	hosts, err = repo.scanHostRows(rows)
 	require.NoError(t, err)
 	require.NoError(t, attachNames(ctx, repo.db, hosts))
+	require.NoError(t, InventoryFrom(ctx).applyScores(ctx, hosts, false))
 	return hosts, total
 }
 
@@ -158,7 +166,7 @@ func seedHostPage(t *testing.T, f *retentionFixture) map[string]HostFilters {
 	require.NoError(t, err)
 	f.exec(`UPDATE hosts SET hostname = 'node.example.test',
 		vendor = 'Vendor', device_type = 'router', device_type_confidence = 60, device_type_source = 'inferred',
-		response_time_ms = 1, response_time_avg_ms = 3, knowledge_score = 50,
+		response_time_ms = 1, response_time_avg_ms = 3,
 		last_port_scan_at = NOW() - INTERVAL '1 day', tags = ARRAY['edge'] WHERE id = ANY($1::uuid[])`,
 		pq.Array([]uuid.UUID{timed, retained}))
 	f.exec(`UPDATE hosts SET ignore_scanning = true, exclude_scheduled_scans = true WHERE id = $1`, paused)

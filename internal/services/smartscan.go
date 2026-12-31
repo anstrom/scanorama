@@ -144,7 +144,6 @@ type smartHostRepository interface {
 	BatchSkips(context.Context, db.HostFilters, int, *time.Time) ([]db.BatchSkip, error)
 	GetHost(ctx context.Context, id uuid.UUID) (*db.Host, error)
 	ListHosts(ctx context.Context, filters *db.HostFilters, offset, limit int) ([]*db.Host, int64, error)
-	RecalculateKnowledgeScore(ctx context.Context, hostID uuid.UUID) error
 	RefreshDeviceType(ctx context.Context, hostID uuid.UUID) error
 }
 
@@ -938,11 +937,8 @@ func (s *SmartScanService) queueBatchStage(
 	return s.createAndQueueScan(ctx, host, stage, source)
 }
 
-// ReEvaluateHosts is the PostScanHook callback. It recalculates knowledge
-// scores and device types for the given hosts and evaluates their next scan
-// stage. With auto-progression enabled it queues that stage (see
-// autoQueueStage). The knowledge score has no say: it counts ports, services
-// and banners, so it is high long before the name and the device are known.
+// ReEvaluateHosts refreshes device types and evaluates each host's next scan
+// stage. With auto-progression enabled it queues that stage.
 func (s *SmartScanService) ReEvaluateHosts(_ *db.DB, hostIDs []uuid.UUID) {
 	limit := 2*time.Minute + time.Duration(len(hostIDs))*reEvaluationTimePerHost
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
@@ -950,9 +946,6 @@ func (s *SmartScanService) ReEvaluateHosts(_ *db.DB, hostIDs []uuid.UUID) {
 
 	hosts := make([]*db.Host, 0, len(hostIDs))
 	for _, id := range hostIDs {
-		if err := s.hostRepo.RecalculateKnowledgeScore(ctx, id); err != nil {
-			s.logger.Warn("Post-scan knowledge score update failed", "host_id", id, "error", err)
-		}
 		if err := s.hostRepo.RefreshDeviceType(ctx, id); err != nil {
 			s.logger.Warn("Post-scan device type classification failed", "host_id", id, "error", err)
 		}

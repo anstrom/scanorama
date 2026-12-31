@@ -106,8 +106,6 @@ func (r *staticHostRepo) ListHosts(
 	return nil, 0, nil
 }
 
-func (r *staticHostRepo) RecalculateKnowledgeScore(_ context.Context, _ uuid.UUID) error { return nil }
-
 func (r *staticHostRepo) RefreshDeviceType(_ context.Context, _ uuid.UUID) error { return nil }
 
 func newDedupeSvc(t *testing.T, jobs *fakeScanJobs, hosts ...*db.Host) *SmartScanService {

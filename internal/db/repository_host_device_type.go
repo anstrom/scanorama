@@ -510,9 +510,6 @@ func (r *HostRepository) ConfirmDeviceType(
 	if err != nil {
 		return nil, fmt.Errorf("confirm device type: rows affected: %w", err)
 	}
-	if n > 0 {
-		r.scoreAfterEdit(ctx, []uuid.UUID{hostID})
-	}
 	host, err := r.hostAfterEdit(ctx, hostID)
 	if err != nil {
 		return nil, err
@@ -588,9 +585,6 @@ func (r *HostRepository) setDeviceType(
 			}
 		}
 	}
-	if n > 0 {
-		r.scoreAfterEdit(ctx, ids)
-	}
 	return n, nil
 }
 
@@ -617,6 +611,21 @@ func (r *HostRepository) listHostIDs(
 	if filters == nil {
 		filters = &HostFilters{}
 	}
+	if filters.Expr.needsKnowledgeScore() {
+		read, release, err := r.db.knowledgeInventory(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		ctx = read
+	}
+
+	return r.queryHostIDs(ctx, filters, extra, limit)
+}
+
+func (r *HostRepository) queryHostIDs(
+	ctx context.Context, filters *HostFilters, extra string, limit int,
+) ([]uuid.UUID, error) {
 	index, err := r.db.devicesFor(ctx)
 	if err != nil {
 		return nil, err

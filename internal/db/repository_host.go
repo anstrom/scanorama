@@ -655,7 +655,7 @@ func (r *HostRepository) AddressesNotUpSince(
 	return held, nil
 }
 
-// GetByIP retrieves a host by IP address.
+// GetByIP reads the raw address owner for collection without calculating a score.
 func (r *HostRepository) GetByIP(ctx context.Context, ip IPAddr) (*Host, error) {
 	var host Host
 	const query = `
@@ -665,7 +665,7 @@ func (r *HostRepository) GetByIP(ctx context.Context, ip IPAddr) (*Host, error) 
 			first_seen, last_seen, last_observed_at, last_unobserved_seen_at, last_port_scan_at, last_port_scan_ports,
 			status, status_changed_at, previous_status, timeout_count, last_timeout_at,
 			response_time_ms, response_time_min_ms, response_time_max_ms, response_time_avg_ms,
-			response_time_count, response_time_sum_ms, tags, notes, knowledge_score, ip_vacated, is_vip, vip_reason,
+			response_time_count, response_time_sum_ms, tags, notes, ip_vacated, is_vip, vip_reason,
 			mdns_name, mdns_model, mdns_osxvers, hardware_override,
 			device_type, device_type_source, device_type_confidence, device_type_evidence
 		FROM hosts
@@ -865,7 +865,6 @@ func listHostsSelect(agg hostListAggSQL) string {
 			h.previous_status,
 			h.timeout_count,
 			h.tags,
-			h.knowledge_score,
 			h.last_port_scan_at, h.last_port_scan_ports,
 			` + agg.openPorts + ` AS open_ports,
 			` + agg.totalPorts + ` AS total_ports_scanned,
@@ -1024,6 +1023,12 @@ func listHostPageSQL(where, sortBy, sortOrder, since, until, limit, offset, fami
 func (r *HostRepository) ListHosts(
 	ctx context.Context, filters *HostFilters, offset, limit int,
 ) ([]*Host, int64, error) {
+	ctx, release, err := r.db.knowledgeInventory(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer release()
+
 	whereClause, args, none, err := r.hostConditions(ctx, filters)
 	if err != nil {
 		return nil, 0, err
@@ -1308,7 +1313,6 @@ var getHostQuery = `
 			h.previous_status,
 			h.timeout_count,
 			h.tags,
-			h.knowledge_score,
 			h.last_port_scan_at, h.last_port_scan_ports,
 			h.mdns_name, h.mdns_model, h.mdns_osxvers,
 			h.custom_name,
@@ -1393,13 +1397,19 @@ func applyHostScanVars(host *Host, vars hostScanVars) {
 }
 
 func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, error) {
+	ctx, release, err := r.db.knowledgeInventory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
 	query := getHostQuery
 
 	host := &Host{}
 	var vars hostScanVars
 
 	window := r.db.evidenceWindow(InventoryTime(ctx))
-	err := r.db.QueryRowContext(ctx, query, id, window.since, window.until).Scan(
+	err = r.db.QueryRowContext(ctx, query, id, window.since, window.until).Scan(
 		&host.ID,
 		&vars.ipAddress,
 		&vars.hostname,
@@ -1425,7 +1435,6 @@ func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, erro
 		&vars.previousStatus,
 		&vars.timeoutCount,
 		&host.Tags,
-		&host.KnowledgeScore,
 		&host.LastPortScanAt, &host.LastPortScanPorts,
 		&host.MDNSName, &host.MDNSModel, &host.MDNSOSXVersion,
 		&vars.customName,
@@ -2185,7 +2194,6 @@ func scanSingleHostRow(rows *sql.Rows) (*Host, error) {
 		&vars.previousStatus,
 		&vars.timeoutCount,
 		&host.Tags,
-		&host.KnowledgeScore,
 		&host.LastPortScanAt, &host.LastPortScanPorts,
 		&openPorts,
 		&totalPortsScanned,
@@ -2424,42 +2432,6 @@ func (r *HostRepository) GetHostNetworks(ctx context.Context, hostID uuid.UUID) 
 		return nil, fmt.Errorf("iterate network rows: %w", err)
 	}
 	return networks, r.db.networkCounts(ctx, networks)
-}
-
-// RecalculateKnowledgeScore refreshes the legacy column for callers that
-// inspect stored host rows. Inventory and scheduling use the live snapshot.
-func (r *HostRepository) RecalculateKnowledgeScore(ctx context.Context, hostID uuid.UUID) error {
-	return r.recalculateScores(ctx, []uuid.UUID{hostID})
-}
-
-func (r *HostRepository) scoreAfterEdit(ctx context.Context, ids []uuid.UUID) {
-	if err := r.recalculateScores(ctx, ids); err != nil {
-		slog.WarnContext(ctx, "knowledge score refresh after edit failed", "hosts", len(ids), "error", err)
-	}
-}
-
-func (r *HostRepository) recalculateScores(ctx context.Context, ids []uuid.UUID) error {
-	v, err := NewIdentityRepository(r.db).BeginInventory(ctx)
-	if err != nil {
-		return err
-	}
-	defer v.Close()
-	if err := v.addressScores(v.Context(ctx), ids); err != nil {
-		return err
-	}
-	scores := make([]int, len(ids))
-	for i, id := range ids {
-		scores[i] = v.scores[id]
-	}
-	v.Close()
-	_, err = r.db.ExecContext(ctx, `
-		UPDATE hosts h SET knowledge_score = scores.value
-		FROM unnest($1::uuid[], $2::int[]) AS scores(id, value) WHERE h.id = scores.id AND h.id IN (`+orderedHostIDsForUpdateSQL+`)`,
-		pq.Array(ids), pq.Array(scores))
-	if err != nil {
-		return sanitizeDBError("recalculate knowledge score", err)
-	}
-	return nil
 }
 
 // CanProbeHost checks current ownership and applicable exclusions in the

@@ -61,6 +61,12 @@ func scanHostIdentities(rows *sql.Rows) ([]*Host, error) {
 // no particular order and with only what ListHostIdentities sets. It takes the
 // same number of queries for any number of hosts.
 func (r *HostRepository) ListHostNames(ctx context.Context, filters *HostFilters) ([]*Host, error) {
+	ctx, release, err := r.db.knowledgeInventory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
 	if _, err := r.db.devicesFor(ctx); err != nil {
 		return nil, err
 	}
@@ -99,6 +105,12 @@ func (r *HostRepository) ListHostNames(ctx context.Context, filters *HostFilters
 // ListHostsByID returns the hosts with the given IDs as ListHosts does, in the
 // order of ids. IDs without a host are left out.
 func (r *HostRepository) ListHostsByID(ctx context.Context, ids []uuid.UUID) ([]*Host, error) {
+	ctx, release, err := r.db.knowledgeInventory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
 	hosts, err := r.listAddressRows(ctx, ids)
 	if err != nil {
 		return nil, err

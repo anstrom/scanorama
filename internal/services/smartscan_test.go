@@ -61,10 +61,6 @@ func (m *mockSmartHostRepo) ListHosts(
 	return nil, 0, errors.New("mockSmartHostRepo: ListHosts not configured")
 }
 
-func (m *mockSmartHostRepo) RecalculateKnowledgeScore(_ context.Context, _ uuid.UUID) error {
-	return nil
-}
-
 func (m *mockSmartHostRepo) RefreshDeviceType(_ context.Context, id uuid.UUID) error {
 	m.refreshedDeviceTypes = append(m.refreshedDeviceTypes, id)
 	return nil

@@ -330,7 +330,8 @@ scanorama scan --local --live-hosts
 - After the import the server does not probe the hosts itself: no banner grabbing, SNMP, DNS or mDNS
   lookups, and no smart-scan stage. It may not reach that segment at all, and where the same address
   range is also in use near the server, its probes would reach other devices and be stored on the
-  scanned hosts. Knowledge scores, device types and alerts are still updated from what was stored. A
+  scanned hosts. Device types and alerts still use the stored results. The inventory uses those
+  results when it calculates a knowledge score. A
   scan you start on the server later, or a schedule, treats these hosts like any other: discovery of a
   network the server cannot reach marks them gone after a few runs.
 - The inventory has one host per address. When the scanner sees a MAC address (it is on the hosts'

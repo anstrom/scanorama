@@ -40,7 +40,7 @@ func TestSmartScanOSPlanning(t *testing.T) {
 	host := func(ip string, days int) uuid.UUID {
 		id := s.host(ip)
 		s.exec(`UPDATE hosts SET os_family='Windows', os_source='detected', os_detected_at=now(),
-			hostname='desk.example.com', hostname_source='manual', knowledge_score=100,
+			hostname='desk.example.com', hostname_source='manual',
 			device_type='server', device_type_source='manual' WHERE id=$1`, id)
 		s.exec(`INSERT INTO identity_observations(host_id,address,observed_mac,period,source,state,evidence,observed_at)
 			SELECT id,ip_address,mac_address,address_period(ip_address),'host-os','',
@@ -147,9 +147,10 @@ func TestSmartScanOSPlanning(t *testing.T) {
 func TestScheduledSmartScanIdentifiesKnownHosts(t *testing.T) {
 	s := newStoredInventory(t)
 	svc := NewSmartScanService(s.db, nil, stubEnqueuer{}, discardLogger())
+	threshold := 100
 	host := func(ip, set string) uuid.UUID {
 		id := s.host(ip)
-		s.exec(`UPDATE hosts SET hostname='desk.example.com', hostname_source='manual', knowledge_score=100,
+		s.exec(`UPDATE hosts SET hostname='desk.example.com', hostname_source='manual',
 			`+set+` WHERE id=$1`, id)
 		s.exec(`INSERT INTO identity_observations(host_id,address,observed_mac,period,source,state,evidence,observed_at)
 			SELECT id,ip_address,mac_address,address_period(ip_address),'host-os','',
@@ -157,6 +158,13 @@ func TestScheduledSmartScanIdentifiesKnownHosts(t *testing.T) {
 		for _, stage := range []string{stagePortExpansion, stageServiceScan} {
 			s.completedStage(ip, stage)
 		}
+		// A real regular scan with no open ports gives even an unidentified host
+		// enough service knowledge to exercise the FillGaps branch.
+		s.completeCoverageScan(id, stagePortExpansion, db.RegularPortScanMinPorts)
+		stored, err := s.hosts.GetHost(t.Context(), id)
+		require.NoError(t, err)
+		require.Positive(t, stored.KnowledgeScore)
+		threshold = min(threshold, stored.KnowledgeScore)
 		return id
 	}
 	open := host("192.0.2.1", "device_type='unknown', device_type_source=NULL")
@@ -178,7 +186,7 @@ func TestScheduledSmartScanIdentifiesKnownHosts(t *testing.T) {
 			return &db.Scan{ID: uuid.New()}, nil
 		}}
 		result, err := svc.QueueBatch(t.Context(), BatchFilter{
-			NetworkCIDR: "192.0.2.0/24", Source: db.ScanSourceScheduled, ScoreThreshold: 80, FillGaps: fillGaps,
+			NetworkCIDR: "192.0.2.0/24", Source: db.ScanSourceScheduled, ScoreThreshold: threshold, FillGaps: fillGaps,
 		})
 		require.NoError(t, err)
 		return queued, result
@@ -222,7 +230,7 @@ func TestRouterIdentificationScope(t *testing.T) {
 			ip := fmt.Sprintf("192.0.2.%d", i+1)
 			id := s.host(ip)
 			s.exec(`UPDATE hosts SET device_type='router', device_type_source=$2, device_type_confidence=$3,
-				vendor=NULLIF($4,''), knowledge_score=100, os_family='Linux', os_source='manual',
+				vendor=NULLIF($4,''), os_family='Linux', os_source='manual',
 				exclude_scheduled_scans=true WHERE id=$1`, id, tc.source, tc.confidence, tc.vendor)
 			if tc.vendor == "" {
 				s.exec(`UPDATE hosts SET mac_address=NULL WHERE id=$1`, id)
@@ -236,7 +244,8 @@ func TestRouterIdentificationScope(t *testing.T) {
 			hosts := []*db.Host{h}
 			plan, err := svc.plan(ctx, hosts)
 			require.NoError(t, err)
-			filter := BatchFilter{FillGaps: true, ScoreThreshold: 80, Stage: stageDeviceIdentification}
+			require.Positive(t, h.KnowledgeScore)
+			filter := BatchFilter{FillGaps: true, ScoreThreshold: h.KnowledgeScore, Stage: stageDeviceIdentification}
 			assert.Equal(t, tc.want != "", len(plan.applyKnowledgeFilter(hosts, filter)) == 1, "Go batch")
 			stage := plan.evaluateBatchHost(ctx, h, nil, filter)
 			assert.Equal(t, tc.want, stage.ScanType, "direct stage")
