@@ -34,6 +34,8 @@ input or unknown fields, 401 for missing credentials, 403 for disabled or denied
 for a missing host or product, 409 for a stale revision, unavailable rollback or expired, consumed
 or changed preview, 413 for an oversized body, 429 for too many live previews and 503 for an
 unavailable store, catalog or inventory. After a 409, list the rules and preview again.
+The rule dialog keeps your draft if that reload fails. Choose **Retry reload** to continue.
+The preview expiry uses the server clock.
 
 If the rule directory cannot be opened, the product catalog and host matching use the bundled rules.
 Catalog lists, product details and host identities report omitted local rules in `diagnostics`.

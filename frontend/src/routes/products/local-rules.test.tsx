@@ -29,7 +29,9 @@ const target_host = preview.target.host_id;
 const rule = preview.changes[0].after;
 const button = (name: string) => screen.getByRole("button", { name });
 const dialog = () => within(screen.getByRole("dialog"));
-const live = () => ({ ...preview, expires_at: new Date(Date.now() + 300000).toISOString() });
+const live = () => ({
+  ...preview, expires_at: new Date(Date.now() + 300000).toISOString(), deadline: performance.now() + 300000,
+});
 function setupDefaultMocks() {
   vi.resetAllMocks();
   resetAuthForTests();
@@ -142,13 +144,57 @@ it.each(["preview", "confirm"])("reloads on a stale %s and previews the retained
 });
 
 it("never offers to confirm an expired handle", async () => {
-  propose.mockResolvedValueOnce(preview);
+  propose.mockResolvedValueOnce({ ...preview, deadline: performance.now() - 1 });
   const user = await newRule();
   expect(screen.getByRole("alert")).toHaveTextContent("expired");
   expect(screen.queryByText("Confirm and save")).toBeNull();
   await user.click(button("Back to changes"));
   await user.click(button("Preview changes"));
   expect(button("Confirm and save")).toBeEnabled();
+});
+
+it("allows a live server preview even when the browser clock is ahead", async () => {
+  propose.mockResolvedValueOnce({ ...live(), expires_at: new Date(Date.now() - 60000).toISOString() });
+  const user = await newRule();
+  expect(dialog().getByText("Preview expires in about 5 minutes.")).toBeVisible();
+  await user.click(button("Confirm and save"));
+  expect(confirm).toHaveBeenCalledWith(preview.handle);
+});
+
+it("retries reloading after a conflict without losing the draft", async () => {
+  confirm.mockRejectedValueOnce(new ApiError(409, {}));
+  const update = refetchable({ data: current, refetch: reload }, {
+    data: { ...current, revision: "reloaded" }, refetch: reload,
+  });
+  rules.mockImplementation(update.useList);
+  reload.mockRejectedValueOnce(new ApiError(503, {})).mockImplementationOnce(update.arrive);
+  const user = await newRule();
+  await user.click(button("Confirm and save"));
+  expect(dialog().getByText(/Could not reload rules/)).toBeVisible();
+  expect(button("Preview changes")).toBeDisabled();
+  expect(screen.getByLabelText("Rule YAML")).toHaveValue(rule.yaml);
+  await user.click(dialog().getByRole("button", { name: "Retry reload" }));
+  expect(button("Preview changes")).toBeEnabled();
+  expect(screen.getByLabelText("Rule YAML")).toHaveValue(rule.yaml);
+  await user.click(button("Preview changes"));
+  expect(propose).toHaveBeenLastCalledWith({ action: "upsert", revision: "reloaded", rule, target_host });
+});
+
+it.each(["Disable all", "Roll back"])("returns focus to local rules when %s disappears", async (label) => {
+  const updates = refetchable({ data: current }, { data: {
+    ...current, rules: current.rules.map((r) => ({ ...r, disabled: true })), can_rollback: false,
+  } });
+  rules.mockImplementation(updates.useList);
+  confirm.mockImplementation(async () => updates.arrive());
+  const user = userEvent.setup();
+  await renderWithRouter(<LocalRules />);
+  await user.click(button(label));
+  await user.click(button("Preview changes"));
+  await user.click(button("Confirm and save"));
+  expect(screen.queryByRole("button", { name: label })).toBeNull();
+  expect(screen.getByRole("heading", { name: "Local rules" })).toHaveFocus();
+  await user.tab();
+  expect(button("Reload rules")).toHaveFocus();
 });
 
 it.each([

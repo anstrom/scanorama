@@ -8,6 +8,7 @@ export type RuleList = Schemas["services.LocalRuleList"];
 export type LocalRule = Schemas["evidencerules.LocalRule"];
 export type RuleRequest = Schemas["handlers.localRulePreviewRequest"];
 export type Proposal = Schemas["services.LocalRuleProposal"];
+export type TimedProposal = Proposal & { deadline?: number };
 export type RuleLookup = Schemas["services.LocalRuleLookup"];
 
 export function useLocalRules() {
@@ -18,11 +19,8 @@ export function useLocalRules() {
     queryFn: async ({ client }): Promise<RuleList> => {
       const { data, error, response } = await api.GET("/local-rules", { cache: "no-store" });
       if (!data) throw new ApiError(response.status, error);
-      // Reading the files can publish a new catalog even without a UI save.
-      const catalog = client.getQueryState<{ revision: string }>(["catalog"]);
-      if (catalog?.data && !catalog.isInvalidated && catalog.data.revision !== data.revision) {
-        void client.invalidateQueries({ queryKey: ["catalog"] });
-      }
+      // A reload can clear catalog diagnostics even when the revision stays the same.
+      void client.invalidateQueries({ queryKey: ["catalog"] });
       // A conflict can mean new host evidence even when the files didn't change.
       if (client.getQueryData<RuleList>(["local-rules"])?.revision === data.revision) {
         void client.invalidateQueries({ queryKey: ["local-rule-host"] });
@@ -50,10 +48,14 @@ export function useHostRules(id: string, revision: string) {
 export function usePreviewRules() {
   return useMutation({
     gcTime: 0,
-    mutationFn: async (body: RuleRequest) => {
+    mutationFn: async (body: RuleRequest): Promise<TimedProposal> => {
       const { data, error, response } = await api.POST("/local-rules/preview", { body });
       if (!data) throw new ApiError(response.status, error);
-      return data;
+      // The same-origin API supplies Date. Use elapsed time from receipt so
+      // browser clock skew or changes cannot expire a live server preview.
+      const serverTime = Date.parse(response.headers.get("Date") ?? "");
+      const remaining = Date.parse(data.expires_at) - serverTime;
+      return Number.isFinite(remaining) ? { ...data, deadline: performance.now() + remaining } : data;
     },
   });
 }

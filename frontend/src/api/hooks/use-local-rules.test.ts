@@ -33,12 +33,12 @@ it("reads the active rules and looks up just the selected host", async () => {
   });
 });
 
-it("refreshes the catalog if a file reload changed its revision", async () => {
+it.each(["earlier", revision])("refreshes a cached catalog after reloading rules (revision %s)", async (catalogRevision) => {
   get.mockReturnValueOnce(ok(list)).mockReturnValueOnce(ok(list));
   const { result, queryClient } = renderHookWithQuery(useLocalRules);
   await waitFor(() => expect(result.current.isSuccess).toBe(true));
   queryClient.setQueryDefaults(["catalog"], { gcTime: Infinity });
-  queryClient.setQueryData(["catalog"], { revision: "earlier" });
+  queryClient.setQueryData(["catalog"], { revision: catalogRevision });
   const hostKey = ["local-rule-host", target_host, revision];
   queryClient.setQueryDefaults(hostKey, { gcTime: Infinity });
   queryClient.setQueryData(hostKey, lookup[5]);
@@ -70,6 +70,21 @@ it.each(actions)("sends only the preview fields for $action", async (body) => {
   const { result } = renderHookWithQuery(usePreviewRules);
   expect(await result.current.mutateAsync(body)).toEqual(preview);
   expect(post).toHaveBeenLastCalledWith("/local-rules/preview", { body });
+});
+
+it("measures preview time remaining against the server Date header", async () => {
+  const serverTime = new Date(Date.now() - 10 * 60_000);
+  const expires_at = new Date(serverTime.getTime() + 5 * 60_000).toISOString();
+  post.mockReturnValueOnce(Promise.resolve({
+    data: { ...preview, expires_at }, error: undefined,
+    response: new Response(null, { headers: { Date: serverTime.toUTCString() } }),
+  }));
+  const { result } = renderHookWithQuery(usePreviewRules);
+  const before = performance.now();
+  const proposal = await result.current.mutateAsync(actions[0]);
+  expect(proposal).toMatchObject({ expires_at, deadline: expect.any(Number) });
+  expect(Number(proposal.deadline) - before).toBeGreaterThanOrEqual(300_000);
+  expect(Number(proposal.deadline) - performance.now()).toBeLessThan(301_000);
 });
 
 it("confirms just the handle and refreshes affected views", async () => {
