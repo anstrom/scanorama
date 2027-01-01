@@ -1,66 +1,78 @@
 package daemon
 
 import (
+	"bytes"
+	"log"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/config"
 )
 
-// ---------------------------------------------------------------------------
-// dumpStatus – non-nil database branch (database != nil but Ping fails)
-// ---------------------------------------------------------------------------
-
-// TestDumpStatus_WithNilDatabase exercises the "Database Status: NOT CONFIGURED"
-// branch (d.database == nil).
-func TestDumpStatus_WithNilDatabase(t *testing.T) {
-	d := newSilentDaemon(t)
-	d.database = nil
-	assert.NotPanics(t, func() { d.dumpStatus() })
+// statusDump returns what d.dumpStatus logs.
+func statusDump(d *Daemon) string {
+	var out bytes.Buffer
+	d.logger = log.New(&out, "", 0)
+	d.dumpStatus()
+	return out.String()
 }
 
-// -----------------------------------------------------------------------------
-// dumpStatus — non-nil DB and apiServer branches
-// -----------------------------------------------------------------------------
-
-// TestDumpStatus_NilDB covers the "Database Status: NOT CONFIGURED" log branch
-// inside dumpStatus (the d.database == nil else branch).
-func TestDumpStatus_NilDB(t *testing.T) {
-	d := silentDaemon2(t, &config.Config{
-		Daemon: config.DaemonConfig{WorkDir: "/tmp"},
-		API:    config.APIConfig{Enabled: false},
-	})
-	d.database = nil
-
-	assert.NotPanics(t, func() { d.dumpStatus() })
-}
-
-// TestDumpStatus_WithAPIServerEnabled covers the apiServer != nil && API.Enabled
-// branch that logs "RUNNING on host:port".
-func TestDumpStatus_WithAPIServerEnabled(t *testing.T) {
+func TestDumpStatus(t *testing.T) {
 	srv, ok := tryFakeAPIServer(t)
-	if !ok {
-		t.Skip("api.New unavailable")
+	require.True(t, ok, "api.New must succeed without a database")
+
+	tests := []struct {
+		name       string
+		debug      bool
+		apiEnabled bool
+		apiServer  bool
+		want       []string
+	}{
+		{
+			name: "defaults",
+			want: []string{"Debug Mode: false\n", "API Server: DISABLED\n"},
+		},
+		{
+			name:  "debug mode",
+			debug: true,
+			want:  []string{"Debug Mode: true\n"},
+		},
+		{
+			name:       "API server running",
+			apiEnabled: true,
+			apiServer:  true,
+			want:       []string{"API Server: RUNNING on 192.0.2.1:8099\n"},
+		},
+		{
+			name:       "API enabled but not started",
+			apiEnabled: true,
+			want:       []string{"API Server: DISABLED\n"},
+		},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := config.Default()
+			cfg.API.Enabled = tt.apiEnabled
+			cfg.API.Host = "192.0.2.1"
+			cfg.API.Port = 8099
+			cfg.Daemon.WorkDir = "/srv/scanorama-test"
+			d := silentDaemon2(t, cfg)
+			if tt.debug {
+				d.toggleDebugMode()
+			}
+			if tt.apiServer {
+				d.apiServer = srv
+			}
 
-	cfg := config.Default()
-	cfg.API.Enabled = true
-	d := silentDaemon2(t, cfg)
-	d.apiServer = srv
-	d.database = nil
+			out := statusDump(d)
 
-	assert.NotPanics(t, func() { d.dumpStatus() })
-}
-
-// TestDumpStatus_WithAPIServerDisabled covers the else branch (apiServer nil or
-// API.Enabled false) that logs "DISABLED".
-func TestDumpStatus_WithAPIServerDisabled(t *testing.T) {
-	cfg := config.Default()
-	cfg.API.Enabled = false
-	d := silentDaemon2(t, cfg)
-	d.apiServer = nil
-	d.database = nil
-
-	assert.NotPanics(t, func() { d.dumpStatus() })
+			assert.Contains(t, out, "Database Status: NOT CONFIGURED\n")
+			assert.Contains(t, out, "Working Directory: /srv/scanorama-test\n")
+			for _, want := range tt.want {
+				assert.Contains(t, out, want)
+			}
+		})
+	}
 }
