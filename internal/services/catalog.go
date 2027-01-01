@@ -13,14 +13,18 @@ import (
 // CatalogProduct is the picker row. Descriptions, YAML, evidence, diagnostics
 // and recognition rules are deliberately absent from the list.
 type CatalogProduct struct {
-	Firmware   bool                 `json:"firmware,omitempty"`
-	HostFilter string               `json:"host_filter,omitempty"`
-	ID         string               `json:"id" validate:"required"`
-	Kind       productcatalog.Kind  `json:"kind" validate:"required" enums:"hardware,os,software"`
-	Name       string               `json:"name" validate:"required"`
-	Vendor     string               `json:"vendor" validate:"required"`
-	Aliases    []string             `json:"aliases" validate:"required"`
-	Models     []string             `json:"models" validate:"required"`
+	Firmware   bool                `json:"firmware,omitempty"`
+	HostFilter string              `json:"host_filter,omitempty"`
+	ID         string              `json:"id" validate:"required"`
+	Kind       productcatalog.Kind `json:"kind" validate:"required" enums:"hardware,os,software"`
+	Name       string              `json:"name" validate:"required"`
+	Vendor     string              `json:"vendor" validate:"required"`
+	Aliases    []string            `json:"aliases" validate:"required"`
+	// Model is set when the entry is one exact model instead of a family.
+	Model  string   `json:"model,omitempty"`
+	Models []string `json:"models" validate:"required"`
+	// ModelCodes are the codes by which devices report this entry.
+	ModelCodes []string             `json:"model_codes,omitempty"`
 	Parent     string               `json:"parent,omitempty"`
 	Lifecycle  lifecycle.Mapping    `json:"lifecycle" validate:"required"`
 	Source     evidencerules.Source `json:"source" validate:"required" enums:"bundled,administrator,private"`
@@ -155,12 +159,14 @@ func (v *CatalogView) Detail(id string) (CatalogDetail, bool) {
 func (v *CatalogView) summary(entry *evidencerules.ProductEntry) CatalogProduct {
 	p := &entry.Product
 	models := entry.Models
+	var codes []string
 	var mapping lifecycle.Mapping
 	var hostFilter string
 	if entry.Source == evidencerules.SourceBundled {
 		mapping = lifecycle.ProductMapping(p.ID)
 		if p.Kind == productcatalog.Hardware {
 			models = v.devices.Models(p.ID)
+			codes = v.devices.ModelCodes(p.ID)
 		}
 	} else {
 		hostFilter = identity.LocalProductFilter(p.ID)
@@ -176,6 +182,7 @@ func (v *CatalogView) summary(entry *evidencerules.ProductEntry) CatalogProduct 
 	}
 	return CatalogProduct{ID: p.ID, Kind: p.Kind, Name: p.Name, Vendor: p.Vendor, Aliases: p.Aliases,
 		Firmware: p.OSPlatform == productcatalog.Firmware,
-		Models:   models, Parent: p.Relations.Parent, Source: entry.Source, Lifecycle: mapping,
+		Model:    p.Model, ModelCodes: codes,
+		Models: models, Parent: p.Relations.Parent, Source: entry.Source, Lifecycle: mapping,
 		HostFilter: hostFilter}
 }

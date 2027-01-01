@@ -3201,8 +3201,22 @@ export interface IdentityRecognitionCondition {
   values: string[];
 }
 
+export interface IdentityRecognitionTable {
+  /**
+     * Example carries the first code of this path. It is absent when the
+     * pattern does not say what such a value looks like.
+     */
+  example?: string;
+  /** Fallback is the product family for a code that is not in the list. */
+  fallback: string;
+  license: string;
+  source: string;
+}
+
 export interface IdentityRecognitionPath {
   conditions: IdentityRecognitionCondition[];
+  /** ModelTable describes the list behind a model_code condition. */
+  model_table?: IdentityRecognitionTable;
   scope?: string;
   signal?: string;
   source: string;
@@ -3336,6 +3350,10 @@ export interface ServicesCatalogProduct {
   id: string;
   kind: ServicesCatalogProductKind;
   lifecycle: LifecycleMapping;
+  /** Model is set when the entry is one exact model instead of a family. */
+  model?: string;
+  /** ModelCodes are the codes by which devices report this entry. */
+  model_codes?: string[];
   models: string[];
   name: string;
   parent?: string;

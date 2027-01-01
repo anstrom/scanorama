@@ -126,3 +126,29 @@ func (t *ModelCodeTable) Lookup(value string) string {
 	}
 	return t.Fallback
 }
+
+// Example returns a value that carries the code, or an empty string when the
+// pattern has any part other than fixed text around the capture.
+func (t *ModelCodeTable) Example(code string) string {
+	tree, err := syntax.Parse(t.Pattern, syntax.Perl)
+	if t.pattern == nil || err != nil || tree.Op != syntax.OpConcat {
+		return ""
+	}
+	var example strings.Builder
+	for _, part := range tree.Sub {
+		switch part.Op {
+		case syntax.OpBeginText, syntax.OpEndText:
+		case syntax.OpLiteral:
+			example.WriteString(string(part.Rune))
+		case syntax.OpCapture:
+			example.WriteString(code)
+		default:
+			return ""
+		}
+	}
+	match := t.pattern.FindStringSubmatch(example.String())
+	if len(match) == 0 || match[1] != code {
+		return ""
+	}
+	return example.String()
+}

@@ -293,6 +293,32 @@ func TestCatalogErrors(t *testing.T) {
 	}
 }
 
+func TestCatalogModelCodeFields(t *testing.T) {
+	product := services.CatalogProduct{ID: "example-s1", Kind: "hardware", Name: "Example S1", Vendor: "Example",
+		Source: "bundled", Model: "S1", Aliases: []string{}, Models: []string{"S1"}, ModelCodes: []string{"Unit14,2"}}
+	view := catalogStub{
+		list: func() services.CatalogList {
+			return services.CatalogList{Products: []services.CatalogProduct{product}}
+		},
+		detail: func(string) (services.CatalogDetail, bool) {
+			return services.CatalogDetail{Product: product, Recognition: []identity.RecognitionPath{{
+				Source: "name", Conditions: []identity.RecognitionCondition{},
+				ModelTable: &identity.RecognitionTable{Fallback: "example", Source: "https://example.com/models",
+					License: "MIT", Example: "unit-Unit14,2"},
+			}}}, true
+		},
+	}
+	r := mockCatalogRouter(&CatalogHandler{AuthEnabled: true,
+		Catalog: func() (CatalogReader, error) { return view, nil }})
+	item := catalogJSON(t, catalogCall(r, "/products", "", ""))["products"].([]any)[0].(map[string]any)
+	assert.Equal(t, "S1", item["model"])
+	assert.Equal(t, []any{"Unit14,2"}, item["model_codes"])
+	detail := catalogJSON(t, catalogCall(r, "/products/example-s1", "", ""))
+	path := detail["recognition"].([]any)[0].(map[string]any)
+	assert.Equal(t, map[string]any{"fallback": "example", "source": "https://example.com/models",
+		"license": "MIT", "example": "unit-Unit14,2"}, path["model_table"])
+}
+
 func TestCatalogProductCounts(t *testing.T) {
 	view := catalogStub{list: func() services.CatalogList {
 		return services.CatalogList{Products: []services.CatalogProduct{{ID: "example"}, {ID: "absent"}}}

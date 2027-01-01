@@ -87,11 +87,24 @@ func TestModelCodeRecognitionPath(t *testing.T) {
 	r, err := LoadDeviceRecognitionFS([]byte(syntheticCodeHints), root, []byte(codeRule), []byte(mdns))
 	require.NoError(t, err)
 	const pattern = "^unit-(?P<code>[a-z][0-9]+)$"
-	assert.Contains(t, r.RecognitionPaths("acme-speaker"), path("name", false,
+	table := &RecognitionTable{
+		Fallback: "acme", Source: "https://example.com/models", License: "Apache-2.0", Example: "unit-a70",
+	}
+	name := path("name", false,
 		condition(networkName, "regex", pattern), condition("model_code", exactMatch, "a70"),
-		condition(deviceRole, exactMatch, "appliance"), condition(adapterMaker, "brand", "Acme")))
+		condition(deviceRole, exactMatch, "appliance"), condition(adapterMaker, "brand", "Acme"))
+	name.ModelTable = table
+	assert.Contains(t, r.RecognitionPaths("acme-speaker"), name)
 	report := path(reportedModel, false, condition(modelField, "regex", pattern),
 		condition("model_code", exactMatch, "a70"), condition(adapterMaker, "brand", "Acme"))
-	report.Signal = mdnsDeviceSource
+	report.Signal, report.ModelTable = mdnsDeviceSource, table
 	assert.Contains(t, r.RecognitionPaths("acme-speaker"), report)
+	assert.Equal(t, []string{"a70"}, r.ModelCodes("acme-speaker"), "both tables list the code")
+	assert.Empty(t, r.ModelCodes("acme"), "an unknown code is not a code of the family")
+	for _, p := range r.RecognitionPaths("acme") {
+		if p.ModelTable != nil {
+			assert.Equal(t, "acme", p.ModelTable.Fallback)
+			assert.Empty(t, p.ModelTable.Example, "an unknown code has no example")
+		}
+	}
 }

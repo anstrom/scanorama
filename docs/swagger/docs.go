@@ -19983,6 +19983,14 @@ const docTemplate = `{
                         "$ref": "#/definitions/identity.RecognitionCondition"
                     }
                 },
+                "model_table": {
+                    "description": "ModelTable describes the list behind a model_code condition.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/identity.RecognitionTable"
+                        }
+                    ]
+                },
                 "scope": {
                     "type": "string"
                 },
@@ -19994,6 +20002,31 @@ const docTemplate = `{
                 },
                 "suggestion_only": {
                     "type": "boolean"
+                }
+            }
+        },
+        "identity.RecognitionTable": {
+            "type": "object",
+            "required": [
+                "fallback",
+                "license",
+                "source"
+            ],
+            "properties": {
+                "example": {
+                    "description": "Example carries the first code of this path. It is absent when the\npattern does not say what such a value looks like.",
+                    "type": "string"
+                },
+                "fallback": {
+                    "description": "Fallback is the product family for a code that is not in the list.",
+                    "type": "string"
+                },
+                "license": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string",
+                    "format": "uri"
                 }
             }
         },
@@ -20820,6 +20853,17 @@ const docTemplate = `{
                 },
                 "lifecycle": {
                     "$ref": "#/definitions/lifecycle.Mapping"
+                },
+                "model": {
+                    "description": "Model is set when the entry is one exact model instead of a family.",
+                    "type": "string"
+                },
+                "model_codes": {
+                    "description": "ModelCodes are the codes by which devices report this entry.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "models": {
                     "type": "array",

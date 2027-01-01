@@ -75,3 +75,36 @@ func TestCatalogView(t *testing.T) {
 	require.Len(t, dsm.Rules, 1)
 	assert.Equal(t, evidencerules.OperatorContains, dsm.Rules[0].Operator)
 }
+
+func TestCatalogModelCodes(t *testing.T) {
+	view, err := BundledCatalog()
+	require.NoError(t, err)
+	model, ok := view.Detail("roborock-s8-pro-ultra")
+	require.True(t, ok)
+	assert.Equal(t, "S8 Pro Ultra", model.Product.Model)
+	assert.Equal(t, []string{"a70"}, model.Product.ModelCodes)
+	family, ok := view.Detail("roborock")
+	require.True(t, ok)
+	assert.Empty(t, family.Product.Model, "a family is not a model")
+	assert.Empty(t, family.Product.ModelCodes)
+	table := func(d *CatalogDetail) *identity.RecognitionTable {
+		for _, p := range d.Recognition {
+			if p.ModelTable != nil {
+				return p.ModelTable
+			}
+		}
+		return nil
+	}
+	got := table(&model)
+	require.NotNil(t, got)
+	assert.Equal(t, "roborock", got.Fallback)
+	assert.Equal(t, "roborock-vacuum-a70", got.Example)
+	assert.Equal(t, "Apache-2.0", got.License)
+	assert.Contains(t, got.Source, "https://github.com/Python-roborock/python-roborock/")
+	require.NotNil(t, table(&family))
+	assert.Empty(t, table(&family).Example)
+	phone, ok := view.Detail("apple-iphone-6")
+	require.True(t, ok)
+	assert.Equal(t, []string{"iPhone7,2"}, phone.Product.ModelCodes)
+	assert.Nil(t, table(&phone), "codes outside a shared table have no list to cite")
+}
