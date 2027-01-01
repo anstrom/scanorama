@@ -163,6 +163,12 @@ choosing the next one. If a check fails, the run records the failure and
 continues with the remaining checks that apply. An operating system check is
 skipped when the host reports its OS directly or runs embedded firmware.
 
+If a completed check gets no reply from the host, Smart Scan makes one quick
+discovery check for the run. It uses ARP on the local network (neighbor
+discovery for IPv6) and ping elsewhere. If the host doesn't answer, the run
+ends normally and leaves the remaining checks unstarted. This does not change
+the host's status or remove anything already known about it.
+
 Only one run can be active for a host. The run checks a limited set of ports.
 Scanning all TCP ports is a separate action. You can stop a run, and a server
 restart marks any unfinished run as interrupted. Scanorama keeps the five

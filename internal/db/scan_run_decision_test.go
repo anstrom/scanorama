@@ -60,6 +60,18 @@ func TestFullRunHonorsHostPolicy(t *testing.T) {
 	}
 }
 
+func TestDecideScanEndsAfterConfirmedSilence(t *testing.T) {
+	for _, intent := range []ScanIntent{IntentRun, IntentAuto} {
+		request := ScanRequest{
+			Intent:      intent,
+			RunAttempts: []ScanDecision{{Stage: StagePorts}, {Stage: StageServices, Reason: ReasonNoReply}},
+		}
+		host := &Host{Status: HostStatusUp}
+		decision := DecideScan(request, host, ScanKnowledge{HasOpenPorts: true, OSDue: true}, nil, false)
+		assert.Equal(t, ScanDecision{Stage: StageSkip, Reason: ReasonNoReply}, decision)
+	}
+}
+
 func TestFullRunSkipsDecidedChecksAndOS(t *testing.T) {
 	host := &Host{Status: HostStatusUp, HostnameSource: new(HostnameSourceManual), DeviceTypeSource: new("manual")}
 	request := ScanRequest{Intent: IntentRun, RunAttempts: []ScanDecision{{Stage: StagePorts}}}

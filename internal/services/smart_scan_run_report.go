@@ -49,12 +49,14 @@ type SmartRunResponse struct {
 }
 
 type SmartRunReport struct {
-	Reason     string           `json:"reason"`
-	BestAnswer string           `json:"best_answer"`
-	EndReason  string           `json:"end_reason,omitempty"`
-	Stages     []SmartRunStage  `json:"stages"`
-	Changes    []SmartRunChange `json:"changes"`
-	Unchanged  []SmartRunChange `json:"unchanged"`
+	Reason          string           `json:"reason"`
+	BestAnswer      string           `json:"best_answer"`
+	EndReason       string           `json:"end_reason,omitempty"`
+	Stages          []SmartRunStage  `json:"stages"`
+	Changes         []SmartRunChange `json:"changes"`
+	Unchanged       []SmartRunChange `json:"unchanged"`
+	presenceChecked bool
+	silent          bool
 }
 
 type SmartRunChange struct {
@@ -92,6 +94,7 @@ type SmartRunStage struct {
 	scanned       []scanning.RunPortRange
 	userKept      bool
 	timedOut      bool
+	portTally     *scanning.RunPortTally
 	productChange string
 }
 

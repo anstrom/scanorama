@@ -138,7 +138,7 @@ func (s *SmartRunService) scanStage(
 
 func (s *SmartRunService) applyStep(
 	ctx context.Context, run db.SmartRun, host *db.Host, knowledge db.ScanKnowledge,
-	report *SmartRunReport, decision db.ScanDecision, before, current runFacts,
+	report *SmartRunReport, decision *db.ScanDecision, before, current runFacts,
 ) error {
 	for _, skipped := range decision.Skipped {
 		report.skip(skipped, current, knowledge.Evidence)
@@ -147,16 +147,19 @@ func (s *SmartRunService) applyStep(
 		report.finishPlugins()
 	}
 	if decision.Stage == db.StageSkip {
-		if decision.Reason != db.ReasonInFlight {
-			if decision.Reason == db.ReasonComplete {
-				report.finishPlugins()
-			} else {
-				report.endUnfinished(runBlockReason(decision.Reason), db.RunFailed, time.Now().UTC())
-			}
+		switch decision.Reason {
+		case db.ReasonNoReply:
+			report.silent = true
+			report.endUnfinished("", db.RunDone, time.Now().UTC())
+		case db.ReasonComplete:
+			report.finishPlugins()
+		case db.ReasonInFlight:
+		default:
+			report.endUnfinished(runBlockReason(decision.Reason), db.RunFailed, time.Now().UTC())
 		}
 		return nil
 	}
-	stage, step, job, err := s.queueRunStage(ctx, run, host, knowledge, report, decision, before, current)
+	stage, step, job, err := s.queueRunStage(ctx, run, host, knowledge, report, *decision, before, current)
 	if step == nil {
 		return err
 	}
@@ -167,12 +170,18 @@ func (s *SmartRunService) applyStep(
 	if ctx.Err() != nil {
 		s.cancelJob(job)
 	}
+	return s.completeRunStep(ctx, run, report, decision, step, stage, job, err, before)
+}
+
+func (s *SmartRunService) completeRunStep(
+	ctx context.Context, run db.SmartRun, report *SmartRunReport, decision *db.ScanDecision,
+	step *SmartRunStage, stage *ScanStage, job uuid.UUID, stepErr error, before runFacts,
+) error {
 	outcome := db.RunDone
-	if err != nil {
-		s.smart.logger.Warn("Smart Scan step failed", "run_id", run.ID, "stage", stage.Stage, "error", err)
+	if stepErr != nil {
+		s.smart.logger.Warn("Smart Scan step failed", "run_id", run.ID, "stage", stage.Stage, "error", stepErr)
 		outcome = db.RunFailed
 	}
-	stepErr := err
 	if err := s.finishStep(ctx, run, stage, outcome); err != nil {
 		return err
 	}
@@ -185,10 +194,44 @@ func (s *SmartRunService) applyStep(
 	}
 	// The view for a completed stage comes from the resolver after the worker and its enrichment ended.
 	report.BestAnswer = latest.bestAnswer()
+	step.portTally = nil
 	if err := s.recordStep(ctx, report, step, stage, job, stepErr, before, latest); err != nil {
 		return err
 	}
+	if stepErr == nil && s.confirmRunSilence(ctx, run, latestHost, report, step.portTally) {
+		decision.Reason = db.ReasonNoReply
+		if stage.runOptions.SmartRunPlugin != "" {
+			report.finishPlugins()
+		}
+		step.Result, step.Change = "The host did not answer. It may be off or asleep.", ""
+		return nil
+	}
 	return s.save(ctx, run.ID, db.RunRunning, report)
+}
+
+func (s *SmartRunService) confirmRunSilence(
+	ctx context.Context, run db.SmartRun, host *db.Host, report *SmartRunReport, tally *scanning.RunPortTally,
+) bool {
+	if tally == nil || tally.TimedOut || tally.Answered || report.presenceChecked || ctx.Err() != nil {
+		return false
+	}
+	repo := db.NewSmartRunRepository(s.smart.database)
+	allowed, err := repo.CanScan(ctx, run.ID)
+	if err != nil || !allowed {
+		return false
+	}
+	report.presenceChecked = true
+	silent, err := s.probeSilence(ctx, host.IPAddress.IP)
+	if err != nil {
+		s.smart.logger.Warn("Smart Scan could not check whether the host is present",
+			"run_id", run.ID, "error", err)
+		return false
+	}
+	if !silent {
+		return false
+	}
+	allowed, err = repo.CanScan(ctx, run.ID)
+	return err == nil && allowed
 }
 
 func (s *SmartRunService) queueRunStage(
@@ -460,10 +503,11 @@ func (s *SmartRunService) recordStepPorts(
 		return err
 	}
 	var tally scanning.RunPortTally
-	if raw := checks["port_counts"]; raw != "" {
+	if raw := checks[scanning.RunCheckPortCounts]; raw != "" {
 		if err := json.Unmarshal([]byte(raw), &tally); err != nil {
 			return fmt.Errorf("decode reported port counts: %w", err)
 		}
+		step.portTally = &tally
 	}
 	step.recordPorts(stage, results, before, tally)
 	if stage.Stage == db.StageIdentify && stage.variant == db.VariantFull && tally.TCP+tally.UDP > 0 {

@@ -27,6 +27,7 @@ const (
 	ReasonScheduled         = "host is excluded from scheduled scans"
 	ReasonSlow              = "this batch excludes slow targets"
 	ReasonDown              = "host is not up"
+	ReasonNoReply           = "host did not answer"
 	ReasonInFlight          = "scan already queued or running"
 	ReasonComplete          = "nothing left to check"
 	ReasonFirmware          = "nothing left to check: the device runs its own firmware, so it needs no OS scan"
@@ -123,6 +124,9 @@ func HasUsableHostName(h *Host) bool {
 // device is, and the OS last. An attempt that left its question open lets the
 // next one through, but running work always stops progression.
 func DecideScan(r ScanRequest, h *Host, k ScanKnowledge, history StageHistory, excluded bool) ScanDecision {
+	if runConfirmedSilence(r.RunAttempts) {
+		return ScanDecision{Stage: StageSkip, Reason: ReasonNoReply}
+	}
 	if reason := r.exclusion(h, excluded); reason != "" {
 		return ScanDecision{Stage: StageSkip, Reason: reason}
 	}

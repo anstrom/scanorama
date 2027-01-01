@@ -1040,6 +1040,7 @@ func storeResults(
 		host.recordOSAttempt(config.OSDetection)
 	}
 	storedHosts, observations, err := storeHostResults(ctx, database, jobID, result.Hosts)
+	recordRunPortTally(ctx, database, config, storedHosts, result.Hosts)
 	err = stderrors.Join(statsErr, err)
 	if scanID == nil && err == nil && result.Error == nil {
 		if err = db.NewScanRepository(database).CompleteScan(ctx, jobID); err != nil {
