@@ -33,6 +33,9 @@ func TestReceiverRepliesKeepOnlyFourFields(t *testing.T) {
 				{Capability: tc.plugin.ID + ".model", Text: tc.model},
 				{Capability: tc.plugin.ID + ".firmware", Text: "1.2.3456"},
 			}, got)
+			assert.Equal(t, tc.model+", firmware 1.2.3456", tc.plugin.ReplySummary(got))
+			withoutFirmware := got[:len(got)-1]
+			assert.Equal(t, tc.model, tc.plugin.ReplySummary(withoutFirmware))
 		})
 	}
 }

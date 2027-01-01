@@ -33,7 +33,7 @@ func Cast() probe.Plugin {
 			Path: "/setup/eureka_info?params=name,build_info,device_info"},
 		HintTCPPorts: []uint16{castSetupPort, castControlPort, castPort},
 		Capabilities: fields(capability.CastInfo),
-		Trigger:      castTrigger, Decode: decodeCast, SkipReason: skipReason,
+		Trigger:      castTrigger, Decode: decodeCast, SkipReason: skipReason, ReplySummary: replySummary,
 	}
 }
 
@@ -44,7 +44,7 @@ func AirPlay() probe.Plugin {
 		HTTP:         probe.HTTPRequest{Port: airPlayPort, Path: "/info"},
 		HintTCPPorts: []uint16{airPlayPort},
 		Capabilities: fields(capability.AirPlayInfo),
-		Trigger:      airPlayTrigger, Decode: decodeAirPlay, SkipReason: skipReason,
+		Trigger:      airPlayTrigger, Decode: decodeAirPlay, SkipReason: skipReason, ReplySummary: replySummary,
 	}
 }
 
@@ -96,6 +96,20 @@ func skipReason(e probe.Evidence) string {
 		return "You already made a choice about this device's model."
 	}
 	return ""
+}
+
+// replySummary names the model and firmware for the scan report.
+func replySummary(values []probe.Value) string {
+	var model, firmware string
+	for _, v := range values {
+		switch {
+		case strings.HasSuffix(v.Capability, ".model"):
+			model = v.Text
+		case strings.HasSuffix(v.Capability, ".firmware"):
+			firmware = ", firmware " + v.Text
+		}
+	}
+	return model + firmware
 }
 
 type details struct {
