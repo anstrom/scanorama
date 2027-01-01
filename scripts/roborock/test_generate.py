@@ -57,8 +57,8 @@ SUPPORTED_VACUUMS = [ROBOROCK_Q7]
         with contextlib.redirect_stdout(out):
             before = {"a1": [{"name": "Old"}], "a2": [{"name": "Before"}], "a4": [{"name": "Same"}]}
             after = {"a2": [{"name": "After"}], "a3": [{"name": "New"}], "a4": [{"name": "Same"}]}
-            self.assertTrue(upstream.compare(before, after))
-            self.assertFalse(upstream.compare(before, before))
+            self.assertTrue(generate.modelcodes.compare(before, after, upstream.describe))
+            self.assertFalse(generate.modelcodes.compare(before, before, upstream.describe))
         self.assertEqual(out.getvalue(), "removed a1: Old\nchanged a2: Before -> After\nadded   a3: New\n")
 
 
