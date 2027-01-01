@@ -39,9 +39,15 @@ func TestResponses(t *testing.T) {
 
 func TestModelKeys(t *testing.T) {
 	keys := productrules.Builtin().MDNSModelKeys
-	require.Equal(t, "Printer", model(keys["_ipp._tcp"], []string{"product=Fallback", "ty=Printer"}))
+	require.Equal(t, "Printer", model(keys["_ipp._tcp"], []string{"product=Fallback", "ty=Printer "}))
 	require.Empty(t, model(keys["_raop._tcp"], []string{"model=wrong", "am=bad\x1b[1m", "name=Personal"}))
 	require.Equal(t, "Receiver", model(keys["_raop._tcp"], []string{"am=Receiver"}))
+	for _, value := range []string{" Model", "Model "} {
+		require.Equal(t, "Model", model(keys["_plejd._tcp"], []string{"model=" + value}))
+	}
+	for _, value := range []string{"invalid\xff", strings.Repeat("M", maxModelBytes+1)} {
+		require.Empty(t, model(keys["_plejd._tcp"], []string{"model=" + value}))
+	}
 }
 
 func TestUnrecognizedTypes(t *testing.T) {
@@ -149,5 +155,42 @@ func TestEnumerationCannotDisplaceEndpoint(t *testing.T) {
 		rows := a.services(catalog)
 		require.Contains(t, rows, Service{Address: peer, Type: "_ipp._tcp", Port: 631})
 		require.Len(t, rows, 17)
+	}
+}
+
+func TestDeviceAdvertisementFields(t *testing.T) {
+	catalog := productrules.Builtin()
+	for _, tc := range []struct {
+		service, wantModel, wantVersion string
+		fields                          []string
+	}{
+		{"_devialet-http._tcp", "Phantom 108 dB", "4.31.5.12345",
+			[]string{"firmwareFamily=DOS", "firmwareVersion=4.31.5.12345", "manufacturer=Devialet",
+				"model=Phantom 108 dB", "serialNumber=example-serial"}},
+		{"_plejd._tcp", "GWY-01", "", []string{"model=GWY-01"}},
+		{"_homey._tcp", "", "14.2.3", []string{"id=example-id", "name=example-name", "version=14.2.3"}},
+		{"_heos-audio._tcp", "Denon Example", "4.123.456",
+			[]string{"did=example-did", "vers=4.123.456", "model=Denon Example", "networkid=example-network"}},
+		{"_adx._tcp", "", "", []string{"id=example-id"}},
+	} {
+		t.Run(tc.service, func(t *testing.T) {
+			readRR := func(line string) dns.RR {
+				t.Helper()
+				rr, err := dns.NewRR(line)
+				require.NoError(t, err)
+				return rr
+			}
+			peer := netip.MustParseAddr("192.0.2.5")
+			owner := tc.service + ".local."
+			instance := "synthetic-instance." + owner
+			records := []dns.RR{
+				readRR(owner + " 30 IN PTR " + instance),
+				readRR(instance + " 30 IN SRV 0 0 7000 box.local."),
+				readRR("box.local. 30 IN A 192.0.2.5"),
+				&dns.TXT{Hdr: dns.RR_Header{Name: instance, Class: dns.ClassINET, Ttl: 30}, Txt: tc.fields},
+			}
+			require.Equal(t, []Service{{peer, tc.service, 7000, tc.wantModel, tc.wantVersion}},
+				resolve(records, peer, catalog))
+		})
 	}
 }

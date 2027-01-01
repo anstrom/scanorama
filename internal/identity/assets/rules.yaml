@@ -22,6 +22,16 @@
   signal: mdns-service
   match: {field: name, exact: _esphomelib._tcp}
   outputs: [{product: esphome, version_from: version}]
+- id: heos-mdns
+  scope: listener
+  signal: mdns-service
+  match: {field: name, exact: _heos-audio._tcp}
+  outputs: [{product: heos, version_from: version}]
+- id: homey-mdns
+  scope: listener
+  signal: mdns-service
+  match: {field: name, exact: _homey._tcp}
+  outputs: [{product: homey, version_from: version}]
 # https://github.com/xbmc/xbmc/blob/master/xbmc/network/NetworkServices.cpp
 - id: kodi-mdns
   scope: listener

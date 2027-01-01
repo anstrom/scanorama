@@ -631,9 +631,12 @@ category:
 # Ordered TXT keys for the local DNS-SD browser. A model describes the
 # advertised service and is not by itself proof of a hardware product.
 # Only these services can contribute a device model matching mdns_model.
-mdns_hardware_services: ['_airplay._tcp', '_raop._tcp']
+mdns_hardware_services: ['_airplay._tcp', '_raop._tcp', '_devialet-http._tcp', '_heos-audio._tcp', '_plejd._tcp']
 mdns_model_keys:
   '_airplay._tcp': [model]
+  '_devialet-http._tcp': [model]
+  '_heos-audio._tcp': [model]
+  '_plejd._tcp': [model]
   '_raop._tcp': [am]
   '_googlecast._tcp': [md]
   '_ipp._tcp': [ty, product]
@@ -641,6 +644,7 @@ mdns_model_keys:
   '_hap._tcp': [md]
 
 mdns:
+  '_adx._tcp': {climate: 45}
   '_adisk._tcp': {nas: 30}
   '_afpovertcp._tcp': {nas: 15, workstation: 5}
   '_airplay._tcp': {tv_media: 40}
@@ -654,6 +658,7 @@ mdns:
   '_hap._tcp': {smart_home: 45}
   '_hap._udp': {smart_home: 45}
   '_home-assistant._tcp': {smart_home: 40}
+  '_homey._tcp': {smart_home: 40}
   '_homekit._tcp': {smart_home: 40}
   '_hue._tcp': {smart_home: 45}
   '_ipp._tcp': {printer: 50}
@@ -662,6 +667,7 @@ mdns:
   '_matterc._udp': {smart_home: 45}
   '_nvstream._tcp': {workstation: 15}
   '_pdl-datastream._tcp': {printer: 50}
+  '_plejd._tcp': {smart_home: 45}
   '_printer._tcp': {printer: 50}
   '_raop._tcp': {tv_media: 30}
   '_rdlink._tcp': {phone: 15}

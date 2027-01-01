@@ -157,3 +157,42 @@ func TestMDNSListingValidation(t *testing.T) {
 	_, err = in.group(network, time.Now(), &MDNSResult{})
 	require.Error(t, err)
 }
+
+func TestDeviceAdvertisementImport(t *testing.T) {
+	const address = "192.0.2.5"
+	in := MDNSReport{Network: "192.0.2.0/24", ObservedAt: time.Now()}
+	network, err := sweepNetwork(in.Network)
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		service, model, version string
+	}{
+		{"_devialet-http._tcp", "Phantom 108 dB", "4.31.5.12345"},
+		{"_plejd._tcp", "GWY-01", ""},
+		{"_homey._tcp", "", "14.2.3"},
+		{"_heos-audio._tcp", "Denon Example", "4.123.456"},
+		{"_adx._tcp", "", ""},
+	} {
+		t.Run(tc.service, func(t *testing.T) {
+			service := MDNSEndpoint{Address: address, Type: tc.service, Port: new(uint16(7000)),
+				Model: tc.model, Version: tc.version}
+			in.Services = []MDNSEndpoint{service}
+			rows, err := in.group(network, time.Now(), &MDNSResult{})
+			require.NoError(t, err)
+			claims := rows[netip.MustParseAddr(address)]
+			require.Len(t, claims, 1)
+			require.Equal(t, tc.model, claims[0].Model)
+			require.Equal(t, tc.version, claims[0].Version)
+
+			in.Services[0].Version = "1.2.3.123456789"
+			_, err = in.group(network, time.Now(), &MDNSResult{})
+			require.Error(t, err)
+			in.Services[0] = service
+			in.Services[0].Model = " name\n"
+			_, err = in.group(network, time.Now(), &MDNSResult{})
+			require.Error(t, err)
+			in.Services[0].Model = "Model "
+			_, err = in.group(network, time.Now(), &MDNSResult{})
+			require.Error(t, err)
+		})
+	}
+}

@@ -1,0 +1,6 @@
+kind: software
+id: homey
+name: Homey
+vendor: Athom
+source:
+  provider: scanorama

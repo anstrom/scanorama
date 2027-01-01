@@ -120,6 +120,19 @@ name_hints:
 # Only complete family identifiers can confirm a family. Open-ended brand
 # patterns only suggest. List uncataloged siblings under ambiguous_models.
 devices:
+  - device_id: adax-heater
+    brand: Adax
+    structured_hints:
+      - id: adax-heater-mdns
+        product: adax-heater
+        service_family: true
+        match: {source: mdns.service, fields: {type: _adx._tcp}}
+  - device_id: plejd-gateway
+    brand: Plejd
+    structured_hints:
+      - id: plejd-gateway-mdns
+        product: plejd-gateway
+        match: {source: mdns.service, fields: {type: _plejd._tcp, model: GWY-01}}
   - device_id: devialet
     brand: Devialet
     model_hints:
@@ -144,6 +157,9 @@ devices:
       - id: phantom-108-db-airplay
         product: devialet-phantom-108-db
         match: {source: mdns.service, fields: {type: _airplay._tcp, model: Phantom 108 dB}}
+      - id: phantom-108-db-mdns
+        product: devialet-phantom-108-db
+        match: {source: mdns.service, fields: {type: _devialet-http._tcp, model: Phantom 108 dB}}
   - device_id: ubiquiti
     brand: Ubiquiti
     brand_hints:
@@ -213,6 +229,9 @@ devices:
       - id: denon-avc-x4800h-airplay
         product: denon-avc-x4800h
         match: {source: mdns.service, fields: {type: _airplay._tcp, model: Denon AVC-X4800H}}
+      - id: denon-avc-x4800h-heos
+        product: denon-avc-x4800h
+        match: {source: mdns.service, fields: {type: _heos-audio._tcp, model: Denon AVC-X4800H}}
   - device_id: marantz
     brand: Marantz
     brand_hints:
