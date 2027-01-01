@@ -3,9 +3,11 @@ package productcatalog
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
 	"regexp/syntax"
+	"slices"
 	"strings"
 )
 
@@ -24,11 +26,25 @@ type ModelCodeTable struct {
 }
 
 var modelCode = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_,\-]*$`)
+
+// ErrModelCodeSource means the table source is missing or is not a usable HTTPS URL.
+var ErrModelCodeSource = errors.New("source must be an HTTPS URL")
+
 var tableID = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
 // Compile validates the table against its catalog before it can match values.
 func (t *ModelCodeTable) Compile(products map[string]*Product) error {
-	if err := t.validateMetadata(products[t.Fallback]); err != nil {
+	return t.compile(products, true)
+}
+
+// CompileLocal validates mappings for private lists, which can omit provenance and use any adapter maker.
+func (t *ModelCodeTable) CompileLocal(products map[string]*Product) error {
+	return t.compile(products, false)
+}
+
+func (t *ModelCodeTable) compile(products map[string]*Product, bundled bool) error {
+	t.pattern = nil
+	if err := t.validateMetadata(products[t.Fallback], bundled); err != nil {
 		return fmt.Errorf("model code table %q: %w", t.ID, err)
 	}
 	pattern, code, err := codeCapture(t.Pattern)
@@ -42,22 +58,30 @@ func (t *ModelCodeTable) Compile(products map[string]*Product) error {
 	return nil
 }
 
-func (t *ModelCodeTable) validateMetadata(family *Product) error {
+func (t *ModelCodeTable) validateMetadata(family *Product, bundled bool) error {
 	if !tableID.MatchString(t.ID) {
 		return errors.New("expected a lowercase table ID")
 	}
-	source, err := url.Parse(t.Source)
-	if err != nil || source.Scheme != "https" || source.Hostname() == "" || source.User != nil {
-		return errors.New("source must be an HTTPS URL")
-	}
-	if strings.TrimSpace(t.License) == "" {
-		return errors.New("specify the source license")
+	if err := t.validateProvenance(bundled); err != nil {
+		return err
 	}
 	if family == nil || family.Kind != Hardware || family.Model != "" {
 		return fmt.Errorf("fallback %q must be a hardware family", t.Fallback)
 	}
-	if t.AdapterBrand != "" && t.AdapterBrand != family.Vendor {
+	if bundled && t.AdapterBrand != "" && t.AdapterBrand != family.Vendor {
 		return errors.New("adapter brand must be the fallback's vendor")
+	}
+	return nil
+}
+
+func (t *ModelCodeTable) validateProvenance(required bool) error {
+	source, err := url.Parse(t.Source)
+	if (required || t.Source != "") &&
+		(err != nil || source.Scheme != "https" || source.Hostname() == "" || source.User != nil) {
+		return ErrModelCodeSource
+	}
+	if (required || t.License != "") && strings.TrimSpace(t.License) == "" {
+		return errors.New("specify the source license")
 	}
 	return nil
 }
@@ -67,13 +91,22 @@ func (t *ModelCodeTable) validateCodes(products map[string]*Product, captured *r
 		return errors.New("expected at least one code")
 	}
 	lookup := make(map[string]string, len(t.Codes))
-	for code, id := range t.Codes {
+	for _, code := range slices.Sorted(maps.Keys(t.Codes)) {
+		id := t.Codes[code]
 		if !modelCode.MatchString(code) || !captured.MatchString(code) {
-			return fmt.Errorf("code %q must match the code capture", code)
+			return &ModelCodeError{
+				Code: code,
+				Message: "start with an ASCII letter or digit, use only ASCII letters, digits, commas, " +
+					"hyphens or underscores, and match the pattern",
+				detail: fmt.Sprintf("code %q must match the code capture", code),
+			}
 		}
-		key := strings.ToLower(code)
+		key := ModelCodeKey(code)
 		if _, exists := lookup[key]; exists {
-			return fmt.Errorf("duplicate code %q (case-insensitive)", code)
+			return &ModelCodeError{
+				Code: code, Message: "code already appears in this table",
+				detail: fmt.Sprintf("duplicate code %q (case-insensitive)", code),
+			}
 		}
 		lookup[key] = id
 		if id == t.Fallback {
@@ -82,12 +115,24 @@ func (t *ModelCodeTable) validateCodes(products map[string]*Product, captured *r
 		p := products[id]
 		if p == nil || p.Kind != Hardware || p.Model == "" ||
 			p.Vendor != products[t.Fallback].Vendor || p.Relations.Parent != t.Fallback {
-			return fmt.Errorf("code %q: %q must be the fallback or a model of %q", code, id, t.Fallback)
+			return &ModelCodeError{
+				Code: code, Message: "product must be the family or one of its models",
+				detail: fmt.Sprintf("code %q: %q must be the fallback or a model of %q", code, id, t.Fallback),
+			}
 		}
 	}
 	t.lookup = lookup
 	return nil
 }
+
+// ModelCodeError identifies an invalid code mapping.
+type ModelCodeError struct {
+	Code    string
+	Message string
+	detail  string
+}
+
+func (e *ModelCodeError) Error() string { return e.detail }
 
 func codeCapture(expr string) (pattern, code *regexp.Regexp, err error) {
 	tree, err := syntax.Parse(expr, syntax.Perl)
@@ -119,20 +164,30 @@ func capturePattern(tree *syntax.Regexp) *regexp.Regexp {
 	return nil
 }
 
+// ModelCodeKey is the case-insensitive key of a model code.
+func ModelCodeKey(code string) string { return strings.ToLower(code) }
+
 // Lookup returns the mapped product, the fallback for an unknown captured
 // code, or an empty string when the value does not match a compiled table.
 func (t *ModelCodeTable) Lookup(value string) string {
+	id, _ := t.Match(value)
+	return id
+}
+
+// Match also reports whether the code was explicitly mapped. A mapping to
+// the family can represent a code shared by several models.
+func (t *ModelCodeTable) Match(value string) (id string, mapped bool) {
 	if t.pattern == nil {
-		return ""
+		return "", false
 	}
 	parts := t.pattern.FindStringSubmatch(value)
 	if len(parts) == 0 || parts[1] == "" {
-		return ""
+		return "", false
 	}
-	if id := t.lookup[strings.ToLower(parts[1])]; id != "" {
-		return id
+	if id := t.lookup[ModelCodeKey(parts[1])]; id != "" {
+		return id, true
 	}
-	return t.Fallback
+	return t.Fallback, false
 }
 
 // Example returns a value that carries the code, or an empty string when the

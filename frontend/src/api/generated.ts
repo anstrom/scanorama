@@ -1118,6 +1118,24 @@ export interface EvidencerulesEvidence {
   supporting?: boolean;
 }
 
+export type EvidencerulesLocalModelTableInput = 'network_name' | 'mdns.device';
+export interface EvidencerulesModelCodeRow {
+  code: string;
+  model: string;
+}
+
+export interface EvidencerulesLocalModelTable {
+  adapter_brand?: string;
+  family?: string;
+  family_id?: string;
+  input: EvidencerulesLocalModelTableInput;
+  license?: string;
+  pattern: string;
+  rows: EvidencerulesModelCodeRow[];
+  source?: string;
+  vendor?: string;
+}
+
 export interface EvidencerulesOverride {
   target_id: string;
   target_version: string;
@@ -1126,8 +1144,9 @@ export interface EvidencerulesOverride {
 export interface EvidencerulesLocalRule {
   disabled?: boolean;
   id: string;
+  model_table?: EvidencerulesLocalModelTable;
   override?: EvidencerulesOverride;
-  yaml: string;
+  yaml?: string;
 }
 
 export interface EvidencerulesMatch {
@@ -1224,6 +1243,12 @@ export interface EvidencerulesRule {
   operator: string;
   pattern: string;
   signal: string;
+}
+
+export interface EvidencerulesRuleValidation {
+  field: string;
+  message: string;
+  row?: number;
 }
 
 export interface EvidencerulesSharedMatch {
@@ -1645,6 +1670,7 @@ export interface HandlersErrorResponse {
   error?: string;
   message?: string;
   request_id?: string;
+  rule_error?: EvidencerulesRuleValidation;
   timestamp?: string;
 }
 
@@ -1791,6 +1817,7 @@ export interface HandlersHostDecisionConflict {
   error?: string;
   message?: string;
   request_id?: string;
+  rule_error?: EvidencerulesRuleValidation;
   timestamp?: string;
 }
 
@@ -1874,6 +1901,7 @@ export interface HandlersHostPreviewUnavailable {
   error?: string;
   message?: string;
   request_id?: string;
+  rule_error?: EvidencerulesRuleValidation;
   timestamp?: string;
 }
 
@@ -2790,6 +2818,7 @@ export interface HandlersSmartRunConflict {
   message?: string;
   reason: HandlersSmartRunConflictReason;
   request_id?: string;
+  rule_error?: EvidencerulesRuleValidation;
   /** RunID is the active run for run_active, and the newer run for run_replaced. */
   run_id?: string;
   timestamp?: string;
@@ -3180,6 +3209,7 @@ export interface HandlersWebhookTestFailure {
   error?: string;
   message?: string;
   request_id?: string;
+  rule_error?: EvidencerulesRuleValidation;
   status_code?: number;
   timestamp?: string;
 }

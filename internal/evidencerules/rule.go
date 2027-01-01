@@ -167,6 +167,9 @@ func plainRules(compiled []compiledRule) []Rule {
 
 func (d *definition) expressions() int {
 	count := 0
+	if d.table != nil {
+		count++
+	}
 	for i := range d.rules {
 		if d.rules[i].regex != nil {
 			count++

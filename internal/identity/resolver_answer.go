@@ -21,6 +21,7 @@ type answered struct {
 	assessment           lifecycle.Result
 	supportInput         *lifecycle.Input
 	outdated             bool
+	modelCodeMapped      bool
 	listenerOS           bool
 }
 
@@ -291,7 +292,8 @@ func (v *view) addObserved(a *answered, k *knowledge, rejected []Target) {
 		if (strength == strengthPortName || strength == StrengthAdapterName) && a.State != AnswerUnidentified {
 			continue
 		}
-		found, all := v.unsettled(k.reports, strength, chosen, rejected)
+		reports := v.modelTableReports(a, strength, k.reports, chosen)
+		found, all := v.unsettled(reports, strength, chosen, rejected)
 		if len(found) == 0 {
 			continue
 		}
@@ -306,16 +308,54 @@ func (v *view) addObserved(a *answered, k *knowledge, rejected []Target) {
 		}
 		if a.canAccept(strength) {
 			a.portName = newest.portName
+			a.modelCodeMapped = slices.ContainsFunc(found, mappedModelCode)
 			a.reportedManufacturer = newest.ReportedManufacturer
 			v.accept(a, newest.Kind, newest.Target, SourceObserved, newestRelease(found), newest.evidence())
 			chosen = append(chosen, newest.Target)
 			continue
 		}
+		newest, strength = v.modelCodeSuggestion(found, strength, k.reports, chosen, rejected)
 		a.SuggestionState = SuggestionsAvailable
 		v.suggest(a, newest, strength, chosen)
 		return
 	}
 }
+
+// Once bundled evidence establishes a product, a private table may refine
+// that product. It cannot suggest a different model over the bundled answer.
+func (v *view) modelTableReports(a *answered, strength Strength, reports []*Report, chosen []Target) []*Report {
+	if strength != StrengthPrivate || a.State != AnswerAccepted || a.Source == nil || *a.Source != SourceObserved {
+		return reports
+	}
+	hide := func(r *Report) bool {
+		return r.LocalModelTable && (a.modelCodeMapped || !v.inFamily(r.Kind, r.Target, chosen[0]))
+	}
+	if slices.ContainsFunc(reports, hide) {
+		return slices.DeleteFunc(slices.Clone(reports), hide)
+	}
+	return reports
+}
+
+// A bundled fallback says which family the code belongs to. A private table
+// can refine that suggestion if the private rules agree on a model in it.
+func (v *view) modelCodeSuggestion(
+	hints []*Report, strength Strength, reports []*Report, chosen, rejected []Target,
+) (*Report, Strength) {
+	family := hints[0]
+	if strength != StrengthHint || slices.ContainsFunc(hints, mappedModelCode) ||
+		!slices.ContainsFunc(hints, func(r *Report) bool { return r.ModelCodeFallback }) {
+		return family, strength
+	}
+	found, _ := v.unsettled(reports, StrengthPrivate, chosen, rejected)
+	if len(found) > 0 && slices.ContainsFunc(found, func(r *Report) bool { return r.LocalModelTable }) &&
+		v.inFamily(found[0].Kind, found[0].Target, family.Target) &&
+		!slices.ContainsFunc(found, found[0].disagrees) {
+		return found[0], StrengthPrivate
+	}
+	return family, strength
+}
+
+func mappedModelCode(r *Report) bool { return r.ModelCodeMapped }
 
 func (a *answered) canAccept(strength Strength) bool {
 	return a.State == AnswerUnidentified &&

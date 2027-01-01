@@ -99,6 +99,7 @@ type definition struct {
 	overrides string
 	shared    *Shared
 	rules     []compiledRule
+	table     *compiledModelTable
 }
 
 // Catalog is an immutable set of products and rules.
@@ -114,6 +115,7 @@ type bundle struct {
 	products    []productcatalog.Product
 	entries     map[string]ProductEntry
 	names       productcatalog.Names
+	modelNames  map[familyModel]string
 	definitions []definition
 	version     string
 	catalog     *Catalog // without local rules
@@ -172,9 +174,12 @@ func newBundle(products []productcatalog.Product, rules fs.FS) (*bundle, error) 
 	return b, nil
 }
 
+type familyModel struct{ family, name string }
+
 func bundleOf(products []productcatalog.Product) (*bundle, error) {
 	b := &bundle{
 		products: products, entries: make(map[string]ProductEntry, len(products)), names: make(productcatalog.Names),
+		modelNames: make(map[familyModel]string),
 	}
 	for i := range products {
 		if strings.HasPrefix(products[i].ID, LocalPrefix) {
@@ -182,6 +187,9 @@ func bundleOf(products []productcatalog.Product) (*bundle, error) {
 		}
 		b.entries[products[i].ID] = ProductEntry{Product: products[i], Source: SourceBundled}
 		b.names.Add(&products[i])
+		if p := &products[i]; p.Model != "" && p.Relations.Parent != "" {
+			b.modelNames[familyModel{p.Relations.Parent, strings.ToLower(p.Name)}] = p.ID
+		}
 	}
 	return b, nil
 }
@@ -262,6 +270,13 @@ func newCatalog(b *bundle, local []definition) *Catalog {
 				Version: digestJSON(def.product, def.models, plainRules(def.rules)),
 			}
 		}
+		if def.table != nil {
+			for _, model := range def.table.models {
+				c.products[model.ID] = ProductEntry{
+					Product: *model, Source: def.source, Version: digestJSON(model),
+				}
+			}
+		}
 		if def.overrides != "" {
 			replaced := c.products[def.overrides]
 			replaced.OverriddenBy = def.source
@@ -320,14 +335,16 @@ func (c *Catalog) RulesHash() string { return c.rulesHash }
 
 func (c *Catalog) hashRules() string {
 	type group struct {
-		Source    Source
-		ID        string
-		Target    string
-		Kind      productcatalog.Kind
-		Platforms []string
-		Shared    SharedKind
-		Products  []string
-		Rules     []Rule
+		Source      Source
+		ID          string
+		Target      string
+		Kind        productcatalog.Kind
+		Platforms   []string
+		Shared      SharedKind
+		Products    []string
+		Rules       []Rule
+		Table       *productcatalog.ModelCodeTable `json:",omitempty"`
+		TableSignal Signal                         `json:",omitempty"`
 	}
 	groups := make([]group, 0, len(c.definitions))
 	for i := range c.definitions {
@@ -335,6 +352,9 @@ func (c *Catalog) hashRules() string {
 		g := group{
 			Source: def.source, ID: def.id, Target: def.productID, Kind: c.products[def.productID].Product.Kind,
 			Platforms: def.platforms, Rules: plainRules(def.rules),
+		}
+		if def.table != nil {
+			g.Table, g.TableSignal = &def.table.Table, def.table.Signal
 		}
 		if def.shared != nil {
 			g.Shared, g.Products = def.shared.Kind, def.shared.Products

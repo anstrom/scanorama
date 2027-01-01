@@ -34,10 +34,10 @@ func fileNames(t *testing.T, workDir string) []string {
 
 func TestSaveRefusesAnEarlierEdit(t *testing.T) {
 	for name, change := range map[string]func(state string) error{
-		"edited":  func(state string) error { return os.WriteFile(state, []byte(`{"format":2}`), 0o600) },
+		"edited":  func(state string) error { return os.WriteFile(state, []byte(`{"format":3}`), 0o600) },
 		"removed": os.Remove,
 		"restored": func(state string) error {
-			return os.WriteFile(state, []byte(`{"format":2,"generation":7,"rules":[]}`), 0o600)
+			return os.WriteFile(state, []byte(`{"format":3,"generation":7,"rules":[]}`), 0o600)
 		},
 	} {
 		work := t.TempDir()
@@ -106,16 +106,16 @@ func TestRuleFilesAreStrictAndBounded(t *testing.T) {
 		data string
 		want error
 	}{
-		"repeated key":      {`{"format":2,"generation":1,"rules":[` + entry + `],"rules":[]}`, errKeys},
-		"other case":        {`{"format":2,"generation":1,"rules":[],"Rules":[]}`, errKeys},
-		"case of format":    {`{"format":1,"Format":2,"generation":1,"rules":[]}`, errKeys},
-		"folded letter":     {`{"format":2,"generation":1,"ruleſ":[]}`, errKeys},
-		"key of an entry":   {`{"format":2,"generation":1,"rules":[{"id":"local-a","ID":"local-b"}]}`, errKeys},
-		"repeated override": {`{"format":2,"generation":1,"rules":[{"override":{},"override":null}]}`, errKeys},
-		"too many rules":    {`{"format":2,"generation":1,"rules":[` + many + `]}`, errRuleCount},
-		"too many previous": {`{"format":2,"generation":1,"rules":[],"previous":[` + many + `]}`, errRuleCount},
+		"repeated key":      {`{"format":3,"generation":1,"rules":[` + entry + `],"rules":[]}`, errKeys},
+		"other case":        {`{"format":3,"generation":1,"rules":[],"Rules":[]}`, errKeys},
+		"case of format":    {`{"format":1,"Format":3,"generation":1,"rules":[]}`, errKeys},
+		"folded letter":     {`{"format":3,"generation":1,"ruleſ":[]}`, errKeys},
+		"key of an entry":   {`{"format":3,"generation":1,"rules":[{"id":"local-a","ID":"local-b"}]}`, errKeys},
+		"repeated override": {`{"format":3,"generation":1,"rules":[{"override":{},"override":null}]}`, errKeys},
+		"too many rules":    {`{"format":3,"generation":1,"rules":[` + many + `]}`, errRuleCount},
+		"too many previous": {`{"format":3,"generation":1,"rules":[],"previous":[` + many + `]}`, errRuleCount},
 		"too large": {
-			`{"format":2,"generation":1,"rules":[]}` + strings.Repeat(" ", maxFileBytes), errFileSize,
+			`{"format":3,"generation":1,"rules":[]}` + strings.Repeat(" ", maxFileBytes), errFileSize,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -159,7 +159,7 @@ func TestRuleFilesAreStrictAndBounded(t *testing.T) {
 func TestGenerationCannotOverflow(t *testing.T) {
 	work := t.TempDir()
 	openTestStore(t, work, "")
-	content := fmt.Sprintf(`{"format":2,"generation":%d,"rules":[]}`, uint64(math.MaxUint64))
+	content := fmt.Sprintf(`{"format":3,"generation":%d,"rules":[]}`, uint64(math.MaxUint64))
 	require.NoError(t, os.WriteFile(statePath(work), []byte(content), 0o600))
 	store := openTestStore(t, work, "")
 	_, err := store.Preview(store.Snapshot().Revision, nil)

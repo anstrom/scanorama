@@ -19,7 +19,7 @@ const (
 	AdministratorDir = "/etc/scanorama/products.d"
 
 	// StoreFormat is the only file format that is read and written.
-	StoreFormat = 2
+	StoreFormat = 3
 
 	localDirName    = "products.d"
 	stateName       = "rules.json"
@@ -36,8 +36,8 @@ var (
 	errSameDirectory  = errors.New("administrator and private rule directories must be distinct")
 	errPrivateDirMode = errors.New("private rule directory must be service-owned with mode 0700")
 	errMissingRules   = errors.New("the file requires an explicit rules array")
-	errOldFile        = errors.New("the file uses the previous private rule format, which is no longer read; " +
-		"it was left unchanged, and none of its rules apply")
+	errOldFile        = fmt.Errorf("the file uses the previous private rule format and was left unchanged. "+
+		"None of its rules apply. The current format is %d", StoreFormat)
 	errNewerFile  = errors.New("the file was written by a newer version of Scanorama")
 	errFileSize   = errors.New("a rule file can have at most 4 MiB")
 	errRuleCount  = fmt.Errorf("a revision can have at most %d rules", maxRules)

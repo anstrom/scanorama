@@ -1,0 +1,205 @@
+{
+  "handle": "sample-handle",
+  "expires_at": "2026-01-02T12:35:00Z",
+  "revision": "sample-revision",
+  "action": "upsert",
+  "changes": [
+    {
+      "id": "local-aster",
+      "after": {
+        "id": "local-aster",
+        "model_table": {
+          "input": "network_name",
+          "pattern": "^aster-(?P<code>[a-z0-9]+)$",
+          "family": "Aster readers",
+          "vendor": "Aster Works",
+          "adapter_brand": "Aster Works",
+          "rows": [
+            {
+              "code": "r1",
+              "model": "Aster R1"
+            },
+            {
+              "code": "r2",
+              "model": "Aster R2"
+            },
+            {
+              "code": "r2b",
+              "model": "Aster R2"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "target": {
+    "host_id": "00000000-0000-4000-8000-000000000007",
+    "before": {
+      "identity": {
+        "hardware": {
+          "shown": null,
+          "state": "unidentified",
+          "source": null,
+          "product_id": null,
+          "label": null,
+          "scope": {
+            "type": "host"
+          },
+          "evidence": null,
+          "support": "not-assessed",
+          "decision_ids": [],
+          "choices": [],
+          "suggestion_state": "empty",
+          "suggestions": [],
+          "rejected": []
+        },
+        "os": {
+          "shown": null,
+          "state": "unidentified",
+          "source": null,
+          "product_id": null,
+          "label": null,
+          "scope": {
+            "type": "host"
+          },
+          "evidence": null,
+          "support": "not-assessed",
+          "decision_ids": [],
+          "choices": [],
+          "suggestion_state": "empty",
+          "suggestions": [],
+          "rejected": [],
+          "family": null,
+          "version": null,
+          "stated": []
+        },
+        "software": []
+      },
+      "matches": [],
+      "platforms": [],
+      "platform_products": [],
+      "candidates": []
+    },
+    "after": {
+      "identity": {
+        "hardware": {
+          "shown": {
+            "state": "suggested",
+            "source": "private",
+            "label": "Aster R2",
+            "target": {
+              "product_id": "local-aster-model-8d2b9c91caf30b94bb53d18831b581db",
+              "label": "Aster R2"
+            },
+            "observed_at": "2026-01-02T12:00:00Z"
+          },
+          "state": "unidentified",
+          "source": null,
+          "product_id": null,
+          "label": null,
+          "scope": {
+            "type": "host"
+          },
+          "evidence": null,
+          "support": "not-assessed",
+          "decision_ids": [],
+          "choices": [],
+          "suggestion_state": "available",
+          "suggestions": [
+            {
+              "product_id": "local-aster-model-8d2b9c91caf30b94bb53d18831b581db",
+              "label": "Aster R2",
+              "source": "private",
+              "evidence": {
+                "state": "fresh",
+                "observed_at": "2026-01-02T12:00:00Z",
+                "source": "private"
+              },
+              "refines": false
+            }
+          ],
+          "rejected": []
+        },
+        "os": {
+          "shown": null,
+          "state": "unidentified",
+          "source": null,
+          "product_id": null,
+          "label": null,
+          "scope": {
+            "type": "host"
+          },
+          "evidence": null,
+          "support": "not-assessed",
+          "decision_ids": [],
+          "choices": [],
+          "suggestion_state": "empty",
+          "suggestions": [],
+          "rejected": [],
+          "family": null,
+          "version": null,
+          "stated": []
+        },
+        "software": []
+      },
+      "matches": [
+        {
+          "product_id": "local-aster-model-8d2b9c91caf30b94bb53d18831b581db",
+          "label": "Aster R2",
+          "kind": "hardware",
+          "source": "private",
+          "rule_id": "local-aster",
+          "subject": {
+            "scope": "local",
+            "host_id": "00000000-0000-4000-8000-000000000007"
+          },
+          "evidence": [
+            {
+              "observation_id": "aster-1",
+              "subject": {
+                "scope": "local",
+                "host_id": "00000000-0000-4000-8000-000000000007",
+                "address": "192.0.2.7"
+              },
+              "observed_at": "2026-01-02T12:00:00Z",
+              "reported_by": "dns.reverse",
+              "signal": "hostname"
+            },
+            {
+              "observation_id": "aster-2",
+              "subject": {
+                "scope": "local",
+                "host_id": "00000000-0000-4000-8000-000000000007",
+                "address": "192.0.2.7"
+              },
+              "observed_at": "2026-01-02T12:00:00Z",
+              "reported_by": "adapter",
+              "signal": "mac_vendor",
+              "supporting": true
+            }
+          ]
+        }
+      ],
+      "models": [
+        "Aster R2"
+      ],
+      "platforms": [],
+      "platform_products": [],
+      "candidates": []
+    },
+    "user_decided": false
+  },
+  "impact": {
+    "evaluated": 7,
+    "affected": 1,
+    "unrelated_affected": 0,
+    "user_decided_affected": 0,
+    "new_candidates": 0
+  },
+  "diagnostics": [
+    {
+      "source": "administrator",
+      "message": "local-nas-os replaces the suggestions for synology-dsm"
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import list from "../../../../test/fixtures/localrules/list.json";
 import preview from "../../../../test/fixtures/localrules/preview.json";
+import modelPreview from "../../../../test/fixtures/localrules/model-table-preview.json";
 import lookup from "../../../../test/fixtures/localrules/lookup.json";
 import { ApiError } from "../../api/errors";
 import { refetchable, renderWithRouter } from "../../test/utils";
@@ -61,7 +62,7 @@ async function newRule() {
   await renderWithRouter(<LocalRules hostId={target_host} />);
   await user.click(button("New rule"));
   await user.type(screen.getByLabelText("Rule ID"), rule.id);
-  fireEvent.change(screen.getByLabelText("Rule YAML"), { target: { value: rule.yaml } });
+  fireEvent.change(screen.getByLabelText(/^Rule YAML/), { target: { value: rule.yaml } });
   await user.click(button("Preview changes"));
   return user;
 }
@@ -111,7 +112,7 @@ it("edits a disabled rule without sending disabled, and binds an override to its
   await renderWithRouter(<LocalRules />);
   await user.click(button("Edit local-hifi"));
   expect(screen.getByLabelText("Rule ID")).toHaveAttribute("readonly");
-  expect(screen.getByLabelText("Rule YAML")).toHaveValue(original.yaml);
+  expect(screen.getByLabelText(/^Rule YAML/)).toHaveValue(original.yaml);
   await user.selectOptions(screen.getByRole("combobox"), "synology-dsm");
   await user.click(button("Preview changes"));
   expect(propose).toHaveBeenCalledWith({
@@ -136,7 +137,7 @@ it.each(["preview", "confirm"])("reloads on a stale %s and previews the retained
   if (phase === "confirm") await user.click(button("Confirm and save"));
   expect(reload).toHaveBeenCalledOnce();
   expect(dialog().getByRole("alert")).toHaveTextContent("preview again");
-  expect(screen.getByLabelText("Rule YAML")).toHaveValue(rule.yaml);
+  expect(screen.getByLabelText(/^Rule YAML/)).toHaveValue(rule.yaml);
   expect(screen.getByLabelText("Rule ID")).toHaveValue(rule.id);
   expect(screen.queryByText("Confirm and save")).toBeNull();
   await user.click(button("Preview changes"));
@@ -172,10 +173,10 @@ it("retries reloading after a conflict without losing the draft", async () => {
   await user.click(button("Confirm and save"));
   expect(dialog().getByText(/Could not reload rules/)).toBeVisible();
   expect(button("Preview changes")).toBeDisabled();
-  expect(screen.getByLabelText("Rule YAML")).toHaveValue(rule.yaml);
+  expect(screen.getByLabelText(/^Rule YAML/)).toHaveValue(rule.yaml);
   await user.click(dialog().getByRole("button", { name: "Retry reload" }));
   expect(button("Preview changes")).toBeEnabled();
-  expect(screen.getByLabelText("Rule YAML")).toHaveValue(rule.yaml);
+  expect(screen.getByLabelText(/^Rule YAML/)).toHaveValue(rule.yaml);
   await user.click(button("Preview changes"));
   expect(propose).toHaveBeenLastCalledWith({ action: "upsert", revision: "reloaded", rule, target_host });
 });
@@ -204,7 +205,7 @@ it.each([
   propose.mockRejectedValueOnce(new ApiError(status, {}));
   await newRule();
   expect(screen.getByRole("alert")).toHaveTextContent(message);
-  expect(screen.getByLabelText("Rule YAML")).toHaveValue(rule.yaml);
+  expect(screen.getByLabelText(/^Rule YAML/)).toHaveValue(rule.yaml);
 });
 
 it.each([
@@ -320,12 +321,30 @@ it.each(["401", "user change"])("discards the open rule editor on %s", async (ev
   await renderWithRouter(<ProductsPage />, { path: "/products" });
   await user.click(button("Local rules"));
   await user.click(button("New rule"));
-  fireEvent.change(screen.getByLabelText("Rule YAML"), { target: { value: rule.yaml } });
+  fireEvent.change(screen.getByLabelText(/^Rule YAML/), { target: { value: rule.yaml } });
   if (event === "401") act(() => markAuthRequired());
   act(() => markSignedIn());
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(button("Local rules")).toHaveAttribute("aria-expanded", "false");
   await user.click(button("Local rules"));
   await user.click(button("New rule"));
-  expect(screen.getByLabelText("Rule YAML")).toHaveValue("");
+  expect(screen.getByLabelText(/^Rule YAML/)).toHaveValue("");
+});
+
+it("edits a model table and sends structured rows in the preview", async () => {
+  const user = userEvent.setup();
+  const table = modelPreview.changes[0].after;
+  rules.mockReturnValue({ data: { ...current, rules: [table] } });
+  await renderWithRouter(<LocalRules />);
+  await user.click(button("Edit local-aster"));
+  const text = dialog().getByLabelText(/^Rule YAML/);
+  expect(text).toHaveValue(JSON.stringify({ model_table: table.model_table }, null, 2));
+  fireEvent.change(text, { target: { value: '{"model_table":' } });
+  await user.click(button("Preview changes"));
+  expect(dialog().getByRole("alert")).toHaveTextContent("Check the model table JSON");
+  expect(propose).not.toHaveBeenCalled();
+  const draft = { ...table.model_table, rows: [{ code: "r3", model: "Aster R3" }] };
+  fireEvent.change(text, { target: { value: JSON.stringify({ model_table: draft }) } });
+  await user.click(button("Preview changes"));
+  expect(propose).toHaveBeenCalledWith({ action: "upsert", revision, rule: { id: table.id, model_table: draft } });
 });

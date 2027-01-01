@@ -299,7 +299,12 @@ func (h *CatalogHandler) Preview(w http.ResponseWriter, r *http.Request) {
 	}
 	var body localRulePreviewRequest
 	if err := parseJSON(r, &body); err != nil {
-		writeIdentityParseError(w, r, err)
+		var field *evidencerules.RuleValidation
+		if errors.As(err, &field) {
+			writeRuleError(w, r, fmt.Errorf("%w: %w", evidencerules.ErrInvalidRules, field))
+		} else {
+			writeIdentityParseError(w, r, err)
+		}
 		return
 	}
 	if strings.TrimSpace(body.Revision) == "" || body.Action == "" ||
@@ -422,6 +427,8 @@ func writeRuleError(w http.ResponseWriter, r *http.Request, err error) {
 		status, message = http.StatusBadRequest, "invalid private rule set"
 		if reason := evidencerules.RuleConflictMessage(err); reason != "" {
 			message = reason
+		} else if field, ok := errors.AsType[*evidencerules.RuleValidation](err); ok {
+			message = field.Error()
 		}
 	case apierrors.IsNotFound(err):
 		status, message = http.StatusNotFound, "host not found"
@@ -431,5 +438,9 @@ func writeRuleError(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		slog.ErrorContext(r.Context(), "Catalog operation failed", "cause", evidencerules.FailureReason(err))
 	}
-	writeError(w, r, status, errors.New(message))
+	response := errorResponse(r, status, errors.New(message))
+	if status == http.StatusBadRequest {
+		errors.As(err, &response.RuleError)
+	}
+	writeJSON(w, r, status, response)
 }

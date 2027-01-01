@@ -17,6 +17,7 @@ const (
 	SignalSNMPText      Signal = "snmp_text"
 	SignalSNMPOID       Signal = "snmp_oid"
 	SignalMDNSService   Signal = "mdns_service"
+	SignalMDNSModel     Signal = "mdns_model"
 	SignalHostname      Signal = "hostname"
 	SignalServiceBanner Signal = "service_banner"
 	SignalHTTPTitle     Signal = "http_title"
@@ -56,6 +57,7 @@ var signalPolicies = map[Signal]signalPolicy{
 	SignalSNMPText:      {},
 	SignalSNMPOID:       {},
 	SignalMDNSService:   {},
+	SignalMDNSModel:     {localOnly: true},
 	SignalHostname:      {localOnly: true},
 	SignalServiceBanner: {endpoint: true},
 	SignalHTTPTitle:     {endpoint: true},

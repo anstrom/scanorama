@@ -1520,19 +1520,50 @@ definitions:
     - signal
     - subject
     type: object
+  evidencerules.LocalModelTable:
+    properties:
+      adapter_brand:
+        type: string
+      family:
+        type: string
+      family_id:
+        type: string
+      input:
+        enum:
+        - network_name
+        - mdns.device
+        type: string
+      license:
+        type: string
+      pattern:
+        type: string
+      rows:
+        items:
+          $ref: '#/definitions/evidencerules.ModelCodeRow'
+        type: array
+      source:
+        type: string
+      vendor:
+        type: string
+    required:
+    - input
+    - pattern
+    - rows
+    type: object
   evidencerules.LocalRule:
     properties:
       disabled:
         type: boolean
       id:
         type: string
+      model_table:
+        $ref: '#/definitions/evidencerules.LocalModelTable'
       override:
         $ref: '#/definitions/evidencerules.Override'
       yaml:
         type: string
     required:
     - id
-    - yaml
     type: object
   evidencerules.Match:
     properties:
@@ -1565,6 +1596,16 @@ definitions:
     - rule_id
     - source
     - subject
+    type: object
+  evidencerules.ModelCodeRow:
+    properties:
+      code:
+        type: string
+      model:
+        type: string
+    required:
+    - code
+    - model
     type: object
   evidencerules.Override:
     properties:
@@ -1654,6 +1695,18 @@ definitions:
     - operator
     - pattern
     - signal
+    type: object
+  evidencerules.RuleValidation:
+    properties:
+      field:
+        type: string
+      message:
+        type: string
+      row:
+        type: integer
+    required:
+    - field
+    - message
     type: object
   evidencerules.SharedMatch:
     properties:
@@ -2292,6 +2345,8 @@ definitions:
         type: string
       request_id:
         type: string
+      rule_error:
+        $ref: '#/definitions/evidencerules.RuleValidation'
       timestamp:
         type: string
     type: object
@@ -2493,6 +2548,8 @@ definitions:
         type: string
       request_id:
         type: string
+      rule_error:
+        $ref: '#/definitions/evidencerules.RuleValidation'
       timestamp:
         type: string
     required:
@@ -2647,6 +2704,8 @@ definitions:
         type: string
       request_id:
         type: string
+      rule_error:
+        $ref: '#/definitions/evidencerules.RuleValidation'
       timestamp:
         type: string
     type: object
@@ -4205,6 +4264,8 @@ definitions:
         type: string
       request_id:
         type: string
+      rule_error:
+        $ref: '#/definitions/evidencerules.RuleValidation'
       run_id:
         description: RunID is the active run for run_active, and the newer run for
           run_replaced.
@@ -4845,6 +4906,8 @@ definitions:
         type: string
       request_id:
         type: string
+      rule_error:
+        $ref: '#/definitions/evidencerules.RuleValidation'
       status_code:
         type: integer
       timestamp:

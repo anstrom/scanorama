@@ -139,39 +139,61 @@ func (r *DeviceRecognition) ReportedCodeFamily(id string) string {
 	return ""
 }
 
-// NameCodeProduct reads the first DNS label and requires the role and adapter
-// maker to agree. The resolver must still check the adapter's eligibility.
-func (r *DeviceRecognition) NameCodeProduct(role, name, vendor string) (product, fallback string) {
-	label, _, _ := strings.Cut(strings.TrimSpace(name), ".")
-	return r.codeProduct(networkName, role, label, vendor)
+// ReportedCodeMapping distinguishes a mapped code from the unknown-code
+// fallback after reported identifier and vendor checks have picked a family.
+func (r *DeviceRecognition) ReportedCodeMapping(family, model string) (matched, mapped bool) {
+	if family == "" {
+		return false, false
+	}
+	for i := range r.modelCodes {
+		table := &r.modelCodes[i].Table
+		if table.Fallback == family && table.AdapterBrand == "" {
+			id, mapped := table.Match(devicetype.MDNSModelName(model))
+			return id != "", mapped
+		}
+	}
+	return false, false
 }
 
-// MDNSCodeProduct reads a reported model that requires adapter corroboration.
-// ReplyTarget and ReportedFamily handle tables without that requirement.
-func (r *DeviceRecognition) MDNSCodeProduct(model, vendor string) (product, fallback string) {
+// NameCodeProduct reads the first DNS label and requires the role and adapter
+// maker to agree. Mapped distinguishes an explicit family mapping from an
+// unknown code. The resolver must still check the adapter's eligibility.
+func (r *DeviceRecognition) NameCodeProduct(role, name, vendor string) (product, fallback string, mapped bool) {
+	return r.codeProduct(networkName, role, ModelCodeDNSLabel(name), vendor)
+}
+
+// ModelCodeDNSLabel is the first label in the observed network name.
+func ModelCodeDNSLabel(name string) string {
+	label, _, _ := strings.Cut(strings.TrimSpace(name), ".")
+	return label
+}
+
+// MDNSCodeProduct reads a model reported by the device over mDNS. A returned
+// family can support the reported label when no exact model is mapped.
+func (r *DeviceRecognition) MDNSCodeProduct(model, vendor string) (product, fallback string, mapped bool) {
 	return r.codeProduct(mdnsDeviceSource, "", model, vendor)
 }
 
-func (r *DeviceRecognition) codeProduct(input, role, value, vendor string) (product, fallback string) {
+func (r *DeviceRecognition) codeProduct(input, role, value, vendor string) (product, fallback string, mapped bool) {
 	if !KnownVendor(vendor) {
-		return "", ""
+		return "", "", false
 	}
 	for i := range r.modelCodes {
 		rule := &r.modelCodes[i]
 		if input != rule.Input || role != rule.DeviceType || rule.Table.AdapterBrand == "" {
 			continue
 		}
-		id := rule.Table.Lookup(value)
+		id, codeMapped := rule.Table.Match(value)
 		p := r.byID[id]
 		if p == nil || !r.corroboratesAdapter(role, vendor, id, p.Relations.Parent, rule.Table.AdapterBrand) {
 			continue
 		}
 		if product != "" && (product != id || fallback != rule.Table.Fallback) {
-			return "", ""
+			return "", "", false
 		}
-		product, fallback = id, rule.Table.Fallback
+		product, fallback, mapped = id, rule.Table.Fallback, mapped || codeMapped
 	}
-	return product, fallback
+	return product, fallback, mapped
 }
 
 // codes lists the table's codes for one product in order.

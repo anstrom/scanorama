@@ -56,7 +56,7 @@ func (e *layerEntry) reject(reason string, cause error) {
 // Whether an entry refers to something missing only shows once all are applied.
 // Without it, others may no longer conflict or be replaced, so it starts over.
 func applyLayer(b *bundle, base []definition, rules []LocalRule, source Source, stored []LocalRule) layerResult {
-	entries := decodeLayer(rules, source, stored)
+	entries := b.decodeLayer(rules, source, stored)
 	for {
 		result := b.combine(base, entries)
 		if !b.rejectBroken(entries, result.definitions) && !b.recoverBroken(entries, result.definitions) {
@@ -66,7 +66,7 @@ func applyLayer(b *bundle, base []definition, rules []LocalRule, source Source, 
 }
 
 // decodeLayer checks each entry on its own.
-func decodeLayer(rules []LocalRule, source Source, stored []LocalRule) []layerEntry {
+func (b *bundle) decodeLayer(rules []LocalRule, source Source, stored []LocalRule) []layerEntry {
 	entries := make([]layerEntry, 0, len(rules))
 	seen := make(map[string]bool)
 	for i := range rules {
@@ -79,7 +79,7 @@ func decodeLayer(rules []LocalRule, source Source, stored []LocalRule) []layerEn
 		var err error
 		if duplicate {
 			entry.reject("duplicate rule ID", nil)
-		} else if entry.def, err = decodeEntry(entry.rule, source); err != nil {
+		} else if entry.def, err = b.decodeEntry(entry.rule, source); err != nil {
 			entry.reject(entryReason(err), err)
 		} else if entry.rule.Disabled && source != SourcePrivate {
 			entry.reject("only private rules can be disabled", nil)
@@ -94,9 +94,7 @@ func (b *bundle) combine(base []definition, entries []layerEntry) layerResult {
 	result := layerResult{definitions: slices.Clone(base)}
 	names := maps.Clone(b.names)
 	for i := range base {
-		if base[i].product != nil {
-			names.Add(base[i].product)
-		}
+		base[i].indexNames(names)
 	}
 	expressions := 0
 	for i := range entries {
@@ -105,6 +103,8 @@ func (b *bundle) combine(base []definition, entries []layerEntry) layerResult {
 		if entry.err == nil {
 			if reason := b.conflict(&entry.def, entry.rule, base, result.definitions, names); reason != "" {
 				entry.reject(reason, nil)
+			} else if err := entry.def.modelNameConflict(names, b.modelNames); err != nil {
+				entry.reject(err.Error(), err)
 			}
 		}
 		// Only the expressions that take effect cost time.
@@ -122,9 +122,7 @@ func (b *bundle) combine(base []definition, entries []layerEntry) layerResult {
 			result.rejected = append(result.rejected, rejectedRule{*entry.rule, entry.err})
 		case entries[i].applied:
 			result.definitions = append(result.definitions, entry.def)
-			if entry.def.product != nil {
-				names.Add(entry.def.product)
-			}
+			entry.def.indexNames(names)
 		}
 	}
 	return result
@@ -138,7 +136,8 @@ func (b *bundle) conflict(
 	if slices.ContainsFunc(base, func(other definition) bool { return other.id == def.id }) {
 		return "ID conflicts with an administrator rule"
 	}
-	if p := def.product; p != nil && (names.Conflict(p, def.overrides) || names.Repeated(p, def.overrides)) {
+	if p := def.product; p != nil && (names.HasID(p.ID) || names.Conflict(p, def.overrides) ||
+		names.Repeated(p, def.overrides)) {
 		return "a name or alias of the product already belongs to another product"
 	}
 	if rule.Override == nil {
@@ -213,6 +212,11 @@ func (b *bundle) references(local []definition) references {
 			if def.product != nil {
 				found.products[def.productID], found.overridden[def.overrides] = true, true
 			}
+			if def.table != nil {
+				for _, model := range def.table.models {
+					found.products[model.ID] = true
+				}
+			}
 		}
 	}
 	return found
@@ -249,6 +253,10 @@ func (e *ruleConflict) Unwrap() error { return e.cause }
 
 // entryReason describes an invalid entry without quoting it.
 func entryReason(err error) string {
+	var table *RuleValidation
+	if errors.As(err, &table) {
+		return table.Error()
+	}
 	if reason := knownReason(err, errOldDefinition, errEntrySize, errLocalID, errEntryBody, errEntryRules,
 		errModels, errPlatforms, errProductID, errProductFields, errOverrideBody, errUnmatchableSignal, errWeakSignal,
 		errRuleLimits); reason != "" {

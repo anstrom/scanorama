@@ -41,6 +41,9 @@ type Observation struct {
 	// Cut names the signals whose value may be only the start of the observed
 	// one. An exact rule does not match it.
 	Cut []Signal `json:"cut,omitempty"`
+	// PrivateAdapter marks a locally administered address. It cannot attest
+	// to an adapter maker for a model table.
+	PrivateAdapter bool `json:"-"`
 }
 
 func (o *Observation) validate() error {

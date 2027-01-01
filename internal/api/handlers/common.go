@@ -25,6 +25,7 @@ import (
 	appcrypto "github.com/anstrom/scanorama/internal/crypto"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/evidencerules"
 	"github.com/anstrom/scanorama/internal/metrics"
 )
 
@@ -80,10 +81,11 @@ type JobStoppedResponse struct {
 
 // ErrorResponse represents an API error response.
 type ErrorResponse struct {
-	Error     string    `json:"error"`
-	Message   string    `json:"message"`
-	Timestamp time.Time `json:"timestamp"`
-	RequestID string    `json:"request_id,omitempty"`
+	Error     string                        `json:"error"`
+	Message   string                        `json:"message"`
+	Timestamp time.Time                     `json:"timestamp"`
+	RequestID string                        `json:"request_id,omitempty"`
+	RuleError *evidencerules.RuleValidation `json:"rule_error,omitempty"`
 }
 
 // BaseHandler provides common functionality for all handlers.
@@ -259,16 +261,16 @@ func writeError(w http.ResponseWriter, r *http.Request, statusCode int, err erro
 		statusCode = http.StatusRequestEntityTooLarge
 	}
 
-	requestID := getRequestIDFromContext(r.Context())
+	writeJSON(w, r, statusCode, errorResponse(r, statusCode, err))
+}
 
-	response := ErrorResponse{
+func errorResponse(r *http.Request, statusCode int, err error) ErrorResponse {
+	return ErrorResponse{
 		Error:     http.StatusText(statusCode),
 		Message:   userMessage(err),
 		Timestamp: time.Now().UTC(),
-		RequestID: requestID,
+		RequestID: getRequestIDFromContext(r.Context()),
 	}
-
-	writeJSON(w, r, statusCode, response)
 }
 
 // errorCodePrefix matches the "[CODE] " prefix apierrors types put in front of

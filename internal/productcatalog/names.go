@@ -88,3 +88,8 @@ func JoinedName(name string) string {
 		return -1
 	}, name)
 }
+
+// HasID reports whether a product already uses the ID.
+func (x Names) HasID(id string) bool {
+	return slices.ContainsFunc(x[nameKey{name: id}], func(o nameOwner) bool { return !o.alias })
+}

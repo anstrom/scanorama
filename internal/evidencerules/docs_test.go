@@ -39,14 +39,17 @@ func TestGuideExamples(t *testing.T) {
 	assert.Empty(t, applyLayer(b, nil, rules, SourcePrivate, nil).rejected)
 
 	documents := blocks("json")
-	require.Len(t, documents, 2)
+	require.Len(t, documents, 3)
 	var file administratorRules
 	require.NoError(t, json.Unmarshal([]byte(documents[0]), &file))
 	assert.Equal(t, StoreFormat, file.Format)
 	assert.Empty(t, applyLayer(b, nil, file.Rules, SourceAdministrator, nil).rejected)
 
-	var override LocalRule
-	require.NoError(t, json.Unmarshal([]byte(documents[1]), &override))
+	var table, override LocalRule
+	require.NoError(t, json.Unmarshal([]byte(documents[1]), &table))
+	require.NotNil(t, table.ModelTable)
+	assert.Empty(t, applyLayer(b, nil, append(rules, table), SourcePrivate, nil).rejected)
+	require.NoError(t, json.Unmarshal([]byte(documents[2]), &override))
 	require.Contains(t, b.entries, override.Override.TargetID)
 
 	for signal := range signalPolicies {

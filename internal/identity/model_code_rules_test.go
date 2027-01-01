@@ -4,11 +4,13 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/productcatalog"
 	"github.com/anstrom/scanorama/internal/productrules"
 )
 
@@ -74,13 +76,15 @@ func TestModelCodeRulesRejectRelatedTargetsInATie(t *testing.T) {
 	root := os.DirFS("../productcatalog/testdata/synthetic/catalog")
 	r, err := LoadDeviceRecognitionFS([]byte(syntheticCodeHints), root, []byte(codeRule))
 	require.NoError(t, err)
-	id, _ := r.NameCodeProduct("appliance", "unit-A70", "Acme")
+	id, _, mapped := r.NameCodeProduct("appliance", "unit-A70", "Acme")
 	require.Equal(t, "acme-speaker", id)
+	assert.True(t, mapped)
 	require.ErrorContains(t, r.indexModelCodes([]byte(codeRule)), "duplicate model code table ID")
 	// The second rule points to the family for the same label.
 	second := strings.NewReplacer("acme-units", "acme-other", "a70:", "a51:").Replace(codeRule)
 	require.NoError(t, r.indexModelCodes([]byte(second)))
-	id, fallback := r.NameCodeProduct("appliance", "unit-A70", "Acme")
+	id, fallback, mapped := r.NameCodeProduct("appliance", "unit-A70", "Acme")
+	assert.False(t, mapped)
 	assert.Empty(t, id)
 	assert.Empty(t, fallback)
 }
@@ -126,7 +130,7 @@ func TestReportedModelCodeWithoutAdapter(t *testing.T) {
 	assert.Equal(t, Target{ProductID: "acme-speaker"}, r.ReplyTarget(reply, "Acme Inc."))
 	assert.Empty(t, r.ReplyTarget(reply, "Example Networks"))
 	assert.Equal(t, "acme", r.ReportedFamily(mdnsDevice("unit-A71,1"), ""))
-	id, _ := r.NameCodeProduct("appliance", "unit-A70,1", "Acme")
+	id, _, _ := r.NameCodeProduct("appliance", "unit-A70,1", "Acme")
 	assert.Empty(t, id)
 }
 
@@ -147,4 +151,44 @@ func TestAppleModelCodesAgreeWithKnownRoles(t *testing.T) {
 	}
 	assert.Equal(t, devicetype.TVMedia, devicetype.ModelType("AudioAccessory5,1"))
 	assert.Equal(t, Target{}, r.ReplyTarget(mdnsDevice(""), "Apple"))
+}
+
+func TestLocalModelTableRefinesUnmappedNetworkNameOnly(t *testing.T) {
+	const address = "192.0.2.42"
+	const localModel = "local-acme-z9"
+	now := time.Now().UTC()
+	resolver := &Resolver{Products: func(id string) (ProductInfo, bool) {
+		switch id {
+		case "acme":
+			return ProductInfo{Kind: productcatalog.Hardware, Name: "Acme Devices"}, true
+		case localModel:
+			return ProductInfo{Kind: productcatalog.Hardware, Name: "Acme Z9", Parent: "acme", Private: true}, true
+		default:
+			return ProductInfo{}, false
+		}
+	}}
+	input := ResolverInput{
+		Host: HostFacts{Address: address, Period: 1},
+		Reports: []Report{
+			{
+				Kind: productcatalog.Hardware, Endpoint: Endpoint{Address: address}, Period: 1, ObservedAt: now,
+				Source: "dns.reverse", Strength: StrengthAdapterName,
+				Target: Target{ProductID: "acme"}, AdapterSeen: now,
+			},
+			{
+				Kind: productcatalog.Hardware, Endpoint: Endpoint{Address: address}, Period: 1, ObservedAt: now,
+				Source: "dns.reverse", Strength: StrengthPrivate,
+				Target: Target{ProductID: localModel}, LocalModelTable: true,
+			},
+		},
+	}
+	unknown := resolver.Resolve(&input, now).Identity.Hardware
+	assert.Equal(t, new("acme"), unknown.ProductID)
+	require.Len(t, unknown.Suggestions, 1)
+	assert.Equal(t, new(localModel), unknown.Suggestions[0].ProductID)
+	assert.True(t, unknown.Suggestions[0].Refines)
+	input.Reports[0].ModelCodeMapped = true
+	mapped := resolver.Resolve(&input, now).Identity.Hardware
+	assert.Equal(t, unknown.ProductID, mapped.ProductID)
+	assert.Empty(t, mapped.Suggestions)
 }

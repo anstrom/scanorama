@@ -2,6 +2,7 @@ package evidencerules
 
 import (
 	"errors"
+	"reflect"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -21,15 +22,17 @@ type Override struct {
 // YAML defines a product, extends an existing one or describes shared evidence.
 // See docs/LOCAL_RULES.md.
 type LocalRule struct {
-	ID       string    `json:"id" validate:"required"`
-	YAML     string    `json:"yaml" validate:"required"`
-	Override *Override `json:"override,omitempty"`
-	Disabled bool      `json:"disabled,omitempty"`
+	ID         string           `json:"id" validate:"required"`
+	YAML       string           `json:"yaml,omitempty"`
+	ModelTable *LocalModelTable `json:"model_table,omitempty"`
+	Override   *Override        `json:"override,omitempty"`
+	Disabled   bool             `json:"disabled,omitempty"`
 }
 
 // Equal reports whether both entries have the same content and state.
 func (r *LocalRule) Equal(other *LocalRule) bool {
-	if r.ID != other.ID || r.YAML != other.YAML || r.Disabled != other.Disabled {
+	if r.ID != other.ID || r.YAML != other.YAML || r.Disabled != other.Disabled ||
+		!reflect.DeepEqual(r.ModelTable, other.ModelTable) {
 		return false
 	}
 	if r.Override == nil || other.Override == nil {
@@ -50,6 +53,7 @@ func cloneLocalRules(rules []LocalRule) []LocalRule {
 	copied := make([]LocalRule, len(rules))
 	for i := range rules {
 		copied[i] = rules[i]
+		copied[i].ModelTable = rules[i].ModelTable.clone()
 		if rules[i].Override != nil {
 			override := *rules[i].Override
 			copied[i].Override = &override
@@ -129,6 +133,16 @@ func (b *entryBody) check(override *Override) error {
 }
 
 // decodeEntry validates an entry on its own, without looking at other entries.
+func (b *bundle) decodeEntry(entry *LocalRule, source Source) (definition, error) {
+	if !localIDPattern.MatchString(entry.ID) {
+		return definition{}, errLocalID
+	}
+	if entry.ModelTable != nil {
+		return b.decodeModelTable(entry, source)
+	}
+	return decodeEntry(entry, source)
+}
+
 func decodeEntry(entry *LocalRule, source Source) (definition, error) {
 	if entry.size() > maxEntryBytes {
 		return definition{}, errEntrySize
