@@ -409,6 +409,21 @@ oui: ## Refresh the embedded OUI snapshot: make oui IEEE_DATA_DIR=<dir> IEEE_DAT
 	@test -n "$(IEEE_DATA_VERSION)" || { echo "set IEEE_DATA_VERSION (the ieee-data package version)"; exit 1; }
 	@$(GO) run ./cmd/ouigen -dir "$(IEEE_DATA_DIR)" -source "ieee-data $(IEEE_DATA_VERSION)"
 
+# ─── Roborock catalog ───────────────────────────────────────────────────────
+
+export ROBOROCK_COMMIT
+
+.PHONY: roborock-generate roborock-refresh roborock-check
+roborock-generate: ## Generate the Roborock products and rules from the committed snapshot
+	@python3 -B scripts/roborock/generate.py generate
+
+roborock-refresh: ## Fetch and compare ROBOROCK_COMMIT, then update the Roborock snapshot
+	@scripts/roborock/refresh.sh "$${ROBOROCK_COMMIT}"
+
+roborock-check: ## Test the Roborock generator and check for generated file drift
+	@python3 -B scripts/roborock/generate.py check
+	@python3 -B -m unittest discover -s scripts/roborock
+
 # ─── Docs ────────────────────────────────────────────────────────────────────
 
 .PHONY: product-docs
@@ -436,10 +451,10 @@ docs-generate:
 # DB and are not included; run `make test` for those.
 # The checks run one after another even under -j: docs-check rewrites
 # docs/swagger/docs.go and generated.ts, which the Go and frontend checks read.
-CI_CHECKS := fmt-check vet lint tidy-check test-unit frontend-check docs-check
+CI_CHECKS := fmt-check vet lint tidy-check test-unit frontend-check roborock-check docs-check
 
 .PHONY: ci
-ci: ## Read-only mirror of main.yml: fmt, vet, lint, tidy, unit tests, frontend, swagger drift
+ci: ## Read-only mirror of main.yml: fmt, vet, lint, tidy, unit tests, frontend, Roborock and swagger drift
 	@for t in $(CI_CHECKS); do $(MAKE) --no-print-directory $$t || exit 1; done
 	@echo "✓ CI checks passed"
 

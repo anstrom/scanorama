@@ -4,8 +4,9 @@
 The scoped catalog lists bundled hardware, operating systems and software.
 Recognition rules, shared platforms and private rules are not listed here; see [local rules](LOCAL_RULES.md).
 See [Roon Server discovery](PRODUCT_INVENTORY.md#roon-server) for how Scanorama recognizes the software and its version.
+See [model codes](MODEL_CODES.md) for how a code in a name gives the exact model, and how to update the lists.
 
-245 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
+289 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
 
 ## Hardware
 
@@ -142,6 +143,50 @@ See [Roon Server discovery](PRODUCT_INVENTORY.md#roon-server) for how Scanorama 
 | Panasonic Air conditioners | panasonic-air-conditioners | Panasonic | Panasonic AC | — | — |
 | Plejd Gateway | plejd-gateway | Plejd | GWY-01 | GWY-01 | — |
 | Raspberry Pi | raspberry-pi | Raspberry Pi | — | — | — |
+| Roborock 1S | roborock-1s | Roborock | — | 1S | — |
+| Roborock C1 | roborock-c1 | Roborock | — | C1 | — |
+| Roborock E2 | roborock-e2 | Roborock | — | E2 | — |
+| Roborock E4 | roborock-e4 | Roborock | — | E4 | — |
+| Roborock G10 SG | roborock-g10-sg | Roborock | — | G10 SG | — |
+| Roborock G10 | roborock-g10 | Roborock | — | G10 | — |
+| Roborock G10S Pro | roborock-g10s-pro | Roborock | — | G10S Pro | — |
+| Roborock G10S | roborock-g10s | Roborock | — | G10S | — |
+| Roborock G20S Ultra / Saros R10 (China) | roborock-g20s-ultra | Roborock | — | G20S Ultra / Saros R10 (China) | — |
+| Roborock P30 Pro | roborock-p30-pro | Roborock | — | P30 Pro | — |
+| Roborock Q10 | roborock-q10 | Roborock | — | Q10 | — |
+| Roborock Q5 Pro | roborock-q5-pro | Roborock | — | Q5 Pro | — |
+| Roborock Q5 | roborock-q5 | Roborock | — | Q5 | — |
+| Roborock Q7 Max | roborock-q7-max | Roborock | — | Q7 Max | — |
+| Roborock Q7 / Q7+ | roborock-q7-or-q7-plus | Roborock | — | Q7 / Q7+ | — |
+| Roborock Q7 TF+ | roborock-q7-tf-plus | Roborock | — | Q7 TF+ | — |
+| Roborock Q8 Max | roborock-q8-max | Roborock | — | Q8 Max | — |
+| Roborock Qrevo Curv | roborock-qrevo-curv | Roborock | — | Qrevo Curv | — |
+| Roborock Qrevo Master | roborock-qrevo-master | Roborock | — | Qrevo Master | — |
+| Roborock Qrevo MaxV | roborock-qrevo-maxv | Roborock | — | Qrevo MaxV | — |
+| Roborock Qrevo Pro | roborock-qrevo-pro | Roborock | — | Qrevo Pro | — |
+| Roborock Qrevo S | roborock-qrevo-s | Roborock | — | Qrevo S | — |
+| Roborock Qrevo / P10 | roborock-qrevo | Roborock | — | Qrevo / P10 | — |
+| Roborock S4 Max | roborock-s4-max | Roborock | — | S4 Max | — |
+| Roborock S4 | roborock-s4 | Roborock | — | S4 | — |
+| Roborock S5 Max | roborock-s5-max | Roborock | — | S5 Max | — |
+| Roborock S5 | roborock-s5 | Roborock | — | S5 | — |
+| Roborock S6 MaxV | roborock-s6-maxv | Roborock | — | S6 MaxV | — |
+| Roborock S6 Pure | roborock-s6-pure | Roborock | — | S6 Pure | — |
+| Roborock S6 | roborock-s6 | Roborock | — | S6 | — |
+| Roborock S7 MaxV Ultra | roborock-s7-maxv-ultra | Roborock | — | S7 MaxV Ultra | — |
+| Roborock S7 MaxV | roborock-s7-maxv | Roborock | — | S7 MaxV | — |
+| Roborock S7 Pro Ultra | roborock-s7-pro-ultra | Roborock | — | S7 Pro Ultra | — |
+| Roborock S7 | roborock-s7 | Roborock | — | S7 | — |
+| Roborock S8 MaxV Ultra | roborock-s8-maxv-ultra | Roborock | — | S8 MaxV Ultra | — |
+| Roborock S8 Pro Ultra | roborock-s8-pro-ultra | Roborock | — | S8 Pro Ultra | — |
+| Roborock S8 | roborock-s8 | Roborock | — | S8 | — |
+| Roborock Saros 10 | roborock-saros-10 | Roborock | — | Saros 10 | — |
+| Roborock Saros 10R | roborock-saros-10r | Roborock | — | Saros 10R | — |
+| Roborock T6 | roborock-t6 | Roborock | — | T6 | — |
+| Roborock T7 | roborock-t7 | Roborock | — | T7 | — |
+| Roborock T7S+ | roborock-t7s-plus | Roborock | — | T7S+ | — |
+| Roborock T7S | roborock-t7s | Roborock | — | T7S | — |
+| Roborock V1 | roborock-v1 | Roborock | — | V1 | — |
 | Roborock Robot Vacuum | roborock | Roborock | — | — | — |
 | Samsung Galaxy Z Flip3 5G | samsung-galaxy-z-flip3-5g | Samsung | — | Galaxy Z Flip3 5G | — |
 | Samsung Galaxy | samsung-galaxy | Samsung | Galaxy | — | — |

@@ -1,0 +1,233 @@
+{
+  "commit": "3be24c5cbbda50e141bb110af598464582d09ee7",
+  "codes": {
+    "a01": [
+      {
+        "name": "ROBOROCK_E4"
+      }
+    ],
+    "a08": [
+      {
+        "name": "ROBOROCK_S6_PURE"
+      }
+    ],
+    "a10": [
+      {
+        "name": "ROBOROCK_S6_MAXV"
+      }
+    ],
+    "a101": [
+      {
+        "name": "ROBOROCK_QREVO_PRO"
+      }
+    ],
+    "a104": [
+      {
+        "name": "ROBOROCK_QREVO_S"
+      }
+    ],
+    "a11": [
+      {
+        "name": "ROBOROCK_T7",
+        "note": "cn s7"
+      }
+    ],
+    "a117": [
+      {
+        "name": "ROBOROCK_QREVO_MASTER"
+      }
+    ],
+    "a135": [
+      {
+        "name": "ROBOROCK_QREVO_CURV"
+      }
+    ],
+    "a14": [
+      {
+        "name": "ROBOROCK_T7S"
+      }
+    ],
+    "a143": [
+      {
+        "name": "ROBOROCK_G20S_Ultra",
+        "note": "cn saros_r10"
+      }
+    ],
+    "a144": [
+      {
+        "name": "ROBOROCK_SAROS_10R"
+      }
+    ],
+    "a147": [
+      {
+        "name": "ROBOROCK_SAROS_10"
+      }
+    ],
+    "a15": [
+      {
+        "name": "ROBOROCK_S7"
+      }
+    ],
+    "a19": [
+      {
+        "name": "ROBOROCK_S4_MAX"
+      }
+    ],
+    "a23": [
+      {
+        "name": "ROBOROCK_T7SPLUS"
+      }
+    ],
+    "a26": [
+      {
+        "name": "ROBOROCK_G10S_PRO"
+      }
+    ],
+    "a27": [
+      {
+        "name": "ROBOROCK_S7_MAXV"
+      }
+    ],
+    "a29": [
+      {
+        "name": "ROBOROCK_G10"
+      }
+    ],
+    "a30": [
+      {
+        "name": "ROCKROBO_G10_SG",
+        "note": "Variant of the G10, has similar features as S7"
+      }
+    ],
+    "a306": [
+      {
+        "name": "ROBOROCK_P30_PRO"
+      }
+    ],
+    "a34": [
+      {
+        "name": "ROBOROCK_Q5"
+      }
+    ],
+    "a38": [
+      {
+        "name": "ROBOROCK_Q7_MAX"
+      }
+    ],
+    "a40": [
+      {
+        "name": "ROBOROCK_Q7"
+      },
+      {
+        "name": "ROBOROCK_Q7PLUS"
+      }
+    ],
+    "a46": [
+      {
+        "name": "ROBOROCK_G10S"
+      }
+    ],
+    "a51": [
+      {
+        "name": "ROBOROCK_S8"
+      }
+    ],
+    "a62": [
+      {
+        "name": "ROBOROCK_S7_PRO_ULTRA"
+      }
+    ],
+    "a65": [
+      {
+        "name": "ROBOROCK_S7_MAXV_ULTRA"
+      }
+    ],
+    "a70": [
+      {
+        "name": "ROBOROCK_S8_PRO_ULTRA"
+      }
+    ],
+    "a72": [
+      {
+        "name": "ROBOROCK_Q5_PRO"
+      }
+    ],
+    "a73": [
+      {
+        "name": "ROBOROCK_Q8_MAX"
+      }
+    ],
+    "a75": [
+      {
+        "name": "ROBOROCK_P10",
+        "note": "also known as q_revo"
+      }
+    ],
+    "a87": [
+      {
+        "name": "ROBOROCK_QREVO_MAXV"
+      }
+    ],
+    "a97": [
+      {
+        "name": "ROBOROCK_S8_MAXV_ULTRA"
+      }
+    ],
+    "c1": [
+      {
+        "name": "ROBOROCK_C1"
+      }
+    ],
+    "e2": [
+      {
+        "name": "ROBOROCK_E2"
+      }
+    ],
+    "m1s": [
+      {
+        "name": "ROBOROCK_1S"
+      }
+    ],
+    "s4": [
+      {
+        "name": "ROBOROCK_S4"
+      }
+    ],
+    "s5": [
+      {
+        "name": "ROBOROCK_S5"
+      }
+    ],
+    "s5e": [
+      {
+        "name": "ROBOROCK_S5_MAX"
+      }
+    ],
+    "s6": [
+      {
+        "name": "ROBOROCK_S6"
+      }
+    ],
+    "sc05": [
+      {
+        "name": "ROBOROCK_Q7_TF_PLUS"
+      }
+    ],
+    "ss07": [
+      {
+        "name": "ROBOROCK_Q10"
+      }
+    ],
+    "t6": [
+      {
+        "name": "ROBOROCK_T6",
+        "note": "cn s6"
+      }
+    ],
+    "v1": [
+      {
+        "name": "ROBOROCK_V1"
+      }
+    ]
+  }
+}
