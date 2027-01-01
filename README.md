@@ -244,8 +244,8 @@ make test        # full Go test suite including integration tests
 make ci          # format, vet, lint, unit tests, frontend checks, swagger drift
 ```
 
-**Stack:** Go backend (`gorilla/mux`, `sqlx`, PostgreSQL, `slog`, Prometheus) · React 19 + Vite 6 +
-TypeScript 5 + Tailwind CSS 4 + TanStack Router & Query + Recharts.
+**Stack:** Go backend (`gorilla/mux`, `sqlx`, PostgreSQL, `slog`, Prometheus) · React 19 + Vite 8 +
+TypeScript 6 + Tailwind CSS 4 + TanStack Router & Query + Recharts.
 
 MAC vendor names come from an embedded IEEE OUI registry snapshot, or `/usr/share/ieee-data`
 (override with `SCANORAMA_IEEE_DATA_DIR`) when the system copy is newer. Refresh the embedded
