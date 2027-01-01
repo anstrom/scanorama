@@ -172,7 +172,7 @@ func (v *view) resolveListenerOS(k *knowledge) {
 		return
 	}
 	hostReports := k.reports
-	k.reports = v.listenerOS
+	k.reports = v.completeListenerOS()
 	listener := v.resolveAnswer(osSubject)
 	k.reports = hostReports
 	switch {
@@ -190,6 +190,20 @@ func (v *view) resolveListenerOS(k *knowledge) {
 	}
 	listener.supportInput, listener.listenerOS = nil, true
 	v.os = listener
+}
+
+// completeListenerOS leaves out a statement without a release if another
+// current one gives the release of the same system: it says less, also when newer.
+func (v *view) completeListenerOS() []*Report {
+	released := make(map[Target]bool)
+	for _, r := range v.listenerOS {
+		if r.Release.Version != "" && v.fresh(r.ObservedAt) {
+			released[r.Target] = true
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(v.listenerOS), func(r *Report) bool {
+		return r.Release.Version == "" && released[r.Target]
+	})
 }
 
 // Only a family-only fingerprint can be refined. keepGuess can reduce other
