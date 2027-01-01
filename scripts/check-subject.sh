@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Checks a commit subject or pull request title against the format in CLAUDE.md:
+# Checks a commit subject or pull request title against the format in AGENTS.md:
 #   <type>(<subsystem>): <description>
 # The scope is optional, for changes that belong to no single subsystem.
 #

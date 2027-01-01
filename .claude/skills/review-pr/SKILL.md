@@ -215,7 +215,7 @@ Read each new function and ask:
 **Project conventions to enforce — include this verbatim in the prompt:**
 
 ```
-Project-specific conventions to enforce (from CLAUDE.md):
+Project-specific conventions to enforce (from AGENTS.md):
 
 COMMIT STRUCTURE
 - Each commit must address exactly one concern. Flag any commit that bundles unrelated changes.
