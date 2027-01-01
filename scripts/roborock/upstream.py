@@ -66,19 +66,5 @@ def snapshot(commit, source):
     return {"commit": commit, "codes": vacuum_codes(source)}
 
 
-def compare(before, after):
-    for code in sorted(before.keys() | after.keys()):
-        old, new = before.get(code), after.get(code)
-        if old == new:
-            continue
-        if old is None:
-            print(f"added   {code}: {describe(new)}")
-        elif new is None:
-            print(f"removed {code}: {describe(old)}")
-        else:
-            print(f"changed {code}: {describe(old)} -> {describe(new)}")
-    return before != after
-
-
 def describe(records):
     return ", ".join(row["name"] + (f" ({row['note']})" if "note" in row else "") for row in records)
