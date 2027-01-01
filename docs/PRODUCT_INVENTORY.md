@@ -759,6 +759,12 @@ is useful only with a version that the device itself reports.
 Devialet's [Phantom Ultimate](https://help.devialet.com/hc/en-us/articles/28557659122962-Differences-between-Phantom-and-Phantom-Ultimate)
 also runs Devialet OS. No model supplies a version.
 
+An OS can set `firmware_version: true` if its maker numbers it like the
+firmware that the device reports, as
+[Devialet](https://help.devialet.com/hc/en-us/sections/201129261-Release-Note)
+does. The version then comes from the Cast or AirPlay reply. webOS has
+numbers of its own, so a TV's firmware number isn't shown as its version.
+
 The catalog is the fallback for accepted hardware. It cannot renew support
 or count as a direct report. A current SNMP system description can give
 a catalog OS name and dotted release, a Debian major release, a Cisco IOS software version, or

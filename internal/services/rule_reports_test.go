@@ -64,14 +64,19 @@ func TestLocalRuleReportProducts(t *testing.T) {
 	_, ok = reports.Products("local-unknown")
 	assert.False(t, ok)
 
-	// A bundled product is the same as without local rules.
+	// Every other bundled product is the same as without local rules.
 	bundled, err := identity.DefaultCatalog()
 	require.NoError(t, err)
-	want, ok := bundled.ProductInfo("apple-iphone-6")
-	require.True(t, ok)
-	info, ok := reports.Products("apple-iphone-6")
-	require.True(t, ok)
-	assert.Equal(t, want, info)
+	for _, product := range bundled.Products() {
+		if product.ID == "synology-dsm" {
+			continue
+		}
+		want, ok := bundled.ProductInfo(product.ID)
+		require.True(t, ok, product.ID)
+		info, ok := reports.Products(product.ID)
+		require.True(t, ok, product.ID)
+		assert.Equal(t, want, info, product.ID)
+	}
 }
 
 // The rules can change while the evidence is read. The reports and the products

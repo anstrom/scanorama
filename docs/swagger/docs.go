@@ -20416,6 +20416,9 @@ const docTemplate = `{
                 "family": {
                     "type": "string"
                 },
+                "firmware_version": {
+                    "type": "boolean"
+                },
                 "id": {
                     "type": "string"
                 },

@@ -33,6 +33,7 @@ type Product struct {
 	OSProduct       string    `yaml:"os_product,omitempty" json:"os_product,omitempty"`
 	OSApplicability string    `yaml:"os_applicability,omitempty" json:"os_applicability,omitempty"`
 	OSPlatform      string    `yaml:"os_platform,omitempty" json:"os_platform,omitempty"`
+	FirmwareVersion bool      `yaml:"firmware_version,omitempty" json:"firmware_version,omitempty"`
 	Kind            Kind      `yaml:"kind" json:"kind"`
 	ID              string    `yaml:"id" json:"id"`
 	Name            string    `yaml:"name" json:"name"`

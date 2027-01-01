@@ -9,6 +9,7 @@
     "os_product": {"$ref": "#/$defs/id", "description": "OS common to all devices of this hardware product, inherited by models."},
     "os_applicability": {"enum": ["general", "embedded"], "description": "Hardware policy inherited by models."},
     "os_platform": {"enum": ["firmware", "Linux", "Windows", "macOS", "BSD", "iOS", "Android", "Other"]},
+    "firmware_version": {"const": true, "description": "The firmware version a device reports is the version of this OS."},
     "kind": {"enum": ["hardware", "os", "software"]},
     "id": {"$ref": "#/$defs/id", "description": "Permanent, globally unique Scanorama ID."},
     "name": {"$ref": "#/$defs/text"},
@@ -32,7 +33,8 @@
   "allOf": [
     {"if": {"required": ["os_product"]}, "then": {"properties": {"kind": {"const": "hardware"}}}},
     {"if": {"required": ["os_applicability"]}, "then": {"properties": {"kind": {"const": "hardware"}}}},
-    {"if": {"required": ["os_platform"]}, "then": {"properties": {"kind": {"const": "os"}}}}
+    {"if": {"required": ["os_platform"]}, "then": {"properties": {"kind": {"const": "os"}}}},
+    {"if": {"required": ["firmware_version"]}, "then": {"required": ["os_platform"], "properties": {"os_platform": {"const": "firmware"}}}}
   ],
   "if": {"properties": {"kind": {"const": "software"}}},
   "then": {"properties": {"model": false}},
