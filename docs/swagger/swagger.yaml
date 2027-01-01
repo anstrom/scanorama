@@ -6336,6 +6336,150 @@ definitions:
         - skip
         type: string
     type: object
+  services.SmartRunChange:
+    properties:
+      label:
+        type: string
+      old_value:
+        type: string
+      value:
+        description: An empty value means the item was removed.
+        type: string
+    type: object
+  services.SmartRunCheck:
+    properties:
+      description:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      outcome:
+        enum:
+        - asked
+        - not_asked
+        - no_reply
+        - answered
+        type: string
+      ports:
+        items:
+          $ref: '#/definitions/services.SmartRunPortResult'
+        type: array
+      reason:
+        type: string
+      result:
+        type: string
+    type: object
+  services.SmartRunPortResult:
+    properties:
+      outcome:
+        type: string
+      port:
+        type: integer
+      protocol:
+        type: string
+      result:
+        type: string
+    type: object
+  services.SmartRunPorts:
+    properties:
+      checked:
+        type: integer
+      new:
+        items:
+          type: integer
+        type: array
+      open:
+        items:
+          type: integer
+        type: array
+    type: object
+  services.SmartRunResponse:
+    properties:
+      best_answer:
+        type: string
+      changes:
+        items:
+          $ref: '#/definitions/services.SmartRunChange'
+        type: array
+      end_reason:
+        type: string
+      finished_at:
+        type: string
+        x-nullable: true
+      host_id:
+        type: string
+      id:
+        type: string
+      reason:
+        type: string
+      stages:
+        items:
+          $ref: '#/definitions/services.SmartRunStage'
+        type: array
+      started_at:
+        type: string
+      state:
+        enum:
+        - running
+        - done
+        - failed
+        - stopped
+        - interrupted
+        type: string
+      unchanged:
+        items:
+          $ref: '#/definitions/services.SmartRunChange'
+        type: array
+    type: object
+  services.SmartRunStage:
+    properties:
+      change:
+        description: Change is empty until the stage completes successfully.
+        enum:
+        - ""
+        - new
+        - changed
+        - same
+        type: string
+      checks:
+        items:
+          $ref: '#/definitions/services.SmartRunCheck'
+        type: array
+      duration_ms:
+        type: integer
+        x-nullable: true
+      finished_at:
+        type: string
+        x-nullable: true
+      id:
+        type: string
+      question:
+        type: string
+      reason:
+        type: string
+      result:
+        type: string
+      scan_ids:
+        items:
+          type: string
+        type: array
+      started_at:
+        type: string
+        x-nullable: true
+      state:
+        enum:
+        - waiting
+        - running
+        - done
+        - skipped
+        - failed
+        type: string
+      tcp:
+        $ref: '#/definitions/services.SmartRunPorts'
+      udp:
+        $ref: '#/definitions/services.SmartRunPorts'
+    type: object
   services.SuggestionGroup:
     properties:
       action:
@@ -14439,6 +14583,122 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Refresh host identity
+      tags:
+      - Smart Scan
+  /smart-scan/hosts/{id}/run:
+    delete:
+      operationId: stopSmartScanRun
+      parameters:
+      - description: Host UUID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/services.SmartRunResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Stop a Smart Scan run
+      tags:
+      - Smart Scan
+    get:
+      operationId: getSmartScanRun
+      parameters:
+      - description: Host UUID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/services.SmartRunResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get the latest Smart Scan run
+      tags:
+      - Smart Scan
+    post:
+      operationId: startSmartScanRun
+      parameters:
+      - description: Host UUID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/services.SmartRunResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Start a Smart Scan run
       tags:
       - Smart Scan
   /smart-scan/hosts/{id}/stage:

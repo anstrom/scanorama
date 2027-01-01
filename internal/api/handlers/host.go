@@ -1057,21 +1057,12 @@ func populateDeviceTypeFields(r *HostResponse, host *db.Host) {
 // deviceTypeEvidence decodes the stored evidence JSON. Evidence only
 // explains a type, so unreadable JSON yields nil rather than an error.
 func deviceTypeEvidence(raw db.JSONB, family string) []DeviceTypeEvidenceResponse {
-	if len(raw) == 0 {
-		return nil
-	}
-	var ev []devicetype.Evidence
-	if err := json.Unmarshal(raw, &ev); err != nil || len(ev) == 0 {
+	ev := devicetype.DisplayEvidence(raw, family)
+	if len(ev) == 0 {
 		return nil
 	}
 	out := make([]DeviceTypeEvidenceResponse, 0, len(ev))
 	for _, e := range ev {
-		if e.Source == devicetype.EvidenceOSGuess {
-			e.Detail = ""
-			if name, ok := osfamily.Known(family); ok {
-				e.Detail = name
-			}
-		}
 		out = append(out, DeviceTypeEvidenceResponse{Source: string(e.Source), Detail: e.Detail, Points: e.Points})
 	}
 	return out
