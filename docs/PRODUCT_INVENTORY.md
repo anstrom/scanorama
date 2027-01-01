@@ -226,7 +226,10 @@ decision dates tie. Automatic names follow the configured source order,
 inferred types use confidence, and accepted products outrank reported
 models. With no established answer, a visible suggestion can supply the
 label. The most recent observation wins, followed by the strength of the
-suggestion and the host UUID. A suggestion never establishes identity.
+suggestion and the host UUID. If the winner is only a product family, the
+device shows a model of that family from another address instead, however
+old, unless a user chose the family or only a weaker kind of answer names
+the model. A suggestion never establishes identity.
 OS applicability uses the chosen model and the user-set or independently
 identified role of the address that supplied the displayed type. If that
 address has no independent role, the strongest independent classification
