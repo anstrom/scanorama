@@ -75,6 +75,9 @@ func scanKnowledgeSQL(args *sqlArgs, window evidenceWindow, ids []uuid.UUID, net
 	var sources []string
 	for plugin := range plugins.All() {
 		endpoints = append(endpoints, int(plugin.Endpoint().Port))
+		for _, port := range plugin.HintTCPPorts {
+			endpoints = append(endpoints, int(port))
+		}
 		sources = append(sources, plugin.ID)
 	}
 	portList, sourceList := args.add(pq.Array(endpoints)), args.add(pq.Array(sources))
@@ -317,7 +320,7 @@ func (v *InventoryRead) typeDecisions(id uuid.UUID) map[uuid.UUID]bool {
 }
 
 func (s *scanHost) apply(facts identity.Established) {
-	s.Evidence.ModelAnswered = facts.ModelAnswered
+	applyProbeDecisions(&s.Evidence, facts)
 	if s.resolveOS {
 		a := facts.OS
 		s.Family, s.Name, s.Accuracy = a.Family, a.Label, a.Accuracy

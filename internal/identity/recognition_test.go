@@ -237,3 +237,33 @@ func checkContribution(t *testing.T, id string) {
 	require.Positive(t, positives, "%s has no example that suggests it", id)
 	require.Positive(t, counterexamples, "%s has no counterexample", id)
 }
+
+func TestUDPDiscoveryRecognitionRequiresReplyEndpoint(t *testing.T) {
+	c, err := DefaultCatalog()
+	require.NoError(t, err)
+	const source = "roon.discovery"
+	for _, tt := range []struct {
+		name, source, transport, state string
+		port                           int
+		want                           int
+	}{
+		{"verified UDP reply", source, udpTransport, "open", 9003, 1},
+		{"wrong source", "port-scan", udpTransport, "open", 9003, 0},
+		{"wrong transport", source, "tcp", "open", 9003, 0},
+		{"wrong port", source, udpTransport, "open", 9330, 0},
+		{"no reply", source, udpTransport, "open|filtered", 9003, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			o := Observation{Source: tt.source, State: tt.state,
+				Subject:  Subject{Address: "192.0.2.59", Transport: tt.transport, Port: tt.port},
+				Evidence: []Evidence{{Signal: source, Name: "9003"}},
+			}
+			claims := c.Recognize(o)
+			require.Len(t, claims, tt.want)
+			if tt.want == 1 {
+				require.Equal(t, "roon-server", claims[0].Product)
+				require.Empty(t, claims[0].Version)
+			}
+		})
+	}
+}

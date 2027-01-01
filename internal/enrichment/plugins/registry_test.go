@@ -20,5 +20,9 @@ func TestPrinterBeforeUnansweredUDP(t *testing.T) {
 	// UDP port must not spend the only attempt before a matching IPP probe.
 	engine, err := New(unusedWriter{})
 	require.NoError(t, err)
-	require.Equal(t, []probe.Endpoint{{Protocol: "tcp", Port: 631}, {Protocol: "udp", Port: 10001}}, engine.Endpoints())
+	require.Equal(t, []probe.Endpoint{
+		{Protocol: "tcp", Port: 631},
+		{Protocol: "udp", Port: 10001},
+		{Protocol: "udp", Port: 9003},
+	}, engine.Endpoints())
 }

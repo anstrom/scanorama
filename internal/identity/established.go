@@ -15,6 +15,8 @@ type Established struct {
 	// HardwareManufacturer is a known maker for a physical candidate.
 	HardwareManufacturer bool
 	OS                   EstablishedOS
+	// SoftwareDecisions are live software selections and rejections, sorted by ID.
+	SoftwareDecisions []OperatorDecision
 }
 
 // KnownHardware returns whether the maker and the model are known. An

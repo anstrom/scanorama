@@ -242,6 +242,7 @@ func (v *view) result(software []SoftwareAnswer) Resolution {
 	os := v.system()
 	facts := Established{Role: v.role, OS: os.establishedOS(),
 		ModelAnswered: v.Products.modelAnswered(&v.hardware.Answer), HardwareManufacturer: v.maker != ""}
+	facts.SoftwareDecisions = v.softwareDecisions()
 	host := HostIdentity{Form: v.form, Hardware: v.hardware.Answer, OS: os, Software: software}
 	host.Hardware.show(nil, nil, v.maker)
 	host.OS.show(os.Family, os.Version, "")
@@ -258,6 +259,23 @@ func (v *view) result(software []SoftwareAnswer) Resolution {
 	return Resolution{independentType: role, independentConfidence: v.host.RoleConfidence,
 		Identity: host, Products: host.membership(v.Products), States: v.states, Established: facts,
 		hardwareAt: v.choiceTime(host.Hardware.DecisionIDs), osAt: v.choiceTime(host.OS.DecisionIDs)}
+}
+
+func (v *view) softwareDecisions() []OperatorDecision {
+	var decisions []OperatorDecision
+	for s, known := range v.subjects {
+		if s.kind != productcatalog.Software {
+			continue
+		}
+		for _, d := range known.answers {
+			decisions = append(decisions, *d)
+		}
+		for _, d := range known.rejections {
+			decisions = append(decisions, *d)
+		}
+	}
+	slices.SortFunc(decisions, func(a, b OperatorDecision) int { return strings.Compare(a.ID, b.ID) })
+	return decisions
 }
 
 func (r *Resolver) newView(in *ResolverInput, at time.Time, includePins bool) *view {

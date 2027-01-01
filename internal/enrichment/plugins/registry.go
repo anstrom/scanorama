@@ -7,12 +7,13 @@ import (
 	"time"
 
 	"github.com/anstrom/scanorama/internal/enrichment/plugins/hp"
+	"github.com/anstrom/scanorama/internal/enrichment/plugins/roon"
 	"github.com/anstrom/scanorama/internal/enrichment/plugins/ubiquiti"
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
 )
 
 // A scan covering both endpoints spends its one attempt on the printer first.
-var registered = []probe.Plugin{hp.Plugin(), ubiquiti.Plugin()}
+var registered = []probe.Plugin{hp.Plugin(), ubiquiti.Plugin(), roon.Plugin()}
 
 // All lists the compiled checks in collection and planning order.
 func All() iter.Seq[probe.Plugin] { return slices.Values(registered) }

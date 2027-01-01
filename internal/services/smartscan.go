@@ -556,13 +556,22 @@ func (s *SmartScanService) identificationFor(ctx context.Context, variant string
 			continue
 		}
 		endpoint := plugin.Endpoint()
-		scanType := scanTypeSYN
+		scanType, ports := scanTypeSYN, fmt.Sprint(endpoint.Port)
 		if endpoint.Protocol == "udp" {
 			scanType = scanTypeUDP
+			if len(plugin.HintTCPPorts) > 0 {
+				// A TCP response distinguishes a live routed host from an unanswered UDP port.
+				scanType = scanTypeSYN
+				tcpPorts := make([]string, 0, len(plugin.HintTCPPorts))
+				for _, port := range plugin.HintTCPPorts {
+					tcpPorts = append(tcpPorts, fmt.Sprint(port))
+				}
+				ports = "T:" + strings.Join(tcpPorts, ",") + ",U:" + ports
+			}
 		}
 		return &ScanStage{
 			Stage: stageDeviceIdentification, variant: variant, ScanType: scanType,
-			Ports: fmt.Sprint(endpoint.Port), Reason: plugin.Reason,
+			Ports: ports, Reason: plugin.Reason,
 			runOptions: &db.ScanRunOptions{Timing: "polite"},
 		}
 	}

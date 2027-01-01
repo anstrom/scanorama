@@ -1,6 +1,13 @@
 # Each match is exact after trimming and case folding. Only the selected
 # record can supply the product’s version, edition and build.
 
+# The Roon SOOD collector verifies the response kind and Roon Server service ID.
+- id: roon-server-discovery
+  scope: listener
+  signal: roon.discovery
+  match: {field: name, exact: "9003"}
+  outputs: [{product: roon-server, version_from: version, build_from: build}]
+
 # DNS-SD types require a matching independently observed open listener.
 # https://github.com/home-assistant/core/blob/dev/homeassistant/components/zeroconf/const.py
 # https://github.com/home-assistant/core/blob/dev/homeassistant/components/zeroconf/__init__.py

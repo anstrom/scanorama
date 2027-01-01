@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
@@ -29,6 +31,11 @@ func (c *Catalog) Recognize(o Observation) []Claim {
 			r := &c.rules[j]
 			if !r.applies(scope) || r.Signal != evidence.Signal ||
 				!strings.EqualFold(strings.TrimSpace(evidence.Name), r.Match.Exact) {
+				continue
+			}
+			if capability.ReportsUDPSoftware(r.Signal) &&
+				(o.Source != r.Signal || o.Subject.Transport != udpTransport ||
+					evidence.Name != strconv.Itoa(o.Subject.Port)) {
 				continue
 			}
 			for _, out := range r.Outputs {

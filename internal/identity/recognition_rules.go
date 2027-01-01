@@ -10,6 +10,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
@@ -85,7 +86,7 @@ func (r *recognitionRule) targetKind() productcatalog.Kind {
 			return productcatalog.Software
 		}
 	case scopeEndpoint, scopeListener, scopeRoute:
-		if r.Scope == scopeListener && r.Signal == signalMDNSService {
+		if r.Scope == scopeListener && (r.Signal == signalMDNSService || capability.ReportsUDPSoftware(r.Signal)) {
 			return productcatalog.Software
 		}
 		switch r.Signal {

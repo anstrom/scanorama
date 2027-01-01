@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -40,10 +41,30 @@ func (r *HostRepository) ProbeEvidence(ctx context.Context, ids []uuid.UUID) (ma
 	}
 	page.eachResolution(catalog, func(id uuid.UUID, host *identity.Resolution) {
 		e := facts[id]
-		e.ModelAnswered = host.Established.ModelAnswered
+		applyProbeDecisions(&e, host.Established)
 		facts[id] = e
 	})
 	return facts, nil
+}
+
+func applyProbeDecisions(e *probe.Evidence, facts identity.Established) {
+	e.ModelAnswered = facts.ModelAnswered
+	if len(facts.SoftwareDecisions) == 0 {
+		return
+	}
+	e.SoftwareDecisions = make(map[probe.Endpoint][]probe.SoftwareDecision)
+	for i := range facts.SoftwareDecisions {
+		decision := &facts.SoftwareDecisions[i]
+		at := decision.Scope.Endpoint
+		if at.VirtualHost != "" || at.Port <= 0 || at.Port > math.MaxUint16 {
+			continue
+		}
+		endpoint := probe.Endpoint{Protocol: at.Transport, Port: uint16(at.Port)}
+		e.SoftwareDecisions[endpoint] = append(e.SoftwareDecisions[endpoint], probe.SoftwareDecision{
+			ProductID: decision.Target.ProductID, Rejected: decision.Action == identity.ActionReject,
+			HasVersion: strings.TrimSpace(decision.Release.Version) != "",
+		})
+	}
 }
 
 // Prior participation is useful after a model expires. Only read timestamps

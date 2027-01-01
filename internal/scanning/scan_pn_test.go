@@ -2,6 +2,7 @@ package scanning
 
 import (
 	"context"
+	"net"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/enrichment/probe"
 	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
@@ -273,8 +275,8 @@ func TestConvertNmapHost_UnansweredUDP(t *testing.T) {
 	assert.Equal(t, portStateFiltered, host.Ports[1].State)
 	assert.Equal(t, portStateFiltered, host.Ports[2].State)
 	assert.Equal(t, portStateOpen, host.Ports[3].State)
-	probe, confirmed := snmpPortObservation(host)
-	assert.True(t, probe)
+	wantProbe, confirmed := snmpPortObservation(host)
+	assert.True(t, wantProbe)
 	assert.False(t, confirmed)
 }
 
@@ -303,4 +305,24 @@ func TestHostTimingOfFastHost(t *testing.T) {
         <ports><port protocol="tcp" portid="22"><state state="open"/></port></ports></host>`))
 		assert.Equal(t, want, host.ScanDurationMs, times)
 	}
+}
+
+func TestMixedDiscoveryScanAdmitsRoutedHost(t *testing.T) {
+	const addr = "192.0.2.30"
+	cfg := &ScanConfig{Targets: []string{addr}, ScanType: scanTypeSYN, Ports: "T:9330,U:9003"}
+	args := scanArgs(t, buildScanOptions(cfg))
+	assert.Contains(t, args, "-sS")
+	assert.Contains(t, args, "-sU")
+	assert.Contains(t, args, "T:9330,U:9003")
+
+	host := convertNmapHost(parsePnHost(t, `<host><status state="up" reason="user-set"/>
+		<address addr="192.0.2.30" addrtype="ipv4"/><ports>
+		<port protocol="tcp" portid="9330"><state state="open" reason="syn-ack"/></port>
+		<port protocol="udp" portid="9003"><state state="open|filtered" reason="no-response"/></port>
+		</ports></host>`))
+	require.NotNil(t, host)
+	stored := &db.Host{ID: uuid.New(), IPAddress: db.IPAddr{IP: net.ParseIP(addr)}, Status: host.Status}
+	admitted := pluginHosts(cfg, []*db.Host{stored}, []Host{*host})
+	require.Len(t, admitted, 1)
+	assert.Equal(t, probe.OpenOrFiltered, admitted[0].PortState(probe.Endpoint{Protocol: "udp", Port: 9003}))
 }

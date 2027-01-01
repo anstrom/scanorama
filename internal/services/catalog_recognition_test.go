@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/productrules"
 )
@@ -192,6 +193,10 @@ func checkStructuredPaths(t *testing.T, d *CatalogDetail) {
 			require.Contains(t, productrules.Builtin().MDNS, rule.Exact)
 			want.Conditions = append(want.Conditions, identity.RecognitionCondition{
 				Field: "port_state", Operator: "exact", Values: []string{"open"}})
+		} else if capability.ReportsUDPSoftware(rule.Signal) {
+			require.Equal(t, "listener", rule.Scope)
+			want.Source = rule.Signal
+			want.Conditions[0].Field = "udp_reply_port"
 		}
 		assert.Contains(t, d.Recognition, want, d.Product.ID)
 	}

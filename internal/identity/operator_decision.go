@@ -17,6 +17,7 @@ import (
 const (
 	maxLabelLength = 120
 	maxPort        = 1<<16 - 1
+	udpTransport   = "udp"
 )
 
 // ScopeType tells whether a scope is the host itself or one endpoint of it.
@@ -73,7 +74,7 @@ func (e Endpoint) valid() bool {
 	if _, ok := CanonicalVirtualHost(e.VirtualHost); !ok && e.VirtualHost != "" {
 		return false
 	}
-	return err == nil && (e.Transport == "tcp" || e.Transport == "udp") && e.Port > 0 && e.Port <= maxPort
+	return err == nil && (e.Transport == "tcp" || e.Transport == udpTransport) && e.Port > 0 && e.Port <= maxPort
 }
 
 // Target is a catalog product or, outside the catalog, a label. A label is
