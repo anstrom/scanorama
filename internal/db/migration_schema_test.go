@@ -146,106 +146,6 @@ func TestSchemaAfterMigrations(t *testing.T) {
 	})
 
 	t.Logf("Found %d tables after migrations: %v", len(existingTables), existingTables)
-
-	// Debug: Let's see what queries we're actually extracting
-	extractedQueries, err := ExtractSQLQueries()
-	if err != nil {
-		t.Logf("Warning: Could not extract SQL queries for debugging: %v", err)
-	} else {
-		t.Logf("DEBUG: Extracted %d queries from source code:", len(extractedQueries))
-		for i, q := range extractedQueries {
-			if i < 5 { // Only show first 5 to avoid spam
-				t.Logf("  %s (%s): %s", q.Name, q.Type, q.SQL)
-			}
-		}
-	}
-
-	// Test actual queries extracted from application code
-	applicationQueries, err := ExtractSQLQueries()
-	if err != nil {
-		t.Fatalf("Failed to extract application queries: %v", err)
-	}
-
-	if len(applicationQueries) == 0 {
-		t.Skip("No application queries found to validate")
-	}
-
-	t.Logf("Validating %d extracted queries against schema", len(applicationQueries))
-
-	for _, appQuery := range applicationQueries {
-		t.Run("query_"+appQuery.Name, func(t *testing.T) {
-			if err := validateQueryAgainstSchema(db, appQuery); err != nil {
-				t.Errorf("Application query schema validation failed:\nQuery: %s\nFile: %s\nError: %v",
-					appQuery.SQL, appQuery.File, err)
-			} else {
-				t.Logf("✓ Application query validated: %s from %s", appQuery.Name, appQuery.File)
-			}
-		})
-	}
-}
-
-// TestSchemaValidationReport provides a categorized report of schema validation issues
-func TestSchemaValidationReport(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Skipping schema validation report in short mode")
-	}
-
-	configs := getTestConfigs()
-	if len(configs) == 0 {
-		t.Skip("No test database configuration available")
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	// Create clean database and apply migrations
-	db, cleanup, err := setupCleanMigrationDatabase(ctx, &configs[0], t)
-	if err != nil {
-		t.Skipf("Cannot setup clean migration database: %v", err)
-	}
-	defer cleanup()
-	defer db.Close()
-
-	// Apply migrations to the clean database
-	migrator := NewMigrator(db.DB)
-	err = migrator.Up(ctx)
-	if err != nil {
-		t.Fatalf("Failed to apply migrations: %v", err)
-	}
-
-	// Extract queries from application code (non-test files)
-	queries, err := ExtractSQLQueries()
-	if err != nil {
-		t.Fatalf("Failed to extract SQL queries: %v", err)
-	}
-
-	if len(queries) == 0 {
-		t.Skip("No application queries found to validate")
-	}
-
-	var failures []QueryValidationError
-	for _, query := range queries {
-		if err := validateQueryAgainstSchema(db, query); err != nil {
-			failures = append(failures, QueryValidationError{Query: query, Error: err.Error()})
-		}
-	}
-
-	t.Logf("\n%s", strings.Repeat("=", 60))
-	t.Logf("SCHEMA VALIDATION REPORT")
-	t.Logf("%s", strings.Repeat("=", 60))
-	t.Logf("Total queries analyzed: %d", len(queries))
-	t.Logf("✅ Successful validations: %d", len(queries)-len(failures))
-	t.Logf("🐛 Failed validations: %d", len(failures))
-
-	for _, f := range failures {
-		t.Errorf("  • %s (%s): %s", f.Query.Name, f.Query.File, f.Error)
-	}
-}
-
-// QueryValidationError represents a query validation failure
-type QueryValidationError struct {
-	Query SQLQuery
-	Error string
 }
 
 // TestSQLQueryExtraction tests the SQL query discovery functionality without requiring a database
@@ -256,7 +156,7 @@ func TestSQLQueryExtraction(t *testing.T) {
 	}
 
 	if len(queries) == 0 {
-		t.Skip("No SQL queries found in source code - this might be expected in a minimal codebase")
+		t.Fatal("No SQL queries found in source code: the extraction is broken")
 	}
 
 	t.Logf("Found %d SQL queries", len(queries))
@@ -365,7 +265,7 @@ func TestAutomatedQueryValidation(t *testing.T) {
 	}
 
 	if len(queries) == 0 {
-		t.Skip("No SQL queries found in source code")
+		t.Fatal("No SQL queries found in source code: the extraction is broken")
 	}
 
 	t.Logf("Found %d SQL queries to validate", len(queries))
@@ -733,100 +633,4 @@ func convertNamedToPositionalParams(sql string) (convertedSQL string, paramCount
 	result = strings.ReplaceAll(result, "§§", "::")
 
 	return result, len(paramMap)
-}
-
-// TestCriticalQueriesAfterMigration validates that critical application queries
-// work correctly after all migrations are applied.
-func TestCriticalQueriesAfterMigration(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Skipping query validation test in short mode")
-	}
-
-	configs := getTestConfigs()
-	if len(configs) == 0 {
-		t.Skip("No test database configuration available")
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	// Create clean database and apply migrations
-	db, cleanup, err := setupCleanMigrationDatabase(ctx, &configs[0], t)
-	if err != nil {
-		t.Skipf("Cannot setup clean migration database: %v", err)
-	}
-	defer cleanup()
-	defer db.Close()
-
-	// Apply migrations to the clean database
-	migrator := NewMigrator(db.DB)
-	err = migrator.Up(ctx)
-	if err != nil {
-		t.Fatalf("Failed to apply migrations: %v", err)
-	}
-
-	// Test the exact queries used by the application
-	applicationQueries := []struct {
-		name        string
-		query       string
-		description string
-	}{
-		{
-			name: "hosts_list_query",
-			query: `SELECT h.ip_address, h.status, h.os_family, h.last_seen,
-					h.ignore_scanning, h.discovery_method
-					FROM hosts h WHERE 1=1 LIMIT 1`,
-			description: "Main hosts listing query from CLI",
-		},
-		{
-			name: "hosts_with_scan_jobs",
-			query: `SELECT h.id,
-					(SELECT COUNT(DISTINCT job_id) FROM port_scans WHERE host_id = h.id) as job_count
-					FROM hosts h LIMIT 1`,
-			description: "Hosts with scan job count via port_scans",
-		},
-		{
-			name: "hosts_with_port_scans",
-			query: `SELECT h.id, COUNT(ps.id) as port_count
-					FROM hosts h
-					LEFT JOIN port_scans ps ON h.id = ps.host_id AND ps.state = 'open'
-					GROUP BY h.id LIMIT 1`,
-			description: "Hosts with open port counts",
-		},
-		{
-			name: "full_hosts_query",
-			query: `SELECT h.ip_address, h.status,
-					COALESCE(h.os_family, 'unknown') as os_family,
-					COALESCE(h.os_name, 'Unknown') as os_name,
-					h.last_seen, h.first_seen,
-					COALESCE(h.ignore_scanning, false) as ignore_scanning,
-					h.discovery_method,
-					COUNT(DISTINCT ps.id) as open_ports,
-					(SELECT COUNT(DISTINCT job_id) FROM port_scans WHERE host_id = h.id) as total_scans
-					FROM hosts h
-					LEFT JOIN port_scans ps ON h.id = ps.host_id AND ps.state = 'open'
-					WHERE (h.ignore_scanning IS NULL OR h.ignore_scanning = false)
-					GROUP BY h.id, h.ip_address, h.status, h.os_family, h.os_name,
-						h.last_seen, h.first_seen, h.ignore_scanning, h.discovery_method
-					ORDER BY h.last_seen DESC, h.ip_address LIMIT 1`,
-			description: "Complete hosts query with all joins (from hosts CLI command)",
-		},
-	}
-
-	for _, query := range applicationQueries {
-		t.Run(query.name, func(t *testing.T) {
-			rows, err := db.Query(query.query)
-			if err != nil {
-				t.Errorf("Critical application query '%s' failed after migrations: %v\nQuery: %s\nDescription: %s",
-					query.name, err, query.query, query.description)
-				return
-			}
-			defer rows.Close()
-			if err := rows.Err(); err != nil {
-				t.Errorf("Rows iteration error: %v", err)
-				return
-			}
-			t.Logf("✓ Query '%s' executed successfully", query.description)
-		})
-	}
 }
