@@ -46,3 +46,12 @@ it("finds words across the vendor and models", () => {
   expect(searchProducts([family, product], "Example Labs HF 2")).toEqual([product]);
   expect(searchProducts([product], "Example Labs HF 3")).toEqual([]);
 });
+
+it("finds model codes as written", () => {
+  const six = { id: "apple-iphone-6-plus", name: "iPhone 6 Plus", vendor: "Apple", model_codes: ["iPhone7,1"] };
+  const seven = { id: "apple-iphone-7", name: "iPhone 7", vendor: "Apple", model_codes: ["iPhone9,1", "iPhone9,3"] };
+  expect(searchProducts([seven, six], "iphone7,1")).toEqual([six]);
+  expect(searchProducts([six, seven], "iPhone 7")).toEqual([seven]);
+  expect(searchProducts([six, seven], "apple iPhone9,3")).toEqual([seven]);
+  expect(searchProducts([six, seven], "iPhone9")).toEqual([seven]);
+});

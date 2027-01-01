@@ -28,7 +28,7 @@ it.each(["catalog", "product details"] as const)("keeps keyboard focus when retr
   const attempts = [Promise.resolve(unavailable()), again.promise, success.promise];
   get.mockImplementation(async (request) => {
     if (request === path) return attempts.shift()!;
-    return ok(request === "/catalog/products" ? list : {});
+    return ok(request === "/catalog/products" ? list : { [details[0].product.id]: 1 });
   });
 
   const user = userEvent.setup();

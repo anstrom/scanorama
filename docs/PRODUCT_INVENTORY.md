@@ -1024,6 +1024,11 @@ candidates. A host can belong to a suggested product without an accepted
 answer. Scans, OS applicability and support use established facts only.
 Support requires an accepted catalog product.
 
+The Products page lists **All makes and models** by maker. A model is one exact
+hardware model. Product families, operating systems and software count as
+products, not as models. The totals of a maker and a family add up the products
+below them, so a host counts once for each of its products.
+
 | Field | Meaning |
 | --- | --- |
 | `state` | `accepted`, `disputed`, `unknown` or `unidentified`. Hardware can also be `reported`. |
