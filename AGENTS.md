@@ -91,27 +91,11 @@ one stops and waits for approval.
 - **`feat:` names the capability**, not the act of adding it: `feat(deploy): nfpm deb/rpm packaging`,
   not `feat(deploy): add nfpm deb/rpm packaging` (the "add" is implicit in `feat`)
 - **No adjectives**, no marketing language: "implement pagination" not "add robust comprehensive pagination"
-- **One concern per commit** — if a commit touches two unrelated things, split it
+- **One concern per commit** — a PR has as many commits as it has distinct concerns; don't squash them into one
 
 The `commit-msg` hook checks the format; it lets `fixup!`, merge and revert subjects through. The
-scope may be left out only when no single subsystem fits.
-
-### Types
-
-`feat` · `fix` · `docs` · `refactor` · `test` · `chore` · `ci` · `perf`
-
-### One commit per logical concern
-
-A PR should have as many commits as it has distinct concerns. Examples of correct granularity:
-
-```
-feat(db): add scan_results table migration
-feat(api): add GET /scan-results endpoint
-feat(dashboard): add scan results widget
-ci: add nightly scan job
-```
-
-Do **not** squash these into one. Keep them discrete so the history is readable per subsystem.
+scope may be left out only when no single subsystem fits. Types are listed in
+[CONTRIBUTING.md](CONTRIBUTING.md#commits).
 
 ### Fixup commits — for correcting mistakes only
 
@@ -151,12 +135,10 @@ The git hooks enforce quality automatically:
 
 `scripts/test-hooks.sh` tests the hooks; run it after changing one.
 
-Before pushing, squash fixup commits and verify the fuller test suite passes:
+Before pushing, fold in fixup commits (see above) and run the fuller test suite:
 
 ```bash
-git -c sequence.editor=true rebase -i --autosquash origin/main
 go test -race ./internal/...   # fuller than the hook's -short run (~30s)
-git push origin my-branch      # hook runs lint + swagger + tests; force-with-lease if already pushed
 ```
 
 Run tests against the **committed** state, not the working tree. Unstaged changes can mask
@@ -196,19 +178,8 @@ make lint-fix   # auto-fixes formatting, imports, and simple issues
 make lint       # shows what still needs manual attention
 ```
 
-Key rules enforced by `.golangci.yml`:
-
-| Rule | Constraint |
-|------|-----------|
-| `lll` | Lines ≤ 120 characters |
-| `mnd` | No magic numbers in arguments, return values, conditions, cases, or operations |
-| `nestif` | Extract deeply nested if-else blocks to helper functions |
-| `goconst` | Strings appearing 3+ times must be named constants |
-| `funlen` | Functions ≤ 100 lines and ≤ 50 statements |
-| `gocyclo` | Cyclomatic complexity ≤ 15 |
-| `forbidigo` | No SQL calls (`QueryContext`, `ExecContext`, `GetContext`, ...) outside `internal/db` and the two auth repositories (`internal/auth/{apikey,session}_repository.go`); the allowlist of older files in `.golangci.yml` only shrinks |
-
-Fix lint violations with `git commit --fixup` + autosquash — never standalone fix commits.
+The rules are in `.golangci.yml`. Its allowlist of older files that still call SQL outside the
+repositories only shrinks.
 
 ## Swagger
 
@@ -232,16 +203,7 @@ Tests are not optional. Every PR that adds or changes behavior must include test
 
 ### Backend (Go)
 
-**Handlers** — test via `httptest` + `gorilla/mux`, never call the real service. Use a local mock struct with function fields so each test case wires only what it needs:
-
-```go
-type mockMyServicer struct {
-    doThingFn func(ctx context.Context, id uuid.UUID) (*MyResult, error)
-}
-func (m *mockMyServicer) DoThing(ctx context.Context, id uuid.UUID) (*MyResult, error) {
-    return m.doThingFn(ctx, id)
-}
-```
+**Handlers** — test via `httptest` + `gorilla/mux`, never call the real service. Use a local mock struct with function fields so each test case wires only what it needs.
 
 Every new handler needs tests for: **200 success**, **400 bad input**, **404/500 error path**.
 
@@ -263,14 +225,11 @@ assert.Equal(t, "[]\n", w.Body.String())
 
 ### Frontend (TypeScript)
 
-**Hooks** — test via `renderHookWithQuery` from `test/utils`. Hooks call the generated functions; tests keep those real and replace `client.ts` below them with `test/api`, which has one stub per HTTP method. A stub gets the filled-in path and, if there are any, `{ params, body, cache, headers, signal }`. Provide `ok()` and `fail()` helpers for clean response construction:
+**Hooks** — test via `renderHookWithQuery` from `test/utils`. Hooks call the generated functions; tests keep those real and replace `client.ts` below them with `test/api`, which has one stub per HTTP method. A stub gets the filled-in path and, if there are any, `{ params, body, cache, headers, signal }`. Build responses with small `ok()` and `fail()` helpers:
 
 ```ts
 vi.mock("../client", () => import("../../test/api"))
 import { api } from "../../test/api"
-
-const ok = (data: unknown) => Promise.resolve({ data, error: undefined, response: new Response() })
-const fail = (msg = "error") => Promise.resolve({ data: undefined, error: { message: msg }, response: new Response() })
 
 api.GET.mockReturnValue(ok({ id: "h1" }))
 expect(api.GET).toHaveBeenCalledWith("/hosts/h1", { cache: "no-store" })
@@ -300,57 +259,27 @@ work doesn't end in a PR, run `/review-pr --branch` yourself. The skill
 
 ## Go Code Conventions
 
-- Return `make([]T, 0)` (not `var s []T`) when a nil slice would serialize as JSON `null` — prefer `[]` at API boundaries
 - Wrap errors with `fmt.Errorf("context: %w", err)` for stack-traceable error chains
 - Use `sql.ErrNoRows` specifically for not-found; wrap in `apierrors.NewScanError(apierrors.CodeNotFound, ...)`
 - Repository pattern: all DB access via `*Repository` structs in `internal/db` (API keys and UI sessions: `internal/auth/*_repository.go`), never raw queries in handlers or services
 
 ## Project Structure
 
-```
-cmd/
-  scanorama/      — main binary
-  cli/            — cobra commands (server, daemon, setup, scan, ...)
-internal/
-  api/            — routes.go (route registration), handlers/, middleware/
-  services/       — business logic
-  db/             — repositories + migrations (internal/db/migrations/*.sql, embedded via go:embed)
-  scanning/       — scan queue, nmap execution
-  discovery/      — host discovery, DNS sweep
-  enrichment/     — banner grabbing, DNS, mDNS, SNMP, fingerprints
-  scheduler/      — cron-driven scans and discovery
-  profiles/       — scan profile management
-  daemon/         — daemon lifecycle, privilege handling
-  auth/ crypto/   — API keys, AES-GCM secrets
-  frontend/       — embedded web UI handler; `make ui` fills dist/ (gitignored)
-  config/ dns/ errors/ logging/ metrics/
-frontend/src/
-  api/hooks/      — React Query hooks
-  api/generated.ts — functions and types generated from swagger by Orval (never edit manually)
-  api/client.ts   — request(): the one place that fetches for them
-  routes/         — page components
-  components/     — shared UI
-docs/
-  swagger/        — generated (never edit manually)
-  swagger_docs.go — general API info only; endpoints are annotated on their handlers in internal/api
-test/             — end-to-end tests (skipped under -short); DB tests in internal/ use build tag `integration`
-```
+The layout is in [CONTRIBUTING.md](CONTRIBUTING.md#project-structure). What it doesn't make obvious:
+
+- Never edit `docs/swagger/` or `frontend/src/api/generated.ts` by hand; `make docs` generates them.
+- `docs/swagger_docs.go` holds general API info only; endpoints are annotated on their handlers in `internal/api`.
+- Database tests in `internal/` use the build tag `integration`; `test/` is skipped under `-short`.
 
 ## Local Development
 
-| Command | What it does |
-|---------|--------------|
-| `make dev` | Starts the dev DB (Docker), rebuilds, runs backend **as root via sudo** (nmap SYN/OS scans) + Vite frontend in the background |
-| `make stop` / `make dev-down` | Stop backend+frontend / stop dev containers |
-| `make dist` / `sudo make install` | Binary with embedded UI / install it as the systemd service (deploy/install.sh) |
-| `make test-unit` | Go unit tests, no DB |
-| `make test` | All Go tests incl. `-tags=integration`; starts the test DB on **port 5433** |
-| `make ci` | Local mirror of CI (fmt, vet, lint, tidy, tests, frontend, swagger drift); regenerates swagger + `generated.ts` |
-| `npm --prefix frontend test` / `run lint` / `run build` | Frontend tests (vitest), eslint, type-check + build |
+`make help` lists every target. `make ci` is a read-only mirror of CI; `make test` also runs the integration
+tests, on a test DB it starts on **port 5433**.
 
 - The dev DB (Docker) listens on **5432**, matching `config/environments/config.dev.yaml` (`scanorama_dev`). A host Postgres on
   5432 (e.g. Homebrew) captures `localhost` connections and causes `role "scanorama_dev" does not exist`.
-- `make dev` needs Docker running and an interactive sudo prompt — ask before starting it.
+- `make dev` runs the backend **as root via sudo** and needs Docker running and an interactive sudo prompt —
+  ask before starting it.
 - Never run `make dev-nuke` without asking; it deletes the dev volumes.
 
 ## Gotchas
@@ -361,4 +290,4 @@ test/             — end-to-end tests (skipped under -short); DB tests in inter
   `toolchain`, not by any dependency PR.
 - **Deployment target is bare-metal Linux**: static binary + systemd + local PostgreSQL. scanorama
   execs the system `nmap`; raw-socket capabilities go on the **nmap binary**, not scanorama. Prefer
-  systemd `User=`/`Group=` for privilege drop until #554 lands. Tracking issue: #860.
+  systemd `User=`/`Group=` for privilege drop until #554 lands.
