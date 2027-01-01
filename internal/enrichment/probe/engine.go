@@ -90,7 +90,7 @@ type Evidence struct {
 	Services, Banners []string
 	Names             []string
 	ServiceNames      map[Endpoint][]string    // probed service names, products and server headers
-	DeclinedAge       map[string]time.Duration // last refusal during this address period
+	DeclinedAge       map[string]time.Duration // last unusable HTTP reply per source during this address period
 	ReplyAge          map[string]time.Duration // last reply per source during this address period
 	SoftwareDecisions map[Endpoint][]SoftwareDecision
 }
@@ -140,7 +140,7 @@ type Observation struct {
 	Source     string
 	ObservedAt time.Time
 	Facts      []capability.StoredFact
-	Declined   bool // HTTP refusal; an attempt with no identity evidence
+	Declined   bool // unusable HTTP reply with no identity evidence
 }
 
 // Writer must guard address ownership and MAC conflicts at write time. A
@@ -434,20 +434,24 @@ func (e *Engine) collect(ctx context.Context, id uuid.UUID, p *job) (Observation
 	defer cancel()
 	reply, err := exchange(ctx, t.Endpoint)
 	p.reportExchange(err)
+	if ctx.Err() != nil {
+		return Observation{}, false
+	}
 	o := Observation{
 		HostID: id, Target: t, Source: p.ID, ObservedAt: time.Now().UTC(),
 		NetworkID: p.networkID, Snapshot: snapshot,
 	}
-	if errors.Is(err, errHTTPForbidden) {
-		o.Declined = true
-		return o, true
-	}
 	if err != nil {
-		return Observation{}, false
+		o.Declined = errors.Is(err, errHTTPUnusableReply)
+		return o, o.Declined
 	}
 	values, err := p.Decode(ctx, t, reply)
-	if err != nil || len(values) == 0 || ctx.Err() != nil {
+	if ctx.Err() != nil {
 		return Observation{}, false
+	}
+	if err != nil || len(values) == 0 {
+		o.Declined = p.HTTP.Port != 0
+		return o, o.Declined
 	}
 	for _, v := range values {
 		output, ok := p.outputs[v.Capability]

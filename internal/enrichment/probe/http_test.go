@@ -17,10 +17,10 @@ import (
 
 func TestHTTPExchange(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		send      func(http.ResponseWriter, *http.Request)
-		want      string
-		forbidden bool
+		name     string
+		send     func(http.ResponseWriter, *http.Request)
+		want     string
+		declined bool
 	}{
 		{"answer", func(w http.ResponseWriter, r *http.Request) {
 			assert.Equal(t, "/info?fields=model", r.URL.RequestURI())
@@ -31,13 +31,13 @@ func TestHTTPExchange(t *testing.T) {
 		{"redirect", func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Location", "/other")
 			w.WriteHeader(http.StatusFound)
-		}, "", false},
+		}, "", true},
 		{"headers", func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("X-Large", strings.Repeat("a", 100<<10))
 		}, "", false},
 		{"body", func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = fmt.Fprint(w, strings.Repeat("a", 100<<10))
-		}, "", false},
+		}, "", true},
 		{"slow", func(_ http.ResponseWriter, r *http.Request) {
 			<-r.Context().Done()
 		}, "", false},
@@ -45,6 +45,16 @@ func TestHTTPExchange(t *testing.T) {
 			w.Header().Set("Server", "AirTunes/1.2")
 			w.WriteHeader(http.StatusForbidden)
 		}, "", true},
+		{"not found", http.NotFound, "", true},
+		{"empty", func(http.ResponseWriter, *http.Request) {}, "", true},
+		{"server error", func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}, "", false},
+		{"truncated response", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "10")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = fmt.Fprint(w, "short")
+		}, "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewTLSServer(http.HandlerFunc(tc.send))
@@ -54,16 +64,36 @@ func TestHTTPExchange(t *testing.T) {
 			defer cancel()
 			body, err := exchangeHTTP(ctx, endpoint, HTTPRequest{TLS: true, Path: "/info?fields=model"})
 			switch {
-			case tc.forbidden:
-				require.ErrorIs(t, err, errHTTPForbidden)
+			case tc.declined:
+				require.ErrorIs(t, err, errHTTPUnusableReply)
 			case tc.want == "":
 				require.Error(t, err)
+				require.NotErrorIs(t, err, errHTTPUnusableReply)
 			default:
 				require.NoError(t, err)
 				assert.Equal(t, tc.want, string(body))
 			}
 		})
 	}
+}
+
+func TestHTTPExchangeCanceled(t *testing.T) {
+	deadline, stop := context.WithTimeout(t.Context(), time.Second)
+	defer stop()
+	ctx, cancel := context.WithCancel(deadline)
+	defer cancel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "10")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = fmt.Fprint(w, "short")
+		assert.NoError(t, http.NewResponseController(w).Flush())
+		cancel()
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	endpoint := netip.MustParseAddrPort(server.Listener.Addr().String())
+	_, err := exchangeHTTP(ctx, endpoint, HTTPRequest{Path: "/info"})
+	require.ErrorIs(t, err, context.Canceled)
 }
 
 func TestHTTPExchangeRejectsWrongProtocol(t *testing.T) {

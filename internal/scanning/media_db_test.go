@@ -127,7 +127,7 @@ func TestAirPlayRefusalDoesNotSupplyEvidence(t *testing.T) {
 	const addr = "127.0.0.1"
 	h, err := hostRepo.CreateHost(ctx, db.CreateHostInput{IPAddress: addr, Status: db.HostStatusUp})
 	require.NoError(t, err)
-	plugin, calls := receiverServer(t, media.AirPlay(), "", http.StatusForbidden)
+	plugin, calls := receiverServer(t, media.AirPlay(), "", http.StatusNotFound)
 	engine, err := probe.New(probe.Limits{Concurrency: 1, AttemptsPerHost: 1,
 		ProbeTimeout: time.Second, HostTimeout: 2 * time.Second}, repo, plugin)
 	require.NoError(t, err)
@@ -152,6 +152,56 @@ func TestAirPlayRefusalDoesNotSupplyEvidence(t *testing.T) {
 	assert.Empty(t, facts[h.ID].ReplyAge)
 	host.Evidence.DeclinedAge = facts[h.ID].DeclinedAge
 	host.Evidence.IgnoreReplyWait = true
+	host.Evidence.Services = []string{"_googlecast._tcp"}
+	host.Evidence.State = probe.Open
+	cast := media.Cast()
+	assert.True(t, cast.Matches(host.Evidence), "the AirPlay refusal only defers AirPlay")
 	assert.Empty(t, engine.Run(ctx, []probe.Host{host}, nil))
 	assert.EqualValues(t, 1, calls.Load())
+}
+
+func TestAirPlayTimeoutAllowsNextRunToStoreReply(t *testing.T) {
+	database := setupTestDB(t)
+	ctx := t.Context()
+	hostRepo := db.NewHostRepository(database)
+	repo := db.NewIdentityRepository(database)
+	const addr = "127.0.0.1"
+	h, err := hostRepo.CreateHost(ctx, db.CreateHostInput{IPAddress: addr, Status: db.HostStatusUp})
+	require.NoError(t, err)
+	data, err := os.ReadFile("../enrichment/plugins/media/testdata/airplay.bplist")
+	require.NoError(t, err)
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			<-r.Context().Done()
+			return
+		}
+		_, _ = w.Write(data)
+	}))
+	defer server.Close()
+	plugin := media.AirPlay()
+	plugin.HTTP.Port = netip.MustParseAddrPort(server.Listener.Addr().String()).Port()
+	engine, err := probe.New(probe.Limits{Concurrency: 1, AttemptsPerHost: 1,
+		ProbeTimeout: 250 * time.Millisecond, HostTimeout: 2 * time.Second}, repo, plugin)
+	require.NoError(t, err)
+	host := probe.Host{
+		ID: h.ID, Address: netip.MustParseAddr(addr), CanProbe: hostRepo.CanProbeHost,
+		PortState: func(probe.Endpoint) probe.State { return probe.Open },
+		Evidence:  probe.Evidence{Services: []string{"_airplay._tcp"}},
+	}
+	ids := []uuid.UUID{h.ID}
+	require.Empty(t, engine.Run(ctx, []probe.Host{host}, nil))
+	facts, err := hostRepo.ProbeEvidence(ctx, ids)
+	require.NoError(t, err)
+	assert.Empty(t, facts[h.ID].DeclinedAge)
+	assert.Empty(t, facts[h.ID].ReplyAge)
+
+	host.Evidence.DeclinedAge = facts[h.ID].DeclinedAge
+	require.Equal(t, ids, engine.Run(ctx, []probe.Host{host}, nil))
+	assert.EqualValues(t, 2, calls.Load())
+	current, err := repo.CurrentPluginObservations(ctx, ids)
+	require.NoError(t, err)
+	require.Len(t, current[h.ID], 1)
+	assert.Equal(t, capability.AirPlayInfo, current[h.ID][0].Source)
+	assert.NotEmpty(t, current[h.ID][0].Facts)
 }

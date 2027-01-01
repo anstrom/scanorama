@@ -27,7 +27,7 @@ func (r *IdentityRepository) WriteObservation(ctx context.Context, o probe.Obser
 	}
 	facts := o.Facts
 	if o.Declined {
-		// An empty collected exchange records the refusal without changing the
+		// An empty collected exchange records an unusable reply without changing the
 		// listener's open/closed history or replacing a previous answer.
 		facts = []capability.StoredFact{}
 	}

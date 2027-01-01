@@ -83,7 +83,7 @@ func due(e probe.Evidence, source string, port uint16) bool {
 	if e.ModelUserDecided || e.State != probe.Open && !slices.Contains(e.Ports, tcp(port)) {
 		return false
 	}
-	// A refusal stays quiet even when Smart Scan asks for a fresh answer.
+	// An unusable reply stays quiet even when Smart Scan asks for a fresh answer.
 	if age, ok := e.DeclinedAge[source]; ok && age < refreshInterval {
 		return false
 	}

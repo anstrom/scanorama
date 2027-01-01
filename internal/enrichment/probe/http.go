@@ -28,7 +28,7 @@ func (r HTTPRequest) valid() bool {
 
 const maxHTTPReply = 32 << 10
 
-var errHTTPForbidden = errors.New("device declined the information request")
+var errHTTPUnusableReply = errors.New("unusable HTTP information reply")
 
 func exchangeHTTP(ctx context.Context, endpoint netip.AddrPort, spec HTTPRequest) ([]byte, error) {
 	if _, ok := ctx.Deadline(); !ok || endpoint.Port() == 0 || !unicastIPv4(endpoint.Addr(), nil) {
@@ -61,18 +61,18 @@ func exchangeHTTP(ctx context.Context, endpoint netip.AddrPort, spec HTTPRequest
 		return nil, err
 	}
 	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode == http.StatusForbidden {
-		return nil, errHTTPForbidden
-	}
-	if res.StatusCode != http.StatusOK || res.ContentLength > maxHTTPReply {
+	rejected := res.StatusCode >= http.StatusMultipleChoices && res.StatusCode < http.StatusInternalServerError
+	if res.StatusCode != http.StatusOK && !rejected {
 		return nil, errors.New("unexpected HTTP information reply")
 	}
+	// Check for an interrupted response before remembering it as unusable.
+	// Reading one byte over the limit is enough to establish an oversized reply.
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxHTTPReply+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(data) == 0 || len(data) > maxHTTPReply {
-		return nil, errors.New("invalid HTTP information body")
+	if rejected || len(data) == 0 || len(data) > maxHTTPReply {
+		return nil, errHTTPUnusableReply
 	}
 	return data, nil
 }
