@@ -413,8 +413,8 @@ func (h *resolverHost) addDiscoverySoftware(e *HostEvidence, catalog *identity.C
 }
 
 // A DNS-SD announcement cannot open a port. Require the same current
-// listener and a subsequent announcement, so reopening a port cannot
-// revive the previous occupant's advertisement.
+// listener, not found closed since the announcement, so reopening a port
+// cannot revive the previous occupant's advertisement.
 func (h *resolverHost) addAdvertisedSoftware(e *HostEvidence, catalog *identity.Catalog) {
 	for i := range e.Replies {
 		o := &e.Replies[i]
@@ -434,7 +434,7 @@ func (h *resolverHost) addAdvertisedSoftware(e *HostEvidence, catalog *identity.
 		address := o.Target.Endpoint.Addr().String()
 		if !slices.ContainsFunc(e.Listeners, func(l Listener) bool {
 			return l.Port == port && l.Transport == transport && l.Address == address &&
-				!o.ObservedAt.Before(l.ObservedAt)
+				(!l.ClosedAt.Valid || l.ClosedAt.Time.Before(o.ObservedAt))
 		}) {
 			continue
 		}
@@ -688,7 +688,8 @@ func (h *resolverHost) addName(e *HostEvidence, devices *identity.DeviceRecognit
 	}
 	if hasPortName {
 		required := devices.RequiredNamePorts()
-		for _, l := range e.Listeners {
+		for i := range e.Listeners {
+			l := &e.Listeners[i]
 			if !slices.Contains(required, devicetype.Port{Number: l.Port, Protocol: l.Transport}) {
 				continue
 			}

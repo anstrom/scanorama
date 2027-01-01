@@ -51,9 +51,13 @@ func TestBundledServiceAndTitleAgree(t *testing.T) {
 	require.Equal(t, "signify-hue-bridge-v2", *got.Hardware.ProductID)
 	require.Empty(t, got.Hardware.Suggestions)
 
-	s.port(id, db.PortStateClosed, later.Add(time.Second))
+	s.port(id, db.PortStateOpen, later.Add(time.Second))
+	got = read()
+	require.Len(t, got.Software, 1, "a later scan of the open port keeps the announcement")
+	require.Equal(t, identity.AnswerAccepted, got.Software[0].State)
+	s.port(id, db.PortStateClosed, later.Add(2*time.Second))
 	require.Empty(t, read().Software)
-	s.port(id, db.PortStateOpen, later.Add(2*time.Second))
+	s.port(id, db.PortStateOpen, later.Add(3*time.Second))
 	require.Empty(t, read().Software, "old advertisement cannot identify a reopened port")
 }
 

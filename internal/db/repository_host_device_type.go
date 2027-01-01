@@ -129,7 +129,7 @@ var deviceTypePortsQuery = `
 	       CASE WHEN ` + classifiedListener + ` IS NOT NULL
 	            THEN 'container' ELSE COALESCE(pd.category, '') END,
 	       COALESCE(` + classifiedListener + `, confirmed.service, ''),
-	       host(cp.ip_address), cp.observed_at
+	       host(cp.ip_address), cp.observed_at, cp.closed_at
 	FROM current_ports cp
 	LEFT JOIN port_definitions pd
 		ON pd.port = cp.port AND pd.protocol = cp.transport
@@ -370,8 +370,9 @@ func readPortSignals(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window
 		var p devicetype.Port
 		var state string
 		found := EvidenceEndpoint{Source: SourcePortScan}
+		var closedAt sql.NullTime
 		if err := rows.Scan(&id, &p.Number, &p.Protocol, &state, &p.Category, &p.Service,
-			&found.Address, &found.ObservedAt); err != nil {
+			&found.Address, &found.ObservedAt, &closedAt); err != nil {
 			return fmt.Errorf("scan port row: %w", err)
 		}
 		sig := out[id]
@@ -381,7 +382,8 @@ func readPortSignals(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window
 		if state == PortStateOpen {
 			sig.OpenPorts = append(sig.OpenPorts, p)
 			found.Transport, found.Port = p.Protocol, p.Number
-			sig.Listeners = append(sig.Listeners, Listener{EvidenceEndpoint: found, Category: p.Category})
+			sig.Listeners = append(sig.Listeners,
+				Listener{EvidenceEndpoint: found, Category: p.Category, ClosedAt: closedAt})
 			continue
 		}
 		sig.ClosedPorts = append(sig.ClosedPorts, p) // the query returns only open and closed
