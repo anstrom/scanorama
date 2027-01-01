@@ -18,6 +18,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/nmapexec"
+	"github.com/anstrom/scanorama/internal/profiles"
 	"github.com/anstrom/scanorama/internal/scanning"
 )
 
@@ -762,13 +763,107 @@ func TestProcessHostsForScanning_CountsPanickedScans(t *testing.T) {
 	assertEveryHostFailed(t, &nmapRuns)
 }
 
-// assertEveryHostFailed scans three hosts, whose stubbed nmap runs all fail,
-// and checks each was run once and counted as failed.
-func assertEveryHostFailed(t *testing.T, nmapRuns *atomic.Int64) {
+// At most maxConcurrentScans hosts are scanned at once, and that many are
+// when enough hosts are waiting.
+func TestProcessHostsForScanning_LimitsConcurrentScans(t *testing.T) {
+	const numHosts = 7
+	for _, limit := range []int{1, 3} {
+		t.Run(fmt.Sprintf("limit %d", limit), func(t *testing.T) {
+			var active, peak, scans atomic.Int64
+			started := make(chan struct{}, numHosts)
+			release := make(chan struct{})
+			nmapexec.SetForTest(t, func(
+				ctx context.Context, _ string, _ ...nmap.Option,
+			) (*nmapexec.Report, []string, error) {
+				scans.Add(1)
+				running := active.Add(1)
+				defer active.Add(-1)
+				for old := peak.Load(); running > old && !peak.CompareAndSwap(old, running); old = peak.Load() {
+				}
+				started <- struct{}{}
+				select {
+				case <-release:
+				case <-ctx.Done():
+				}
+				return nil, nil, errors.New("stubbed nmap failure")
+			})
+
+			s, hosts, config := schedulerWithHostsToScan(t, numHosts)
+			s.WithMaxConcurrentScans(limit)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+
+			done := make(chan int, 1)
+			go func() {
+				_, failed, _ := s.processHostsForScanning(ctx, hosts, config)
+				done <- failed
+			}()
+
+			for range limit {
+				select {
+				case <-started:
+				case <-ctx.Done():
+					t.Fatalf("only %d scans run at once, want %d", active.Load(), limit)
+				}
+			}
+			// Every slot is taken and no scan ends, so no other may start.
+			select {
+			case <-started:
+				t.Errorf("a scan started beyond the limit of %d", limit)
+			case <-time.After(50 * time.Millisecond):
+			}
+			close(release)
+
+			assert.Equal(t, numHosts, <-done, "every stubbed nmap run fails")
+			assert.Equal(t, int64(numHosts), scans.Load(), "every host must be scanned once")
+			require.NoError(t, ctx.Err(), "scans must end before the test's timeout")
+			assert.Equal(t, int64(limit), peak.Load(), "most scans running at once")
+		})
+	}
+}
+
+func TestProcessHostsForScanning_ScansNothing(t *testing.T) {
+	nmapexec.SetForTest(t, func(context.Context, string, ...nmap.Option) (*nmapexec.Report, []string, error) {
+		t.Error("no host may be scanned")
+		return nil, nil, errors.New("unexpected scan")
+	})
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	mgr, _ := newMockProfileManager(t)
+	hosts := []*db.Host{hostWithIP("10.9.1.1")}
+
+	tests := []struct {
+		name     string
+		ctx      context.Context
+		profiles *profiles.Manager
+		hosts    []*db.Host
+		wantErr  error
+	}{
+		{"no hosts", context.Background(), mgr, nil, nil},
+		{"canceled context", canceled, mgr, hosts, nil},
+		{"no profile manager", context.Background(), nil, hosts, errNoProfileManager},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := NewScheduler(nil, nil, tt.profiles)
+
+			succeeded, failed, err := s.processHostsForScanning(
+				tt.ctx, tt.hosts, &ScanJobConfig{ProfileID: "any"})
+
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Zero(t, succeeded)
+			assert.Zero(t, failed)
+		})
+	}
+}
+
+// schedulerWithHostsToScan returns a scheduler, n hosts, and a scan config
+// whose profile the scheduler can look up once per host.
+func schedulerWithHostsToScan(t *testing.T, n int) (*Scheduler, []*db.Host, *ScanJobConfig) {
 	t.Helper()
 
+	const profileID = "wg-profile"
 	mgr, mock := newMockProfileManager(t)
-
 	profileCols := []string{
 		"id", "name", "description", "os_family", "os_pattern",
 		"ports", "scan_type", "timing", "scripts", "options",
@@ -780,27 +875,30 @@ func assertEveryHostFailed(t *testing.T, nmapRuns *atomic.Int64) {
 	scriptsVal, _ := pq.StringArray{}.Value()
 	optionsVal, _ := db.JSONB(nil).Value()
 
-	const numHosts = 3
-	for i := 0; i < numHosts; i++ {
+	hosts := make([]*db.Host, n)
+	for i := range hosts {
+		hosts[i] = hostWithIP(fmt.Sprintf("10.9.0.%d", i+1))
 		mock.ExpectQuery("SELECT").
-			WithArgs("wg-profile").
+			WithArgs(profileID).
 			WillReturnRows(sqlmock.NewRows(profileCols).AddRow(
-				"wg-profile", "WG", "d",
+				profileID, "WG", "d",
 				osFamilyVal, osPatternVal,
 				"22", "connect", "normal",
 				scriptsVal, optionsVal,
 				10, false, now, now,
 			))
 	}
+	return NewScheduler(nil, nil, mgr), hosts, &ScanJobConfig{ProfileID: profileID}
+}
 
-	s := NewScheduler(nil, nil, mgr)
+// assertEveryHostFailed scans three hosts, whose stubbed nmap runs all fail,
+// and checks each was run once and counted as failed.
+func assertEveryHostFailed(t *testing.T, nmapRuns *atomic.Int64) {
+	t.Helper()
+
+	const numHosts = 3
+	s, hosts, config := schedulerWithHostsToScan(t, numHosts)
 	s.WithMaxConcurrentScans(2)
-
-	hosts := make([]*db.Host, numHosts)
-	for i := range hosts {
-		hosts[i] = hostWithIP(fmt.Sprintf("10.9.0.%d", i+1))
-	}
-	config := &ScanJobConfig{ProfileID: "wg-profile"}
 
 	done := make(chan struct{})
 	var succeeded, failed int
