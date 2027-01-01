@@ -13436,6 +13436,8 @@ const docTemplate = `{
                         "dns_zone",
                         "ptr",
                         "cert",
+                        "cast.info",
+                        "airplay.info",
                         "hostname",
                         "ip"
                     ]
@@ -13552,6 +13554,8 @@ const docTemplate = `{
                         "dns_zone",
                         "ptr",
                         "cert",
+                        "cast.info",
+                        "airplay.info",
                         "hostname",
                         "ip"
                     ]
@@ -13710,6 +13714,8 @@ const docTemplate = `{
                         "dns_zone",
                         "ptr",
                         "cert",
+                        "cast.info",
+                        "airplay.info",
                         "hostname",
                         "ip"
                     ]
@@ -14221,6 +14227,8 @@ const docTemplate = `{
                         "dns_zone",
                         "ptr",
                         "cert",
+                        "cast.info",
+                        "airplay.info",
                         "hostname",
                         "ip"
                     ]
@@ -14669,6 +14677,8 @@ const docTemplate = `{
                         "dns_zone",
                         "ptr",
                         "cert",
+                        "cast.info",
+                        "airplay.info",
                         "hostname",
                         "ip"
                     ]
@@ -16664,7 +16674,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "display_name_source": {
-                    "description": "DisplayNameSource tags where DisplayName came from:\ncustom|manual|mdns|snmp|dns_zone|ptr|cert|hostname|ip. manual is a\nhostname a user typed; hostname is one whose source is not recorded.",
+                    "description": "DisplayNameSource tags where DisplayName came from. \"manual\" is a\nhostname a user typed, and \"hostname\" has no recorded source.",
                     "type": "string",
                     "enum": [
                         "custom",
@@ -16674,6 +16684,8 @@ const docTemplate = `{
                         "dns_zone",
                         "ptr",
                         "cert",
+                        "cast.info",
+                        "airplay.info",
                         "hostname",
                         "ip"
                     ]
@@ -17217,6 +17229,8 @@ const docTemplate = `{
                         "dns_zone",
                         "ptr",
                         "cert",
+                        "cast.info",
+                        "airplay.info",
                         "hostname"
                     ]
                 },
@@ -17975,6 +17989,8 @@ const docTemplate = `{
                         "dns_zone",
                         "ptr",
                         "cert",
+                        "cast.info",
+                        "airplay.info",
                         "hostname",
                         "ip"
                     ]
@@ -19018,6 +19034,8 @@ const docTemplate = `{
                         "dns_zone",
                         "ptr",
                         "cert",
+                        "cast.info",
+                        "airplay.info",
                         "hostname",
                         "ip"
                     ]

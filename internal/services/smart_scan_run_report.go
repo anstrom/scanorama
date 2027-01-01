@@ -573,6 +573,10 @@ func nameOrigin(source string) string {
 		return ", set by you"
 	case SourceMDNS:
 		return ", from mDNS"
+	case SourceCast:
+		return ", from Cast"
+	case SourceAirPlay:
+		return ", from AirPlay"
 	case SourceSNMP:
 		return ", from SNMP"
 	case SourceDNSZone:

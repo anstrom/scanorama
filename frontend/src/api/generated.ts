@@ -201,7 +201,7 @@ export interface DbDNSZoneRecord {
  * DisplayNameSource says where DisplayName came from; ip when the address
  * stands in for a name.
  */
-export type DbDiffHostDisplayNameSource = 'custom' | 'manual' | 'mdns' | 'snmp' | 'dns_zone' | 'ptr' | 'cert' | 'hostname' | 'ip';
+export type DbDiffHostDisplayNameSource = 'custom' | 'manual' | 'mdns' | 'snmp' | 'dns_zone' | 'ptr' | 'cert' | 'cast.info' | 'airplay.info' | 'hostname' | 'ip';
 export interface DbDiffHost {
   /**
      * DisplayName is the winning name chosen by the identity resolver, as in
@@ -246,7 +246,7 @@ export interface DbDiscoveryDiff {
  * DisplayNameSource says where DisplayName came from; ip when the address
  * stands in for a name.
  */
-export type DbExpiringCertificateDisplayNameSource = 'custom' | 'manual' | 'mdns' | 'snmp' | 'dns_zone' | 'ptr' | 'cert' | 'hostname' | 'ip';
+export type DbExpiringCertificateDisplayNameSource = 'custom' | 'manual' | 'mdns' | 'snmp' | 'dns_zone' | 'ptr' | 'cert' | 'cast.info' | 'airplay.info' | 'hostname' | 'ip';
 export interface DbExpiringCertificate {
   days_left?: number;
   /**
@@ -529,7 +529,7 @@ export interface DbHostDecisionPreview {
  * DisplayNameSource says where DisplayName came from; ip when the address
  * stands in for a name.
  */
-export type DbHostDuplicateMatchDisplayNameSource = 'custom' | 'manual' | 'mdns' | 'snmp' | 'dns_zone' | 'ptr' | 'cert' | 'hostname' | 'ip';
+export type DbHostDuplicateMatchDisplayNameSource = 'custom' | 'manual' | 'mdns' | 'snmp' | 'dns_zone' | 'ptr' | 'cert' | 'cast.info' | 'airplay.info' | 'hostname' | 'ip';
 export type DbHostDuplicateSignalKind = 'mac' | 'name' | 'ssh_key' | 'certificate';
 export interface DbHostDuplicateSignal {
   kind?: DbHostDuplicateSignalKind;
@@ -773,7 +773,7 @@ export interface DbPortInfo {
  * DisplayNameSource says where DisplayName came from; ip when the address
  * stands in for a name.
  */
-export type DbReportDeviceDisplayNameSource = 'custom' | 'manual' | 'mdns' | 'snmp' | 'dns_zone' | 'ptr' | 'cert' | 'hostname' | 'ip';
+export type DbReportDeviceDisplayNameSource = 'custom' | 'manual' | 'mdns' | 'snmp' | 'dns_zone' | 'ptr' | 'cert' | 'cast.info' | 'airplay.info' | 'hostname' | 'ip';
 export interface DbReportEndpoint {
   address: string;
   announcement: string;
@@ -952,7 +952,7 @@ export interface DbServiceGroup {
  * DisplayNameSource says where DisplayName came from; ip when the address
  * stands in for a name.
  */
-export type DbServiceHostDisplayNameSource = 'custom' | 'manual' | 'mdns' | 'snmp' | 'dns_zone' | 'ptr' | 'cert' | 'hostname' | 'ip';
+export type DbServiceHostDisplayNameSource = 'custom' | 'manual' | 'mdns' | 'snmp' | 'dns_zone' | 'ptr' | 'cert' | 'cast.info' | 'airplay.info' | 'hostname' | 'ip';
 export interface DbServiceHost {
   banner?: string;
   /**
@@ -1912,11 +1912,10 @@ export type HandlersHostResponseDeviceType = 'router' | 'switch' | 'access_point
  */
 export type HandlersHostResponseDeviceTypeSource = 'inferred' | 'confirmed' | 'manual';
 /**
- * DisplayNameSource tags where DisplayName came from:
- * custom|manual|mdns|snmp|dns_zone|ptr|cert|hostname|ip. manual is a
- * hostname a user typed; hostname is one whose source is not recorded.
+ * DisplayNameSource tags where DisplayName came from. "manual" is a
+ * hostname a user typed, and "hostname" has no recorded source.
  */
-export type HandlersHostResponseDisplayNameSource = 'custom' | 'manual' | 'mdns' | 'snmp' | 'dns_zone' | 'ptr' | 'cert' | 'hostname' | 'ip';
+export type HandlersHostResponseDisplayNameSource = 'custom' | 'manual' | 'mdns' | 'snmp' | 'dns_zone' | 'ptr' | 'cert' | 'cast.info' | 'airplay.info' | 'hostname' | 'ip';
 /**
  * Hardware is independent of the functional device type.
  */
@@ -1958,7 +1957,7 @@ export interface HandlersKubernetesCluster {
   name?: string;
 }
 
-export type HandlersNameCandidateResponseSource = 'custom' | 'manual' | 'mdns' | 'snmp' | 'dns_zone' | 'ptr' | 'cert' | 'hostname';
+export type HandlersNameCandidateResponseSource = 'custom' | 'manual' | 'mdns' | 'snmp' | 'dns_zone' | 'ptr' | 'cert' | 'cast.info' | 'airplay.info' | 'hostname';
 export interface HandlersNameCandidateResponse {
   name?: string;
   not_usable_reason?: string;
@@ -2017,9 +2016,8 @@ export interface HandlersHostResponse {
      */
   display_name?: string;
   /**
-     * DisplayNameSource tags where DisplayName came from:
-     * custom|manual|mdns|snmp|dns_zone|ptr|cert|hostname|ip. manual is a
-     * hostname a user typed; hostname is one whose source is not recorded.
+     * DisplayNameSource tags where DisplayName came from. "manual" is a
+     * hostname a user typed, and "hostname" has no recorded source.
      */
   display_name_source?: HandlersHostResponseDisplayNameSource;
   dns_records?: DbDNSRecord[];
@@ -2552,7 +2550,7 @@ export interface HandlersScanResponse {
  * DisplayNameSource says where DisplayName came from; ip when the address
  * stands in for a name.
  */
-export type HandlersScanResultDisplayNameSource = 'custom' | 'manual' | 'mdns' | 'snmp' | 'dns_zone' | 'ptr' | 'cert' | 'hostname' | 'ip';
+export type HandlersScanResultDisplayNameSource = 'custom' | 'manual' | 'mdns' | 'snmp' | 'dns_zone' | 'ptr' | 'cert' | 'cast.info' | 'airplay.info' | 'hostname' | 'ip';
 export interface HandlersScanResult {
   /**
      * DisplayName is the winning name chosen by the identity resolver, as in
@@ -3001,7 +2999,7 @@ export interface HandlersDnsZoneRequest {
  * DisplayNameSource says where DisplayName came from; ip when the address
  * stands in for a name.
  */
-export type HandlersGroupMemberResponseDisplayNameSource = 'custom' | 'manual' | 'mdns' | 'snmp' | 'dns_zone' | 'ptr' | 'cert' | 'hostname' | 'ip';
+export type HandlersGroupMemberResponseDisplayNameSource = 'custom' | 'manual' | 'mdns' | 'snmp' | 'dns_zone' | 'ptr' | 'cert' | 'cast.info' | 'airplay.info' | 'hostname' | 'ip';
 export interface HandlersGroupMemberResponse {
   addresses?: HandlersDeviceAddress[];
   /**

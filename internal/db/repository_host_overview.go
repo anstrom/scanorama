@@ -81,7 +81,8 @@ func (r *HostRepository) ListHostIdentities(ctx context.Context, ids []uuid.UUID
 	if len(ids) == 0 {
 		return make([]*Host, 0), nil
 	}
-	hosts, err := queryHostIdentities(ctx, r.db, "WHERE h.id = ANY($1::uuid[])", pq.Array(ids))
+	window := r.db.evidenceWindow(InventoryTime(ctx))
+	hosts, err := queryHostIdentities(ctx, r.db, window, "WHERE h.id = ANY($1::uuid[])", pq.Array(ids))
 	if v := r.db.inventory(ctx); v != nil {
 		if err := v.devices.loadPage(ctx, r.db, hosts); err != nil {
 			return nil, err

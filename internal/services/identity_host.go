@@ -66,11 +66,12 @@ func OtherHostNames(host *db.Host, display string, order []string) []OtherName {
 // to the result.
 func HostIdentityInputs(host *db.Host) IdentityInputs {
 	in := IdentityInputs{
-		Floating:   host.IsVIP,
-		IPAddress:  host.IPAddress.String(),
-		CustomName: host.CustomName,
-		MDNSName:   host.MDNSName,
-		MDNSSeenAt: host.LastSeen,
+		Floating:           host.IsVIP,
+		IPAddress:          host.IPAddress.String(),
+		CustomName:         host.CustomName,
+		MDNSName:           host.MDNSName,
+		MDNSSeenAt:         host.LastSeen,
+		DeviceReportedName: host.DeviceReportedName,
 
 		Hostname:       host.Hostname,
 		HostnameSeenAt: host.LastSeen,

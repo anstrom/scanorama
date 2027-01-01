@@ -6,10 +6,12 @@ package services
 
 import (
 	"net"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/enrichment"
 )
@@ -35,6 +37,8 @@ const (
 	// target's name, or a hostname from before the source was recorded. It
 	// ranks below the rank order, by a fixed rule.
 	SourceHostname Source = "hostname"
+	SourceCast     Source = capability.CastInfo
+	SourceAirPlay  Source = capability.AirPlayInfo
 	SourceIP       Source = "ip"
 	SourceDNS      Source = "dns"
 )
@@ -138,8 +142,9 @@ type IdentityInputs struct {
 	HostnameSource Source
 	HostnameSeenAt time.Time
 
-	MDNSName   *string
-	MDNSSeenAt time.Time
+	MDNSName           *string
+	MDNSSeenAt         time.Time
+	DeviceReportedName db.DeviceReportedName
 
 	SNMPSysName *string
 	SNMPSeenAt  time.Time
@@ -182,14 +187,15 @@ func ResolveDisplayName(in IdentityInputs, rankOrder []string) IdentityResolutio
 // rankedSources returns the sources in the order they are tried. manual and
 // hostname rank by the fixed rules of ResolveDisplayName, not by rankOrder.
 func rankedSources(rankOrder []string) []Source {
-	sources := make([]Source, 0, len(rankOrder)+2)
+	fallback := []Source{SourceCast, SourceAirPlay, SourceHostname}
+	sources := make([]Source, 0, len(rankOrder)+len(fallback)+1)
 	sources = append(sources, SourceManual)
 	for _, name := range rankOrder {
-		if s := Source(name); s != SourceManual && s != SourceHostname {
+		if s := Source(name); s != SourceManual && s != SourceHostname && s != SourceCast && s != SourceAirPlay {
 			sources = append(sources, s)
 		}
 	}
-	return append(sources, SourceHostname)
+	return append(sources, fallback...)
 }
 
 // ListNameCandidates enumerates every name candidate for a host, usable or
@@ -222,7 +228,7 @@ func confidenceFor(s Source) float64 {
 		return confidenceCustom
 	case SourceManual:
 		return confidenceManual
-	case SourceMDNS:
+	case SourceMDNS, SourceCast, SourceAirPlay:
 		return confidenceMDNS
 	case SourceSNMP:
 		return confidenceSNMP
@@ -259,6 +265,17 @@ func observedFrom(in IdentityInputs, source Source) []NameCandidate {
 	switch source {
 	case SourceMDNS:
 		return mdnsCandidates(in)
+	case SourceCast, SourceAirPlay:
+		name := in.DeviceReportedName
+		if in.Floating || name.Name == "" || name.Source != string(source) {
+			return nil
+		}
+		if slices.ContainsFunc(mdnsCandidates(in), func(c NameCandidate) bool {
+			return c.Usable && nameKey(c.Name) == nameKey(name.Name)
+		}) {
+			return nil
+		}
+		return []NameCandidate{{Name: name.Name, Source: source, Usable: true, ObservedAt: name.ObservedAt}}
 	case SourceSNMP:
 		return snmpCandidates(in)
 	case SourceDNSZone:

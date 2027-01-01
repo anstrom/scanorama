@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/db"
 )
 
 func defaultRankOrder() []string { return []string{"mdns", "snmp", "ptr", "cert"} }
@@ -350,4 +352,22 @@ func TestResolveDisplayName_VerifiedCertNameWins(t *testing.T) {
 	in.CustomName = nil
 	in.CertSubjects = in.CertSubjects[:1]
 	assert.Equal(t, SourceMDNS, ResolveDisplayName(in, DefaultIdentityRankOrder).Source)
+}
+
+func TestDeviceNameUsesIdentityRanking(t *testing.T) {
+	in := IdentityInputs{
+		IPAddress: "192.0.2.42",
+		DeviceReportedName: db.DeviceReportedName{
+			Name: "Example Listening Room", Source: string(SourceAirPlay), ObservedAt: time.Now(),
+		},
+	}
+	got := ResolveDisplayName(in, DefaultIdentityRankOrder)
+	assert.Equal(t, SourceAirPlay, got.Source)
+	assert.Equal(t, "Example Listening Room", got.Name)
+	in.MDNSName = new("Example Listening Room.local")
+	got = ResolveDisplayName(in, DefaultIdentityRankOrder)
+	assert.Equal(t, SourceMDNS, got.Source)
+	assert.Len(t, ListNameCandidates(in, DefaultIdentityRankOrder), 1)
+	in.CustomName = new("My receiver")
+	assert.Equal(t, SourceCustom, ResolveDisplayName(in, DefaultIdentityRankOrder).Source)
 }

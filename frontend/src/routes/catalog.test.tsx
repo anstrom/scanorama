@@ -296,7 +296,7 @@ it("links local products without putting their IDs in browser history", async ()
 
 it.each([
   {
-    name: "Home Assistant", kind: "software", suggestion: false,
+    name: "Home Assistant", kind: "software", suggestion: false, sourceLabel: "mDNS services",
     message: "Announces _home-assistant._tcp and a scan confirms the advertised port is open",
     path: { source: "report", signal: "mdns-service", scope: "listener", conditions: [
       { field: "name", operator: "exact", values: ["_home-assistant._tcp"] },
@@ -347,13 +347,22 @@ it.each([
       { field: "type", operator: "exact", values: ["_googlecast._tcp"] },
     ] },
   },
-])("explains the $name recognition conditions", async ({ name, kind, suggestion, message, path }) => {
+  {
+    name: "Example receiver", kind: "hardware", suggestion: false, sourceLabel: "AirPlay device information",
+    message: "Manufacturer is Example Audio and model is Receiver 42",
+    path: { source: "reply", signal: "airplay.info", conditions: [
+      { field: "manufacturer", operator: "exact", values: ["Example Audio"] },
+      { field: "model", operator: "exact", values: ["Receiver 42"] },
+    ] },
+  },
+])("explains the $name recognition conditions", async ({ name, kind, suggestion, message, path, sourceLabel }) => {
   const product = { ...details[0].product, id: "sample", name, kind };
   catalog.mockReturnValue({ data: { ...list, products: [product] } });
   detail.mockReturnValue({ data: { ...details[0], product, recognition: [{ ...path, suggestion_only: suggestion }] } });
   await renderPage();
   await userEvent.click(screen.getByRole("button", { name }));
   const drawer = screen.getByRole("dialog");
+  if (sourceLabel) expect(within(drawer).getByText(sourceLabel)).toBeVisible();
   expect(drawer).toHaveTextContent(message);
   expect(drawer.textContent?.includes("suggestion only")).toBe(suggestion);
   expect(drawer).not.toHaveTextContent(/OS name|cannot recognize|\?P<mac>|\[1-9\]/);

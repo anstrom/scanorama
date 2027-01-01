@@ -9,5 +9,5 @@ type HostName struct {
 	DisplayName string `json:"display_name"`
 	// DisplayNameSource says where DisplayName came from; ip when the address
 	// stands in for a name.
-	DisplayNameSource string `json:"display_name_source" enums:"custom,manual,mdns,snmp,dns_zone,ptr,cert,hostname,ip"` //nolint:lll // swagger enum list
+	DisplayNameSource string `json:"display_name_source" enums:"custom,manual,mdns,snmp,dns_zone,ptr,cert,cast.info,airplay.info,hostname,ip"` //nolint:lll // swagger enum list
 }

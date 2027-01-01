@@ -36,7 +36,7 @@ func TestAttachPTRNames(t *testing.T) {
 
 	t.Run("no hosts runs no query", func(t *testing.T) {
 		db, mock := newMockDB(t)
-		require.NoError(t, attachNames(context.Background(), db, nil))
+		require.NoError(t, attachNames(context.Background(), db, nil, evidenceWindow{}))
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 

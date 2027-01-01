@@ -3,13 +3,19 @@ package db
 
 import (
 	"context"
+	"strings"
+	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/anstrom/scanorama/internal/capability"
+	"github.com/anstrom/scanorama/internal/enrichment/probe"
+	"github.com/anstrom/scanorama/internal/structured"
 )
 
 // attachNames loads the names other tables hold for the hosts, one query per
 // table, so that lists resolve the same display name as the host detail.
-func attachNames(ctx context.Context, q rowsQueryer, hosts []*Host) error {
+func attachNames(ctx context.Context, q rowsQueryer, hosts []*Host, window evidenceWindow) error {
 	if len(hosts) == 0 {
 		return nil
 	}
@@ -21,7 +27,53 @@ func attachNames(ctx context.Context, q rowsQueryer, hosts []*Host) error {
 			return err
 		}
 	}
+	return attachDeviceReportedNames(ctx, q, index, window)
+}
+
+// DeviceReportedName is an eligible name and the source and time of its reply.
+type DeviceReportedName struct {
+	Name, Source string
+	ObservedAt   time.Time
+}
+
+var currentDeviceNameSQL = currentPluginQuery(
+	"o.host_id=ANY($1::uuid[]) AND o.source IN ('"+capability.CastInfo+"','"+capability.AirPlayInfo+"')",
+) + " AND NOT hosts.is_vip AND (hosts.kubernetes_role IN ('" +
+	clusterAddress + "','" + serviceAddress + "')) IS NOT TRUE"
+
+func attachDeviceReportedNames(ctx context.Context, q rowsQueryer, hosts hostIndex, window evidenceWindow) error {
+	replies, err := readObservations(ctx, q, hosts.ids, window, currentDeviceNameSQL, nil)
+	if err != nil {
+		return err
+	}
+	for id, batch := range replies {
+		if h := hosts.byID[id]; h != nil && !h.IsVIP {
+			h.DeviceReportedName = deviceReportedName(batch)
+		}
+	}
 	return nil
+}
+
+func deviceReportedName(batch []probe.Observation) DeviceReportedName {
+	var name DeviceReportedName
+	for i := range batch {
+		o := &batch[i]
+		if !capability.ReportsDeviceInformation(o.Source) {
+			continue
+		}
+		reply, ok := structured.FromFacts(o.Source, o.Facts)
+		if !ok || reply.Fields["name"] == "" {
+			continue
+		}
+		text := reply.Fields["name"]
+		if name.Name != "" && !strings.EqualFold(name.Name, text) {
+			return DeviceReportedName{}
+		}
+		if o.ObservedAt.After(name.ObservedAt) {
+			name = DeviceReportedName{Name: text, Source: o.Source, ObservedAt: o.ObservedAt}
+		}
+	}
+	return name
 }
 
 // attachPTRNames loads, in one query, the names in each host's stored PTR

@@ -72,7 +72,7 @@ func (r *HostRepository) namedEvidence(ctx context.Context, tx rowsQueryer, ids 
 	if err := omitRejectedSMB(ctx, tx, evidence); err != nil {
 		return nil, err
 	}
-	hosts, err := queryHostIdentities(ctx, tx, "WHERE h.id = ANY($1::uuid[])", pq.Array(ids))
+	hosts, err := queryHostIdentities(ctx, tx, r.db.evidenceWindow(at), "WHERE h.id = ANY($1::uuid[])", pq.Array(ids))
 	if err != nil {
 		return nil, err
 	}

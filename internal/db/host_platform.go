@@ -21,6 +21,7 @@ type HostPlatform struct {
 	CertIssuers           []string                         `json:"-"`
 	UnrecognizedMDNSTypes []string                         `json:"-"`
 	MDNSName              string                           `json:"-"` // The eligible one (see evidenceAt.eligible).
+	DeviceName            DeviceReportedName               `json:"-"`
 	Structured            []structured.Reply               `json:"-"`
 }
 
@@ -48,13 +49,14 @@ func (r *IdentityRepository) HostPlatform(ctx context.Context, ids []uuid.UUID) 
 func (r *IdentityRepository) readPlatform(ctx context.Context, tx *sql.Tx, ids []uuid.UUID,
 	out map[uuid.UUID]HostPlatform) (map[uuid.UUID]HostPlatform, error) {
 	window := newEvidenceWindow(InventoryTime(ctx), r.Policy)
-	observations, err := readObservations(ctx, tx, ids, window, out)
+	observations, err := readObservations(ctx, tx, pq.Array(ids), window, currentPluginSQL, out)
 	if err != nil {
 		return nil, err
 	}
 	for id, batch := range observations {
 		item := out[id]
 		item.Structured = structuredReplies(batch)
+		item.DeviceName = deviceReportedName(batch)
 		out[id] = item
 	}
 	if err := readCertificateEvidence(ctx, tx, ids, window, out); err != nil {

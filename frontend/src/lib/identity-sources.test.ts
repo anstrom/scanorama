@@ -10,6 +10,8 @@ describe("identitySourceLabel", () => {
     custom: "Custom",
     manual: "Manual",
     mdns: "mDNS",
+    "cast.info": "Cast device information",
+    "airplay.info": "AirPlay device information",
     snmp: "SNMP",
     dns_zone: "DNS Zone",
     ptr: "PTR",
