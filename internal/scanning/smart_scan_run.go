@@ -11,6 +11,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/enrichment"
+	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/logging"
 )
 
@@ -23,6 +24,9 @@ const (
 	RunOSDescription             = "Uses nmap to compare replies to network probes with known operating systems."
 	RunIdentificationDescription = "Checks selected ports, services, and web page titles for device clues."
 )
+
+// RunCheckTimedOut is the outcome a run's job records when it ran out of time.
+const RunCheckTimedOut = "timed_out"
 
 func checkSmartRun(ctx context.Context, database *db.DB, cfg *ScanConfig) error {
 	if cfg.smartRunID == nil {
@@ -94,6 +98,17 @@ func reportRunCheck(ctx context.Context, database *db.DB, cfg *ScanConfig, check
 	if err := db.NewSmartRunRepository(database).RecordCheck(ctx, *cfg.ScanID, check, outcome); err != nil {
 		logging.Warn("Smart Scan could not store check outcome", "error", err)
 	}
+}
+
+// reportRunTimeout records that the scan ended for taking too long, so that the
+// run need not read it from the job's error text.
+func reportRunTimeout(ctx context.Context, database *db.DB, cfg *ScanConfig, scanErr error) {
+	if !errors.IsCode(scanErr, errors.CodeTimeout) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), adhocRecordTimeout)
+	defer cancel()
+	reportRunCheck(ctx, database, cfg, RunCheckTimedOut, "true")
 }
 
 func runCheckContext(ctx context.Context, database *db.DB, cfg *ScanConfig) context.Context {

@@ -21717,13 +21717,16 @@ const docTemplate = `{
                     "x-nullable": true
                 },
                 "state": {
+                    "description": "A stage the user's stop interrupted is stopped. One the run ended before\nis not_started, without a reason.",
                     "type": "string",
                     "enum": [
                         "waiting",
                         "running",
                         "done",
                         "skipped",
-                        "failed"
+                        "failed",
+                        "stopped",
+                        "not_started"
                     ]
                 },
                 "tcp": {

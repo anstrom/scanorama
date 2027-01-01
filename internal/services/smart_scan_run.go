@@ -27,6 +27,9 @@ const smartRunRetryDelay = 250 * time.Millisecond
 
 var errSmartRunStopped = errors.New("smart scan stopped by user")
 
+// errSmartRunStageLimit ends a stage whose job stayed queued or ran for too long.
+var errSmartRunStageLimit = errors.New("scan stage exceeded its time limit")
+
 var errSmartRunBusy = errors.New("another scan is active")
 
 type activeSmartRun struct {
@@ -183,7 +186,7 @@ func (s *SmartRunService) Latest(ctx context.Context, id uuid.UUID) (SmartRunRes
 		return SmartRunResponse{}, fmt.Errorf("decode Smart Scan run: %w", err)
 	}
 	if run.State == db.RunInterrupted && run.FinishedAt != nil && report.EndReason == "" {
-		report.endUnfinished("The run ended before this check finished.", *run.FinishedAt)
+		report.endUnfinished("The run ended before this check finished.", db.RunFailed, *run.FinishedAt)
 	}
 	return smartRunResponse(run, report), nil
 }
@@ -241,13 +244,13 @@ func (s *SmartRunService) run(
 	switch {
 	case errors.Is(context.Cause(ctx), errSmartRunStopped):
 		state = db.RunStopped
-		report.endUnfinished("The run was stopped.", time.Now().UTC())
+		report.endUnfinished("The run was stopped.", db.RunStopped, time.Now().UTC())
 	case ctx.Err() != nil:
 		state = db.RunInterrupted
-		report.endUnfinished("The server stopped before the run finished.", time.Now().UTC())
+		report.endUnfinished("The server stopped before the run finished.", db.RunFailed, time.Now().UTC())
 	case err != nil:
 		state = db.RunFailed
-		report.endUnfinished("The run ended before this check finished.", time.Now().UTC())
+		report.endUnfinished("The run ended before this check finished.", db.RunFailed, time.Now().UTC())
 		if !apierrors.IsNotFound(err) {
 			s.smart.logger.Warn("Smart Scan run failed", "host_id", run.HostID, "error", err)
 		}
@@ -285,7 +288,8 @@ func (s *SmartRunService) runSteps(
 			return after, err
 		}
 		if !matchesRunAddress(run, host, knowledge) {
-			report.endUnfinished("The host no longer holds the address from the start of the run.", time.Now().UTC())
+			report.endUnfinished("The host no longer holds the address from the start of the run.",
+				db.RunFailed, time.Now().UTC())
 			return after, nil
 		}
 		report.BestAnswer = facts.bestAnswer()

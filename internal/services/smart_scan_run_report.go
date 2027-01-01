@@ -24,6 +24,7 @@ import (
 const (
 	runWaiting      = "waiting"
 	runSkipped      = "skipped"
+	runNotStarted   = "not_started"
 	runPluginStage  = "product_checks"
 	runNotAsked     = "not_asked"
 	runAsked        = "asked"
@@ -66,9 +67,11 @@ type SmartRunPortResult struct {
 }
 
 type SmartRunStage struct {
-	ID         string     `json:"id"`
-	Question   string     `json:"question"`
-	State      string     `json:"state" enums:"waiting,running,done,skipped,failed"`
+	ID       string `json:"id"`
+	Question string `json:"question"`
+	// A stage the user's stop interrupted is stopped. One the run ended before
+	// is not_started, without a reason.
+	State      string     `json:"state" enums:"waiting,running,done,skipped,failed,stopped,not_started"`
 	StartedAt  *time.Time `json:"started_at" extensions:"x-nullable"`
 	FinishedAt *time.Time `json:"finished_at" extensions:"x-nullable"`
 	DurationMS *int64     `json:"duration_ms" extensions:"x-nullable"`
@@ -83,6 +86,7 @@ type SmartRunStage struct {
 	observed      *runFacts
 	scanned       []scanning.RunPortRange
 	userKept      bool
+	timedOut      bool
 	productChange string
 }
 
@@ -202,15 +206,20 @@ func (r *SmartRunReport) finishPlugins() {
 	}
 }
 
-func (r *SmartRunReport) endUnfinished(reason string, at time.Time) {
+// endUnfinished closes the stages of a run that ended early. The stage under
+// way becomes running: stopped when the user stopped it, otherwise failed.
+func (r *SmartRunReport) endUnfinished(reason, running string, at time.Time) {
 	r.EndReason = reason
 	for i := range r.Stages {
 		stage := &r.Stages[i]
 		switch stage.State {
 		case runWaiting:
-			stage.State, stage.Reason, stage.Result = runSkipped, "The check did not start before the run ended.", ""
+			stage.State, stage.Reason, stage.Result = runNotStarted, "", ""
 		case db.RunRunning:
-			stage.State, stage.Result, stage.Change = db.RunFailed, "The check did not finish.", ""
+			stage.State, stage.Result, stage.Change = running, "", ""
+			if running == db.RunFailed {
+				stage.Result = "The check did not finish."
+			}
 			stage.FinishedAt = &at
 			if stage.StartedAt != nil {
 				stage.DurationMS = new(at.Sub(*stage.StartedAt).Milliseconds())
@@ -608,9 +617,27 @@ func (r *SmartRunReport) compareCheckedServices(before runFacts) {
 	}
 }
 
+func (step *SmartRunStage) noPortResults() bool {
+	return step.TCP.Checked+step.UDP.Checked+len(step.TCP.Open)+len(step.UDP.Open) == 0
+}
+
+// explainTimeout gives the checks without a result the reason they have none.
+func (step *SmartRunStage) explainTimeout() {
+	for i := range step.Checks {
+		if check := &step.Checks[i]; check.Outcome == runNotAsked && check.Result == "" {
+			check.Reason = "The time ran out before this check recorded a result."
+		}
+	}
+}
+
+// markTimeout fails a stage whose job ended normally but skipped the host for
+// taking too long. recordStep words a job that timed out itself.
 func (step *SmartRunStage) markTimeout(stage string) {
-	step.State, step.Change = db.RunFailed, ""
-	if stage == db.StagePorts && step.TCP.Checked+step.UDP.Checked+len(step.TCP.Open)+len(step.UDP.Open) == 0 {
+	if step.timedOut {
+		return
+	}
+	step.State, step.Change, step.timedOut = db.RunFailed, "", true
+	if stage == db.StagePorts && step.noPortResults() {
 		step.Result = "The port check ran out of time."
 		return
 	}
@@ -676,6 +703,9 @@ func (step *SmartRunStage) describeChecks(after runFacts, checks map[string]stri
 	case db.StageOS:
 		outcome, value := runCheckResult(checks["os_fingerprint"], "The scan did not report a network comparison.")
 		step.addCheck("os_fingerprint", "Network comparison", scanning.RunOSDescription, outcome, value)
+		if outcome == runNotAsked {
+			step.Checks[len(step.Checks)-1].Reason = "The scan recorded no network comparison."
+		}
 		const serviceDesc = "A service can state its operating system when it introduces itself."
 		outcome, value = runCheckResult(checks["service_os"], "The service did not state its operating system.")
 		step.addCheck("service_os", "What services state", serviceDesc, outcome, value)

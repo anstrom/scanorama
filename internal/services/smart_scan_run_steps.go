@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -141,7 +142,7 @@ func (s *SmartRunService) applyStep(
 			if decision.Reason == db.ReasonComplete {
 				report.finishPlugins()
 			} else {
-				report.endUnfinished(runBlockReason(decision.Reason), time.Now().UTC())
+				report.endUnfinished(runBlockReason(decision.Reason), db.RunFailed, time.Now().UTC())
 			}
 		}
 		return nil
@@ -162,6 +163,7 @@ func (s *SmartRunService) applyStep(
 		s.smart.logger.Warn("Smart Scan step failed", "run_id", run.ID, "stage", stage.Stage, "error", err)
 		outcome = db.RunFailed
 	}
+	stepErr := err
 	if err := s.finishStep(ctx, run, stage, outcome); err != nil {
 		return err
 	}
@@ -174,7 +176,7 @@ func (s *SmartRunService) applyStep(
 	}
 	// The view for a completed stage comes from the resolver after the worker and its enrichment ended.
 	report.BestAnswer = latest.bestAnswer()
-	if err := s.recordStep(ctx, report, step, stage, job, outcome, before, latest); err != nil {
+	if err := s.recordStep(ctx, report, step, stage, job, stepErr, before, latest); err != nil {
 		return err
 	}
 	return s.save(ctx, run.ID, db.RunRunning, report)
@@ -242,7 +244,7 @@ func (s *SmartRunService) waitJob(
 			}
 			if time.Now().After(deadline) {
 				s.cancelJob(id, "scan stage timed out")
-				return fmt.Errorf("scan stage exceeded its time limit")
+				return errSmartRunStageLimit
 			}
 			if err := waitSmartRun(ctx); err != nil {
 				return err
@@ -279,21 +281,24 @@ func (s *SmartRunService) finishStep(
 
 func (s *SmartRunService) recordStep(
 	ctx context.Context, report *SmartRunReport, step *SmartRunStage, stage *ScanStage,
-	job uuid.UUID, outcome string, before, after runFacts,
+	job uuid.UUID, stepErr error, before, after runFacts,
 ) error {
 	now := time.Now().UTC()
 	step.DurationMS = new(now.Sub(*step.StartedAt).Milliseconds())
 	if plugin := stage.runOptions.SmartRunPlugin; plugin != "" {
-		return s.recordProductStep(ctx, step, stage, report.plugin(plugin), job, outcome, before, after)
+		return s.recordProductStep(ctx, step, stage, report.plugin(plugin), job, stepErr, before, after)
 	}
 
-	step.State = outcome
-	step.FinishedAt = &now
-	if outcome == db.RunFailed {
-		step.Result = s.runFailure(ctx, stage.Stage, job)
-		if job == uuid.Nil || !strings.Contains(step.Result, "ran out of time") {
+	step.State, step.FinishedAt = db.RunDone, &now
+	failure := ""
+	if stepErr != nil {
+		step.State, step.timedOut = db.RunFailed, s.ranOutOfTime(ctx, job, stepErr)
+		failure = s.runFailure(ctx, stage.Stage, job, step.timedOut)
+		step.Result = failure
+		if !step.timedOut {
 			return nil
 		}
+		step.Result = ""
 	} else {
 		step.Result, step.Change = stepAnswer(stage.Stage, before, after)
 		step.observed = &after
@@ -307,38 +312,51 @@ func (s *SmartRunService) recordStep(
 			return err
 		}
 	}
-	failure := ""
-	if outcome == db.RunFailed {
-		failure = step.Result
-	}
 	step.describeChecks(after, checks)
-	if stage.Stage == db.StageServices && outcome == db.RunDone && servicesChanged(before, after) {
+	if stage.Stage == db.StageServices && stepErr == nil && servicesChanged(before, after) {
 		step.Change = runChanged
 	}
 	if err := s.recordStepPorts(ctx, step, stage, job, before); err != nil {
 		return err
 	}
 	if failure != "" {
-		step.State, step.Change = db.RunFailed, ""
-		if !strings.Contains(step.Result, "ran out of time") {
-			step.Result = strings.TrimSpace(failure + " " + step.Result)
+		if stage.Stage == db.StagePorts && step.noPortResults() {
+			step.Result = ""
 		}
+		step.Change, step.Result = "", strings.TrimSpace(failure+" "+step.Result)
+	}
+	if step.timedOut {
+		step.explainTimeout()
 	}
 	return nil
 }
 
+// ranOutOfTime reports whether a stage failed for taking too long, by the
+// run's own limit or by the scanner's, which the worker records by its type.
+func (s *SmartRunService) ranOutOfTime(ctx context.Context, job uuid.UUID, stepErr error) bool {
+	if errors.Is(stepErr, errSmartRunStageLimit) {
+		return true
+	}
+	if stepErr == nil || job == uuid.Nil {
+		return false
+	}
+	checks, err := s.checkOutcomes(ctx, job)
+	if err != nil {
+		s.smart.logger.Warn("Smart Scan could not read why its job failed", "scan_id", job, "error", err)
+	}
+	return checks[scanning.RunCheckTimedOut] != ""
+}
+
 func (s *SmartRunService) recordProductStep(
 	ctx context.Context, step *SmartRunStage, stage *ScanStage, check *SmartRunCheck,
-	job uuid.UUID, outcome string, before, after runFacts,
+	job uuid.UUID, stepErr error, before, after runFacts,
 ) error {
 	plugin := stage.runOptions.SmartRunPlugin
-	if err := s.recordPlugin(ctx, check, plugin, job, outcome); err != nil {
+	if err := s.recordPlugin(ctx, check, plugin, job, stepErr != nil); err != nil {
 		return err
 	}
-	if outcome == db.RunFailed && strings.Contains(s.runFailure(ctx, stage.Stage, job), "ran out of time") {
-		check.Result = strings.TrimSpace("The check ran out of time. " + check.Result)
-	}
-	if outcome == db.RunDone {
+	timedOut := s.ranOutOfTime(ctx, job, stepErr)
+	if stepErr == nil {
 		step.observed = &after
 		step.recordProductChange(before.productReplies[plugin], after.productReplies[plugin])
 	}
@@ -346,13 +364,15 @@ func (s *SmartRunService) recordProductStep(
 		if err := s.recordStepPorts(ctx, step, stage, job, before); err != nil {
 			return err
 		}
-		if step.State == db.RunFailed {
-			check.failed = true
-			if !strings.Contains(check.Result, "ran out of time") {
-				check.Result = strings.TrimSpace("The check ran out of time. " + check.Result)
-			}
-			step.State = db.RunRunning
+		// One product's timeout does not end the stage for the others.
+		if step.timedOut {
+			timedOut = true
+			step.State, step.timedOut = db.RunRunning, false
 		}
+	}
+	if timedOut {
+		check.failed = true
+		check.Result = strings.TrimSpace("The check ran out of time. " + check.Result)
 	}
 	return nil
 }
@@ -390,7 +410,7 @@ func (s *SmartRunService) recordStepPorts(
 }
 
 func (s *SmartRunService) recordPlugin(
-	ctx context.Context, check *SmartRunCheck, plugin string, job uuid.UUID, outcome string,
+	ctx context.Context, check *SmartRunCheck, plugin string, job uuid.UUID, failed bool,
 ) error {
 	check.Outcome, check.Reason = runNotAsked, "The scan did not record a request to this product."
 	if job != uuid.Nil {
@@ -403,7 +423,7 @@ func (s *SmartRunService) recordPlugin(
 			check.Reason = ""
 		}
 	}
-	check.failed = outcome == db.RunFailed
+	check.failed = failed
 	if check.failed && check.Outcome == runNotAsked {
 		check.Reason = "The scan failed before it recorded a request to this product."
 		check.Result = check.Name + " could not be checked."
@@ -504,7 +524,7 @@ func (s *SmartRunService) checkOutcomes(ctx context.Context, job uuid.UUID) (map
 	return retryRunRead(ctx, func() (map[string]string, error) { return s.store.CheckOutcomes(ctx, job) })
 }
 
-func (s *SmartRunService) runFailure(ctx context.Context, stage string, job uuid.UUID) string {
+func (s *SmartRunService) runFailure(ctx context.Context, stage string, job uuid.UUID, timedOut bool) string {
 	messages := map[string]string{
 		db.StagePorts:    "Could not check which ports are open.",
 		db.StageServices: "Could not identify the services on the open ports.",
@@ -516,6 +536,9 @@ func (s *SmartRunService) runFailure(ctx context.Context, stage string, job uuid
 	if job == uuid.Nil {
 		return message + " The check could not be started."
 	}
+	if timedOut {
+		return message + " The check ran out of time."
+	}
 	scan, err := retryRunRead(ctx, func() (*db.ScanJob, error) {
 		return db.NewScanJobRepository(s.smart.database).GetByID(ctx, job)
 	})
@@ -524,8 +547,6 @@ func (s *SmartRunService) runFailure(ctx context.Context, stage string, job uuid
 	}
 	reason := strings.ToLower(*scan.ErrorMessage)
 	switch {
-	case strings.Contains(reason, "timed out") || strings.Contains(reason, "deadline exceeded"):
-		return message + " The check ran out of time."
 	case strings.Contains(reason, "permission denied") || strings.Contains(reason, "requires root"):
 		return message + " The scanner did not have permission."
 	case strings.Contains(reason, "executable file not found") || strings.Contains(reason, "failed to start nmap"):

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -26,9 +27,14 @@ func TestSmartRunReportShowsStageStatesAndCheckResults(t *testing.T) {
 	report.Stages[0].StartedAt = new(time.Now())
 	report.Stages[1].State = db.RunDone
 	report.skip(db.ScanDecision{Stage: db.StageIdentity}, before, probe.Evidence{})
-	report.endUnfinished("The run was stopped.", time.Now().UTC())
-	assert.Equal(t, db.RunFailed, report.Stages[0].State)
-	assert.Equal(t, "The check did not finish.", report.Stages[0].Result)
+	report.Stages[3].Reason = "Waiting for another scan of this host to finish."
+	report.endUnfinished("The run was stopped.", db.RunStopped, time.Now().UTC())
+	assert.Equal(t, db.RunStopped, report.Stages[0].State)
+	assert.Empty(t, report.Stages[0].Result)
+	assert.NotNil(t, report.Stages[0].DurationMS)
+	assert.Equal(t, runNotStarted, report.Stages[3].State)
+	assert.Empty(t, report.Stages[3].Reason)
+	assert.Nil(t, report.Stages[3].FinishedAt)
 	assert.Equal(t, "The run was stopped.", report.EndReason)
 	assert.Equal(t, db.RunDone, report.Stages[1].State)
 	assert.Equal(t, runSkipped, report.Stages[2].State)
@@ -50,6 +56,16 @@ func TestSmartRunReportShowsStageStatesAndCheckResults(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(output), `"tcp":{"checked":0,"open":[],"new":[]}`)
 	assert.Contains(t, string(output), `"scan_ids":[]`)
+}
+
+func TestSmartRunInterruptedStageKeepsItsSentence(t *testing.T) {
+	report := newSmartRunReport(runFacts{})
+	report.Stages[0].State = db.RunRunning
+	report.endUnfinished("The server stopped before the run finished.", db.RunFailed, time.Now().UTC())
+	assert.Equal(t, db.RunFailed, report.Stages[0].State)
+	assert.Equal(t, "The check did not finish.", report.Stages[0].Result)
+	assert.Equal(t, runNotStarted, report.Stages[1].State)
+	assert.Empty(t, report.Stages[1].Reason)
 }
 
 func TestSmartRunPortSweepReportsUDPWithoutAReply(t *testing.T) {
@@ -122,6 +138,33 @@ func TestSmartRunReportsOnlyChecksRecordedForThisJob(t *testing.T) {
 	os.describeChecks(runFacts{}, map[string]string{"os_fingerprint": "answered|Linux"})
 	assert.Equal(t, "Linux", os.Checks[0].Result)
 	assert.NotEmpty(t, os.Checks[1].Reason)
+	silent := SmartRunStage{ID: db.StageOS}
+	silent.describeChecks(runFacts{}, nil)
+	assert.Equal(t, "The scan recorded no network comparison.", silent.Checks[0].Reason)
+}
+
+type runJobStates struct {
+	refreshStore
+	state string
+}
+
+func (r runJobStates) ScanStates(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
+	return map[uuid.UUID]string{ids[0]: r.state}, nil
+}
+
+func TestSmartRunRecognizesItsOwnStageLimit(t *testing.T) {
+	for _, state := range []string{db.ScanJobStatusPending, db.ScanJobStatusRunning} {
+		synctest.Test(t, func(t *testing.T) {
+			stopped := 0
+			svc := &SmartRunService{store: &runFaultStore{}, jobs: runJobStates{state: state},
+				stopJob: func(context.Context, uuid.UUID, ...string) error { stopped++; return nil }}
+			job := uuid.New()
+			err := svc.waitJob(t.Context(), uuid.New(), job, &SmartRunReport{})
+			require.Error(t, err)
+			assert.Equal(t, 1, stopped)
+			assert.True(t, svc.ranOutOfTime(t.Context(), job, err))
+		})
+	}
 }
 
 func TestSmartRunSpecificReasonsAndHeading(t *testing.T) {
