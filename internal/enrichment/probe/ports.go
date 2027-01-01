@@ -1,9 +1,14 @@
 package probe
 
+const tcpProtocol = "tcp"
+
 // Endpoint is the only listener this plugin may use.
 func (p *Plugin) Endpoint() Endpoint {
+	if p.HTTP.Port != 0 {
+		return Endpoint{Protocol: tcpProtocol, Port: p.HTTP.Port}
+	}
 	if p.IPPPort != 0 {
-		return Endpoint{Protocol: "tcp", Port: p.IPPPort}
+		return Endpoint{Protocol: tcpProtocol, Port: p.IPPPort}
 	}
 	return Endpoint{Protocol: "udp", Port: p.UDPPort}
 }
