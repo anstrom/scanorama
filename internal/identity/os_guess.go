@@ -72,15 +72,18 @@ func roleOSApplicability(role devicetype.Type) string {
 
 // A receiver's reported release applies to the host only after the same
 // catalog hardware model is accepted and the catalog identifies it as embedded.
+// A catalog that knows the system of the hardware names it. Then the release
+// only adds the version, and only if the two are numbered alike.
 func (v *view) resolveReceiverFirmware() {
 	h := v.hardware
 	if v.os.State != AnswerUnidentified || h.State != AnswerAccepted || h.ProductID == nil ||
 		v.applicability != OSEmbedded || v.hardwareOSApplicability(*h.ProductID) != OSEmbedded {
+		v.catalogOS()
 		return
 	}
 	models := v.known(subject{kind: productcatalog.Hardware, scope: HostScope()})
 	os := v.known(osSubject)
-	before := len(os.reports)
+	var found []*Report
 	for _, report := range models.reports {
 		if report.Target.ProductID != *h.ProductID || report.ReportedFirmware == "" ||
 			report.Strength != StrengthObserved || !v.eligible(models, report) {
@@ -92,11 +95,23 @@ func (v *view) resolveReceiverFirmware() {
 			Strength: StrengthObserved, Source: report.Source, ObservedAt: report.ObservedAt,
 			Endpoint: report.Endpoint, Period: report.Period,
 		}
-		os.reports = append(os.reports, firmware)
+		if v.eligible(os, firmware) {
+			found = append(found, firmware)
+		}
 	}
-	if len(os.reports) != before {
-		v.os = v.resolveAnswer(osSubject)
+	v.catalogOS()
+	if len(found) == 0 {
+		return
 	}
+	if v.os.State != AnswerUnidentified {
+		if v.Products.product(productcatalog.OS, v.hardwareSystem(*h.ProductID)).FirmwareVersion {
+			slices.SortFunc(found, func(a, b *Report) int { return b.ObservedAt.Compare(a.ObservedAt) })
+			v.os.release.Version = newestRelease(found).Version
+		}
+		return
+	}
+	os.reports = append(os.reports, found...)
+	v.os = v.resolveAnswer(osSubject)
 }
 
 // Phase E only. This is a property of the accepted hardware, never an

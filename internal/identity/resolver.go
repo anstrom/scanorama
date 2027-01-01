@@ -52,6 +52,7 @@ type ProductInfo struct {
 	Model           bool
 	OSApplicability string
 	OSPlatform      string
+	FirmwareVersion bool // reported firmware is the version of this OS
 	Kind            productcatalog.Kind
 	Name            string
 	Parent          string // the family it belongs to
@@ -69,7 +70,8 @@ func (c *Catalog) ProductInfo(id string) (ProductInfo, bool) {
 		return ProductInfo{}, false
 	}
 	return ProductInfo{Model: p.Model != "", Kind: p.Kind, Name: p.Name, Parent: p.Relations.Parent,
-		OSApplicability: p.OSApplicability, OSPlatform: p.OSPlatform, OSProduct: p.OSProduct}, true
+		OSApplicability: p.OSApplicability, OSPlatform: p.OSPlatform, OSProduct: p.OSProduct,
+		FirmwareVersion: p.FirmwareVersion}, true
 }
 
 // ResolverInput is everything known about one host.
@@ -422,7 +424,6 @@ func (v *view) finalize(direct *answered, role *devicetype.Signals, productRole 
 		v.os = direct
 	}
 	v.resolveReceiverFirmware()
-	v.catalogOS()
 	if role != nil {
 		signals := *role
 		signals.Form = &v.form

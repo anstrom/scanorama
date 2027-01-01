@@ -1,5 +1,6 @@
 kind: os
 os_platform: firmware
+firmware_version: true
 id: devialet-os
 name: Devialet OS
 vendor: Devialet

@@ -1156,6 +1156,7 @@ export interface ProductcatalogProduct {
   aliases?: string[];
   description?: string;
   family?: string;
+  firmware_version?: boolean;
   id?: string;
   kind?: string;
   model?: string;

@@ -772,11 +772,66 @@ func TestReceiverCatalogModels(t *testing.T) {
 			assert.Equal(t, new(tc.product), got.Hardware.ProductID)
 			assert.Equal(t, new("4.3.2"), got.OS.Version)
 			assert.Nil(t, got.OS.Family)
-			if assert.NotNil(t, got.OS.Shown) {
-				assert.Equal(t, tc.source, got.OS.Shown.Source)
+			require.NotNil(t, got.OS.Shown)
+			if tc.product == "devialet-phantom-108-db" {
+				assert.Equal(t, new("devialet-os"), got.OS.ProductID)
+				assert.Equal(t, "Devialet OS 4.3.2", got.OS.Shown.Label)
+				assert.Equal(t, "catalog", got.OS.Shown.Source)
+				return
 			}
+			assert.Equal(t, "Firmware 4.3.2", got.OS.Shown.Label)
+			assert.Equal(t, tc.source, got.OS.Shown.Source)
 		})
 	}
+}
+
+func TestReceiverFirmwareVersionOfACatalogOS(t *testing.T) {
+	rules := defaultRules(t)
+	now := time.Now().UTC()
+	resolver := (&ResolverPage{At: now}).Resolver(rules.Catalog.ProductInfo)
+	receiver := func(versions ...string) *resolverHost {
+		h := &resolverHost{}
+		h.Host.Address = "192.0.2.42"
+		for i, version := range versions {
+			h.add(&identity.Report{
+				Kind: productcatalog.Hardware, Target: identity.Target{ProductID: "devialet-phantom-108-db"},
+				Endpoint: identity.Endpoint{Address: h.Host.Address, Transport: ProtocolTCP, Port: 7000 + i},
+				Source:   []string{capability.AirPlayInfo, capability.CastInfo}[i],
+				Strength: identity.StrengthDevice, ObservedAt: now, ReportedFirmware: version,
+			})
+		}
+		return h
+	}
+	disputed := resolver.Resolve(&receiver("4.3.2", "4.4.0").ResolverInput, now).Identity.OS
+	assert.Equal(t, new("devialet-os"), disputed.ProductID)
+	assert.Nil(t, disputed.Version, "equally recent replies disagree")
+
+	h := receiver("4.3.2")
+	h.Decisions = append(h.Decisions, identity.OperatorDecision{
+		ID: "1", Kind: productcatalog.OS, Scope: identity.HostScope(), Action: identity.ActionReject,
+		Target: identity.Target{Label: "Firmware"},
+	})
+	rejected := resolver.Resolve(&h.ResolverInput, now).Identity.OS
+	assert.Equal(t, new("devialet-os"), rejected.ProductID)
+	assert.Nil(t, rejected.Version, "the user rejected the firmware answer")
+}
+
+// webOS has a version of its own, apart from the firmware number of the TV.
+func TestReceiverFirmwareIsNotEveryCatalogOSVersion(t *testing.T) {
+	rules := defaultRules(t)
+	now := time.Now().UTC()
+	h := &resolverHost{}
+	h.Host.Address = "192.0.2.42"
+	h.add(&identity.Report{
+		Kind: productcatalog.Hardware, Target: identity.Target{ProductID: "lg-webos-tv"},
+		Endpoint: identity.Endpoint{Address: h.Host.Address, Transport: ProtocolTCP, Port: 7000},
+		Source:   capability.AirPlayInfo, Strength: identity.StrengthDevice, ObservedAt: now,
+		ReportedFirmware: "4.3.2",
+	})
+	got := (&ResolverPage{At: now}).Resolver(rules.Catalog.ProductInfo).Resolve(&h.ResolverInput, now).Identity
+	require.Equal(t, new("lg-webos-tv"), got.Hardware.ProductID)
+	assert.Equal(t, new("lg-webos"), got.OS.ProductID)
+	assert.Nil(t, got.OS.Version)
 }
 
 // Many speakers run Linux, and an OS answer never decides the hardware.
