@@ -229,10 +229,13 @@ identifying AirPlay, AirTunes or RAOP on TCP 7000.
 These checks record the name, manufacturer, model and firmware the receiver
 reported. Firmware appears as the host's system version when the reply names
 the same hardware product that Scanorama identified and the catalog marks it
-as embedded. A device can answer both checks in one Smart Scan. A 403 reply
-records that the check was asked and delays its next attempt for seven days.
-An automatic follow-up waits seven days after a successful reply. A Smart Scan
-run can ask again for a fresh reply.
+as embedded. A device can answer both checks in one Smart Scan.
+
+An HTTP redirect, client error or unusable reply delays that check for
+seven days at the host's current address assignment. A timeout, connection
+failure, interrupted exchange or server error allows a later run to retry.
+An automatic follow-up waits seven days after a successful reply. A Smart
+Scan run can ask again for a fresh reply.
 
 A current exact or reported model ends the printer check. A user decision,
 including **Unknown**, also ends the media device checks. UniFi can still
