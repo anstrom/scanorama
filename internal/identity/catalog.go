@@ -6,23 +6,27 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"slices"
 	"sync"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
-//go:embed assets/catalog assets/rules.yaml
+//go:embed assets/catalog assets/rules.yaml assets/ubuntu-ssh.yaml
 var bundled embed.FS
 
 // Catalog keeps a validated set of recognition rules alongside its product
 // targets. Neither loading nor matching consults inventory or external services.
 type Catalog struct {
-	products []productcatalog.Product
-	byID     map[string]*productcatalog.Product
-	rules    []recognitionRule
-	revision string
+	products  []productcatalog.Product
+	byID      map[string]*productcatalog.Product
+	rules     []recognitionRule
+	revision  string
+	ubuntuSSH map[string]string
 }
 
 var builtIn = sync.OnceValues(func() (*Catalog, error) {
@@ -34,7 +38,24 @@ var builtIn = sync.OnceValues(func() (*Catalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	return loadRecognitionCatalog(products, rules)
+	catalog, err := loadRecognitionCatalog(products, rules)
+	if err != nil {
+		return nil, err
+	}
+	packages, err := bundled.ReadFile("assets/ubuntu-ssh.yaml")
+	if err != nil {
+		return nil, err
+	}
+	if err := yaml.Unmarshal(packages, &catalog.ubuntuSSH); err != nil {
+		return nil, fmt.Errorf("load Ubuntu SSH packages: %w", err)
+	}
+	hash := sha256.New()
+	_, _ = io.WriteString(hash, catalog.revision)
+	if err := json.NewEncoder(hash).Encode(catalog.ubuntuSSH); err != nil {
+		return nil, fmt.Errorf("hash Ubuntu SSH packages: %w", err)
+	}
+	catalog.revision = hex.EncodeToString(hash.Sum(nil))
+	return catalog, nil
 })
 
 // CatalogFiles returns the bundled product files, for checking a public

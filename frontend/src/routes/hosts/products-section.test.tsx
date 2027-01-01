@@ -95,6 +95,24 @@ it.each([
   expect(screen.getByText(explanation)).toBeVisible();
 });
 
+it("explains which distribution packaged the SSH server", async () => {
+  const base = identityCase("known-os-without-family");
+  const target = { product_id: "debian", label: "Debian" };
+  const answer = {
+    ...base.os, ...target, source: "observed",
+    shown: { ...base.os.shown, source: "ssh-banner", label: "Debian 15", target },
+  };
+  get.mockResolvedValueOnce(ok({
+    id: "device", identity: { ...base, os: answer }, os_applicability: "general",
+    os_detected: { name: "Linux 90.2 - 91.4", family: "Linux" },
+  }));
+  await open(os);
+  expect(screen.getByRole("button", { name: "OS Debian 15" })).toBeVisible();
+  expect(screen.getByText(/The SSH server says it was packaged for Debian\./)).toBeVisible();
+  await click(technical);
+  expect(screen.getByText(/Nmap guess · Linux 90.2 - 91.4/)).toBeVisible();
+});
+
 it("explains a joined device's OS separately from the selected address", async () => {
   const base = identityCase("known-os-without-family");
   const answer = { ...base.os, source: "catalog", shown: { ...base.os.shown, source: "catalog", label: "DSM" } };

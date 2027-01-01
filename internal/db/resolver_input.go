@@ -320,6 +320,7 @@ func (hosts resolverHosts) addEvidence(evidence map[uuid.UUID]*HostEvidence, rul
 		host.setFormClues(found)
 		host.HardwareMaker, host.HardwareDescription = describeHardware(stored)
 		host.addBannerProducts(id, found.Reads, rules.Catalog)
+		host.addSSHSystems(found.Reads, rules.Catalog)
 		host.addDiscoverySoftware(found, rules.Catalog)
 		host.addAdvertisedSoftware(found, rules.Catalog)
 		host.addName(found, rules.Devices)
@@ -355,6 +356,28 @@ func (h *resolverHost) addBannerProducts(id uuid.UUID, reads []PortRead, catalog
 		for j := range reports {
 			h.add(&reports[j])
 		}
+	}
+}
+
+// addSSHSystems recognizes what the SSH listener says about its package.
+func (h *resolverHost) addSSHSystems(reads []PortRead, catalog *identity.Catalog) {
+	if h.Host.Floating {
+		return
+	}
+	for i := range reads {
+		read := &reads[i]
+		if read.Source != SourceBannerGrab || read.ServiceGuessed || read.Transport != ProtocolTCP {
+			continue
+		}
+		target, release := catalog.SSHDistribution(read.Banner)
+		if target.ProductID == "" {
+			continue
+		}
+		h.add(&identity.Report{
+			Kind: productcatalog.OS, Target: target, Release: release, Strength: identity.StrengthObserved,
+			Source: "ssh-banner", ObservedAt: read.ObservedAt, ListenerOS: true,
+			Endpoint: identity.Endpoint{Address: read.Address, Transport: read.Transport, Port: read.Port},
+		})
 	}
 }
 

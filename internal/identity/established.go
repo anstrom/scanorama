@@ -64,7 +64,7 @@ func (a OSAnswer) establishedOS() EstablishedOS {
 		out.manual = a.Source != nil && *a.Source == SourceOperator
 		if !out.manual && (a.Source == nil || *a.Source != SourceCatalog) {
 			out.fingerprint, out.exact = a.NmapGuess, a.FingerprintAccepted
-			out.direct = a.Evidence != nil && a.Evidence.Source != NmapSource
+			out.direct = !a.listenerOS && a.Evidence != nil && a.Evidence.Source != NmapSource
 			out.hostReported = a.hostReported
 		}
 	}

@@ -160,13 +160,67 @@ func (v *view) hardwareSystem(id string) Target {
 	return Target{}
 }
 
+// Use endpoint OS evidence only after the host and its hardware have had
+// their say. It can't infer the host's form or renew host support.
+func (v *view) resolveListenerOS(k *knowledge) {
+	if len(v.listenerOS) == 0 || (v.applicability != OSGeneral && v.applicability != OSUndetermined) ||
+		v.os.SuggestionState == SuggestionsConflicting {
+		return
+	}
+	refine := v.hasLinuxKernelAnswer()
+	if v.os.State != AnswerUnidentified && !refine {
+		return
+	}
+	hostReports := k.reports
+	k.reports = v.listenerOS
+	listener := v.resolveAnswer(osSubject)
+	k.reports = hostReports
+	switch {
+	case refine:
+		if listener.State != AnswerAccepted || listener.ProductID == nil {
+			return
+		}
+		distribution := Report{Kind: productcatalog.OS, Target: Target{ProductID: *listener.ProductID},
+			Release: listener.release}
+		if !v.moreSpecific(&distribution, v.fingerprint) {
+			return
+		}
+	case listener.State == AnswerUnidentified && listener.SuggestionState == SuggestionsEmpty:
+		return
+	}
+	listener.supportInput, listener.listenerOS = nil, true
+	v.os = listener
+}
+
+// Only a family-only fingerprint can be refined. keepGuess can reduce other
+// matches to their family too, so also check the original match names.
+func (v *view) hasLinuxKernelAnswer() bool {
+	scan := v.fingerprint
+	if v.os.State != AnswerAccepted || v.os.Source == nil || *v.os.Source != SourceObserved ||
+		v.os.Evidence == nil || v.os.Evidence.Source != NmapSource || scan == nil || scan.Target != (Target{}) ||
+		scan.Release.Family != osfamily.Linux {
+		return false
+	}
+	names := scan.Guess.MatchNames
+	if len(names) == 0 {
+		names = strings.Split(scan.Guess.Name, " or ")
+	}
+	return slices.ContainsFunc(names, func(name string) bool {
+		return linuxKernelName.MatchString(strings.TrimSpace(name))
+	})
+}
+
+var linuxKernelName = regexp.MustCompile(`(?i)^linux(?: \d[\d.x-]*(?: - \d[\d.x-]*)?)?$`)
+
 func (v *view) system() OSAnswer {
 	answer := v.answer(subject{kind: productcatalog.OS, scope: HostScope()}).os()
 	if v.applicability == "" {
 		return answer
 	}
 	answer.Applicability = v.applicability
-	answer.hostReported = answer.State == AnswerAccepted && *answer.Source != SourceCatalog && v.hostReports(answer)
+	answer.listenerOS = v.os != nil && v.os.listenerOS
+	answer.hostReported = !answer.listenerOS && answer.State == AnswerAccepted && *answer.Source != SourceCatalog &&
+		v.hostReports(answer)
 	if scan := v.fingerprint; scan != nil && v.fresh(scan.ObservedAt) {
 		guess := *scan.Guess
 		guess.Family = osfamily.Refine(guess.Family, guess.Name)
