@@ -3596,6 +3596,78 @@ export interface ServicesScanStage {
   stage?: ServicesScanStageStage;
 }
 
+export interface ServicesSmartRunChange {
+  label?: string;
+  old_value?: string;
+  /** An empty value means the item was removed. */
+  value?: string;
+}
+
+export type ServicesSmartRunCheckOutcome = 'asked' | 'not_asked' | 'no_reply' | 'answered';
+export interface ServicesSmartRunPortResult {
+  outcome?: string;
+  port?: number;
+  protocol?: string;
+  result?: string;
+}
+
+export interface ServicesSmartRunCheck {
+  description?: string;
+  id?: string;
+  name?: string;
+  outcome?: ServicesSmartRunCheckOutcome;
+  ports?: ServicesSmartRunPortResult[];
+  reason?: string;
+  result?: string;
+}
+
+export interface ServicesSmartRunPorts {
+  checked?: number;
+  new?: number[];
+  open?: number[];
+}
+
+export type ServicesSmartRunResponseState = 'running' | 'done' | 'failed' | 'stopped' | 'interrupted';
+/**
+ * Change is empty until the stage completes successfully.
+ */
+export type ServicesSmartRunStageChange = '' | 'new' | 'changed' | 'same';
+export type ServicesSmartRunStageState = 'waiting' | 'running' | 'done' | 'skipped' | 'failed';
+export interface ServicesSmartRunStage {
+  /** Change is empty until the stage completes successfully. */
+  change?: ServicesSmartRunStageChange;
+  checks?: ServicesSmartRunCheck[];
+  /** @nullable */
+  duration_ms?: number | null;
+  /** @nullable */
+  finished_at?: string | null;
+  id?: string;
+  question?: string;
+  reason?: string;
+  result?: string;
+  scan_ids?: string[];
+  /** @nullable */
+  started_at?: string | null;
+  state?: ServicesSmartRunStageState;
+  tcp?: ServicesSmartRunPorts;
+  udp?: ServicesSmartRunPorts;
+}
+
+export interface ServicesSmartRunResponse {
+  best_answer?: string;
+  changes?: ServicesSmartRunChange[];
+  end_reason?: string;
+  /** @nullable */
+  finished_at?: string | null;
+  host_id?: string;
+  id?: string;
+  reason?: string;
+  stages?: ServicesSmartRunStage[];
+  started_at?: string;
+  state?: ServicesSmartRunResponseState;
+  unchanged?: ServicesSmartRunChange[];
+}
+
 export interface ServicesSuggestionGroup {
   /** matches ScanStage.Stage */
   action?: string;
@@ -6953,6 +7025,42 @@ export const refreshHostIdentity = (
     }
 
 /**
+ * @summary Get the latest Smart Scan run
+ */
+export const getSmartScanRun = (
+    id: string,
+ options?: SecondParameter<typeof request<ServicesSmartRunResponse>>,) => {
+      return request<ServicesSmartRunResponse>(
+      {url: `/smart-scan/hosts/${encodeURIComponent(String(id))}/run`, method: 'GET'
+    },
+      options);
+    }
+
+/**
+ * @summary Start a Smart Scan run
+ */
+export const startSmartScanRun = (
+    id: string,
+ options?: SecondParameter<typeof request<ServicesSmartRunResponse>>,) => {
+      return request<ServicesSmartRunResponse>(
+      {url: `/smart-scan/hosts/${encodeURIComponent(String(id))}/run`, method: 'POST'
+    },
+      options);
+    }
+
+/**
+ * @summary Stop a Smart Scan run
+ */
+export const stopSmartScanRun = (
+    id: string,
+ options?: SecondParameter<typeof request<ServicesSmartRunResponse>>,) => {
+      return request<ServicesSmartRunResponse>(
+      {url: `/smart-scan/hosts/${encodeURIComponent(String(id))}/run`, method: 'DELETE'
+    },
+      options);
+    }
+
+/**
  * Returns the recommended next scan stage for the specified host.
  * @summary Evaluate next scan stage for a host
  */
@@ -7375,6 +7483,9 @@ export type ListServiceReportResult = NonNullable<Awaited<ReturnType<typeof list
 export type ListReportDevicesResult = NonNullable<Awaited<ReturnType<typeof listReportDevices>>>
 export type GetServiceSummaryResult = NonNullable<Awaited<ReturnType<typeof getServiceSummary>>>
 export type RefreshHostIdentityResult = NonNullable<Awaited<ReturnType<typeof refreshHostIdentity>>>
+export type GetSmartScanRunResult = NonNullable<Awaited<ReturnType<typeof getSmartScanRun>>>
+export type StartSmartScanRunResult = NonNullable<Awaited<ReturnType<typeof startSmartScanRun>>>
+export type StopSmartScanRunResult = NonNullable<Awaited<ReturnType<typeof stopSmartScanRun>>>
 export type EvaluateHostStageResult = NonNullable<Awaited<ReturnType<typeof evaluateHostStage>>>
 export type TriggerSmartScanResult = NonNullable<Awaited<ReturnType<typeof triggerSmartScan>>>
 export type GetProfileRecommendationsResult = NonNullable<Awaited<ReturnType<typeof getProfileRecommendations>>>

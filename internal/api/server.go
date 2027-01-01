@@ -78,7 +78,8 @@ type Server struct {
 	// stored; nil uses the scan service.
 	imports importWaiter
 
-	refresh *services.RefreshService
+	refresh   *services.RefreshService
+	smartRuns *services.SmartRunService
 
 	// scanQueue manages the bounded worker pool for scan execution.
 	scanQueue *scanning.ScanQueue
@@ -300,6 +301,15 @@ func New(cfg *config.Config, database *db.DB, opts ...Option) (*Server, error) {
 	return server, nil
 }
 
+func (s *Server) bindSmartRuns(ctx context.Context) {
+	if s.database == nil || s.smartRuns == nil {
+		return
+	}
+	if err := s.smartRuns.Bind(ctx); err != nil {
+		s.logger.Error("Smart Scan runs unavailable", "error", err)
+	}
+}
+
 // Start starts the API server.
 func (s *Server) Start(ctx context.Context) error {
 	s.mu.Lock()
@@ -331,6 +341,8 @@ func (s *Server) Start(ctx context.Context) error {
 			"workers", s.config.Scanning.WorkerPoolSize,
 			"queue_depth", s.config.Scanning.MaxConcurrentTargets)
 	}
+
+	s.bindSmartRuns(ctx)
 
 	// Feed scans waiting in the database (including a backlog left by a
 	// previous run) into the queue as workers free up.
@@ -442,6 +454,9 @@ func (s *Server) stopWorkers(ctx context.Context) {
 
 	if s.refresh != nil {
 		s.refresh.Shutdown(ctx)
+	}
+	if s.smartRuns != nil {
+		s.smartRuns.Shutdown(ctx)
 	}
 	if hostStatusCancel != nil {
 		hostStatusCancel()

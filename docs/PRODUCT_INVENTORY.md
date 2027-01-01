@@ -156,6 +156,23 @@ need no OS scan settles it for all of them. Port and service checks never detect
 OS, even if the profile they use does. You can still request an OS scan for
 selected hosts.
 
+A full Smart Scan run checks one host in order and can repeat a recent check.
+It respects network exclusions and saved user decisions. After each check,
+the run waits for the scan and its follow-up collection to finish before
+choosing the next one. If a check fails, the run records the failure and
+continues with the remaining checks that apply. An operating system check is
+skipped when the host reports its OS directly or runs embedded firmware.
+
+Only one run can be active for a host. The run checks a limited set of ports.
+Scanning all TCP ports is a separate action. You can stop a run, and a server
+restart marks any unfinished run as interrupted. Scanorama keeps the five
+most recent runs per host and removes them when the host is deleted.
+
+API clients start a run with `POST /api/v1/smart-scan/hosts/{id}/run`, poll the
+same URL with `GET`, and stop with `DELETE`. The report gives the latest
+answer, each check's outcome, and what changed after the run finished. A
+change with an empty value and a previous value means the item was removed.
+
 Smart Scan looks for regular port coverage in the address's current ownership
 period. It records coverage when the host's results are stored. Port expansion
 and full TCP scans count when at least one port was probed. Other scans count

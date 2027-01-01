@@ -291,6 +291,12 @@ func (s *Server) setupSmartScanRoutes(
 	api.HandleFunc("/refresh", refresh.Status).Methods("GET")
 	api.HandleFunc("/refresh", refresh.Stop).Methods("DELETE")
 
+	s.smartRuns = services.NewSmartRunService(s.database, smartScanSvc, s.deps.scanSvc.StopScan)
+	run := apihandlers.NewSmartRunHandler(s.smartRuns, s.logger)
+	api.HandleFunc("/smart-scan/hosts/{id}/run", run.Start).Methods("POST")
+	api.HandleFunc("/smart-scan/hosts/{id}/run", run.Latest).Methods("GET")
+	api.HandleFunc("/smart-scan/hosts/{id}/run", run.Stop).Methods("DELETE")
+
 	h := apihandlers.NewSmartScanHandler(smartScanSvc, s.logger)
 	api.HandleFunc("/smart-scan/suggestions", s.inventory(h.GetSuggestions)).Methods("GET")
 	api.HandleFunc("/smart-scan/profile-recommendations", s.inventory(h.GetProfileRecommendations)).Methods("GET")
