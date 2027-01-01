@@ -30,7 +30,7 @@ var deviceTypeHostCols = []string{
 
 var (
 	deviceTypePortCols = []string{
-		"host_id", "port", "protocol", "state", "category", "service", "address", "observed_at",
+		"host_id", "port", "protocol", "state", "category", "service", "address", "observed_at", "closed_at",
 	}
 	deviceTypeBannerCols = []string{
 		"host_id", "source", "address", "protocol", "port", "observed_at",
@@ -84,11 +84,11 @@ func expectSignalQueries(mock sqlmock.Sqlmock, id uuid.UUID, source string) {
 	mock.ExpectQuery(`FROM current_ports`).
 		WithArgs(pq.Array([]uuid.UUID{id}), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows(deviceTypePortCols).
-			AddRow(id, 9100, "tcp", "open", "", "jetdirect", "192.0.2.1", portsFoundAt).
-			AddRow(id, 631, "tcp", "open", "printing", "ipp", "192.0.2.1", portsFoundAt).
-			AddRow(id, 161, "udp", "closed", "network", "snmp", "192.0.2.1", portsFoundAt).
-			AddRow(id, 22, "tcp", "closed", "remote", "ssh", "192.0.2.1", portsFoundAt).
-			AddRow(id, 37777, "tcp", "open", "camera", "", "192.0.2.1", portsFoundAt))
+			AddRow(id, 9100, "tcp", "open", "", "jetdirect", "192.0.2.1", portsFoundAt, nil).
+			AddRow(id, 631, "tcp", "open", "printing", "ipp", "192.0.2.1", portsFoundAt, nil).
+			AddRow(id, 161, "udp", "closed", "network", "snmp", "192.0.2.1", portsFoundAt, nil).
+			AddRow(id, 22, "tcp", "closed", "remote", "ssh", "192.0.2.1", portsFoundAt, nil).
+			AddRow(id, 37777, "tcp", "open", "camera", "", "192.0.2.1", portsFoundAt, nil))
 	mock.ExpectQuery(`FROM port_banners`).
 		WithArgs(pq.Array([]uuid.UUID{id}), sqlmock.AnyArg(), sqlmock.AnyArg(),
 			maxBannerChars, maxTitleChars, portBannerVersionLimit).

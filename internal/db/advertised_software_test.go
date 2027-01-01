@@ -1,6 +1,7 @@
 package db
 
 import (
+	"database/sql"
 	"net/netip"
 	"testing"
 	"time"
@@ -72,8 +73,14 @@ func TestAdvertisedSoftware(t *testing.T) {
 			wrong.Address = "192.0.2.43"
 			require.Empty(t, resolve(t, tc.service, tc.version, wrong))
 			wrong = listener
-			wrong.ObservedAt = at.Add(time.Second)
-			require.Empty(t, resolve(t, tc.service, tc.version, wrong))
+			wrong.ObservedAt = at.Add(time.Hour)
+			wrong.ClosedAt = sql.NullTime{Time: at, Valid: true}
+			require.Empty(t, resolve(t, tc.service, tc.version, wrong), "reopened since the announcement")
+			scanned := listener
+			scanned.ObservedAt = at.Add(time.Hour)
+			require.Len(t, resolve(t, tc.service, tc.version, scanned), 1, "only scanned again")
+			scanned.ClosedAt = sql.NullTime{Time: at.Add(-time.Second), Valid: true}
+			require.Len(t, resolve(t, tc.service, tc.version, scanned), 1, "closed before the announcement")
 		})
 	}
 }

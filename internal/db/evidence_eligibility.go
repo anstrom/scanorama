@@ -294,7 +294,8 @@ type HostSignals struct {
 // Listener is a port that is open now and was found so in the window.
 type Listener struct {
 	EvidenceEndpoint
-	Category string // of the port in the port catalog, "" when unknown
+	Category string       // of the port in the port catalog, "" when unknown
+	ClosedAt sql.NullTime // when the port was last found closed in this address period
 }
 
 // PortRead is what one eligible read of a port returned, together.
