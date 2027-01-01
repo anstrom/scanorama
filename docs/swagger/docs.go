@@ -20102,9 +20102,7 @@ const docTemplate = `{
         "identity.RecognitionTable": {
             "type": "object",
             "required": [
-                "fallback",
-                "license",
-                "source"
+                "fallback"
             ],
             "properties": {
                 "example": {

@@ -162,9 +162,8 @@ export function Recognition({ paths, local, nameOf }: {
   return (
     <section className="space-y-3">
       <h3 className="font-medium">How it is recognized</h3>
-      {local ? <p>See Local rules for the patterns that suggest this product.</p> : !paths.length && (
-        <p>Scanorama cannot recognize this by itself. You can choose it on a host's page.</p>
-      )}
+      {!paths.length && (local ? <p>See Local rules for the patterns that suggest this product.</p>
+        : <p>Scanorama cannot recognize this by itself. You can choose it on a host's page.</p>)}
       <ModelTables paths={paths} nameOf={nameOf} />
       {Array.from(byGroup, ([label, matches]) => (
         <div key={label}>

@@ -145,6 +145,7 @@ func (v *CatalogView) Detail(id string) (CatalogDetail, bool) {
 	detail.Recognition = v.structured.RecognitionPaths(id, detail.StructuredRules)
 	if entry.Product.Kind == productcatalog.Hardware {
 		detail.Recognition = append(detail.Recognition, v.devices.RecognitionPaths(id)...)
+		detail.Recognition = append(detail.Recognition, v.catalog.LocalCodePaths(id)...)
 	}
 	for _, rule := range detail.Rules {
 		detail.Recognition = append(detail.Recognition, identity.RecognitionPath{
@@ -170,6 +171,7 @@ func (v *CatalogView) summary(entry *evidencerules.ProductEntry) CatalogProduct 
 		}
 	} else {
 		hostFilter = identity.LocalProductFilter(p.ID)
+		codes = v.catalog.LocalModelCodes(p.ID)
 	}
 	if len(models) == 0 && p.Model != "" {
 		models = []string{p.Model}

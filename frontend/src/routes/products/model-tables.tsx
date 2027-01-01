@@ -29,24 +29,27 @@ function TableMatch({ path, nameOf }: { path: TablePath; nameOf: (productId: str
   const knownMakerOnly = adapter?.operator === "if_known_brand";
   const [type] = values("device_type");
   const reported = path.signal === "mdns.device";
+  const local = path.source === "local_rule";
   const { fallback, example } = path.model_table;
   const family = <>“{nameOf(fallback) ?? fallback}”</>;
   return (
     <div className="space-y-1">
       <p>
-        {reported ? "The model that the device reports over mDNS" : "The network name"} has{" "}
-        {knownMakerOnly ? "the expected format" : `the format that ${maker} uses`},
-        {" "}with {unknown ? "a model code that is not in the list" : <Codes values={values("model_code")} />}{type &&
-          <>, the device type is {isDeviceType(type) ? deviceTypeLabel(type) : type}</>}
+        {reported ? "The model that the device reports over mDNS" : "The network name"}{" "}
+        {knownMakerOnly ? "has the expected format"
+          : maker && !local ? <>has the format that {maker} uses</> : "matches the table's pattern"},
+        {" "}with {unknown ? "a model code that is not in the list" : <Codes values={values("model_code")} />}
+        {type && <>, the device type is {isDeviceType(type) ? deviceTypeLabel(type) : type}</>}
         {knownMakerOnly
           ? <>. If the adapter maker is known, it must be {maker}. A private MAC address is fine.</>
-          : <>, and the network adapter is made by {maker}.</>}
+          : <>{maker && <>, and the network adapter is made by {maker}</>}.</>}
       </p>
+      {local && !unknown && <p>When these conditions match, Scanorama suggests this model.</p>}
       <p className="text-text-secondary">
         {!unknown && "With an unknown code, "}
-        {reported && !knownMakerOnly
-          ? <>{unknown ? "Scanorama" : "Scanorama only"} suggests {family}.</>
-          : <>{unknown ? "The" : "the"} {knownMakerOnly ? "host list shows" : "host shows as"} {family}.</>}
+        {local ? <>Scanorama suggests {family}.</>
+          : reported && !knownMakerOnly ? <>{unknown ? "Scanorama" : "Scanorama only"} suggests {family}.</>
+            : <>{unknown ? "The" : "the"} {knownMakerOnly ? "host list shows" : "host shows as"} {family}.</>}
       </p>
       {example && (
         <div className="pt-2">
@@ -67,19 +70,27 @@ export function ModelTables({ paths, nameOf }: {
 }) {
   const tables = paths.filter((p): p is TablePath => !!p.model_table);
   if (!tables.length) return null;
-  const sources = new Map(tables.map(({ model_table: t }) => [`${t.source}\n${t.license}`, t]));
+  const sources = new Map(tables.map((p) => p.model_table).filter((t) => t.source || t.license)
+    .map((t) => [`${t.source ?? ""}\n${t.license ?? ""}`, t]));
   return <>
     {tables.map((path, i) => <TableMatch key={i} path={path} nameOf={nameOf} />)}
-    <div>
-      <h4 className="mb-1 text-xs font-medium text-text-secondary">Where the model list comes from</h4>
-      <ul>
-        {Array.from(sources, ([key, { source, license }]) => (
-          <li key={key}>
-            <a href={source} target="_blank" rel="noreferrer" className="text-accent hover:underline">{sourceName(source)}</a>
-            , {license}{/licen[cs]e/i.test(license) ? "" : " license"}
-          </li>
-        ))}
-      </ul>
-    </div>
+    {sources.size > 0 && (
+      <div>
+        <h4 className="mb-1 text-xs font-medium text-text-secondary">
+          {tables.some((p) => p.model_table.source) ? "Where the model list comes from" : "Model list license"}
+        </h4>
+        <ul>
+          {Array.from(sources, ([key, { source, license }]) => (
+            <li key={key}>
+              {source && (
+                <a href={source} target="_blank" rel="noreferrer" className="text-accent hover:underline">{sourceName(source)}</a>
+              )}
+              {source && license && ", "}
+              {license && <>{license}{/licen[cs]e/i.test(license) ? "" : " license"}</>}
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
   </>;
 }

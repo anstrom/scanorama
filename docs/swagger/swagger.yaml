@@ -5333,8 +5333,6 @@ definitions:
         type: string
     required:
     - fallback
-    - license
-    - source
     type: object
   identity.Rejection:
     properties:

@@ -135,3 +135,78 @@ func TestAppleModelCodesInCatalog(t *testing.T) {
 	}
 	assert.Equal(t, []string{air}, models)
 }
+
+func TestCatalogLocalModelCodes(t *testing.T) {
+	setup := setupLocalRules(t)
+	rule := asterModelTable()
+	rule.ModelTable.Input = "mdns.device"
+	rule.ModelTable.AdapterBrand = ""
+	rule.ModelTable.License = "Example license"
+	snapshot := setup.store.Snapshot()
+	preview, err := setup.store.Preview(snapshot.Revision, append(snapshot.Private, rule))
+	require.NoError(t, err)
+	require.NoError(t, setup.store.Save(preview))
+
+	view, err := setup.ActiveCatalog()
+	require.NoError(t, err)
+	var modelID string
+	for _, product := range view.List().Products {
+		if product.Parent == rule.ID && product.Model == "Aster R2" {
+			modelID = product.ID
+			assert.Equal(t, []string{"r2", "r2b"}, product.ModelCodes)
+			assert.NotEmpty(t, product.HostFilter)
+		}
+	}
+	require.NotEmpty(t, modelID)
+	model, ok := view.Detail(modelID)
+	require.True(t, ok)
+	assert.Equal(t, []string{"r2", "r2b"}, model.Product.ModelCodes)
+	require.Len(t, model.Recognition, 1)
+	path := model.Recognition[0]
+	require.NotNil(t, path.ModelTable)
+	assert.Equal(t, "local_rule", path.Source)
+	assert.Equal(t, "mdns.device", path.Signal)
+	assert.True(t, path.SuggestionOnly)
+	assert.Equal(t, rule.ID, path.ModelTable.Fallback)
+	assert.Empty(t, path.ModelTable.Source)
+	assert.Equal(t, "Example license", path.ModelTable.License)
+	assert.Equal(t, "aster-r2", path.ModelTable.Example)
+	assert.Equal(t, []identity.RecognitionCondition{
+		{Field: "model", Operator: "regex", Values: []string{rule.ModelTable.Pattern}},
+		{Field: "model_code", Operator: "exact", Values: []string{"r2", "r2b"}},
+	}, path.Conditions)
+
+	family, ok := view.Detail(rule.ID)
+	require.True(t, ok)
+	assert.Empty(t, family.Product.ModelCodes)
+	require.Len(t, family.Recognition, 1)
+	assert.Contains(t, family.Recognition[0].Conditions, identity.RecognitionCondition{
+		Field: "model_code", Operator: "unmapped", Values: []string{"r1", "r2", "r2b"},
+	})
+}
+
+func TestCatalogBundledFamilyWithLocalTable(t *testing.T) {
+	setup := setupLocalRules(t)
+	rule := asterModelTable()
+	rule.ModelTable.FamilyID, rule.ModelTable.Family, rule.ModelTable.Vendor = "roborock", "", ""
+	rule.ModelTable.AdapterBrand = ""
+	snapshot := setup.store.Snapshot()
+	preview, err := setup.store.Preview(snapshot.Revision, append(snapshot.Private, rule))
+	require.NoError(t, err)
+	require.NoError(t, setup.store.Save(preview))
+	active, err := setup.ActiveCatalog()
+	require.NoError(t, err)
+	public, err := BundledCatalog()
+	require.NoError(t, err)
+	family, ok := active.Detail(rule.ModelTable.FamilyID)
+	require.True(t, ok)
+	bundled, ok := public.Detail(rule.ModelTable.FamilyID)
+	require.True(t, ok)
+	require.Len(t, family.Recognition, len(bundled.Recognition)+1)
+	assert.Equal(t, bundled.Recognition, family.Recognition[:len(bundled.Recognition)])
+	local := family.Recognition[len(bundled.Recognition)]
+	assert.Equal(t, "local_rule", local.Source)
+	assert.True(t, local.SuggestionOnly)
+	require.NotNil(t, local.ModelTable)
+	assert.Equal(t, rule.ModelTable.FamilyID, local.ModelTable.Fallback)
+}
