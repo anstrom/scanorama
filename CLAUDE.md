@@ -39,6 +39,8 @@ needs the user's approval:
   substitution. Run anything beyond a simple command through `shellcheck` before running it.
 - **Keep commands simple.** One visible effect per command: don't build a payload and send it in the
   same call.
+- **Approval commands run alone.** A hook (`.claude/hooks/approval-scope.py`) refuses a script that contains
+  a command from the `ask` list in `.claude/settings.json`, so that the approval prompt shows one short command.
 - Pass these rules on in briefs to subagents and other threads: their approval prompts reach the user too.
 
 ## Architecture Rules
