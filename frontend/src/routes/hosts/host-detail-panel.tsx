@@ -37,10 +37,8 @@ import { useCan } from "../../lib/permissions";
 import { TagInput } from "../../components/tag-input";
 import { useUpdateHostTags } from "../../api/hooks/use-tags";
 import { useAddHostsToGroup } from "../../api/hooks/use-groups";
-import { useTriggerSmartScan } from "../../api/hooks/use-smart-scan";
-import { HostSmartScanPreviewModal } from "../../components/smart-scan-preview-modal";
+import { useSmartScanRun, useSmartScanRunRefresh } from "../../api/hooks/use-smart-scan-run";
 import { useHostScanRefresh } from "../../hooks/use-host-scan-refresh";
-import { useHostSmartScanPreview } from "../../hooks/use-smart-scan-preview";
 import { HostName } from "./host-name";
 import { DeviceTypeEditor, DeviceTypeEvidenceList } from "../../components/device-type-editor";
 import { ProductsSection } from "./products-section";
@@ -63,6 +61,7 @@ import { MetaRow } from "./meta-row";
 import { PortsAndServicesSection, ServiceDetails } from "./services-section";
 import { SNMPSection } from "./snmp-section";
 import { useBannerExpansion } from "./use-banner-expansion";
+import { useSmartScanStart } from "./use-smart-scan-start";
 
 /** Position in the hosts list, and how to step to the host before or after. */
 export interface HostListNav {
@@ -82,7 +81,7 @@ export function HostDetailPanel({
   certPort,
   onClose,
   onScan,
-  onScanStarted,
+  onShowSmartScan,
   allTags,
   onTagFilter,
   allGroups,
@@ -92,8 +91,8 @@ export function HostDetailPanel({
   host: Partial<HostResponse>;
   onClose: () => void;
   onScan: (ip: string) => void;
-  /** A smart scan was queued for this host; receives the new scan ID. */
-  onScanStarted?: (scanId: string) => void;
+  /** Shows the host's current or latest Smart Scan beside this panel. */
+  onShowSmartScan?: () => void;
   allTags: string[];
   onTagFilter: (tag: string) => void;
   allGroups: Array<{ id: string; name: string; color?: string }>;
@@ -113,7 +112,7 @@ export function HostDetailPanel({
   // Alert rules carry channel URLs: only admin may read them.
   const canSeeAlerts = useCan("GET", `${hostPath}/alerts`);
   const canScan = useCan("POST", "/scans") && !h.ip_vacated;
-  const canSmartScan = useCan("POST", `/smart-scan${hostPath}/trigger`) && !h.ip_vacated;
+  const canSmartScan = useCan("POST", `/smart-scan${hostPath}/run`) && !h.ip_vacated;
   const identity = hostIdentity(h);
   const ended = [identity.hardware, identity.os, ...identity.software]
     .some((answer) => answer.state === "accepted" && answer.support === "ended");
@@ -217,9 +216,9 @@ export function HostDetailPanel({
   const { data: memberships } = useHostNetworks(host.id ?? "");
 
   // Smart Scan
-  const smartScan = useHostSmartScanPreview(h.id);
-  const { mutateAsync: triggerSmartScan, isPending: isSmartScanPending } =
-    useTriggerSmartScan();
+  const smartScan = useSmartScanStart(host.id ?? "", onShowSmartScan);
+  const { data: smartScanRun } = useSmartScanRun(host.id ?? "");
+  useSmartScanRunRefresh(smartScanRun);
 
   // Pending scans are on the newest page, whichever page is shown. On page 1
   // this is the query above, so it costs no extra request.
@@ -231,23 +230,6 @@ export function HostDetailPanel({
     (s) => s.status === "pending" || s.status === "running",
   );
   useHostScanRefresh(host.id ?? "", hasPendingScan);
-
-  async function handleSmartScanConfirm() {
-    try {
-      const result = await triggerSmartScan(h.id ?? "");
-      smartScan.closePreview();
-      if (!result.queued) {
-        toast.success(result.message ? `No scan needed — ${result.message}.` : "No scan needed.");
-      } else {
-        toast.success("Smart Scan queued.");
-        if (result.scan_id) onScanStarted?.(result.scan_id);
-      }
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to queue Smart Scan.",
-      );
-    }
-  }
 
   async function handleDeleteHost() {
     setDeleteError(null);
@@ -786,7 +768,7 @@ export function HostDetailPanel({
         </div>
 
         {/* Footer */}
-        {(canScan || canSmartScan || canDeleteHost) && <div className="px-5 py-3 border-t border-border shrink-0 space-y-2">
+        {(canScan || canSmartScan || canDeleteHost || smartScanRun) && <div className="px-5 py-3 border-t border-border shrink-0 space-y-2">
           {(canScan || canSmartScan) && <div className="flex gap-2">
             {canScan && <Button
               icon={<ScanLine className="h-3.5 w-3.5" />}
@@ -798,23 +780,29 @@ export function HostDetailPanel({
             </Button>}
             {canSmartScan && <Button
               variant="secondary"
-              icon={smartScan.isLoading
-                ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              icon={smartScan.isPending
+                ? <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
                 : <Zap className="h-3.5 w-3.5" />}
-              onClick={() => void smartScan.requestPreview()}
-              disabled={hasPendingScan}
-              aria-busy={smartScan.isLoading}
-              aria-disabled={smartScan.isLoading || hasPendingScan}
-              title={
-                hasPendingScan
-                  ? "A scan is already pending for this host"
-                  : "Run the next recommended scan for this host"
-              }
+              onClick={() => void smartScan.start()}
+              aria-busy={smartScan.isPending}
+              aria-disabled={smartScan.isPending}
+              title="Check everything that applies to this host, step by step"
               className="flex-1 justify-center"
             >
               Smart Scan
             </Button>}
           </div>}
+          {smartScanRun && onShowSmartScan && (
+            <button
+              type="button"
+              onClick={onShowSmartScan}
+              className="w-full py-1 text-center text-xs text-accent hover:underline"
+            >
+              {smartScanRun.state === "running"
+                ? "Show the running Smart Scan"
+                : `Show the last Smart Scan, ${formatRelativeTime(smartScanRun.started_at ?? "")}`}
+            </button>
+          )}
 
           {deleteError && (
             <p className="text-[11px] text-danger">{deleteError}</p>
@@ -854,16 +842,6 @@ export function HostDetailPanel({
         </div>}
         </>}
       </div>
-
-      {smartScan.preview && (
-        <HostSmartScanPreviewModal
-          hostIp={h.ip_address ?? ""}
-          stage={smartScan.preview}
-          isPending={isSmartScanPending}
-          onConfirm={() => void handleSmartScanConfirm()}
-          onClose={smartScan.closePreview}
-        />
-      )}
     </>
   );
 }

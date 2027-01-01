@@ -1,40 +1,20 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { UseQueryResult } from "@tanstack/react-query";
 import { getErrorMessage } from "../api/errors";
-import { useSmartScanStage, useSmartScanSuggestions } from "../api/hooks/use-smart-scan";
+import { useSmartScanSuggestions, type SuggestionSummary } from "../api/hooks/use-smart-scan";
 import { smartEligibleCount } from "../components/scan-how";
 import { useToast } from "../components/toast-provider";
 
 const PREVIEW_ERROR = "Could not load the Smart Scan preview.";
 
-export function useHostSmartScanPreview(hostId?: string) {
-  const { refetch } = useSmartScanStage(hostId ?? "", false);
-  return useSmartScanPreview(hostId, refetch, (stage) => {
-    if (!stage.stage) throw new Error(PREVIEW_ERROR);
-    if (stage.stage === "skip") {
-      return stage.reason ? `No scan needed — ${stage.reason}.` : "No scan needed.";
-    }
-  });
-}
-
-export function useNetworkSmartScanPreview(cidr?: string) {
-  const { refetch } = useSmartScanSuggestions(false, cidr);
-  return useSmartScanPreview(cidr, refetch, (summary) =>
-    smartEligibleCount(summary) === 0 ? "No Smart Scan suggestions for this network." : undefined,
-  );
-}
-
 type PreviewScope = { target: string | undefined };
 
-function useSmartScanPreview<T extends object>(
-  target: string | undefined,
-  refetch: UseQueryResult<T>["refetch"],
-  noActionMessage: (data: T) => string | undefined,
-) {
+/** The preview a network's Smart Scan shows before it queues anything. */
+export function useNetworkSmartScanPreview(target?: string) {
+  const { refetch } = useSmartScanSuggestions(false, target);
   const { toast } = useToast();
   const scope = useMemo(() => ({ target }), [target]);
   const pending = useRef<PreviewScope | null>(null);
-  const [state, setState] = useState<{ scope: PreviewScope; preview?: T } | null>(null);
+  const [state, setState] = useState<{ scope: PreviewScope; preview?: SuggestionSummary } | null>(null);
   const current = state?.scope === scope ? state : null;
 
   // Ignore a late response when the selected target changes or the panel closes.
@@ -58,10 +38,9 @@ function useSmartScanPreview<T extends object>(
       if (pending.current !== scope) return;
       if (!isSuccess || !data) throw new Error(PREVIEW_ERROR);
 
-      const message = noActionMessage(data);
-      if (message) {
+      if (smartEligibleCount(data) === 0) {
         closePreview();
-        toast.success(message);
+        toast.success("No Smart Scan suggestions for this network.");
       } else {
         setState({ scope, preview: data });
       }

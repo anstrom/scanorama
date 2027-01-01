@@ -138,6 +138,15 @@ export function useDialogDismiss(
     };
   }, [trigger, table, outerDialogs, returnFocusTo, itemDeleted]);
 
+  // A drawer that starts to cover what is beside it takes the focus back,
+  // unless another dialog is open above it.
+  useEffect(() => {
+    const dialog = ref.current;
+    const dialogs = document.querySelectorAll('[role="dialog"]');
+    if (!trapFocus || !dialog || dialogs[dialogs.length - 1] !== dialog) return;
+    if (!dialog.contains(document.activeElement)) dialog.focus();
+  }, [trapFocus]);
+
   // Focus falls to the body when the focused control is removed or disabled,
   // such as a delete button replaced by its confirmation. The topmost dialog
   // still answers the keyboard then.

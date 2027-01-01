@@ -124,33 +124,11 @@ vi.mock("../api/hooks/use-groups", () => ({
   useAddHostsToGroup: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
 
-vi.mock("../api/hooks/use-smart-scan", () => ({
-  useSmartScanStage: vi.fn(() => ({ data: undefined, isLoading: false })),
-  useTriggerSmartScan: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
-}));
-
-const mockOnSmartScanConfirm = vi.fn();
-const mockOnSmartScanClose = vi.fn();
-vi.mock("../components/smart-scan-preview-modal", () => ({
-  HostSmartScanPreviewModal: ({
-    onConfirm,
-    onClose,
-  }: {
-    hostIp: string;
-    stage: unknown;
-    isPending: boolean;
-    onConfirm: () => void;
-    onClose: () => void;
-  }) => {
-    mockOnSmartScanConfirm.mockImplementation(onConfirm);
-    mockOnSmartScanClose.mockImplementation(onClose);
-    return (
-      <div data-testid="smart-scan-preview-modal">
-        <button onClick={onConfirm}>Run Smart Scan</button>
-        <button onClick={onClose}>Cancel</button>
-      </div>
-    );
-  },
+vi.mock("../api/hooks/use-smart-scan-run", () => ({
+  useSmartScanRun: vi.fn(() => ({ data: null })),
+  useSmartScanRunRefresh: vi.fn(),
+  useStartSmartScanRun: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
+  useStopSmartScanRun: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
 
 import {
