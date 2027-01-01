@@ -1,0 +1,5 @@
+target: solr
+provenance: >-
+  https://github.com/apache/solr/blob/main/solr/webapp/web/index.html
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Solr Admin'}

@@ -1,0 +1,7 @@
+kind: software
+id: frp
+name: frp
+vendor: fatedier
+subtype: application
+source:
+  provider: scanorama

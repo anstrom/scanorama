@@ -1,0 +1,7 @@
+kind: software
+id: rundeck
+name: Rundeck
+vendor: PagerDuty
+subtype: application
+source:
+  provider: scanorama

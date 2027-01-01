@@ -1,0 +1,7 @@
+kind: software
+id: cups
+name: CUPS
+vendor: OpenPrinting
+subtype: daemon
+source:
+  provider: scanorama

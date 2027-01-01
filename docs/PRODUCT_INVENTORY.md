@@ -1161,6 +1161,14 @@ proxy shares the name. The HTTP
 Neither identifies a gateway. The exact page title `UniFi OS` suggests the
 OS without selecting a console or a release.
 
+Page titles also suggest self-hosted software, such as Jellyfin, Grafana or
+Webmin, on the endpoint that sent them. Most titles must match exactly. A
+title says nothing about the host's operating system or hardware. Where a
+program lets its user rename the page, only the default title is recognized.
+The titles were selected from Rapid7 Recog and checked against each program's
+source. See
+the [license notice](../internal/evidencerules/LICENSE.recog).
+
 A Tibber Pulse name must encode the current adapter's last five bytes or
 all six. It only suggests the meter. The Overkiz services `_kizbox._tcp`
 and `_kizboxdev._tcp` suggest the gateway family. A gateway name containing

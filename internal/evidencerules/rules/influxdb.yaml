@@ -1,0 +1,5 @@
+target: influxdb
+provenance: >-
+  https://github.com/influxdata/ui/blob/master/assets/index.html
+rules:
+  - {signal: http_title, operator: exact, pattern: 'InfluxDB'}

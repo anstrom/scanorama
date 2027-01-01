@@ -1,0 +1,7 @@
+kind: software
+id: paperless-ng
+name: Paperless-ng
+vendor: Paperless-ng
+subtype: application
+source:
+  provider: scanorama

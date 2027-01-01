@@ -1,0 +1,5 @@
+target: webmin
+provenance: >-
+  https://github.com/webmin/authentic-theme/blob/master/authentic-init.pl
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Login to Webmin'}

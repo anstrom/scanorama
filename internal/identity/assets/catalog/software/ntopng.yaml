@@ -1,0 +1,7 @@
+kind: software
+id: ntopng
+name: ntopng
+vendor: ntop
+subtype: application
+source:
+  provider: scanorama

@@ -1,0 +1,5 @@
+target: cacti
+provenance: >-
+  https://github.com/Cacti/cacti/blob/develop/auth_login.php
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Login to Cacti'}

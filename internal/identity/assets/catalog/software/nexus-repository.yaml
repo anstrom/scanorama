@@ -1,0 +1,8 @@
+kind: software
+id: nexus-repository
+name: Nexus Repository
+vendor: Sonatype
+aliases: [Sonatype Nexus Repository]
+subtype: application
+source:
+  provider: scanorama

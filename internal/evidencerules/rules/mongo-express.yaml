@@ -1,0 +1,5 @@
+target: mongo-express
+provenance: >-
+  https://github.com/mongo-express/mongo-express/tree/master/lib/views
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Home - Mongo Express'}

@@ -1,0 +1,5 @@
+target: grafana
+provenance: >-
+  https://github.com/grafana/grafana/blob/main/pkg/api/index.go
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Grafana'}

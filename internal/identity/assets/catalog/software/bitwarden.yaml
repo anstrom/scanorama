@@ -1,0 +1,7 @@
+kind: software
+id: bitwarden
+name: Bitwarden
+vendor: Bitwarden
+subtype: application
+source:
+  provider: scanorama

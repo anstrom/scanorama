@@ -1,0 +1,5 @@
+target: librenms
+provenance: >-
+  https://github.com/librenms/librenms/blob/master/resources/definitions/config_definitions.json
+rules:
+  - {signal: http_title, operator: exact, pattern: 'LibreNMS'}

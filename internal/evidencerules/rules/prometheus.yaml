@@ -1,0 +1,5 @@
+target: prometheus
+provenance: >-
+  https://github.com/prometheus/prometheus/blob/main/cmd/prometheus/main.go
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Prometheus Time Series Collection and Processing Server'}

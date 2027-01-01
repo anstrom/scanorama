@@ -1,0 +1,5 @@
+target: transmission
+provenance: >-
+  https://github.com/transmission/transmission/blob/main/web/public_html/index.html
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Transmission Web Interface'}

@@ -1,0 +1,5 @@
+target: jenkins
+provenance: >-
+  https://github.com/jenkinsci/jenkins/blob/master/core/src/main/resources/jenkins/model/Jenkins/login.jelly
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Sign in - Jenkins'}

@@ -1,0 +1,7 @@
+kind: software
+id: jenkins
+name: Jenkins
+vendor: Jenkins
+subtype: application
+source:
+  provider: scanorama

@@ -1,0 +1,7 @@
+kind: software
+id: opensearch-dashboards
+name: OpenSearch Dashboards
+vendor: OpenSearch
+subtype: application
+source:
+  provider: scanorama

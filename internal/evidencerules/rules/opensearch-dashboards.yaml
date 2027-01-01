@@ -1,0 +1,5 @@
+target: opensearch-dashboards
+provenance: >-
+  https://github.com/opensearch-project/OpenSearch-Dashboards/blob/main/src/core/server/rendering/views/template.tsx
+rules:
+  - {signal: http_title, operator: exact, pattern: 'OpenSearch Dashboards'}

@@ -1,0 +1,6 @@
+target: sabnzbd
+provenance: >-
+  https://github.com/sabnzbd/sabnzbd/tree/develop/interfaces
+rules:
+  - {signal: http_title, operator: exact, pattern: 'SABnzbd'}
+  - {signal: http_title, operator: exact, pattern: 'SABnzbd - Log in'}

@@ -1,0 +1,6 @@
+target: jellyseerr
+provenance: >-
+  https://github.com/seerr-team/seerr/blob/v2.7.3/server/lib/settings/index.ts
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Jellyseerr'}
+  - {signal: http_title, operator: exact, pattern: 'Sign In - Jellyseerr'}

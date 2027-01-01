@@ -1,0 +1,6 @@
+target: radarr
+provenance: >-
+  https://github.com/Radarr/Radarr/tree/develop/frontend/src
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Radarr'}
+  - {signal: http_title, operator: exact, pattern: 'Login - Radarr'}

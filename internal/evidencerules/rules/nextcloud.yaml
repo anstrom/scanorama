@@ -1,0 +1,5 @@
+target: nextcloud
+provenance: >-
+  https://github.com/nextcloud/server/blob/master/core/templates/layout.guest.php
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Login – Nextcloud'}

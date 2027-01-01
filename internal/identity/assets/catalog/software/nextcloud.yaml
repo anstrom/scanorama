@@ -1,0 +1,7 @@
+kind: software
+id: nextcloud
+name: Nextcloud
+vendor: Nextcloud
+subtype: application
+source:
+  provider: scanorama

@@ -1,0 +1,7 @@
+kind: software
+id: prometheus
+name: Prometheus
+vendor: Prometheus
+subtype: application
+source:
+  provider: scanorama

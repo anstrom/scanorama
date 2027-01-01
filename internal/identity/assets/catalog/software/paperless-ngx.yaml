@@ -1,0 +1,7 @@
+kind: software
+id: paperless-ngx
+name: Paperless-ngx
+vendor: Paperless-ngx
+subtype: application
+source:
+  provider: scanorama

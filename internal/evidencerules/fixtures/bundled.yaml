@@ -626,3 +626,443 @@
 - name: asterisk-near-miss
   observations: [{port: 5038, signals: {service_banner: ['Asterisk Call Manager/9.1.0 proxy']}}]
   suggested: []
+
+# Page titles of self-hosted software. A near miss is a page about the product,
+# or one of a similar product.
+- name: jellyfin-title
+  observations: [{port: 443, signals: {http_title: ['Jellyfin']}}]
+  suggested: [jellyfin]
+
+- name: jellyfin-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Jellyfin Documentation', 'Getting started with Jellyfin']}}]
+  suggested: []
+
+- name: jellyseerr-title-1
+  observations: [{port: 443, signals: {http_title: ['Jellyseerr']}}]
+  suggested: [jellyseerr]
+
+- name: jellyseerr-title-2
+  observations: [{port: 443, signals: {http_title: ['Sign In - Jellyseerr']}}]
+  suggested: [jellyseerr]
+
+- name: jellyseerr-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Sign In - Overseerr', 'Seerr']}}]
+  suggested: []
+
+- name: radarr-title-1
+  observations: [{port: 443, signals: {http_title: ['Radarr']}}]
+  suggested: [radarr]
+
+- name: radarr-title-2
+  observations: [{port: 443, signals: {http_title: ['Login - Radarr']}}]
+  suggested: [radarr]
+
+- name: radarr-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Login - Lidarr', 'Radarr - Servarr Wiki']}}]
+  suggested: []
+
+- name: sonarr-title-1
+  observations: [{port: 443, signals: {http_title: ['Sonarr']}}]
+  suggested: [sonarr]
+
+- name: sonarr-title-2
+  observations: [{port: 443, signals: {http_title: ['Login - Sonarr']}}]
+  suggested: [sonarr]
+
+- name: sonarr-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Login - Readarr', 'Sonarr - Servarr Wiki']}}]
+  suggested: []
+
+- name: sabnzbd-title-1
+  observations: [{port: 443, signals: {http_title: ['SABnzbd']}}]
+  suggested: [sabnzbd]
+
+- name: sabnzbd-title-2
+  observations: [{port: 443, signals: {http_title: ['SABnzbd - Log in']}}]
+  suggested: [sabnzbd]
+
+- name: sabnzbd-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['SABnzbd - The free and easy binary newsreader']}}]
+  suggested: []
+
+- name: transmission-title
+  observations: [{port: 443, signals: {http_title: ['Transmission Web Interface']}}]
+  suggested: [transmission]
+
+- name: transmission-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Transmission Web Control', 'Transmission']}}]
+  suggested: []
+
+- name: owncloud-title
+  observations: [{port: 443, signals: {http_title: ['ownCloud']}}]
+  suggested: [owncloud]
+
+- name: owncloud-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Nextcloud', 'ownCloud Documentation']}}]
+  suggested: []
+
+- name: paperless-ng-title
+  observations: [{port: 443, signals: {http_title: ['Paperless-ng sign in']}}]
+  suggested: [paperless-ng]
+
+- name: paperless-ng-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Paperless sign in', 'Paperless-ng documentation']}}]
+  suggested: []
+
+- name: paperless-ngx-title
+  observations: [{port: 443, signals: {http_title: ['Paperless-ngx sign in']}}]
+  suggested: [paperless-ngx]
+
+- name: paperless-ngx-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Paperless sign in', 'Paperless-ngx documentation']}}]
+  suggested: []
+
+- name: vaultwarden-title
+  observations: [{port: 443, signals: {http_title: ['Vaultwarden Web']}}]
+  suggested: [vaultwarden]
+
+- name: vaultwarden-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Vaultwarden Wiki', 'Vaultwarden Web Vault setup guide']}}]
+  suggested: []
+
+- name: bitwarden-title
+  observations: [{port: 443, signals: {http_title: ['Bitwarden Web vault']}}]
+  suggested: [bitwarden]
+
+- name: bitwarden-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Bitwarden Web Vault', 'Bitwarden Password Manager']}}]
+  suggested: []
+
+- name: miniflux-title
+  observations: [{port: 443, signals: {http_title: ['Sign In - Miniflux']}}]
+  suggested: [miniflux]
+
+- name: miniflux-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Sign In - FreshRSS', 'Miniflux - Minimalist Feed Reader']}}]
+  suggested: []
+
+- name: roundcube-title
+  observations: [{port: 443, signals: {http_title: ['Roundcube Webmail :: Welcome to Roundcube Webmail']}}]
+  suggested: [roundcube]
+
+- name: roundcube-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Roundcube - Free and Open Source Webmail Software', 'Example Mail :: Welcome to Example Mail']}}]
+  suggested: []
+
+- name: wled-title
+  observations: [{port: 443, signals: {http_title: ['WLED']}}]
+  suggested: [wled]
+
+- name: wled-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['WLED Project']}}]
+  suggested: []
+
+- name: grafana-title
+  observations: [{port: 443, signals: {http_title: ['Grafana']}}]
+  suggested: [grafana]
+
+- name: grafana-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Grafana Labs', 'Grafana dashboards tutorial']}}]
+  suggested: []
+
+- name: prometheus-title
+  observations: [{port: 443, signals: {http_title: ['Prometheus Time Series Collection and Processing Server']}}]
+  suggested: [prometheus]
+
+- name: prometheus-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Prometheus Node Exporter', 'Prometheus']}}]
+  suggested: []
+
+- name: zabbix-title
+  observations: [{port: 443, signals: {http_title: ['Zabbix']}}]
+  suggested: [zabbix]
+
+- name: zabbix-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Zabbix Documentation', 'How to install: Zabbix']}}]
+  suggested: []
+
+- name: librenms-title
+  observations: [{port: 443, signals: {http_title: ['LibreNMS']}}]
+  suggested: [librenms]
+
+- name: librenms-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['LibreNMS Docs']}}]
+  suggested: []
+
+- name: cacti-title
+  observations: [{port: 443, signals: {http_title: ['Login to Cacti']}}]
+  suggested: [cacti]
+
+- name: cacti-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Cacti and succulents', 'Cacti']}}]
+  suggested: []
+
+- name: ntopng-title
+  observations: [{port: 443, signals: {http_title: ['Login - ntopng']}}]
+  suggested: [ntopng]
+
+- name: ntopng-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['ntopng - High-Speed Web-based Traffic Analysis']}}]
+  suggested: []
+
+- name: graylog-title
+  observations: [{port: 443, signals: {http_title: ['Graylog Web Interface']}}]
+  suggested: [graylog]
+
+- name: graylog-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Graylog Blog']}}]
+  suggested: []
+
+- name: opensearch-dashboards-title
+  observations: [{port: 443, signals: {http_title: ['OpenSearch Dashboards']}}]
+  suggested: [opensearch-dashboards]
+
+- name: opensearch-dashboards-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Elastic', 'OpenSearch Dashboards documentation']}}]
+  suggested: []
+
+- name: chronograf-title
+  observations: [{port: 443, signals: {http_title: ['Chronograf']}}]
+  suggested: [chronograf]
+
+- name: chronograf-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Chronograf Documentation']}}]
+  suggested: []
+
+- name: influxdb-title
+  observations: [{port: 443, signals: {http_title: ['InfluxDB']}}]
+  suggested: [influxdb]
+
+- name: influxdb-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['InfluxDB Cloud', 'InfluxDB Documentation']}}]
+  suggested: []
+
+- name: haproxy-title-1
+  observations: [{port: 443, signals: {http_title: ['Statistics Report for HAProxy']}}]
+  suggested: [haproxy]
+
+- name: haproxy-title-2
+  observations: [{port: 443, signals: {http_title: ['Statistics Report for HAProxy on lb.example.test']}}]
+  suggested: [haproxy]
+
+- name: haproxy-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Statistics Report for HAProxy - a guide', 'HAProxy']}}]
+  suggested: []
+
+- name: consul-title
+  observations: [{port: 443, signals: {http_title: ['Consul by HashiCorp']}}]
+  suggested: [consul]
+
+- name: consul-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Consul by HashiCorp documentation', 'Consul']}}]
+  suggested: []
+
+- name: frp-title-1
+  observations: [{port: 443, signals: {http_title: ['frp server']}}]
+  suggested: [frp]
+
+- name: frp-title-2
+  observations: [{port: 443, signals: {http_title: ['frp client']}}]
+  suggested: [frp]
+
+- name: frp-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['FRP Server', 'How to run a frp server']}}]
+  suggested: []
+
+- name: webmin-title
+  observations: [{port: 443, signals: {http_title: ['Login to Webmin']}}]
+  suggested: [webmin]
+
+- name: webmin-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Webmin']}}]
+  suggested: []
+
+- name: usermin-title
+  observations: [{port: 443, signals: {http_title: ['Login to Usermin']}}]
+  suggested: [usermin]
+
+- name: usermin-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Usermin Documentation']}}]
+  suggested: []
+
+- name: cups-title-1
+  observations: [{port: 443, signals: {http_title: ['Home - CUPS 2.4.7']}}]
+  suggested: [cups]
+
+- name: cups-title-2
+  observations: [{port: 443, signals: {http_title: ['Home - CUPS 2.3.3op2']}}]
+  suggested: [cups]
+
+- name: cups-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Home - CUPS Wine Bar', 'Home - CUPS 2.4 printing guide']}}]
+  suggested: []
+
+- name: novnc-title
+  observations: [{port: 443, signals: {http_title: ['noVNC']}}]
+  suggested: [novnc]
+
+- name: novnc-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['noVNC - HTML VNC client']}}]
+  suggested: []
+
+- name: supervisor-title
+  observations: [{port: 443, signals: {http_title: ['Supervisor Status']}}]
+  suggested: [supervisor]
+
+- name: supervisor-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Supervisor Status Report', 'Supervisor']}}]
+  suggested: []
+
+- name: ceph-title
+  observations: [{port: 443, signals: {http_title: ['Ceph']}}]
+  suggested: [ceph]
+
+- name: ceph-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Ceph Documentation']}}]
+  suggested: []
+
+- name: kubernetes-dashboard-title
+  observations: [{port: 443, signals: {http_title: ['Kubernetes Dashboard']}}]
+  suggested: [kubernetes-dashboard]
+
+- name: kubernetes-dashboard-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Headlamp', 'Kubernetes Dashboard tutorial']}}]
+  suggested: []
+
+- name: phpmyadmin-title
+  observations: [{port: 443, signals: {http_title: ['phpMyAdmin']}}]
+  suggested: [phpmyadmin]
+
+- name: phpmyadmin-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['phpMyAdmin documentation']}}]
+  suggested: []
+
+- name: adminer-title
+  observations: [{port: 443, signals: {http_title: ['Login - Adminer']}}]
+  suggested: [adminer]
+
+- name: adminer-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Login - Administration', 'Adminer - Database management in a single PHP file']}}]
+  suggested: []
+
+- name: mongo-express-title
+  observations: [{port: 443, signals: {http_title: ['Home - Mongo Express']}}]
+  suggested: [mongo-express]
+
+- name: mongo-express-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Home - MongoDB']}}]
+  suggested: []
+
+- name: jenkins-title
+  observations: [{port: 443, signals: {http_title: ['Sign in - Jenkins']}}]
+  suggested: [jenkins]
+
+- name: jenkins-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Sign in - Jenkins X', 'Dashboard [Jenkins]']}}]
+  suggested: []
+
+- name: sonarqube-title
+  observations: [{port: 443, signals: {http_title: ['SonarQube']}}]
+  suggested: [sonarqube]
+
+- name: sonarqube-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['SonarQube Cloud', 'SonarQube Documentation']}}]
+  suggested: []
+
+- name: nexus-repository-title
+  observations: [{port: 443, signals: {http_title: ['Sonatype Nexus Repository']}}]
+  suggested: [nexus-repository]
+
+- name: nexus-repository-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Sonatype Nexus Repository documentation']}}]
+  suggested: []
+
+- name: rundeck-title
+  observations: [{port: 443, signals: {http_title: ['Rundeck - Login']}}]
+  suggested: [rundeck]
+
+- name: rundeck-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Rundeck - Runbook Automation']}}]
+  suggested: []
+
+- name: solr-title
+  observations: [{port: 443, signals: {http_title: ['Solr Admin']}}]
+  suggested: [solr]
+
+- name: solr-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Solr Admin Guide']}}]
+  suggested: []
+
+- name: cockroachdb-title
+  observations: [{port: 443, signals: {http_title: ['Cockroach Console']}}]
+  suggested: [cockroachdb]
+
+- name: cockroachdb-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Cockroach Labs', 'Cockroach Console overview']}}]
+  suggested: []
+
+- name: jupyterhub-title
+  observations: [{port: 443, signals: {http_title: ['JupyterHub']}}]
+  suggested: [jupyterhub]
+
+- name: jupyterhub-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['JupyterLab', 'JupyterHub documentation']}}]
+  suggested: []
+
+- name: rabbitmq-title
+  observations: [{port: 443, signals: {http_title: ['RabbitMQ Management']}}]
+  suggested: [rabbitmq]
+
+- name: rabbitmq-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['RabbitMQ Management Plugin']}}]
+  suggested: []
+
+- name: metabase-title
+  observations: [{port: 443, signals: {http_title: ['Metabase']}}]
+  suggested: [metabase]
+
+- name: metabase-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Metabase Learn']}}]
+  suggested: []
+
+- name: openfire-title
+  observations: [{port: 443, signals: {http_title: ['Openfire Admin Console']}}]
+  suggested: [openfire]
+
+- name: openfire-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Openfire Download']}}]
+  suggested: []
+
+# More page titles of self-hosted software. A near miss is a page about the product,
+# or one of a similar product.
+- name: nextcloud-title
+  observations: [{port: 443, signals: {http_title: ['Login – Nextcloud']}}]
+  suggested: [nextcloud]
+
+- name: nextcloud-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Login - Nextcloud', 'Nextcloud', 'Nextcloud Documentation']}}]
+  suggested: []
+
+- name: redmine-title
+  observations: [{port: 443, signals: {http_title: ['Redmine']}}]
+  suggested: [redmine]
+
+- name: redmine-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Redmine Wiki', 'RedMica', 'How to install Redmine']}}]
+  suggested: []
+
+- name: drupal-title
+  observations: [{port: 443, signals: {http_title: ['Choose language | Drupal']}}]
+  suggested: [drupal]
+
+- name: drupal-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Welcome | Drupal', 'Drupal', 'Choose language']}}]
+  suggested: []
+
+- name: apache-airflow-title
+  observations: [{port: 443, signals: {http_title: ['Sign In - Airflow']}}]
+  suggested: [apache-airflow]
+
+- name: apache-airflow-title-near-miss
+  observations: [{port: 443, signals: {http_title: ['Airflow', 'Sign In - AirFlow']}}]
+  suggested: []

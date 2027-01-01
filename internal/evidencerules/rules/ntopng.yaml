@@ -1,0 +1,5 @@
+target: ntopng
+provenance: >-
+  https://github.com/ntop/ntopng/blob/dev/scripts/lua/modules/auth_page.lua
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Login - ntopng'}

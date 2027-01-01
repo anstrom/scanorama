@@ -1,0 +1,5 @@
+target: redmine
+provenance: >-
+  https://github.com/redmine/redmine/blob/master/config/settings.yml
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Redmine'}

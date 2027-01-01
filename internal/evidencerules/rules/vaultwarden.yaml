@@ -1,0 +1,5 @@
+target: vaultwarden
+provenance: >-
+  https://github.com/vaultwarden/vw_web_builds/blob/v2026.11.5/apps/web/src/index.html
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Vaultwarden Web'}

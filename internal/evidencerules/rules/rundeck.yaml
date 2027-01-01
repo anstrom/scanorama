@@ -1,0 +1,5 @@
+target: rundeck
+provenance: >-
+  https://github.com/rundeck/rundeck/blob/main/rundeckapp/grails-app/views/user/login.gsp
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Rundeck - Login'}

@@ -1,0 +1,5 @@
+target: consul
+provenance: >-
+  https://github.com/hashicorp/consul/blob/main/ui/packages/consul-ui/app/index.html
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Consul by HashiCorp'}

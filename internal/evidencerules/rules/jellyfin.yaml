@@ -1,0 +1,5 @@
+target: jellyfin
+provenance: >-
+  https://github.com/jellyfin/jellyfin-web/blob/master/src/index.html
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Jellyfin'}

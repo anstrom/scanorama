@@ -1,0 +1,7 @@
+kind: software
+id: sonarr
+name: Sonarr
+vendor: Sonarr
+subtype: application
+source:
+  provider: scanorama

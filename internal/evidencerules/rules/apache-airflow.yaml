@@ -1,0 +1,5 @@
+target: apache-airflow
+provenance: >-
+  https://github.com/apache/airflow/blob/2.11.0/airflow/www/templates/airflow/main.html
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Sign In - Airflow'}

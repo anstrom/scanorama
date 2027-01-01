@@ -1,0 +1,7 @@
+kind: software
+id: transmission
+name: Transmission
+vendor: Transmission Project
+subtype: application
+source:
+  provider: scanorama

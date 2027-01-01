@@ -1,0 +1,7 @@
+kind: software
+id: ceph
+name: Ceph
+vendor: Ceph
+subtype: application
+source:
+  provider: scanorama

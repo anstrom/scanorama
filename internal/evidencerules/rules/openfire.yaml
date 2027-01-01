@@ -1,0 +1,5 @@
+target: openfire
+provenance: >-
+  https://github.com/igniterealtime/Openfire/blob/main/xmppserver/src/main/webapp/login.jsp
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Openfire Admin Console'}

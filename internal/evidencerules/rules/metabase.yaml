@@ -1,0 +1,5 @@
+target: metabase
+provenance: >-
+  https://github.com/metabase/metabase/blob/master/src/metabase/appearance/settings.clj
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Metabase'}

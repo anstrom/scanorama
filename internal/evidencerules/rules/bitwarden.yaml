@@ -1,0 +1,5 @@
+target: bitwarden
+provenance: >-
+  https://github.com/bitwarden/clients/blob/main/apps/web/src/index.html
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Bitwarden Web vault'}

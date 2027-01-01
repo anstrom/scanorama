@@ -1,0 +1,5 @@
+target: paperless-ngx
+provenance: >-
+  https://github.com/paperless-ngx/paperless-ngx/blob/dev/src/documents/templates/account/login.html
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Paperless-ngx sign in'}

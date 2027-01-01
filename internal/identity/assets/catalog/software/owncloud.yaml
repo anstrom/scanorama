@@ -1,0 +1,7 @@
+kind: software
+id: owncloud
+name: ownCloud
+vendor: ownCloud
+subtype: application
+source:
+  provider: scanorama

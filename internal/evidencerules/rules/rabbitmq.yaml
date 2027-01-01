@@ -1,0 +1,5 @@
+target: rabbitmq
+provenance: >-
+  https://github.com/rabbitmq/rabbitmq-server/blob/main/deps/rabbitmq_management/priv/www/index.html
+rules:
+  - {signal: http_title, operator: exact, pattern: 'RabbitMQ Management'}

@@ -1,0 +1,8 @@
+kind: software
+id: roundcube
+name: Roundcube Webmail
+vendor: Roundcube
+aliases: [Roundcube]
+subtype: application
+source:
+  provider: scanorama

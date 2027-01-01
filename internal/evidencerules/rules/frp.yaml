@@ -1,0 +1,6 @@
+target: frp
+provenance: >-
+  https://github.com/fatedier/frp/tree/dev/web
+rules:
+  - {signal: http_title, operator: exact, pattern: 'frp server'}
+  - {signal: http_title, operator: exact, pattern: 'frp client'}

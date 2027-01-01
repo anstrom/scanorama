@@ -1,0 +1,7 @@
+kind: software
+id: adminer
+name: Adminer
+vendor: Adminer
+subtype: application
+source:
+  provider: scanorama

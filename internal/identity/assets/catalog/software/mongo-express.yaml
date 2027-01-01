@@ -1,0 +1,7 @@
+kind: software
+id: mongo-express
+name: mongo-express
+vendor: mongo-express
+subtype: application
+source:
+  provider: scanorama

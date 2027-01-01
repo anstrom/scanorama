@@ -1,0 +1,5 @@
+target: graylog
+provenance: >-
+  https://github.com/Graylog2/graylog2-server/blob/master/graylog2-server/src/main/java/org/graylog2/web/ProductionIndexHtmlGenerator.java
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Graylog Web Interface'}

@@ -1,0 +1,7 @@
+kind: software
+id: consul
+name: Consul
+vendor: HashiCorp
+subtype: application
+source:
+  provider: scanorama
