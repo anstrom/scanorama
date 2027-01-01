@@ -99,13 +99,14 @@ func (a EstablishedOS) ApplyRoleEvidence(s *devicetype.Signals) {
 	}
 	// Weight the fingerprint only by its own class and port evidence.
 	// The selected report in the stored evidence can have come from SMB.
-	s.OSDeviceClass, s.OSAccuracy = "", 0
+	s.OSMatches, s.OSDeviceClass, s.OSAccuracy = nil, "", 0
 	s.OSReported, s.OSPortEvidence = false, devicetype.OSPortsNotRecorded
 	if a.fingerprint != nil {
 		s.OSPortEvidence = a.fingerprint.PortEvidence()
 		if a.exact {
 			g := a.fingerprint
-			s.OSName, s.OSDeviceClass, s.OSAccuracy = g.Name, g.DeviceClass, g.Accuracy
+			s.OSName, s.OSMatches = g.Name, g.MatchNames
+			s.OSDeviceClass, s.OSAccuracy = g.DeviceClass, g.Accuracy
 		}
 	}
 	if a.direct {

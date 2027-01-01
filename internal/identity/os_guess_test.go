@@ -407,6 +407,21 @@ func TestTiedOSReleases(t *testing.T) {
 	}
 }
 
+func TestTiedOSMatchesDoNotNameADeviceType(t *testing.T) {
+	r, _ := testResolver(t)
+	in := testInput(nmapReport(t, `{"name":"Linux 4.15 - 5.19 or MikroTik RouterOS 7.2 - 7.5 (Linux 5.6.3)",
+		"match_names":["Linux 4.15 - 5.19","MikroTik RouterOS 7.2 - 7.5 (Linux 5.6.3)"],
+		"family":"Linux","accuracy":100,"open_and_closed_tcp":true}`))
+	in.RoleSignals = &devicetype.Signals{
+		OpenPorts: []devicetype.Port{{Number: 22, Protocol: "tcp", Category: "remote", Service: "ssh"}},
+	}
+	got := r.Resolve(in, resolvedAt)
+	assert.Equal(t, new("Linux"), got.Identity.OS.Family)
+	require.NotNil(t, got.Established.Role)
+	assert.NotEqual(t, devicetype.Router, got.Established.Role.Type)
+	assert.Zero(t, got.Established.Role.Scores[devicetype.Router])
+}
+
 func TestOnlyFinalAnswersCanRenewSupport(t *testing.T) {
 	r, assessed := testResolver(t)
 	known := osReport(testUbuntu, "Linux", smbSource, time.Hour)

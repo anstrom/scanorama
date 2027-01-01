@@ -57,8 +57,11 @@ type Signals struct {
 	// (0-100; 0 when unknown) and the osclass type ("router", "printer",
 	// "general purpose", ...). An OS match is a guess unless its accuracy is
 	// 100 and the host had an open and a closed TCP port; see osWeight.
-	OSFamily      string
-	OSName        string
+	OSFamily string
+	OSName   string
+	// OSMatches holds the names of nmap's best matches if several are equally
+	// good. OSName then joins them, although at most one of them is right.
+	OSMatches     []string
 	OSAccuracy    int
 	OSDeviceClass string
 	// OSPortEvidence records whether nmap had an open and a closed TCP port
@@ -460,7 +463,7 @@ func osPortEvidence(s Signals) portEvidence {
 func scoreOS(t *tally, s Signals, openWrt bool) {
 	raw := newTally()
 	raw.component = t.component
-	scoreText(raw, EvidenceOSGuess, withoutOpenWrt(s.OSName, openWrt), percent)
+	scoreOSNames(raw, s, openWrt)
 	if w, ok := rules.OSClass[strings.ToLower(strings.TrimSpace(s.OSDeviceClass))]; ok {
 		raw.add(EvidenceOSGuess, "", w, percent)
 	}
@@ -489,6 +492,45 @@ func scoreOS(t *tally, s Signals, openWrt bool) {
 		}
 		t.addPoints(src, detail, typ, pts)
 	}
+}
+
+// scoreOSNames applies the text rules to the OS name. Equally good nmap matches
+// are alternatives, so a type gets only the points that each of them gives it:
+// "Linux 5.4" or "MikroTik RouterOS 7.2" doesn't tell a router from any other host.
+func scoreOSNames(t *tally, s Signals, openWrt bool) {
+	var shared scores
+	component := t.component != nil
+	for _, name := range s.osNames() {
+		match := newTally()
+		if t.component != nil {
+			own := *t.component
+			own.matched = false
+			match.component = &own
+		}
+		scoreText(match, EvidenceOSGuess, withoutOpenWrt(name, openWrt), percent)
+		component = component && match.component.matched
+		if shared == nil {
+			shared = match.scores
+			continue
+		}
+		for typ, pts := range shared {
+			shared[typ] = min(pts, match.scores[typ])
+		}
+	}
+	if component {
+		t.component.matched = true
+	}
+	for typ, pts := range shared {
+		t.addPoints(EvidenceOSGuess, "", typ, pts)
+	}
+}
+
+// osNames returns the names the OS may have: nmap's tied matches, or else the one name.
+func (s *Signals) osNames() []string {
+	if len(s.OSMatches) > 0 {
+		return s.OSMatches
+	}
+	return []string{s.OSName}
 }
 
 // osDetail describes an OS guess: "Cisco Catalyst 1900 switch (85%)".
@@ -1041,15 +1083,18 @@ func withoutOpenWrt(text string, drop bool) string {
 // hasOpenWrtEvidence reports a LuCI or OpenWrt page title, or an OpenWrt OS
 // guess together with a Dropbear SSH banner (OpenWrt's SSH server). The OS
 // guess alone is a stale fingerprint nmap also gives Hue bridges, and
-// Dropbear alone also runs on cameras and NAS.
+// Dropbear alone also runs on cameras and NAS. So if nmap has several equally
+// good matches, each of them must be OpenWrt.
 func hasOpenWrtEvidence(s Signals) bool {
 	for _, title := range s.HTTPTitles {
 		if openWrtTitle.MatchString(title) {
 			return true
 		}
 	}
-	if !openWrtOS.MatchString(s.OSName) {
-		return false
+	for _, name := range s.osNames() {
+		if !openWrtOS.MatchString(name) {
+			return false
+		}
 	}
 	for _, b := range s.Banners {
 		if strings.Contains(strings.ToLower(b), rules.OpenWrt.Banner) {

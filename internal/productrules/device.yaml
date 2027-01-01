@@ -365,7 +365,8 @@ text:
   - keywords: ['asterisk', 'freepbx', '3cx']
     add: {voip: 40}
   # Servers.
-  - keywords: ['windows server']
+  # nmap calls the old release "Microsoft Windows 2000 Server".
+  - keywords: ['windows server', 'windows 2000 server']
     add: {server: 45}
   - keywords: ['microsoft sql server']
     add: {server: 25}
