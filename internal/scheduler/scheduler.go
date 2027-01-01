@@ -1240,33 +1240,6 @@ func (s *Scheduler) jobRunner(job *db.ScheduledJob) (func(), error) {
 	}
 }
 
-// addDiscoveryJobToCron adds a discovery job to the cron scheduler.
-func (s *Scheduler) addDiscoveryJobToCron(job *db.ScheduledJob) (cron.EntryID, error) {
-	run, err := s.discoveryJobRunner(job)
-	if err != nil {
-		return 0, err
-	}
-	return s.cron.AddFunc(job.CronExpression, run)
-}
-
-// addScanJobToCron adds a scan job to the cron scheduler.
-func (s *Scheduler) addScanJobToCron(job *db.ScheduledJob) (cron.EntryID, error) {
-	run, err := s.scanJobRunner(job)
-	if err != nil {
-		return 0, err
-	}
-	return s.cron.AddFunc(job.CronExpression, run)
-}
-
-// addSmartScanJobToCron adds a smart_scan job to the cron scheduler.
-func (s *Scheduler) addSmartScanJobToCron(job *db.ScheduledJob) (cron.EntryID, error) {
-	run, err := s.smartScanJobRunner(job)
-	if err != nil {
-		return 0, err
-	}
-	return s.cron.AddFunc(job.CronExpression, run)
-}
-
 func (s *Scheduler) discoveryJobRunner(job *db.ScheduledJob) (func(), error) {
 	var config DiscoveryJobConfig
 	if err := json.Unmarshal([]byte(job.Config), &config); err != nil {

@@ -708,26 +708,6 @@ func TestProcessHostsViaQueue_ResultWithNilResult(t *testing.T) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// addScanJobToCron — unmarshal error path
-// ─────────────────────────────────────────────────────────────────────────────
-
-func TestAddScanJobToCron_UnmarshalError(t *testing.T) {
-	s := NewScheduler(nil, nil, nil)
-
-	job := &db.ScheduledJob{
-		ID:             uuid.New(),
-		Name:           "bad-scan",
-		Type:           db.ScheduledJobTypeScan,
-		CronExpression: "0 * * * *",
-		Config:         db.JSONB(`not-valid-json{{{`),
-	}
-
-	_, err := s.addScanJobToCron(job)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to unmarshal scan config")
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // AddScanJob — createScheduledJob error (DB save fails)
 // ─────────────────────────────────────────────────────────────────────────────
 
