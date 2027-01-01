@@ -30,6 +30,8 @@ const (
 	runAsked        = "asked"
 	runAnswered     = "answered"
 	runNoReply      = "no_reply"
+	runKnown        = "known"
+	runNew          = "new"
 	runSame         = "same"
 	runChanged      = "changed"
 	runServiceMatch = "service_match"
@@ -86,6 +88,7 @@ type SmartRunStage struct {
 	UDP           SmartRunPorts   `json:"udp"`
 	Checks        []SmartRunCheck `json:"checks"`
 	observed      *runFacts
+	services      map[portKey]string // what answered on each port, by its plain name
 	scanned       []scanning.RunPortRange
 	userKept      bool
 	timedOut      bool
@@ -102,7 +105,7 @@ type SmartRunCheck struct {
 	ID          string               `json:"id"`
 	Name        string               `json:"name"`
 	Description string               `json:"description"`
-	Outcome     string               `json:"outcome" enums:"asked,not_asked,no_reply,answered"`
+	Outcome     string               `json:"outcome" enums:"asked,not_asked,no_reply,answered,known"`
 	Result      string               `json:"result"`
 	Reason      string               `json:"reason,omitempty"`
 	Ports       []SmartRunPortResult `json:"ports,omitempty"`
@@ -305,27 +308,37 @@ func (step *SmartRunStage) recordProductChange(before, after string) {
 }
 
 func (step *SmartRunStage) describePortSweep(scanType string, tally scanning.RunPortTally) {
-	step.Result = fmt.Sprintf("Found %d open TCP ports.", len(step.TCP.Open))
+	step.Result = "Found " + countOf(len(step.TCP.Open), "open TCP port") + "."
 	name, description := "TCP connection", scanning.RunTCPConnectDescription
 	if scanType == scanTypeSYN {
 		name, description = "TCP connection check", scanning.RunTCPSYNDescription
 	}
-	step.addCheck("tcp", name, description, runAsked, step.Result)
+	outcome := askedOrAnswered(len(step.TCP.Open))
+	if slices.ContainsFunc(tally.Ranges, func(r scanning.RunPortRange) bool {
+		return r.Protocol == db.ProtocolTCP && r.State == db.PortStateClosed
+	}) {
+		outcome = runAnswered
+	}
+	step.addCheck("tcp", name, description, outcome, step.Result)
 	if step.UDP.Checked == 0 {
 		return
 	}
 	var lines []string
-	outcome := runAsked
-	if len(step.UDP.Open) > 0 {
-		lines = append(lines, fmt.Sprintf("%d UDP ports replied.", len(step.UDP.Open)))
+	outcome = runAsked
+	if open := len(step.UDP.Open); open > 0 {
+		lines = append(lines, countOf(open, "UDP port")+" replied.")
 		outcome = runAnswered
 	}
-	if tally.UDPClosed > 0 {
-		lines = append(lines, fmt.Sprintf("%d UDP ports are closed.", tally.UDPClosed))
+	if closed := tally.UDPClosed; closed > 0 {
+		verb := " are"
+		if closed == 1 {
+			verb = " is"
+		}
+		lines = append(lines, countOf(closed, "UDP port")+verb+" closed.")
 		outcome = runAnswered
 	}
 	if tally.UDPNoReply > 0 {
-		lines = append(lines, fmt.Sprintf("%d UDP ports did not reply.", tally.UDPNoReply))
+		lines = append(lines, countOf(tally.UDPNoReply, "UDP port")+" did not reply.")
 		if outcome == runAsked {
 			outcome = runNoReply
 		}
@@ -338,30 +351,51 @@ func (step *SmartRunStage) describePortSweep(scanType string, tally scanning.Run
 	step.addCheck("udp", "UDP probe", scanning.RunUDPDescription, outcome, result)
 }
 
+// askedOrAnswered is the outcome of a check of ports of which answered replied.
+func askedOrAnswered(answered int) string {
+	if answered > 0 {
+		return runAnswered
+	}
+	return runAsked
+}
+
+// countOf writes a number with its noun, as in "1 port" and "2 ports".
+func countOf(n int, noun string) string {
+	if n != 1 {
+		noun += "s"
+	}
+	return fmt.Sprintf("%d %s", n, noun)
+}
+
 type runFacts struct {
-	name, role, roleEvidence, hardware, os string
-	osSetByUser                            bool
-	roleClues                              []devicetype.Evidence
-	software, services                     []string
-	softwareByID                           map[string]string
-	softwareSource                         map[string]string
-	hardwareSource                         string
-	ports                                  []portKey
-	productReplies                         map[string]string
-	portStates                             map[portKey]string
-	servicesByPort                         map[portKey]string
-	lastPorts                              *time.Time
+	name, nameSource                 string
+	role, roleEvidence, hardware, os string
+	osSetByUser                      bool
+	roleClues                        []devicetype.Evidence
+	software                         []string
+	softwareByID                     map[string]string
+	softwareSource                   map[string]string
+	hardwareSource                   string
+	ports                            []portKey
+	productReplies                   map[string]string
+	portStates                       map[portKey]string
+	// servicesByPort are the stored names, which can be the usual ones for the
+	// port numbers. confirmed are the last ones a reply gave.
+	servicesByPort, confirmed map[portKey]string
+	products                  map[portKey]runProduct
+	lastPorts                 *time.Time
 }
 
 func snapshotRunFacts(host *db.Host, answer identity.HostIdentity, name db.HostName) runFacts {
 	facts := runFacts{role: deviceTypeAnswer(host), productReplies: make(map[string]string),
 		softwareByID: make(map[string]string), softwareSource: make(map[string]string),
 		portStates:     make(map[portKey]string),
-		servicesByPort: make(map[portKey]string), lastPorts: host.LastPortScanAt}
+		servicesByPort: make(map[portKey]string), products: make(map[portKey]runProduct),
+		lastPorts: host.LastPortScanAt}
 	if name.DisplayNameSource != string(SourceIP) {
-		facts.name = name.DisplayName
+		facts.name, facts.nameSource = name.DisplayName, name.DisplayNameSource
 	}
-	if answer.Hardware.Shown != nil {
+	if identifiedHardware(answer.Hardware.Shown) {
 		facts.hardware = answer.Hardware.Shown.Label
 		if answer.Hardware.Evidence != nil {
 			facts.hardwareSource = answer.Hardware.Evidence.Source
@@ -381,17 +415,27 @@ func snapshotRunFacts(host *db.Host, answer identity.HostIdentity, name db.HostN
 		facts.portStates[key] = p.State
 		if p.State == db.PortStateOpen {
 			facts.ports = append(facts.ports, portKey{p.Port, p.Protocol})
-			if p.Service != "" {
-				facts.services = append(facts.services, p.Service)
+			if identifiesService(p.Service) {
 				facts.servicesByPort[key] = p.Service
 			}
 		}
 	}
 	slices.Sort(facts.software)
 	facts.software = slices.Compact(facts.software)
-	slices.Sort(facts.services)
-	facts.services = slices.Compact(facts.services)
 	return facts
+}
+
+// identifiedHardware leaves out the maker of a network adapter, which is no
+// device, and models that are only suggested.
+func identifiedHardware(shown *identity.Shown) bool {
+	if shown == nil {
+		return false
+	}
+	switch identity.AnswerState(shown.State) {
+	case identity.AnswerAccepted, identity.AnswerReported, identity.AnswerDisputed:
+		return true
+	}
+	return false
 }
 
 func (f *runFacts) captureRoleClues(host *db.Host, shown *identity.Shown) {
@@ -403,8 +447,9 @@ func (f *runFacts) captureRoleClues(host *db.Host, shown *identity.Shown) {
 			family = *shown.Family
 		}
 		f.roleClues = devicetype.DisplayEvidence(host.DeviceTypeEvidence, family)
-		if len(f.roleClues) > 0 && f.roleClues[0].Detail != "" {
-			f.roleEvidence = fmt.Sprintf("The strongest clue was %s.", f.roleClues[0].Detail)
+		if len(f.roleClues) > 0 && f.roleClues[0].Detail != "" && clueNames[f.roleClues[0].Source] != "" {
+			f.roleEvidence = fmt.Sprintf("The strongest clue was the %s: %s.",
+				clueNames[f.roleClues[0].Source], f.roleClues[0].Detail)
 		}
 		f.roleClues = slices.DeleteFunc(f.roleClues, func(clue devicetype.Evidence) bool {
 			return clue.Detail == ""
@@ -416,28 +461,77 @@ func (f *runFacts) addSoftware(software *identity.SoftwareAnswer) {
 	if software.Shown == nil {
 		return
 	}
-	label := software.Shown.Label
-	id := label
+	label, id := softwareLabel(software), software.Shown.Label
 	if target := software.Shown.Target; target != nil && target.ProductID != nil {
 		id = *target.ProductID
 	}
-	if _, exists := f.softwareByID[id]; !exists {
+	if on := (portKey{software.Scope.Port, software.Scope.Transport}); on.port > 0 && f.products[on].name == "" {
+		f.products[on] = runProduct{software.Shown.Label, label}
+	}
+	known, exists := f.softwareByID[id]
+	if !exists || strings.HasPrefix(label, known+" ") {
 		f.softwareByID[id] = label
+		f.software = slices.DeleteFunc(f.software, func(s string) bool { return exists && s == known })
 		f.software = append(f.software, label)
 	}
 	if software.Evidence != nil {
-		f.softwareSource[id] = software.Evidence.Source
-		f.setProductReply(software.Evidence.Source, software.Shown.Label)
+		if f.softwareSource[id] == "" || directProduct(software.Evidence.Source) != "" {
+			f.softwareSource[id] = software.Evidence.Source
+		}
+		f.setProductReply(software.Evidence.Source, f.softwareByID[id])
 	}
 }
 
-func (f runFacts) setProductReply(source, label string) {
+// softwareLabel adds the version to the product shown. A disputed answer has
+// several, so its version may belong to another choice.
+func softwareLabel(software *identity.SoftwareAnswer) string {
+	label := software.Shown.Label
+	if v := software.Version; v != nil && *v != "" && software.State != identity.AnswerDisputed &&
+		!strings.Contains(label, *v) {
+		label += " " + *v
+	}
+	return label
+}
+
+// directProduct is the product check a source of evidence belongs to, if any.
+func directProduct(source string) string {
 	for p := range plugins.All() {
 		if source == p.ID || strings.HasPrefix(source, p.ID+".") {
-			f.productReplies[p.ID] = label
-			return
+			return p.ID
 		}
 	}
+	return ""
+}
+
+func (f runFacts) setProductReply(source, label string) {
+	if id := directProduct(source); id != "" {
+		f.productReplies[id] = label
+	}
+}
+
+// mainSoftware is the one product the device type or a product check points to,
+// or the only one. It is empty if none of several stands out.
+func (f runFacts) mainSoftware() string {
+	for _, clue := range f.roleClues {
+		for _, label := range f.software {
+			if strings.HasPrefix(strings.ToLower(label)+" ", strings.ToLower(clue.Detail)+" ") {
+				return label
+			}
+		}
+	}
+	var asked []string
+	for id, label := range f.softwareByID {
+		if directProduct(f.softwareSource[id]) != "" {
+			asked = append(asked, label)
+		}
+	}
+	switch {
+	case len(asked) == 1:
+		return asked[0]
+	case len(f.software) == 1:
+		return f.software[0]
+	}
+	return ""
 }
 
 func (f runFacts) bestAnswer() string {
@@ -454,24 +548,49 @@ func (f runFacts) bestAnswer() string {
 	if f.os != "" {
 		label += " running " + f.os
 	}
-	if len(f.software) == 1 {
-		label += " with " + f.software[0]
+	if software := f.mainSoftware(); software != "" {
+		label += " with " + software
 	}
-	for _, r := range label {
-		return string(unicode.ToUpper(r)) + label[len(string(r)):]
+	return upperFirst(label)
+}
+
+func upperFirst(text string) string {
+	for _, r := range text {
+		return string(unicode.ToUpper(r)) + text[len(string(r)):]
 	}
-	return label
+	return text
+}
+
+// nameOrigin says where the name of a host comes from.
+func nameOrigin(source string) string {
+	switch Source(source) {
+	case SourceCustom, SourceManual:
+		return ", set by you"
+	case SourceMDNS:
+		return ", from mDNS"
+	case SourceSNMP:
+		return ", from SNMP"
+	case SourceDNSZone:
+		return ", from a DNS zone"
+	case SourcePTR, SourceDNS:
+		return ", from reverse DNS"
+	case SourceCert:
+		return ", from its certificate"
+	case SourceHostname:
+		return ", from its stored host name"
+	}
+	return ""
 }
 
 func stepAnswer(stage string, before, after runFacts) (result, change string) {
 	switch stage {
 	case db.StagePorts:
 		return "", runChange(portLabels(before.ports), portLabels(after.ports))
-	case db.StageServices:
-		old, current := strings.Join(before.services, ", "), strings.Join(after.services, ", ")
-		return runAnswer("Found these services: ", current, "No services could be identified."), runChange(old, current)
 	case db.StageIdentity:
-		return runAnswer("The name is ", after.name, "No name was found."), runChange(before.name, after.name)
+		if after.name == "" {
+			return "No name was found.", runChange(before.name, after.name)
+		}
+		return "The name is " + after.name + nameOrigin(after.nameSource) + ".", runChange(before.name, after.name)
 	case db.StageIdentify:
 		result := runAnswer("The device type is ", after.role, "The device type is unknown.")
 		return strings.TrimSpace(result + " " + after.roleEvidence), runChange(before.role, after.role)
@@ -494,7 +613,7 @@ func runChange(before, after string) string {
 	case after:
 		return runSame
 	case "":
-		return "new"
+		return runNew
 	default:
 		return runChanged
 	}
@@ -532,23 +651,38 @@ func (r *SmartRunReport) compare(before runFacts, finished bool) {
 	r.compareCheckedServices(before)
 }
 
+// compareCheckedPorts joins the ports of a protocol that share a state and a previous one.
 func (r *SmartRunReport) compareCheckedPorts(before runFacts) {
+	type portChange struct {
+		protocol, old, current string
+		ports                  []int
+	}
+	var changes []*portChange
 	states := r.completedPortStates(before.ports)
 	for _, p := range sortedRunPorts(states) {
-		switch states[p] {
-		case db.PortStateOpen:
-			old := ""
-			if slices.Contains(before.ports, p) {
-				old = portText(p, "open")
-			} else if before.portStates[p] == db.PortStateClosed {
-				old = portText(p, "closed")
-			}
-			r.compareValue("Ports", old, portText(p, "open"))
-		case db.PortStateClosed:
-			if slices.Contains(before.ports, p) {
-				r.compareValue("Ports", portText(p, "open"), portText(p, "closed"))
-			}
+		old, current := "", states[p]
+		if slices.Contains(before.ports, p) {
+			old = db.PortStateOpen
+		} else if before.portStates[p] == db.PortStateClosed {
+			old = db.PortStateClosed
 		}
+		if current != db.PortStateOpen && (current != db.PortStateClosed || old != db.PortStateOpen) {
+			continue
+		}
+		i := slices.IndexFunc(changes, func(c *portChange) bool {
+			return c.protocol == p.protocol && c.old == old && c.current == current
+		})
+		if i < 0 {
+			i, changes = len(changes), append(changes, &portChange{p.protocol, old, current, nil})
+		}
+		changes[i].ports = append(changes[i].ports, p.port)
+	}
+	for _, c := range changes {
+		old := ""
+		if c.old != "" {
+			old = portsText(c.ports, c.protocol, c.old)
+		}
+		r.compareValue("Ports", old, portsText(c.ports, c.protocol, c.current))
 	}
 }
 
@@ -599,26 +733,6 @@ func (r *SmartRunReport) compareCheckedProducts(before runFacts) {
 	}
 }
 
-func (r *SmartRunReport) compareCheckedServices(before runFacts) {
-	stage := r.stage(db.ScanDecision{Stage: db.StageServices})
-	if stage.State != db.RunDone || stage.observed == nil {
-		return
-	}
-	seen := make(map[portKey]string)
-	for i := range stage.Checks {
-		for _, port := range stage.Checks[i].Ports {
-			key := portKey{port.Port, port.Protocol}
-			if current := stage.observed.servicesByPort[key]; port.Outcome == runAnswered && current != "" {
-				seen[key] = current
-			}
-		}
-	}
-	for _, key := range sortedRunPorts(seen) {
-		label := fmt.Sprintf("Service on port %d/%s", key.port, key.protocol)
-		r.compareValue(label, before.servicesByPort[key], seen[key])
-	}
-}
-
 func (step *SmartRunStage) noPortResults() bool {
 	return step.TCP.Checked+step.UDP.Checked+len(step.TCP.Open)+len(step.UDP.Open) == 0
 }
@@ -658,11 +772,25 @@ func (r *SmartRunReport) compareValue(label, old, current string) {
 	}
 }
 
-func portText(p portKey, state string) string {
-	return fmt.Sprintf("%d/%s %s", p.port, p.protocol, state)
+// portsText writes ports that share a state, as in "22, 80 and 443/tcp open".
+func portsText(ports []int, protocol, state string) string {
+	numbers := make([]string, 0, len(ports))
+	for _, port := range ports {
+		numbers = append(numbers, strconv.Itoa(port))
+	}
+	return joinWords(numbers) + "/" + protocol + " " + state
 }
 
-func sortedRunPorts(ports map[portKey]string) []portKey {
+// joinWords writes a list as in "a, b and c".
+func joinWords(words []string) string {
+	last := len(words) - 1
+	if last < 1 {
+		return strings.Join(words, "")
+	}
+	return strings.Join(words[:last], ", ") + " and " + words[last]
+}
+
+func sortedRunPorts[V any](ports map[portKey]V) []portKey {
 	keys := slices.Collect(maps.Keys(ports))
 	sort.Slice(keys, func(i, j int) bool {
 		if keys[i].port == keys[j].port {
@@ -697,7 +825,7 @@ func (step *SmartRunStage) addCheck(id, name, description, outcome, result strin
 func (step *SmartRunStage) describeChecks(after runFacts, checks map[string]string) {
 	switch step.ID {
 	case db.StageServices:
-		step.describeServiceChecks(checks)
+		step.describeServiceChecks(after, checks)
 	case db.StageIdentity:
 		step.describeNameChecks(checks)
 	case db.StageIdentify:
@@ -717,22 +845,27 @@ func (step *SmartRunStage) describeChecks(after runFacts, checks map[string]stri
 	}
 }
 
+// clueNames says what each kind of device clue is. A kind without a name here
+// isn't shown.
+var clueNames = map[devicetype.EvidenceSource]string{
+	devicetype.EvidenceOSGuess: "operating system family", devicetype.EvidenceOSReport: "system stated by the device",
+	devicetype.EvidenceOSManual: "operating system you set", devicetype.EvidenceHardwareManual: "hardware you set",
+	devicetype.EvidenceVendor: "network card maker", devicetype.EvidenceMACPrefix: "network card address",
+	devicetype.EvidenceHostname: "host name", devicetype.EvidenceNamePort: "host name and open port",
+	devicetype.EvidencePort: "open port", devicetype.EvidencePortCategory: "kind of service found",
+	devicetype.EvidenceClosedPort: "closed port", devicetype.EvidenceMDNS: "service announced over mDNS",
+	devicetype.EvidenceMDNSModel: "model stated by the device", devicetype.EvidenceBanner: "service greeting",
+	devicetype.EvidenceSNMPDescr: "SNMP description", devicetype.EvidenceSNMPOID: "SNMP object ID",
+	devicetype.EvidenceStructured: "details stated by the device", devicetype.EvidenceHTTPTitle: "web page title",
+	devicetype.EvidenceCertIssuer: "certificate issuer", devicetype.EvidenceOpenWrt: "OpenWrt details",
+}
+
 func (step *SmartRunStage) describeDeviceClues(facts runFacts) {
 	const description = "The decision itself sends nothing. It uses information already collected."
-	names := map[devicetype.EvidenceSource]string{
-		devicetype.EvidenceVendor: "Network card maker", devicetype.EvidenceMACPrefix: "Network card address",
-		devicetype.EvidencePort: "Open port", devicetype.EvidenceClosedPort: "Closed port",
-		devicetype.EvidenceHostname: "Host name", devicetype.EvidenceBanner: "Service greeting",
-		devicetype.EvidenceHTTPTitle: "Web page title", devicetype.EvidenceMDNSModel: "Model stated by the device",
-		devicetype.EvidenceOSReport: "System stated by the device",
-	}
 	for i, clue := range facts.roleClues {
-		name := names[clue.Source]
-		if name == "" {
-			name = "Device clue"
+		if name := clueNames[clue.Source]; name != "" {
+			step.addCheck(fmt.Sprintf("device_clue_%d", i+1), upperFirst(name), description, runKnown, clue.Detail)
 		}
-		step.addCheck(fmt.Sprintf("device_clue_%d", i+1), name, description, runNotAsked, clue.Detail)
-		step.Checks[len(step.Checks)-1].Reason = "This clue was already available when the device type was decided."
 	}
 	if len(step.Checks) == 0 {
 		step.addCheck("device_clues", "Device clues", description, runNotAsked, "No deciding clue was recorded.")
@@ -752,64 +885,6 @@ func (step *SmartRunStage) describeNameChecks(checks map[string]string) {
 			step.Checks[len(step.Checks)-1].Reason = "The scan recorded no request to this source."
 		}
 	}
-}
-
-func (step *SmartRunStage) describeServiceChecks(checks map[string]string) {
-	answers := make(map[portKey]string)
-	for _, check := range []struct{ id, name, desc string }{
-		{enrichment.CheckGreeting, "Greeting", "Connects to read what the service says when it introduces itself."},
-		{enrichment.CheckWeb, "Web page", "Requests the front page and reads its title when available."},
-		{enrichment.CheckCert, "Certificate", "Starts a secure connection to read the names in its certificate."},
-		{runServiceMatch, "Service match", scanning.RunServiceDescription},
-	} {
-		result := SmartRunCheck{ID: check.id, Name: check.name, Description: check.desc, Outcome: runAsked}
-		for _, key := range slices.Sorted(maps.Keys(checks)) {
-			kind, suffix, _ := strings.Cut(key, "/")
-			if kind != check.id {
-				continue
-			}
-			protocol, number, _ := strings.Cut(suffix, "/")
-			port, err := strconv.Atoi(number)
-			if err != nil {
-				continue
-			}
-			outcome, value := runCheckResult(checks[key], "No answer was recorded for this request.")
-			result.Ports = append(result.Ports, SmartRunPortResult{port, protocol, outcome, value})
-			if outcome == runAnswered && check.id != enrichment.CheckCert || check.id == runServiceMatch {
-				endpoint := portKey{port, protocol}
-				if answers[endpoint] == "" || answers[endpoint] == strings.TrimSuffix(unknownRunService, ".") {
-					answers[endpoint] = strings.TrimSuffix(value, ".")
-				}
-			}
-		}
-		if len(result.Ports) != 0 {
-			step.Checks = append(step.Checks, result)
-		}
-	}
-	step.Result = summarizeRunServices(answers)
-}
-
-const unknownRunService = "It replied, but did not say what it is."
-
-func summarizeRunServices(answers map[portKey]string) string {
-	if len(answers) == 0 {
-		return "This scan recorded no service matches."
-	}
-	const maxShown = 3
-	ports := sortedRunPorts(answers)
-	lines := make([]string, 0, maxShown+1)
-	for _, p := range ports[:min(maxShown, len(ports))] {
-		label := answers[p]
-		if label == "No match" || label == strings.TrimSuffix(unknownRunService, ".") {
-			lines = append(lines, fmt.Sprintf("Port %d did not say what it is.", p.port))
-		} else {
-			lines = append(lines, fmt.Sprintf("%s on port %d.", label, p.port))
-		}
-	}
-	if remaining := len(ports) - maxShown; remaining > 0 {
-		lines = append(lines, fmt.Sprintf("See the check details for %d more.", remaining))
-	}
-	return strings.Join(lines, " ")
 }
 
 func runCheckResult(raw, missing string) (outcome, result string) {

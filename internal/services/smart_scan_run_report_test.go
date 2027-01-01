@@ -127,7 +127,8 @@ func TestSmartRunReportsOnlyChecksRecordedForThisJob(t *testing.T) {
 		"web_page/tcp/80": "answered|Media library", "certificate/tcp/443": "answered|media.example",
 	})
 	require.Len(t, stage.Checks, 4)
-	assert.Equal(t, "OpenSSH 9.2 on port 22. Media library on port 80. Port 9330 did not say what it is.", stage.Result)
+	assert.Equal(t, "OpenSSH 9.2 on port 22 and Media library on port 80. Port 9330 did not say what it is.",
+		stage.Result)
 	assert.Equal(t, 443, stage.Checks[2].Ports[0].Port)
 	name := SmartRunStage{ID: db.StageIdentity}
 	names := map[string]string{"dns": "answered|new.example", "snmp": "asked|"}
@@ -290,7 +291,7 @@ func TestSmartRunShowsTimeoutAndKeepsHostNameCase(t *testing.T) {
 func TestSmartRunUsesBestServiceAnswerAndSanitizedClues(t *testing.T) {
 	report := newSmartRunReport(runFacts{})
 	step := report.stage(db.ScanDecision{Stage: db.StageServices})
-	step.describeServiceChecks(map[string]string{
+	step.describeServiceChecks(runFacts{}, map[string]string{
 		"greeting/tcp/22": "answered|OpenSSH 9.2", "service_match/tcp/22": "answered|ssh",
 	})
 	assert.Equal(t, "OpenSSH 9.2 on port 22.", step.Result)
@@ -445,15 +446,6 @@ func TestSmartRunKeepsPartialAnswersWhenServiceCheckTimesOut(t *testing.T) {
 	assert.Equal(t, db.RunFailed, step.State)
 	assert.Empty(t, step.Change)
 	assert.Equal(t, "The check ran out of time. Port 22 replied.", step.Result)
-}
-
-func TestSmartRunUnidentifiedServiceKeepsStoredComparison(t *testing.T) {
-	key := portKey{22, db.ProtocolTCP}
-	before := runFacts{servicesByPort: map[portKey]string{}}
-	after := runFacts{ports: []portKey{key}, servicesByPort: map[portKey]string{}}
-	assert.False(t, servicesChanged(before, after))
-	after.servicesByPort[key] = "ssh"
-	assert.True(t, servicesChanged(before, after))
 }
 
 func TestSmartRunDoesNotPromoteClueWhenStrongestWasHidden(t *testing.T) {

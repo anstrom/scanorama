@@ -6384,6 +6384,7 @@ definitions:
         - not_asked
         - no_reply
         - answered
+        - known
         type: string
       ports:
         items:

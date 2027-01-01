@@ -70,6 +70,10 @@ func TestSmartRunOrdersJobsAndContinuesAfterFailure(t *testing.T) {
 			continue
 		}
 		if stage == db.StageServices {
+			running, err := svc.Latest(ctx, host)
+			require.NoError(t, err)
+			assert.Equal(t, "Asking 1 port what runs on it. This can take a few minutes.", running.Stages[1].Result)
+			assert.Contains(t, running.Stages[1].Reason, "Asks 1 port found open in an earlier scan.")
 			checkRepo := db.NewSmartRunRepository(inv.db)
 			require.NoError(t, checkRepo.RecordCheck(ctx, id, "greeting/tcp/22", "answered|OpenSSH 9.2"))
 		}
@@ -84,7 +88,7 @@ func TestSmartRunOrdersJobsAndContinuesAfterFailure(t *testing.T) {
 		require.Len(c, final.Stages, 6)
 		assert.Equal(c, db.RunFailed, final.Stages[0].State)
 		assert.Equal(c, "OpenSSH 9.2 on port 22.", final.Stages[1].Result)
-		assert.Equal(c, runSame, final.Stages[1].Change)
+		assert.Equal(c, runNew, final.Stages[1].Change)
 		require.Len(c, final.Stages[1].Checks, 1)
 		assert.Equal(c, 22, final.Stages[1].Checks[0].Ports[0].Port)
 		assert.Equal(c, runSkipped, final.Stages[4].State)
@@ -398,4 +402,52 @@ func TestSmartRunAllowsAutomaticFullTCPAndTimingSample(t *testing.T) {
 	_, err := svc.Start(ctx, host)
 	require.NoError(t, err)
 	require.NotEqual(t, uuid.Nil, nextRunJob(t, ctx, dispatch))
+}
+
+func TestSmartRunKeepsTheLastConfirmedService(t *testing.T) {
+	inv := newStoredInventory(t)
+	now := time.Now()
+	const ip = "192.0.2.79"
+	host := inv.host(ip)
+	scanned := func(port int, service, product string, age time.Duration) {
+		inv.portState(host, port, db.PortStateOpen, now.Add(-age))
+		inv.exec(`UPDATE port_scans SET service_name=$3, service_product=NULLIF($4,'')
+			WHERE host_id=$1 AND port=$2 AND state='open' AND service_name IS NULL`, host, port, service, product)
+	}
+	scanned(8001, "http", "Example httpd", time.Minute)
+	scanned(8002, "ndmps", "", time.Minute)
+	scanned(8003, "http", "Example httpd", 400*24*time.Hour) // no age limit
+	scanned(8003, "tcpwrapped", "", time.Hour)
+	scanned(8003, "squid-http", "", time.Minute)
+	scanned(8004, "ftp", "Example ftpd", time.Hour)
+	scanned(8004, "ssh", "OpenSSH", time.Minute)
+	scanned(8005, "ftp", "Example ftpd", time.Hour)
+	inv.portState(host, 8005, db.PortStateClosed, now.Add(-30*time.Minute))
+	scanned(8005, "ftp", "", time.Minute)
+	scanned(storedPort, "http", "Example httpd", time.Minute) // nmap's name with and without TLS
+	banner := inv.banner(host, now.Add(-time.Hour), "HTTP/1.1 200", "")
+	banner.Service = new("https")
+	inv.saved(db.NewBannerRepository(inv.db).UpsertPortBanner(t.Context(), ip, banner))
+
+	svc := NewSmartRunService(inv.db, NewSmartScanService(inv.db, nil, refreshDispatcher{}, discardLogger()), nil)
+	confirmed := func() map[portKey]string {
+		t.Helper()
+		_, _, _, facts, err := svc.readOnce(t.Context(), host, nil)
+		require.NoError(t, err)
+		return facts.confirmed
+	}
+	want := map[portKey]string{
+		{8001, "tcp"}: "http", {8003, "tcp"}: "http", {8004, "tcp"}: "ssh", {storedPort, "tcp"}: "https"}
+	assert.Equal(t, want, confirmed())
+
+	// With another device claiming the address, no reply is known to be the host's.
+	inv.exec(`INSERT INTO host_mac_conflicts(host_id, reported_mac) VALUES($1, '02:00:00:00:00:99')`, host)
+	assert.Empty(t, confirmed())
+	inv.exec(`UPDATE hosts SET is_vip=true WHERE id=$1`, host)
+	assert.Equal(t, want, confirmed(), "a floating address changes its MAC by design")
+	inv.exec(`UPDATE hosts SET is_vip=false WHERE id=$1`, host)
+	inv.exec(`DELETE FROM host_mac_conflicts WHERE host_id=$1`, host)
+	assert.Equal(t, want, confirmed())
+	inv.exec(`UPDATE hosts SET mac_address='02:00:00:00:00:98' WHERE id=$1`, host)
+	assert.Empty(t, confirmed(), "the replies came from another device")
 }

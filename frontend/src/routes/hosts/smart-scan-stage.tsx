@@ -11,6 +11,7 @@ const OUTCOME_LABELS: Record<string, string> = {
   not_asked: "Not asked",
   no_reply: "No reply",
   answered: "Answered",
+  known: "Already known",
 };
 
 const CHANGE_LABELS: Record<string, string> = {

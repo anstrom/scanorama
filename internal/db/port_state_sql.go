@@ -90,6 +90,44 @@ func portRowsSQL(hosts string, liveOnly bool, columns ...string) string {
 // currentPortScans is hostPortsSQL for what only needs the state of the ports.
 var currentPortScans = hostPortsSQL()
 
+// confirmedServicesSQL has the last service that a reply confirmed on each port:
+// nmap recognized a product, or the grabber a banner. A later scan that
+// recognized nothing, or only took the usual name of the port from nmap's table,
+// doesn't end it. The port being found closed does, and so does a new owner of
+// the address or a pending MAC conflict (see evidenceAt.eligible).
+//
+// nmap calls a web server http with and without TLS, so a banner that says https
+// decides between the two.
+//
+// hosts is a query for the IDs of the hosts, empty for all of them. since and until
+// are the expressions of the window. Use it as a derived table.
+func confirmedServicesSQL(hosts, since, until string) string {
+	selected := ""
+	if hosts != "" {
+		selected = " AND host_id IN (" + hosts + ")"
+	}
+	return `(
+	SELECT DISTINCT ON (reply.host_id, reply.port, reply.protocol) reply.host_id, reply.port, reply.protocol,
+		CASE WHEN NOT reply.banner AND reply.service = 'http' AND bool_or(reply.banner AND reply.service = 'https')
+			OVER (PARTITION BY reply.host_id, reply.port, reply.protocol)
+			THEN 'https' ELSE reply.service END AS service
+	FROM (
+		SELECT host_id, port, COALESCE(protocol, 'tcp') AS protocol, LOWER(BTRIM(service_name)) AS service,
+			false AS banner, origin
+		FROM port_observations WHERE state = 'open' AND BTRIM(service_product) <> ''
+			AND LOWER(BTRIM(service_name)) NOT IN ('', 'unknown', 'tcpwrapped')` + selected + `
+		UNION ALL
+		SELECT host_id, port, protocol, LOWER(BTRIM(service)), true, origin
+		FROM port_banners WHERE NOT service_guessed AND BTRIM(service) <> ''` + selected + `
+	) reply
+	JOIN hosts ON hosts.id = reply.host_id
+	JOIN address_periods held ON held.ip_address = hosts.ip_address
+	WHERE ` + originAt("reply.origin", "reply.protocol", "reply.port").
+		inPeriod("held.period").eligibleWithin(since, until) + `
+	ORDER BY reply.host_id, reply.port, reply.protocol, (reply.origin).observed_at DESC, reply.banner DESC
+)`
+}
+
 // portBannersSQL joins the banners of the ports in ports, as alias. Only one whose
 // origin says that it may tell what runs there now counts (see evidenceAt.eligible).
 // Callers must join address_periods as held on held.ip_address = hosts.ip_address.
