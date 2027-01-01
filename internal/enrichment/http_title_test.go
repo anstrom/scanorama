@@ -47,6 +47,27 @@ func TestExtractHTTPTitle(t *testing.T) {
 	}
 }
 
+// A page's own code can mention a title element.
+func TestExtractHTTPTitle_IgnoresScriptsAndStyles(t *testing.T) {
+	for page, want := range map[string]string{
+		`<head><script>// before <title> below</script><title>Example App</title></head>`:           "Example App",
+		`<head><STYLE>/* <title>x</title> */</STYLE ><title>Example App</title></head>`:             "Example App",
+		`<head><script src="a.js"></script><style></style><title>Example App</title></head>`:        "Example App",
+		`<head><script>const page = "<body><title>x</title>"</script><title>Example</title>`:        "Example",
+		`<head><script>// before <title> below</script></head>`:                                     "",
+		`<head><script>// before <title> below, and the code is cut off`:                            "",
+		`<head><script>"</scripture><title>x</title>"</script><title>Example App</title>`:           "Example App",
+		`<head><style>a</stylesheet><title>x</title></style><title>Example App</title>`:             "Example App",
+		`<head><script data-x="</script><title>x</title>">a</script><title>Example App</title>`:     "Example App",
+		`<head><script data-x=Bob's></script><title>Example App</title>`:                            "Example App",
+		`<head><script>a</script data-x="<title>x</title>"><title>Example App</title>`:              "Example App",
+		`<head><script><!--<script></script><title>x</title>--></script><title>Example App</title>`: "Example App",
+		`<head><scripted></scripted><title>Example App</title></head>`:                              "Example App",
+	} {
+		assert.Equal(t, want, extractHTTPTitle(page), page)
+	}
+}
+
 func TestExtractHTTPTitle_TruncatesToMaxRunes(t *testing.T) {
 	got := extractHTTPTitle("<title>" + strings.Repeat("é", httpTitleMaxRunes*3) + "</title>")
 	assert.Equal(t, strings.Repeat("é", httpTitleMaxRunes), got)

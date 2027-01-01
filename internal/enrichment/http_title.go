@@ -2,12 +2,12 @@ package enrichment
 
 import (
 	"encoding/base64"
-	"html"
 	"net/http"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"golang.org/x/net/html"
 	"golang.org/x/text/encoding/charmap"
 )
 
@@ -70,43 +70,39 @@ func decodeBase64Body(body string) string {
 
 // findTitleText locates the content of the first <title> element before the
 // document body starts. A title whose closing tag was cut off by the size
-// bound is taken up to the end of the scanned text.
+// bound is taken up to the end of the scanned text. The tokenizer knows that
+// comments, scripts and styles only mention a title.
 func findTitleText(body string) (string, bool) {
-	i := 0
-	for i < len(body) {
-		lt := strings.IndexByte(body[i:], '<')
-		if lt < 0 {
+	z := html.NewTokenizer(strings.NewReader(body))
+	for {
+		switch z.Next() {
+		case html.ErrorToken:
 			return "", false
-		}
-		i += lt
-		rest := body[i:]
-		switch {
-		case hasPrefixFold(rest, "<!--"):
-			end := strings.Index(rest[len("<!--"):], "-->")
-			if end < 0 {
+		case html.StartTagToken:
+			switch name, _ := z.TagName(); string(name) {
+			case "body":
+				return "", false
+			case "title":
+				if z.Next() != html.TextToken {
+					return "", true
+				}
+				return completeTitle(string(z.Raw()), z), true
+			}
+		case html.EndTagToken:
+			if name, _ := z.TagName(); string(name) == "head" {
 				return "", false
 			}
-			i += len("<!--") + end + len("-->")
-		case isTagFold(rest, "<body"), isTagFold(rest, "</head"):
-			return "", false
-		case isTagFold(rest, "<title"):
-			start := strings.IndexByte(rest, '>')
-			if start < 0 {
-				return "", false
-			}
-			content := rest[start+1:]
-			if end := indexFold(content, "</title"); end >= 0 {
-				content = content[:end]
-			} else if lt := strings.LastIndexByte(content, '<'); lt >= 0 && !strings.Contains(content[lt:], ">") {
-				// zgrab2 can cut a decoded body in the middle of the closing tag.
-				content = content[:lt]
-			}
-			return content, true
-		default:
-			i++
 		}
 	}
-	return "", false
+}
+
+// completeTitle drops a closing tag that zgrab2 cut off in the middle.
+func completeTitle(content string, z *html.Tokenizer) string {
+	lt := strings.LastIndexByte(content, '<')
+	if lt >= 0 && !strings.Contains(content[lt:], ">") && z.Next() == html.ErrorToken {
+		return content[:lt]
+	}
+	return content
 }
 
 // sanitizeTitle turns raw title markup into a single line of printable text.
@@ -146,33 +142,4 @@ func sanitizeTitle(raw string) string {
 		n++
 	}
 	return b.String()
-}
-
-// hasPrefixFold reports whether s starts with the ASCII prefix p, ignoring case.
-func hasPrefixFold(s, p string) bool {
-	return len(s) >= len(p) && strings.EqualFold(s[:len(p)], p)
-}
-
-// isTagFold reports whether s starts with the tag opener p (such as "<title")
-// followed by whitespace, '>' or '/', ignoring case, so "<titlefoo" is not a match.
-func isTagFold(s, p string) bool {
-	if !hasPrefixFold(s, p) || len(s) == len(p) {
-		return false
-	}
-	switch s[len(p)] {
-	case ' ', '\t', '\n', '\r', '\f', '>', '/':
-		return true
-	}
-	return false
-}
-
-// indexFold returns the index of the first ASCII-case-insensitive occurrence of
-// sub in s, or -1.
-func indexFold(s, sub string) int {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if strings.EqualFold(s[i:i+len(sub)], sub) {
-			return i
-		}
-	}
-	return -1
 }
