@@ -114,12 +114,13 @@ func (h HostFacts) PhysicalCandidate() bool {
 type Strength string
 
 const (
-	strengthPortName Strength = "port-name" // name with independent open-port evidence
-	StrengthDevice   Strength = "device"    // reviewed model or independently corroborated name
-	StrengthReported Strength = "reported"  // a device's own unrecognized model
-	StrengthObserved Strength = "observed"  // a structured report
-	StrengthHint     Strength = "hint"      // a reviewed rule
-	StrengthPrivate  Strength = "private"   // a rule of this installation
+	StrengthAdapterName Strength = "adapter-name" // a code in the name with corroborating adapter evidence
+	strengthPortName    Strength = "port-name"    // name with independent open-port evidence
+	StrengthDevice      Strength = "device"       // reviewed model or independently corroborated name
+	StrengthReported    Strength = "reported"     // a device's own unrecognized model
+	StrengthObserved    Strength = "observed"     // a structured report
+	StrengthHint        Strength = "hint"         // a reviewed rule
+	StrengthPrivate     Strength = "private"      // a rule of this installation
 )
 
 // AdapterSource identifies hints that require the host's own network adapter.
@@ -127,7 +128,7 @@ const AdapterSource = "mac-vendor"
 
 func (s Strength) known() bool {
 	return s == StrengthObserved || s == StrengthHint || s == StrengthPrivate ||
-		s == StrengthDevice || s == StrengthReported || s == strengthPortName
+		s == StrengthDevice || s == StrengthReported || s == strengthPortName || s == StrengthAdapterName
 }
 
 // Report is what one source found at one time. Leave out a report whose period
@@ -158,11 +159,12 @@ type Report struct {
 	// OS answer for a general computer when no host evidence supplies one.
 	ListenerOS bool
 	// PackageSource is where the software was packaged, "" for its own vendor.
-	PackageSource string
-	Source        string
-	portName      *nameHint  // the name rule whose listener still needs checking
-	AdapterSeen   time.Time  // set for a name supported by the adapter
-	Appliance     *Appliance // corroborated maker without a catalog product
+	PackageSource   string
+	Source          string
+	portName        *nameHint  // the name rule whose listener still needs checking
+	AdapterSeen     time.Time  // observation that corroborated this report
+	AdapterRequired bool       // discard this report when the adapter observation is no longer eligible
+	Appliance       *Appliance // corroborated maker without a catalog product
 	// Service separates independent observations of one source, such as
 	// multiple advertised services or products in the current PTR set.
 	Service    string
@@ -591,6 +593,12 @@ func (v *view) includeReport(r *Report) bool {
 
 // weigh settles the strength of a report. It is false if the report says nothing.
 func (v *view) weigh(r *Report) bool {
+	if !v.hasRequiredAdapter(r) {
+		return false
+	}
+	if r.Strength == StrengthAdapterName {
+		return v.reviewedDeviceProduct(r)
+	}
 	if r.Strength == StrengthDevice || r.Strength == StrengthReported {
 		return v.weighDevice(r)
 	}
@@ -621,8 +629,7 @@ func (v *view) weighDevice(r *Report) bool {
 	if r.Appliance != nil {
 		return v.weighAppliance(r)
 	}
-	p := v.Products.product(productcatalog.Hardware, r.Target)
-	if p.Name == "" || p.Private || p.Overridden {
+	if !v.reviewedDeviceProduct(r) {
 		return false
 	}
 	r.Strength = StrengthObserved
@@ -630,6 +637,16 @@ func (v *view) weighDevice(r *Report) bool {
 		r.Strength, r.AdapterSeen = StrengthHint, time.Time{}
 	}
 	return true
+}
+
+func (v *view) reviewedDeviceProduct(r *Report) bool {
+	p := v.Products.product(r.Kind, r.Target)
+	return r.Kind == productcatalog.Hardware && p.Name != "" && !p.Private && !p.Overridden
+}
+
+func (v *view) hasRequiredAdapter(r *Report) bool {
+	return !r.AdapterRequired && r.Strength != StrengthAdapterName ||
+		v.host.PhysicalCandidate() && !r.AdapterSeen.IsZero() && v.currentAdapter(r.AdapterSeen)
 }
 
 func (v *view) currentAdapter(seen time.Time) bool {

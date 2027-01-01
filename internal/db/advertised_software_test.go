@@ -37,7 +37,7 @@ func TestAdvertisedSoftware(t *testing.T) {
 		h.Host.Address = address
 		h.addAdvertisedSoftware(e, catalog)
 		for i := range e.Replies {
-			h.addReply(&e.Replies[i], "", rules)
+			h.addReply(&e.Replies[i], AdapterSighting{}, rules)
 		}
 		got := resolver.Resolve(&h.ResolverInput, at).Identity
 		require.Nil(t, got.OS.Shown)
@@ -110,7 +110,7 @@ func TestHomeySoftwareOnNAS(t *testing.T) {
 	ad := probe.Observation{Source: mdnsServiceSource, ObservedAt: at, Facts: replies[0].Facts,
 		Target: probe.Target{Endpoint: netip.MustParseAddrPort(address + ":0")}}
 	h.RoleSignals.MDNSServices = append(h.RoleSignals.MDNSServices, service)
-	h.addReply(&ad, "", rules)
+	h.addReply(&ad, AdapterSighting{}, rules)
 	evidence := &HostEvidence{Replies: []probe.Observation{ad}}
 	evidence.Listeners = []Listener{{EvidenceEndpoint: EvidenceEndpoint{
 		Address: address, Transport: "tcp", Port: port, ObservedAt: at,

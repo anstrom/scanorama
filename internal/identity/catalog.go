@@ -16,7 +16,7 @@ import (
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
-//go:embed assets/catalog assets/rules.yaml assets/ubuntu-ssh.yaml
+//go:embed assets
 var bundled embed.FS
 
 // Catalog keeps a validated set of recognition rules alongside its product

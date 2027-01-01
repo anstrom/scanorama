@@ -208,7 +208,7 @@ func TestReportedFamilyPreservesModel(t *testing.T) {
 		o := probe.Observation{Source: mdnsDeviceSource, ObservedAt: now,
 			Target: probe.Target{Endpoint: netip.MustParseAddrPort("192.0.2.42:0")},
 			Facts:  []capability.StoredFact{mdnsFact("mdns.device.model", model)}}
-		h.addReply(&o, vendor, rules)
+		h.addReply(&o, AdapterSighting{Vendor: vendor}, rules)
 		return resolver.Resolve(&h.ResolverInput, now).Identity.Hardware
 	}
 	for _, tc := range []struct{ model, similar, product string }{
@@ -234,7 +234,8 @@ func TestAppleSystemReports(t *testing.T) {
 		h.Host.Address = "192.0.2.42"
 		reply := mdnsReplies([]MDNSService{{Type: "_airplay._tcp", Port: port, Model: model, Version: version}})[0]
 		h.addReply(&probe.Observation{Source: reply.Source, ObservedAt: at, Facts: reply.Facts,
-			Target: probe.Target{Endpoint: netip.MustParseAddrPort("192.0.2.42:0")}}, "Apple", rules)
+			Target: probe.Target{Endpoint: netip.MustParseAddrPort("192.0.2.42:0")},
+		}, AdapterSighting{Vendor: "Apple"}, rules)
 	}
 	for _, tc := range []struct{ model, version, want string }{
 		{"AppleTV6,2", "18.2", "tvOS 18.2"},
@@ -296,7 +297,8 @@ func TestAppleSystemNeedsMatchingHardware(t *testing.T) {
 			s := MDNSService{Type: "_airplay._tcp", Port: 7000, Model: tc.model, Version: "18.2"}
 			reply := mdnsReplies([]MDNSService{s})[0]
 			h.addReply(&probe.Observation{Source: reply.Source, ObservedAt: now, Facts: reply.Facts,
-				Target: probe.Target{Endpoint: netip.MustParseAddrPort("192.0.2.42:0")}}, tc.vendor, rules)
+				Target: probe.Target{Endpoint: netip.MustParseAddrPort("192.0.2.42:0")},
+			}, AdapterSighting{Vendor: tc.vendor}, rules)
 			if tc.closed {
 				h.Ports = []identity.PortState{{ClosedAt: now, Endpoint: identity.Endpoint{
 					Address: h.Host.Address, Transport: "tcp", Port: 7000}}}
@@ -338,7 +340,7 @@ func TestMacOSGeneration(t *testing.T) {
 		if tc.release != "" {
 			o.Facts = append(o.Facts, mdnsFact("mdns.device.osvers", tc.release))
 		}
-		h.addReply(&o, "Apple", rules)
+		h.addReply(&o, AdapterSighting{Vendor: "Apple"}, rules)
 		got := resolver.Resolve(&h.ResolverInput, now).Identity.OS
 		require.NotNil(t, got.Shown)
 		assert.Equal(t, tc.want, got.Shown.Label)
@@ -371,7 +373,7 @@ func TestCurrentSystemReports(t *testing.T) {
 		{Source: source + ".platform", ParserRef: source + ".v1", Value: "BZ"},
 		{Source: source + ".component_firmware", ParserRef: source + ".v1", Value: "BZ.example.v6.5.12.1234"},
 	}
-	host.addReply(&o, "Ubiquiti", rules)
+	host.addReply(&o, AdapterSighting{Vendor: "Ubiquiti"}, rules)
 	os = resolver.Resolve(&host.ResolverInput, now).Identity.OS
 	require.NotNil(t, os.Shown)
 	assert.Equal(t, "UniFi AP firmware 6.5.12", os.Shown.Label)
@@ -399,7 +401,7 @@ func TestUniFiConsoleAnswer(t *testing.T) {
 				Source: source + ".model_code", ParserRef: source + ".v1", Value: code,
 			})
 		}
-		h.addReply(&o, "Ubiquiti", rules)
+		h.addReply(&o, AdapterSighting{Vendor: "Ubiquiti"}, rules)
 		return resolver.Resolve(&h.ResolverInput, now).Identity.Hardware
 	}
 	for code, product := range map[string]string{
@@ -704,7 +706,7 @@ func TestReportedModelRefinesObservedFamily(t *testing.T) {
 		Target: probe.Target{Endpoint: netip.MustParseAddrPort("192.0.2.42:631"), Protocol: "tcp"},
 		Facts: []capability.StoredFact{{Source: "hp.printer.model", ParserRef: "hp.printer.ipp.v1",
 			Value: "HP LaserJet Example"}}}
-	h.addReply(&o, "HP", rules)
+	h.addReply(&o, AdapterSighting{Vendor: "HP"}, rules)
 	got := resolver.Resolve(&h.ResolverInput, now).Identity.Hardware
 	require.Equal(t, identity.AnswerReported, got.State)
 	assert.Equal(t, new("HP LaserJet Example"), got.Label)
@@ -713,7 +715,7 @@ func TestReportedModelRefinesObservedFamily(t *testing.T) {
 	// The collector can also establish a direct printer with a third-party adapter.
 	other := &resolverHost{}
 	other.Host.Address = h.Host.Address
-	other.addReply(&o, "Example Networks", rules)
+	other.addReply(&o, AdapterSighting{Vendor: "Example Networks"}, rules)
 	reported := resolver.Resolve(&other.ResolverInput, now).Identity.Hardware
 	require.Equal(t, identity.AnswerReported, reported.State)
 	assert.Equal(t, got.Label, reported.Label)
@@ -741,7 +743,7 @@ func addReceiverReply(t *testing.T, h *resolverHost, rules ResolverRules, now ti
 			Source: o.Source + "." + field, ParserRef: output.ParserRef, Value: text,
 		})
 	}
-	h.addReply(&o, "", rules)
+	h.addReply(&o, AdapterSighting{}, rules)
 }
 
 func TestReceiverCatalogModels(t *testing.T) {
@@ -926,7 +928,7 @@ func TestMDNSDeviceIdentity(t *testing.T) {
 			require.Equal(t, tc.role, h.Host.DeviceType)
 			facts := mdnsReplies([]MDNSService{{Type: tc.service, Port: 8000, Model: tc.model, Version: tc.version}})
 			h.addReply(&probe.Observation{Source: mdnsServiceSource, ObservedAt: now, Facts: facts[0].Facts,
-				Target: probe.Target{Endpoint: netip.MustParseAddrPort(address + ":0")}}, "", rules)
+				Target: probe.Target{Endpoint: netip.MustParseAddrPort(address + ":0")}}, AdapterSighting{}, rules)
 			require.Equal(t, tc.model, h.Reports[0].ReportedModel)
 
 			check := func() {

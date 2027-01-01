@@ -141,6 +141,9 @@ func (r *DeviceRecognition) RecognitionPaths(id string) []RecognitionPath {
 			paths = append(paths, h.paths()...)
 		}
 	}
+	for i := range r.modelCodes {
+		paths = append(paths, r.modelCodes[i].paths(id)...)
+	}
 	paths = append(paths, r.brandPaths(id, networkName, r.brands)...)
 	paths = append(paths, r.brandPaths(id, certificateIssuer, r.issuers)...)
 	paths = append(paths, r.brandPaths(id, adapterMaker, r.adapters)...)

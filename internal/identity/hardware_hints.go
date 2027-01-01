@@ -107,10 +107,14 @@ func (r *DeviceRecognition) CorroboratesName(role, name, vendor, product string)
 	}) {
 		return false
 	}
+	return r.corroboratesAdapter(role, vendor, product, p.Relations.Parent, p.Vendor)
+}
+
+func (r *DeviceRecognition) corroboratesAdapter(role, vendor, product, parent, brand string) bool {
 	if adapter := r.AdapterProduct(role, vendor); adapter != "" {
-		return adapter == product || adapter == p.Relations.Parent
+		return adapter == product || adapter == parent
 	}
-	return VendorMatchesBrand(vendor, p.Vendor)
+	return VendorMatchesBrand(vendor, brand)
 }
 
 func vendorWords(vendor string) []string {

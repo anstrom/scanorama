@@ -52,6 +52,21 @@ func TestConflictCountsIndependentSources(t *testing.T) {
 	}
 }
 
+func TestAdapterNameConflictUsesPublicHintStrength(t *testing.T) {
+	r, _ := testResolver(t)
+	first := hardwareReport(testIPhone6, "dns.reverse", StrengthAdapterName)
+	second := hardwareReport("apple-iphone-15", "mdns.name", StrengthAdapterName)
+	first.AdapterSeen, second.AdapterSeen = resolvedAt, resolvedAt
+	a := r.Resolve(testInput(first, second), resolvedAt).Identity.Hardware
+	assert.Equal(t, AnswerUnidentified, a.State)
+	assert.Equal(t, SuggestionsConflicting, a.SuggestionState)
+	assert.Nil(t, a.ProductID)
+	require.NotEmpty(t, a.Suggestions)
+	for _, suggestion := range a.Suggestions {
+		assert.Equal(t, StrengthHint, suggestion.Source)
+	}
+}
+
 func TestConflictOrderAndDecisions(t *testing.T) {
 	r, _ := testResolver(t)
 	first := hardwareReport(testIPhone6, "a", StrengthHint)

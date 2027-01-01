@@ -50,6 +50,7 @@ const verbs: Record<string, string> = {
 };
 
 function describe(path: Path, { field, operator, values }: Condition, first: boolean): ReactNode {
+  if (field === "model_code" && operator === "unmapped") return "the captured model code has no catalog match";
   if (operator === "suffix_capture") return "the name includes the end of the MAC address";
   if (field === "snmp_oid" && operator === "regex") return "SNMP product ID belongs to this family";
   if (field === "model" && operator === "regex" && path.source === "identifier") {
