@@ -908,6 +908,7 @@ describe("HostsPage", () => {
       expect(vi.mocked(useHostScanRefresh)).toHaveBeenLastCalledWith(
         expect.any(String),
         true,
+        ["192.168.1.1"],
       );
     });
 
@@ -940,7 +941,7 @@ describe("HostsPage", () => {
         expect.any(String),
         expect.objectContaining({ page: 2 }),
       );
-      expect(vi.mocked(useHostScanRefresh)).toHaveBeenLastCalledWith(expect.any(String), true);
+      expect(vi.mocked(useHostScanRefresh)).toHaveBeenLastCalledWith(expect.any(String), true, ["192.168.1.1"]);
     });
 
     it("does not poll when none of the host's scans is pending", async () => {

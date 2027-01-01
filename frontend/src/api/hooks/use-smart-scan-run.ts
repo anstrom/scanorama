@@ -9,6 +9,7 @@ import {
 } from "../generated";
 import { ApiError, isConflict } from "../errors";
 import { usePollingPaused } from "../poll";
+import { refreshHost, refreshHostLists } from "../../hooks/use-host-scan-refresh";
 import { ACTIVE_SCAN_POLL_MS } from "./use-scans";
 
 export type SmartScanRun = ServicesSmartRunResponse;
@@ -88,11 +89,12 @@ export function useStopSmartScanRun() {
   });
 }
 
-/** Refetches hosts and scans once a run that was seen running has ended. */
+/** Refetches the host, the hosts list and scans once a run that was seen running has ended. */
 export function useSmartScanRunRefresh(run: SmartScanRun | null | undefined) {
   const queryClient = useQueryClient();
   const followed = useRef<string | undefined>(undefined);
   const id = run?.id;
+  const hostId = run?.host_id;
   const running = isRunning(run);
 
   useEffect(() => {
@@ -100,8 +102,9 @@ export function useSmartScanRunRefresh(run: SmartScanRun | null | undefined) {
       followed.current = id;
     } else if (id && followed.current === id) {
       followed.current = undefined;
-      void queryClient.invalidateQueries({ queryKey: ["hosts"] });
+      if (hostId) refreshHost(queryClient, hostId);
+      refreshHostLists(queryClient);
       void queryClient.invalidateQueries({ queryKey: ["scans"] });
     }
-  }, [id, running, queryClient]);
+  }, [id, hostId, running, queryClient]);
 }
