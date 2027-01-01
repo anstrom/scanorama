@@ -205,3 +205,64 @@ func TestAirPlayTimeoutAllowsNextRunToStoreReply(t *testing.T) {
 	assert.Equal(t, capability.AirPlayInfo, current[h.ID][0].Source)
 	assert.NotEmpty(t, current[h.ID][0].Facts)
 }
+
+func TestHueInformationFromStoredPageTitle(t *testing.T) {
+	database := setupTestDB(t)
+	ctx := t.Context()
+	hostRepo := db.NewHostRepository(database)
+	repo := db.NewIdentityRepository(database)
+	const address = "127.0.0.1"
+	h, err := hostRepo.CreateHost(ctx, db.CreateHostInput{IPAddress: address, Status: db.HostStatusUp})
+	require.NoError(t, err)
+	banners := db.NewBannerRepository(database)
+	read, err := banners.BeginRead(ctx)
+	require.NoError(t, err)
+	saved, err := banners.UpsertPortBanner(ctx, address, &db.PortBanner{
+		HostID: h.ID, Port: 80, Protocol: "tcp", Read: read, HTTPTitle: new("hue personal wireless lighting"),
+	})
+	require.NoError(t, err)
+	require.True(t, saved)
+
+	p, calls := receiverServer(t, media.Hue(), "hue.json", http.StatusOK)
+	limits := probe.Limits{Concurrency: 1, AttemptsPerHost: 2, ProbeTimeout: time.Second, HostTimeout: 2 * time.Second}
+	engine, err := probe.New(limits, repo, p)
+	require.NoError(t, err)
+	cfg := &ScanConfig{Targets: []string{address}, Probes: engine}
+	local := Host{Address: address, Status: db.HostStatusUp,
+		Ports: []Port{{Number: p.HTTP.Port, Protocol: "tcp", State: portStateOpen}}}
+	run := func() []uuid.UUID { return runPluginEnrichment(ctx, database, cfg, []*db.Host{h}, []Host{local}) }
+	ids := []uuid.UUID{h.ID}
+	require.Equal(t, ids, run())
+	current, err := repo.CurrentPluginObservations(ctx, ids)
+	require.NoError(t, err)
+	require.Len(t, current[h.ID], 1)
+	require.Len(t, current[h.ID][0].Facts, 3)
+	catalog, err := identity.DefaultCatalog()
+	require.NoError(t, err)
+	devices, err := identity.DefaultDeviceRecognition()
+	require.NoError(t, err)
+	page, err := repo.ResolverInputs(ctx, ids, time.Now(), db.ResolverRules{Catalog: catalog, Devices: devices})
+	require.NoError(t, err)
+	got := page.Resolver(catalog.ProductInfo).Resolve(page.Hosts[h.ID], page.At).Identity
+	require.Equal(t, new("signify-hue-bridge-v2"), got.Hardware.ProductID)
+	require.NotNil(t, got.Hardware.Evidence)
+	assert.Equal(t, capability.HueInfo, got.Hardware.Evidence.Source)
+	assert.Equal(t, new("Firmware"), got.OS.Label)
+	assert.Equal(t, new("1978827000"), got.OS.Version)
+	assert.Nil(t, got.OS.ProductID)
+	assert.Nil(t, got.OS.Family)
+	assert.Empty(t, run())
+	assert.EqualValues(t, 1, calls.Load())
+
+	p, calls = receiverServer(t, media.Hue(), "", http.StatusNotFound)
+	cfg.Probes, err = probe.New(limits, repo, p)
+	require.NoError(t, err)
+	local.Ports[0].Number = p.HTTP.Port
+	cfg.smartRunPlugin, cfg.ScanID = p.ID, new(uuid.New())
+	assert.Empty(t, run())
+	facts, err := hostRepo.ProbeEvidence(ctx, ids)
+	require.NoError(t, err)
+	assert.Contains(t, facts[h.ID].DeclinedAge, p.ID)
+	assert.Empty(t, run(), "even a Smart Scan leaves the endpoint quiet after a 404")
+	assert.EqualValues(t, 1, calls.Load())
+}

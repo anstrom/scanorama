@@ -89,7 +89,8 @@ type Evidence struct {
 	Ports             []Endpoint
 	Services, Banners []string
 	Names             []string
-	ServiceNames      map[Endpoint][]string    // probed service names, products and server headers
+	ServiceNames      map[Endpoint][]string // probed service names, products and server headers
+	HTTPTitles        map[Endpoint][]string
 	DeclinedAge       map[string]time.Duration // last unusable HTTP reply per source during this address period
 	ReplyAge          map[string]time.Duration // last reply per source during this address period
 	SoftwareDecisions map[Endpoint][]SoftwareDecision

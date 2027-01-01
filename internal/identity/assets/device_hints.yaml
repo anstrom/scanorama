@@ -379,6 +379,9 @@ devices:
       - id: hue-bridge-v2-homekit
         product: signify-hue-bridge-v2
         match: {source: mdns.service, fields: {type: _hap._tcp, model: BSB002}}
+      - id: hue-bridge-v2-config
+        product: signify-hue-bridge-v2
+        match: {source: hue.info, fields: {model: BSB002}}
   # Cast TXT md is the model, not the user-assigned receiver name.
   # https://github.com/home-assistant-libs/pychromecast/blob/fe9a7686148a2dd88f7902c6af2889fe40b8e8c3/pychromecast/discovery.py
   # https://github.com/home-assistant-libs/pychromecast/blob/fe9a7686148a2dd88f7902c6af2889fe40b8e8c3/pychromecast/const.py

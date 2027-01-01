@@ -15,7 +15,9 @@ import (
 
 // Leave room for both media checks on a receiver. Keep the printer ahead
 // of UDP plugins, which may spend their full timeout waiting for a reply.
-var registered = []probe.Plugin{media.Cast(), media.AirPlay(), hp.Plugin(), ubiquiti.Plugin(), roon.Plugin()}
+var registered = []probe.Plugin{
+	media.Cast(), media.AirPlay(), hp.Plugin(), media.Hue(), ubiquiti.Plugin(), roon.Plugin(),
+}
 
 // All lists the compiled checks in collection and planning order.
 func All() iter.Seq[probe.Plugin] { return slices.Values(registered) }

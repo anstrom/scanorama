@@ -23,6 +23,7 @@ func TestPrinterBeforeUnansweredUDP(t *testing.T) {
 		{Protocol: "tcp", Port: 8443},
 		{Protocol: "tcp", Port: 7000},
 		{Protocol: "tcp", Port: 631},
+		{Protocol: "tcp", Port: 80},
 		{Protocol: "udp", Port: 10001},
 		{Protocol: "udp", Port: 9003},
 	}, engine.Endpoints())

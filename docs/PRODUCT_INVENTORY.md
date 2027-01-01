@@ -231,14 +231,20 @@ reported. Firmware appears as the host's system version when the reply names
 the same hardware product that Scanorama identified and the catalog marks it
 as embedded. A device can answer both checks in one Smart Scan.
 
-An HTTP redirect, client error or unusable reply delays that check for
-seven days at the host's current address assignment. A timeout, connection
-failure, interrupted exchange or server error allows a later run to retry.
-An automatic follow-up waits seven days after a successful reply. A Smart
-Scan run can ask again for a fresh reply.
+Hue bridge information sends one HTTP GET to `/api/config` on TCP 80
+without signing in. It needs that port to be open and either a Hue mDNS
+advertisement, a Hue bridge service fingerprint, or the title
+“hue personal wireless lighting” on that port. It records the model,
+software build number and API version.
+
+For all three HTTP checks, a redirect, client error or unusable reply delays
+that check for seven days at the host's current address assignment. A timeout,
+connection failure, interrupted exchange or server error allows a later run
+to retry. An automatic follow-up waits seven days after a successful reply.
+A Smart Scan run can ask again for a fresh reply.
 
 A current exact or reported model ends the printer check. A user decision,
-including **Unknown**, also ends the media device checks. UniFi can still
+including **Unknown**, also ends the Cast, AirPlay and Hue checks. UniFi can still
 refresh interface links if the device last answered discovery between 7
 and 90 days ago during this address assignment. Setting or confirming the device type skips full identification.
 Smart Scan can still check the model using the type you chose.

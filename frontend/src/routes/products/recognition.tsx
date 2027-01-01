@@ -32,6 +32,7 @@ function group(path: Path) {
   switch (path.signal) {
     case "cast.info": return "Cast device information";
     case "airplay.info": return "AirPlay device information";
+    case "hue.info": return "Hue bridge information";
     case "mdns-service":
     case "mdns.service": return "mDNS services";
     case "mdns.device": return "mDNS device reports";
