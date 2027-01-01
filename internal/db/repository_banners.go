@@ -47,6 +47,21 @@ func bannerText(value *string) *string {
 	return &clean
 }
 
+// Keep a visible replacement when stripping a control character would turn
+// untrusted text into a different SSH greeting that could match a catalog rule.
+func grabBannerText(raw *string) *string {
+	clean := bannerText(raw)
+	if clean == nil || *clean == *raw || !strings.HasPrefix(*clean, "SSH-") {
+		return clean
+	}
+	return new(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return unicode.ReplacementChar
+		}
+		return r
+	}, *raw))
+}
+
 // bannerTexts is bannerText for a list. It leaves out values with no text
 // left, and keeps a nil list nil.
 func bannerTexts(values []string) []string {
@@ -121,7 +136,7 @@ func (r *BannerRepository) upsertGrab(
 	}
 	b.ScannedAt = time.Now().UTC()
 	result, err := ex.ExecContext(ctx, upsertGrabSQL, evidenceArgs(b.HostID, ip, b.Read, b.ScannedAt,
-		b.ID, b.Port, b.Protocol, bannerText(b.RawBanner), b.Service, b.ServiceGuessed, bannerVersion(b.Version),
+		b.ID, b.Port, b.Protocol, grabBannerText(b.RawBanner), b.Service, b.ServiceGuessed, bannerVersion(b.Version),
 		b.HTTPStatusCode, bannerText(b.HTTPRedirect), b.HTTPResponseHeaders, b.HTTPTitle,
 		b.SSHKeyFingerprint, b.ScannedAt, r.db.evidenceWindow(b.ScannedAt).since, readsSSHKey)...)
 	return evidenceWritten(ctx, ex, result, err, "upsert port banner", b.HostID, ip, b.Read)
@@ -179,7 +194,7 @@ func (r *BannerRepository) UpsertNSEPortData(ctx context.Context, ip string, b *
 	}
 	b.ScannedAt = time.Now().UTC()
 	result, err := r.db.ExecContext(ctx, upsertScriptsSQL, evidenceArgs(b.HostID, ip, b.Read, b.ScannedAt,
-		b.ID, b.Port, b.Protocol, bannerText(b.RawBanner), bannerText(b.HTTPTitle), b.SSHKeyFingerprint,
+		b.ID, b.Port, b.Protocol, grabBannerText(b.RawBanner), bannerText(b.HTTPTitle), b.SSHKeyFingerprint,
 		b.ScannedAt)...)
 	return anyRows(result, err, "upsert nse port data")
 }

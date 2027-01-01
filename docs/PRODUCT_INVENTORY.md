@@ -34,6 +34,20 @@ and `decide_host_identity` to write. Replace `get_product_match` with `lookup_lo
 and `list_private_rules`, `preview_private_rule` and `confirm_private_rule` with
 [`list_local_rules`, `preview_local_rule` and `confirm_local_rule`](MCP.md#remember-a-product-on-this-installation).
 
+## Linux distribution from SSH
+
+A current OpenSSH greeting can name the Linux distribution that packaged the
+server. On a general-purpose computer or a host whose type is still unknown,
+this can fill in the OS or refine an nmap answer of Linux when one of its
+matches names only a Linux kernel. The nmap guess stays in the technical
+details. Look under **Products** for the evidence and under **Ports and
+services** for the greeting. The greeting belongs to the listener, which may
+be served by a container or forwarded from another machine.
+
+Scanorama shows a Debian release when the package revision includes it. For
+Ubuntu, it shows a release only when the OpenSSH version and package revision
+match a catalog entry verified in the Ubuntu archive.
+
 ## Plugin observations
 
 The [local collection engine](PRODUCT_ARCHITECTURE.md#collecting-device-evidence-after-a-local-scan)

@@ -1,0 +1,6 @@
+# OpenSSH upstream version and Ubuntu package revision before point updates.
+# The package revision distinguishes builds that share an upstream version.
+# https://packages.ubuntu.com/noble/openssh-server
+9.6p1-3ubuntu13: "24.04"
+# https://launchpad.net/ubuntu/plucky/+source/openssh/1:9.9p1-3ubuntu3.2
+9.9p1-3ubuntu3: "25.04"

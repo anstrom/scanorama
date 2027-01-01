@@ -336,8 +336,9 @@ func TestGrabOne_PlainProtocolReplacesTLSData(t *testing.T) {
 			http.StatusMovedPermanently)
 	}
 	// Closes the connection after its identification line.
+	const sshGreeting = "SSH-2.0-OpenSSH_99.1p1 Ubuntu-5ubuntu42"
 	refusingSSH := startConnServer(func(conn net.Conn) {
-		_, _ = io.WriteString(conn, "SSH-2.0-Busy_1.0\r\n")
+		_, _ = io.WriteString(conn, sshGreeting+"\r\n")
 		_, _ = conn.Read(make([]byte, 1))
 	})
 	for _, tc := range []struct {
@@ -353,7 +354,7 @@ func TestGrabOne_PlainProtocolReplacesTLSData(t *testing.T) {
 			serviceHTTP, "HTTP 200 http"},
 		{"SSH", serviceSSH, startSSHServer, serviceSSH, ""},
 		{"SSH without a service name", "", startSSHServer, serviceSSH, ""},
-		{"SSH that ends after its identification", serviceSSH, refusingSSH, serviceSSH, "SSH Busy_1.0"},
+		{"SSH that ends after its identification", serviceSSH, refusingSSH, serviceSSH, sshGreeting},
 	} {
 		forEachPortKind(t, tc.name, tc.start, func(t *testing.T, port int) {
 			for name, store := range map[string]func(*tlsHost){

@@ -18,7 +18,7 @@ const evidenceNames = new Map(Object.entries({
   "hue.info": "Hue bridge information",
   catalog: "Hardware catalog", "hp.printer": "Printer firmware (IPP)",
   "host-os": "Nmap guess", smb: "SMB", certificate: "TLS certificate",
-  "banner-grab": "Service banner", "nmap-script": "Nmap script banner",
+  "ssh-banner": "SSH greeting", "banner-grab": "Service banner", "nmap-script": "Nmap script banner",
   "dns.reverse": "Reverse DNS", "mdns.name": "mDNS name", "mdns.service": "mDNS service",
   "mdns.device": "mDNS model", "ubiquiti.discovery": "UniFi discovery", snmp: "SNMP",
   "roon.discovery": "Roon discovery",

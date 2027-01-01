@@ -154,6 +154,9 @@ type Report struct {
 	ReportedFamily string
 	// Apple is version evidence from the same advertisement as this model.
 	Apple *AppleAdvertisement
+	// ListenerOS describes the system behind one listener. It can supply an
+	// OS answer for a general computer when no host evidence supplies one.
+	ListenerOS bool
 	// PackageSource is where the software was packaged, "" for its own vendor.
 	PackageSource string
 	Source        string
@@ -240,6 +243,7 @@ type view struct {
 	hardware      *answered
 	os            *answered
 	fingerprint   *Report
+	listenerOS    []*Report
 	fullOS        bool
 	applicability string
 }
@@ -424,6 +428,7 @@ func (v *view) finalize(direct *answered, role *devicetype.Signals, productRole 
 		v.os = direct
 	}
 	v.resolveReceiverFirmware()
+	v.resolveListenerOS(k)
 	if role != nil {
 		signals := *role
 		signals.Form = &v.form
@@ -510,7 +515,8 @@ func (v *view) portCorroborates(r *Report) bool {
 // An advertisement names the listener whose closure invalidates it, but
 // cannot reopen that listener or reactivate a software decision.
 func (r *Report) opensPort() bool {
-	return r.Port != 0 && r.VirtualHost == "" && r.Source != mdnsServiceSource && r.Source != mdnsDeviceSource
+	return r.Port != 0 && !r.ListenerOS && r.VirtualHost == "" &&
+		r.Source != mdnsServiceSource && r.Source != mdnsDeviceSource
 }
 
 // Check explicit listeners before decoding any report as an open port.
@@ -569,7 +575,11 @@ func (v *view) addReports(reports []Report) {
 		// said before, also if it says nothing itself.
 		if r.compareAge(newest[by(r)]) == 0 && v.includeReport(r) {
 			k := v.known(subjectOf(r))
-			k.reports = append(k.reports, r)
+			if r.Kind == productcatalog.OS && r.ListenerOS {
+				v.listenerOS = append(v.listenerOS, r)
+			} else {
+				k.reports = append(k.reports, r)
+			}
 		}
 	}
 }

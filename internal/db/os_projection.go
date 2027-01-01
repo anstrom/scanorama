@@ -57,6 +57,8 @@ var hasOSObservation = `EXISTS (SELECT 1 FROM identity_observations o
 		WHERE o.host_id = hosts.id AND (o.state = 'collected' OR
 			(o.state IN ('', 'open') AND (o.source = 'host-os' OR o.evidence @> '[{"signal":"os"}]'
 				OR o.evidence @> '[{"signal":"hardware"}]'))))
+	OR EXISTS (SELECT 1 FROM port_banners pb WHERE pb.host_id = hosts.id
+		AND pb.raw_banner LIKE 'SSH-%')
 	OR EXISTS (SELECT 1 FROM host_snmp_data sd WHERE sd.host_id = hosts.id)
 	OR EXISTS (SELECT 1 FROM adapter_sightings a WHERE a.host_id = hosts.id)
 	OR EXISTS (SELECT 1 FROM certificates cert

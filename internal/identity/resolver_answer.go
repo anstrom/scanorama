@@ -20,6 +20,7 @@ type answered struct {
 	assessment           lifecycle.Result
 	supportInput         *lifecycle.Input
 	outdated             bool
+	listenerOS           bool
 }
 
 func (a *answered) os() OSAnswer {

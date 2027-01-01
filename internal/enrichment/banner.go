@@ -33,6 +33,7 @@ import (
 	zgrabSSH "github.com/zmap/zgrab2/lib/ssh"
 	zgrabhttp "github.com/zmap/zgrab2/modules/http"
 
+	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/db"
 )
 
@@ -914,6 +915,9 @@ func (g *BannerGrabber) scanSSH(
 	}
 
 	raw := buildSSHBanner(serverVersion, capturedFingerprint)
+	if strings.Contains(identification, " ") && capability.SSHIdentification(identification) {
+		raw = identification
+	}
 	svc := serviceSSH
 	banner = &db.PortBanner{
 		HostID:    t.HostID,
