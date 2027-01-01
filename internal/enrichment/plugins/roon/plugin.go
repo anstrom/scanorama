@@ -3,10 +3,11 @@ package roon
 
 import (
 	"context"
-	"encoding/binary"
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
 )
@@ -18,7 +19,6 @@ const (
 	refreshInterval = 7 * 24 * time.Hour
 	refreshMaxAge   = 90 * 24 * time.Hour
 	productID       = "roon-server"
-	queryKey        = "query_service_id"
 )
 
 // Plugin describes one read-only Roon Server discovery exchange.
@@ -54,10 +54,9 @@ func request(ctx context.Context, _ probe.Target) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	packet := append([]byte(queryHeader), byte(len(queryKey)))
-	packet = append(packet, queryKey...)
-	packet = binary.BigEndian.AppendUint16(packet, uint16(len(serverServiceID)))
-	return append(packet, serverServiceID...), nil
+	// A server ignores a transaction ID it saw in the last few seconds, and
+	// treats all questions without one as the same transaction.
+	return []byte(question + uuid.NewString()), nil
 }
 
 func decode(ctx context.Context, _ probe.Target, packet []byte) ([]probe.Value, error) {

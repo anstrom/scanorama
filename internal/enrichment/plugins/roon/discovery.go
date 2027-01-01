@@ -13,6 +13,9 @@ const (
 	serverServiceID = "00720724-5143-4a9b-abac-0e50cba674bb"
 	valueLengthSize = 2
 	nullLength      = 0xffff
+	// question asks for Roon Server and ends with the length of the
+	// transaction ID that must follow. Both values are 36-byte UUIDs.
+	question = queryHeader + "\x10query_service_id\x00\x24" + serverServiceID + "\x04_tid\x00\x24"
 )
 
 var displayVersion = regexp.MustCompile(
