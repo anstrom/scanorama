@@ -178,11 +178,11 @@ describe("useSmartScanRunRefresh", () => {
     return { invalidate, show: (next: typeof run) => { run = next; view.rerender(); } };
   }
 
-  it("refetches hosts and scans once when a followed run ends", () => {
+  it("refetches the host, the list and scans once when a followed run ends", () => {
     const { invalidate, show } = follow(smartRun());
     show(ended);
     show({ ...ended });
-    expect(invalidate.mock.calls.map(([filter]) => filter?.queryKey)).toEqual([["hosts"], ["scans"]]);
+    expect(invalidate.mock.calls.map(([filter]) => filter?.queryKey)).toEqual([["hosts", "host-1"], ["hosts"], ["scans"]]);
   });
 
   it("does nothing for a run that had already ended", () => {

@@ -229,7 +229,8 @@ export function HostDetailPanel({
   const hasPendingScan = (newestScansData?.data ?? []).some(
     (s) => s.status === "pending" || s.status === "running",
   );
-  useHostScanRefresh(host.id ?? "", hasPendingScan);
+  const addresses = [h.ip_address, ...(h.linked_hosts ?? []).map((l) => l.ip_address)];
+  useHostScanRefresh(host.id ?? "", hasPendingScan, addresses.filter((a) => a !== undefined));
 
   async function handleDeleteHost() {
     setDeleteError(null);
