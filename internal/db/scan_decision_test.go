@@ -125,3 +125,22 @@ func TestPluginPriorityAndRetry(t *testing.T) {
 	k.Evidence.ReplyAge = nil
 	assert.Equal(t, ReasonComplete, plan().Reason)
 }
+
+func TestRoonDiscoveryVariant(t *testing.T) {
+	now := time.Now()
+	h := &Host{Status: HostStatusUp, DeviceType: new("server"), DeviceTypeConfidence: new(95)}
+	req := ScanRequest{Stage: StageIdentify, Now: now}
+	k := ScanKnowledge{Evidence: probe.Evidence{Ports: []probe.Endpoint{{Protocol: ProtocolUDP, Port: 9003}}}}
+	plan := func(history StageHistory) ScanDecision { return DecideScan(req, h, k, history, false) }
+
+	assert.Equal(t, StageSkip, plan(nil).Stage)
+	k.Evidence.Ports = []probe.Endpoint{{Protocol: ProtocolTCP, Port: 9330}}
+	const variant = "roon.discovery"
+	assert.Equal(t, variant, plan(nil).Variant)
+	assert.Equal(t, StageSkip, plan(StageHistory{{Stage: StageIdentify, Variant: variant, At: now}}).Stage)
+	k.Evidence.ReplyAge = map[string]time.Duration{variant: time.Hour}
+	assert.Equal(t, StageSkip, plan(nil).Stage)
+	k.Evidence.Ports = nil
+	k.Evidence.ReplyAge[variant] = 7 * 24 * time.Hour
+	assert.Equal(t, variant, plan(nil).Variant)
+}

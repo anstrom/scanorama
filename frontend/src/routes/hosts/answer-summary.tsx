@@ -19,6 +19,7 @@ const evidenceNames = new Map(Object.entries({
   "banner-grab": "Service banner", "nmap-script": "Nmap script banner",
   "dns.reverse": "Reverse DNS", "mdns.name": "mDNS name", "mdns.service": "mDNS service",
   "mdns.device": "mDNS model", "ubiquiti.discovery": "UniFi discovery", snmp: "SNMP",
+  "roon.discovery": "Roon discovery",
 }));
 
 function EvidenceLabel({ evidence, detailed }: { evidence: Evidence; detailed: boolean }) {

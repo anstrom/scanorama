@@ -85,6 +85,14 @@ type Evidence struct {
 	Services, Banners []string
 	Names             []string
 	ReplyAge          map[string]time.Duration // last reply per source during this address period
+	SoftwareDecisions map[Endpoint][]SoftwareDecision
+}
+
+// SoftwareDecision describes a live choice or rejection for a listener.
+type SoftwareDecision struct {
+	ProductID  string
+	Rejected   bool
+	HasVersion bool
 }
 
 // Endpoint distinguishes a TCP listener from a UDP port with the same number.
@@ -102,6 +110,7 @@ type Plugin struct {
 	// uses the engine-defined Get-Printer-Attributes operation.
 	UDPPort, IPPPort  uint16
 	AllowOpenFiltered bool
+	HintTCPPorts      []uint16 // open TCP ports that can suggest this check during planning
 	Capabilities      []string
 	Trigger           func(Evidence) bool
 	Request           func(context.Context, Target) ([]byte, error)

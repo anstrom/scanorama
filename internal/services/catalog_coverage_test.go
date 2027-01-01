@@ -33,7 +33,6 @@ var withoutRecognition = map[string]string{
 	"broadcom-fastpath":          "Shared switch services and host SNMP data cannot locate a FASTPATH endpoint.",
 	"deconz":                     "The Phoscon UI can reach remote gateways. No deCONZ API identity is stored.",
 	"microsoft-hyper-v":          "Windows management services also run on systems without the Hyper-V role.",
-	"roon-server":                "Audio endpoints can be playback clients. Server discovery is not stored.",
 	"samsung-syncthru":           "No recorded SyncThru service title was verified for a printer endpoint.",
 	"toshiba-topaccess":          "The management product name is documented, but no recorded HTML title was verified.",
 	"xiongmai-netsurveillance":   "OEM recorders share this web UI. No verified Xiongmai banner is available.",

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
@@ -64,6 +65,9 @@ func (c *Catalog) RecognitionPaths(id string, rules []ProductRule) []Recognition
 		if rule.Signal == signalMDNSService {
 			// An announcement is eligible only on an independently confirmed listener.
 			report.Conditions = append(report.Conditions, condition("port_state", exactMatch, "open"))
+		} else if capability.ReportsUDPSoftware(rule.Signal) {
+			report.Source = rule.Signal
+			report.Conditions = []RecognitionCondition{condition("udp_reply_port", exactMatch, rule.Exact)}
 		}
 		paths = append(paths, report)
 		if rule.Signal == hardwareSignal && p.Model != "" {

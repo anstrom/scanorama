@@ -117,7 +117,8 @@ suggestion leaves the question open.
 [Smart Scan](../internal/db/scan_decision.go) asks the same triggers in
 registry order. The planner reads the classifier inputs once for the batch
 of OS and plugin candidates. It chooses one eligible identification variant
-and uses the plugin's preview text and single endpoint. The job records
+and uses the plugin's preview text and discovery endpoint. A UDP check can
+also scan TCP hint ports to confirm the host is reachable. The job records
 the plugin ID as its variant. Queued or running identification blocks other
 checks on the same host during this address period. A confirmed role skips
 full identification but can guide a model check. An inconclusive attempt leaves other variants
@@ -144,6 +145,13 @@ The engine checks the new scan result before collection.
   An older timestamp can permit a refresh without reviving expired facts.
   A matching printer takes priority over an unanswered UDP port
   when a scan covers both.
+- [Roon discovery](../internal/enrichment/plugins/roon/plugin.go) checks UDP 9003
+  on a local scan that reports it open or `open|filtered`. Smart Scan requires
+  open TCP 9330 or a reply within 90 days, and waits seven days after a reply.
+  Rejecting Roon Server, stating its version, or choosing different software
+  at the discovery endpoint ends the checks. A valid SOOD reply with the
+  Roon Server service ID supplies version, build and port facts. The catalog
+  recognizes software on the responding listener.
 
 The writer saves observations only. The resolver applies catalog rules to
 the model field and can show an unmapped model as text. Printer firmware

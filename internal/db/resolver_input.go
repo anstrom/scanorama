@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 
+	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
 	"github.com/anstrom/scanorama/internal/identity"
@@ -314,6 +315,7 @@ func (hosts resolverHosts) addEvidence(evidence map[uuid.UUID]*HostEvidence, rul
 		host.setFormClues(found)
 		host.HardwareMaker, host.HardwareDescription = describeHardware(stored)
 		host.addBannerProducts(id, found.Reads, rules.Catalog)
+		host.addDiscoverySoftware(found, rules.Catalog)
 		host.addAdvertisedSoftware(found, rules.Catalog)
 		host.addName(found, rules.Devices)
 		host.addCertificateOS(found, rules.Catalog)
@@ -345,6 +347,34 @@ func (h *resolverHost) addBannerProducts(id uuid.UUID, reads []PortRead, catalog
 			Signal: serviceSignal, Name: r.product, Version: r.productVersion,
 		}}
 		reports := catalog.ObservedReports(&o, []identity.ObservedItem{item})
+		for j := range reports {
+			h.add(&reports[j])
+		}
+	}
+}
+
+// A direct reply establishes its own listener. Its advertised ports remain
+// facts and are not treated as listeners that were contacted.
+func (h *resolverHost) addDiscoverySoftware(e *HostEvidence, catalog *identity.Catalog) {
+	for i := range e.Replies {
+		o := &e.Replies[i]
+		if !capability.ReportsUDPSoftware(o.Source) {
+			continue
+		}
+		reply, ok := structured.FromFacts(o.Source, o.Facts)
+		if !ok {
+			continue
+		}
+		at := o.Target.Endpoint
+		observed := identity.Observation{
+			Source: o.Source, ObservedAt: o.ObservedAt, State: PortStateOpen,
+			Subject: identity.Subject{Address: at.Addr().String(), Transport: o.Target.Protocol, Port: int(at.Port())},
+		}
+		item := identity.ObservedItem{Evidence: identity.Evidence{
+			Signal: o.Source, Name: reply.Fields["port"],
+			Version: reply.Fields["version"], Build: reply.Fields["build"],
+		}}
+		reports := catalog.ObservedReports(&observed, []identity.ObservedItem{item})
 		for j := range reports {
 			h.add(&reports[j])
 		}

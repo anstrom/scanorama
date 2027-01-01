@@ -29,8 +29,9 @@ type StoredFact struct {
 // A source may report multiple named fields in the same reply. Only a
 // reviewed host-level source may supply evidence for hardware suggestions.
 type source struct {
-	hardware bool
-	fields   map[string]Output
+	hardware    bool
+	udpSoftware bool
+	fields      map[string]Output
 }
 
 var standalone = map[string]Output{
@@ -38,8 +39,10 @@ var standalone = map[string]Output{
 }
 
 const discoveryV1 = "ubiquiti.discovery.v1"
+const roonDiscoveryV1 = "roon.discovery.v1"
 
 const modelField = "model"
+const portField = "port"
 
 const mdnsDeviceV1 = "mdns.device.v1"
 const mdnsServiceV1 = "mdns.service.v1"
@@ -55,7 +58,7 @@ var sources = map[string]source{
 	"mdns.service": {
 		fields: map[string]Output{
 			"type":                  {ParserRef: mdnsServiceV1},
-			"port":                  {ParserRef: mdnsServiceV1},
+			portField:               {ParserRef: mdnsServiceV1},
 			modelField:              {ParserRef: mdnsServiceV1},
 			airPlayVersionField:     {ParserRef: mdnsServiceV1},
 			"ver":                   {ParserRef: mdnsServiceV1},
@@ -66,7 +69,7 @@ var sources = map[string]source{
 		hardware: true,
 		fields: map[string]Output{
 			modelField:          {ParserRef: mdnsDeviceV1},
-			"port":              {ParserRef: mdnsDeviceV1},
+			portField:           {ParserRef: mdnsDeviceV1},
 			airPlayVersionField: {ParserRef: mdnsDeviceV1},
 			"osxvers":           {ParserRef: mdnsDeviceV1},
 		},
@@ -83,6 +86,17 @@ var sources = map[string]source{
 			"description":        {ParserRef: discoveryV1},
 			"component_firmware": {ParserRef: discoveryV1},
 			"uptime_seconds":     {ParserRef: discoveryV1},
+		},
+	},
+	"roon.discovery": {
+		udpSoftware: true,
+		fields: map[string]Output{
+			portField:    {ParserRef: roonDiscoveryV1},
+			"version":    {ParserRef: roonDiscoveryV1},
+			"build":      {ParserRef: roonDiscoveryV1},
+			"tcp_port":   {ParserRef: roonDiscoveryV1},
+			"http_port":  {ParserRef: roonDiscoveryV1},
+			"https_port": {ParserRef: roonDiscoveryV1},
 		},
 	},
 }
@@ -121,6 +135,11 @@ func Field(sourceID, field string) (Output, bool) {
 // ReportsHardware distinguishes device evidence from endpoint-only sources.
 func ReportsHardware(sourceID string) bool {
 	return lookupSource(sourceID).hardware
+}
+
+// ReportsUDPSoftware identifies reviewed sources that answer directly on a UDP listener.
+func ReportsUDPSoftware(sourceID string) bool {
+	return lookupSource(sourceID).udpSoftware
 }
 
 func lookupSource(id string) source {

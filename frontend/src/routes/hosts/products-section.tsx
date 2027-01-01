@@ -13,7 +13,7 @@ import { decisionFor, kindName, requestKey, targetFields, unlistedSoftware, type
 import { DecisionForm, type Edit } from "./decision-form";
 import { DecisionHistory } from "./decision-history";
 import { HostType } from "./host-type";
-import { isClusterAddress, answerLabel, typeLabel, hostIdentity, scopeLabel, type Answer, type Identity, type Target } from "./identity";
+import { isClusterAddress, answerLabel, releaseLabel, typeLabel, hostIdentity, scopeLabel, type Answer, type Identity, type Target } from "./identity";
 import type { HostResponse } from "./types";
 
 interface Conflict {
@@ -190,7 +190,9 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
         {!software.length && <p>No software detected yet.</p>}
         {software.map((answer, index) => (
           <div key={index} className="space-y-1">
-            <p className="font-medium">{answer.shown?.label ?? "—"} · {scopeLabel(answer.scope)}</p>
+            <p className="font-medium">
+              {[answer.shown?.label ?? "—", releaseLabel(answer), scopeLabel(answer.scope)].filter(Boolean).join(" · ")}
+            </p>
             <AnswerRow kind="software" answer={answer} {...controls} />
           </div>
         ))}
@@ -244,6 +246,7 @@ function explanation(answer: Answer, guess: Answer["shown"], kind: Kind) {
   if (answer.state === "unknown") return "You marked this as unknown.";
   if (!guess) return "We don’t know yet.";
   if (guess.source === "operator") return "You chose this.";
+  if (guess.source === "roon.discovery") return "The server answered through Roon discovery.";
   if (kind === "os" && answer.source === "catalog") {
     return "The catalog lists this operating system for the identified hardware.";
   }

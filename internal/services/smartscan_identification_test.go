@@ -504,3 +504,13 @@ func TestStageDeviceIdentification_IgnoresNonBuiltInProfile(t *testing.T) {
 	assert.True(t, stage.runOptions.ServiceDetection)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestRoonIdentificationPreview(t *testing.T) {
+	svc := newTestService(true, true)
+	stage := svc.identificationFor(t.Context(), "roon.discovery")
+	assert.Equal(t, stageDeviceIdentification, stage.Stage)
+	assert.Equal(t, "roon.discovery", stage.variant)
+	assert.Equal(t, scanTypeSYN, stage.ScanType)
+	assert.Equal(t, "T:9330,U:9003", stage.Ports)
+	assert.Equal(t, "check the Roon Server version", stage.Reason)
+}

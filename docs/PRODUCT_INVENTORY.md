@@ -107,6 +107,22 @@ The host list and details show the source from `identity.hardware.evidence`.
 A reviewed match on a structured device model can be accepted automatically.
 Conflicting models need review. Saved decisions and rejections take precedence.
 
+## Roon Server
+
+Scanorama recognizes Roon Server when a host sends a valid SOOD reply with the
+Roon Server service ID from UDP port 9003. A local scan can check that endpoint
+when it reports the port open or `open|filtered`. Smart Scan plans a separate
+Roon discovery check when TCP port 9330 is open or there is a previous reply in
+the past 90 days of the current address period. After a reply it waits at least
+seven days before checking again. Rejecting Roon Server, giving it a version,
+or choosing different software on that endpoint stops the check. Confirming
+Roon Server without a version still lets Scanorama refresh the release. A host
+whose scans have missed TCP 9330 can be discovered when a later scan covers it.
+
+The host lists Roon Server under software at the responding endpoint. A
+recognizable release includes its version and build. Scanorama keeps those
+details and the ports, and discards the server name and unique ID.
+
 ## UniFi access points and gateways
 
 When a local scan reports UDP 10001 as open or `open|filtered`, Scanorama

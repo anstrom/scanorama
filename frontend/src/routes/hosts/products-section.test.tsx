@@ -107,6 +107,21 @@ it("explains a joined device's OS separately from the selected address", async (
   expect(screen.getByText("We don’t know yet.")).toBeVisible();
 });
 
+it("shows the Roon discovery source and rejects that software at its endpoint", async () => {
+  const base = identityCase("observation-contradicts-a-stated-version").software[0];
+  const product = { product_id: "roon-server", label: "Roon Server" };
+  const scope = { type: "endpoint", address: "192.0.2.10", transport: "udp", port: 9003 } as const;
+  identity = { ...identity, software: [{
+    ...base, ...product, scope, source: "observed", decision_ids: [], version: "2.0", build: "1234",
+    shown: { label: "Roon Server", state: "accepted", source: "roon.discovery", target: product },
+  }] };
+  await open(softwareRow);
+  expect(screen.getByText("Roon Server · 2.0 · build 1234 · 192.0.2.10 · 9003/udp")).toBeVisible();
+  expect(screen.getByText(/The server answered through Roon discovery/)).toBeVisible();
+  await click("Wrong");
+  expect(posted()).toEqual({ action: "reject", kind: "software", product_id: "roon-server", scope, supersedes: [] });
+});
+
 it("keeps the raw nmap match separate from the OS answer", async () => {
   get.mockResolvedValueOnce(ok({
     id: "device", ip_address: "192.0.2.10", identity,

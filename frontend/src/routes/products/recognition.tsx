@@ -34,6 +34,7 @@ function group(path: Path) {
     case "mdns.service": return "mDNS services";
     case "mdns.device": return "mDNS device reports";
     case "ubiquiti.discovery": return "Ubiquiti discovery";
+    case "roon.discovery": return "Roon discovery";
     case "software": return path.scope === "host" ? "Host software" : "Software on a port";
     case "os": return "Operating system";
   }
@@ -103,6 +104,14 @@ export function ShortList({ values }: { values: string[] }) {
 }
 
 function Conditions({ path }: { path: Path }) {
+  if (path.source === "roon.discovery") {
+    const port = path.conditions.find((c) => c.field === "udp_reply_port")?.values[0];
+    return <>A valid SOOD reply on UDP port {port} must carry the Roon Server service ID.
+      Smart Scan requires an open TCP port 9330 or a reply within 90 days during the current address assignment.
+      After a reply, it waits at least seven days before checking again.
+      A local scan can also check UDP port {port} when it is open or open|filtered.
+      Rejecting Roon Server, stating its version, or choosing different software on that endpoint stops the check.</>;
+  }
   if (path.source === "certificate") {
     const port = path.conditions.find((c) => c.field === "open_tcp_port")?.values[0];
     const names = path.conditions.filter((c) => c.field === "dns_san").flatMap((c) => c.values);

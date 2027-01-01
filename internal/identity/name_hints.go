@@ -106,7 +106,7 @@ func (h *nameHint) compilePort(p *productcatalog.Product) error {
 func parseNamePort(key string) (devicetype.Port, error) {
 	raw, protocol, _ := strings.Cut(key, "/")
 	port, err := strconv.ParseUint(raw, 10, 16)
-	if err != nil || port == 0 || strconv.FormatUint(port, 10) != raw || protocol != "tcp" && protocol != "udp" {
+	if err != nil || port == 0 || strconv.FormatUint(port, 10) != raw || protocol != "tcp" && protocol != udpTransport {
 		return devicetype.Port{}, fmt.Errorf("invalid required open port %q", key)
 	}
 	return devicetype.Port{Number: int(port), Protocol: protocol}, nil
