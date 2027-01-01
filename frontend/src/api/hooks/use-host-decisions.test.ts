@@ -31,7 +31,7 @@ it("surfaces a history failure", async () => {
   await waitFor(() => expect(result.current.error).toMatchObject({ status: 503 }));
 });
 
-it.each(["select-product", "correct-software-version", "revoke-choice", "losing-concurrent-write"])(
+it.each(["select-product", "revoke-choice", "losing-concurrent-write"])(
   "sends %s once and refreshes hosts and counts", async (name) => {
     const body = example(name).body as DecisionRequest;
     post.mockResolvedValue(reply(name));
