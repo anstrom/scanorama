@@ -28,6 +28,9 @@ const (
 // RunCheckTimedOut is the outcome a run's job records when it ran out of time.
 const RunCheckTimedOut = "timed_out"
 
+// RunCheckPortCounts names the job's recorded port sweep result.
+const RunCheckPortCounts = "port_counts"
+
 func checkSmartRun(ctx context.Context, database *db.DB, cfg *ScanConfig) error {
 	if cfg.smartRunID == nil {
 		return nil
@@ -48,10 +51,6 @@ func followSmartRun(ctx context.Context, database *db.DB, cfg *ScanConfig, store
 	}
 	ctx = runCheckContext(ctx, database, cfg)
 	recordRunMatches(ctx, database, cfg, observations)
-	tally := countRunPorts(stored, observations)
-	if payload, err := json.Marshal(tally); err == nil {
-		reportRunCheck(ctx, database, cfg, "port_counts", string(payload))
-	}
 	runFollowChecks(cfg, len(stored) > 0, runCollectors{
 		banner: func() { runBannerEnrichment(ctx, database, observations) },
 		dns:    func() { runDNSEnrichment(ctx, database, stored) },
@@ -66,6 +65,16 @@ func followSmartRun(ctx context.Context, database *db.DB, cfg *ScanConfig, store
 		ids = append(ids, h.ID)
 	}
 	refreshScanDeviceTypes(database, ids)
+}
+
+func recordRunPortTally(ctx context.Context, database *db.DB, cfg *ScanConfig, stored []*db.Host, hosts []Host) {
+	if cfg.smartRunID == nil {
+		return
+	}
+	tally := countRunPorts(stored, hosts)
+	if payload, err := json.Marshal(tally); err == nil {
+		reportRunCheck(ctx, database, cfg, RunCheckPortCounts, string(payload))
+	}
 }
 
 type runCollectors struct {

@@ -10,6 +10,12 @@ import (
 
 const RunReasonKnownOS = "The operating system is already known directly or was set by a user."
 
+func runConfirmedSilence(attempts []ScanDecision) bool {
+	return slices.ContainsFunc(attempts, func(attempt ScanDecision) bool {
+		return attempt.Reason == ReasonNoReply
+	})
+}
+
 func (r ScanRequest) chooseRun(h *Host, k ScanKnowledge) ScanDecision {
 	manualName := h.CustomName != nil && strings.TrimSpace(*h.CustomName) != "" ||
 		h.HostnameSource != nil && *h.HostnameSource == HostnameSourceManual

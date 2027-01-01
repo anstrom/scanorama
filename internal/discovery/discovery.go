@@ -113,6 +113,8 @@ type Config struct {
 	Timeout     time.Duration `json:"timeout"`
 	Concurrency int           `json:"concurrency"`
 	MaxHosts    int           `json:"max_hosts"`
+
+	skipReverseDNS bool
 }
 
 // Result represents a discovery result for a single host.
@@ -490,7 +492,11 @@ func validateDiscoveryConfig(ipnet net.IPNet, cfg *Config) error {
 // loadExclusions returns the enabled exclusions that apply to ipnet: the
 // global ones and those of every registered network overlapping it.
 func (e *Engine) loadExclusions(ctx context.Context, ipnet net.IPNet) (db.ExclusionList, error) {
-	targets := []string{ipnet.String()}
+	return e.targetExclusions(ctx, ipnet.String())
+}
+
+func (e *Engine) targetExclusions(ctx context.Context, target string) (db.ExclusionList, error) {
+	targets := []string{target}
 	if e.exclusions != nil {
 		return e.exclusions(ctx, targets)
 	}
@@ -968,6 +974,9 @@ func (e *Engine) buildNmapLibraryOptions(
 
 	if len(targets) > 0 && nmapexec.IsIPv6Target(targets[0]) {
 		options = append(options, nmap.WithIPv6Scanning())
+	}
+	if config.skipReverseDNS {
+		options = append(options, nmap.WithDisabledDNSResolution())
 	}
 
 	// Add method-specific options

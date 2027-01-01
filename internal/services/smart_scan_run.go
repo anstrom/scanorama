@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
+	"github.com/anstrom/scanorama/internal/discovery"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/scanning"
 )
@@ -71,10 +73,11 @@ type smartRunStore interface {
 }
 
 type SmartRunService struct {
-	smart   *SmartScanService
-	store   smartRunStore
-	jobs    refreshStore
-	stopJob func(context.Context, uuid.UUID, ...string) error
+	smart        *SmartScanService
+	store        smartRunStore
+	jobs         refreshStore
+	stopJob      func(context.Context, uuid.UUID, ...string) error
+	probeSilence func(context.Context, net.IP) (bool, error)
 
 	mu        sync.Mutex
 	server    context.Context
@@ -88,6 +91,7 @@ func NewSmartRunService(database *db.DB, smart *SmartScanService,
 	s := &SmartRunService{
 		smart: smart, store: db.NewSmartRunRepository(database), jobs: db.NewRefreshRepository(database),
 		stopJob: stopJob, active: make(map[uuid.UUID]*activeSmartRun),
+		probeSilence: discovery.NewEngine(database).HostSilent,
 	}
 	smart.runs = s
 	return s
@@ -331,12 +335,14 @@ func (s *SmartRunService) run(
 			s.smart.logger.Warn("Smart Scan run failed", "host_id", run.HostID, "error", err)
 		}
 	}
-	report.compare(before, state == db.RunDone)
+	if !report.silent {
+		report.compare(before, state == db.RunDone)
+	}
 	saveCtx, cancel := context.WithTimeout(context.Background(), smartRunCleanup)
 	defer cancel()
 	saveErr := s.save(saveCtx, run.ID, state, &report)
 	s.release(run.HostID, active)
-	if saveErr == nil && state == db.RunDone && report.EndReason == "" {
+	if saveErr == nil && state == db.RunDone && report.EndReason == "" && !report.silent {
 		scanning.NotifySmartRunFinished(s.smart.database, run.HostID)
 	}
 	if saveErr != nil && !apierrors.IsNotFound(saveErr) {
@@ -369,7 +375,7 @@ func (s *SmartRunService) runSteps(
 			return after, nil
 		}
 		report.BestAnswer = facts.bestAnswer()
-		err = s.applyStep(ctx, run, host, knowledge, report, decision, before, facts)
+		err = s.applyStep(ctx, run, host, knowledge, report, &decision, before, facts)
 		if errors.Is(err, errSmartRunBusy) || decision.Reason == db.ReasonInFlight {
 			report.waitForHostScan(decision)
 			if err := s.save(ctx, run.ID, db.RunRunning, report); err != nil {

@@ -5,9 +5,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
+	"github.com/anstrom/scanorama/internal/nmapexec"
 )
 
 func TestSmartRunFollowUpEvaluatesAlerts(t *testing.T) {
@@ -35,6 +37,35 @@ func TestSmartRunCountsExplicitAndSummarizedPorts(t *testing.T) {
 		},
 		Answered: true, Saved: true, TCP: 1, UDP: 4, UDPClosed: 1, UDPNoReply: 3,
 	}, tally)
+}
+
+func TestSmartRunTallyDistinguishesRepliesAndTimeouts(t *testing.T) {
+	for _, tc := range []struct {
+		name, ports     string
+		reply, timedOut bool
+	}{
+		{"TCP open", `<port protocol="tcp" portid="22"><state state="open"/></port>`, true, false},
+		{"UDP open", `<port protocol="udp" portid="53"><state state="open"/></port>`, true, false},
+		{"TCP closed", `<extraports state="closed" count="100"/>`, true, false},
+		{"UDP closed", `<port protocol="udp" portid="53"><state state="closed"/></port>`, true, false},
+		{"filtered", `<port protocol="tcp" portid="22"><state state="filtered"/></port>`, false, false},
+		{"target firewall reply",
+			`<port protocol="tcp" portid="22"><state state="filtered" reason="admin-prohibited"/></port>`, true, false},
+		{"open or filtered", `<port protocol="udp" portid="53"><state state="open|filtered"/></port>`, false, false},
+		{"timed out", "", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run, err := nmapexec.Parse([]byte(`<nmaprun><host><status state="up" reason="user-set"/>
+				<address addr="192.0.2.1" addrtype="ipv4"/><ports>` + tc.ports + `</ports></host></nmaprun>`))
+			require.NoError(t, err)
+			run.Hosts[0].TimedOut = tc.timedOut
+			var result ScanResult
+			convertNmapResults(run, &result)
+			tally := countRunPorts(nil, result.Hosts)
+			assert.Equal(t, tc.reply, tally.Answered)
+			assert.Equal(t, tc.timedOut, tally.TimedOut)
+		})
+	}
 }
 
 func TestSmartRunDispatchesCollectorsByStage(t *testing.T) {
