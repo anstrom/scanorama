@@ -3,6 +3,8 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Search, X } from "lucide-react";
 import { isNotFound } from "../api/errors";
 import { useCatalog, useCatalogProduct, useProductCounts, type CatalogProduct } from "../api/hooks/use-catalog";
+import { CatalogTable } from "./products/catalog-table";
+import { AddedByYou, HostCount } from "./products/product-parts";
 import { Recognition, ShortList } from "./products/recognition";
 import { LocalRules } from "./products/local-rules";
 import { Diagnostics } from "./products/rule-results";
@@ -11,29 +13,23 @@ import { Button, PaginationBar, Skeleton } from "../components";
 import { DetailDrawer } from "../components/detail-drawer";
 import { DataTable, SortTh, TableCard, TableHead, TableMessage, Td, Th } from "../components/data-table";
 import { authGeneration, useAuth } from "../lib/auth";
+import {
+  groupByMaker, productCollator as collator, productKinds as kinds, searchCatalog, type CatalogOrder, type Maker,
+} from "../lib/product-catalog";
 import { searchProducts } from "../lib/product-search";
 import { controlStyles, tableStyles } from "../lib/table-styles";
 import { cn } from "../lib/utils";
 
 const DEFAULT_PRODUCT_PAGE_SIZE = 50;
-const kinds = { hardware: "Hardware", os: "OS", software: "Software" };
 const columns = { name: "Product", hosts: "Hosts", kind: "Kind", vendor: "Vendor" };
 type SortKey = keyof typeof columns;
-const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
-function HostCount({ product, count, detail }: { product: CatalogProduct; count?: number; detail?: boolean }) {
-  if (count === undefined) return <span className="text-text-muted">{detail ? "Host count unavailable" : "—"}</span>;
-  const label = `${count} ${count === 1 ? "host" : "hosts"}`;
-  if (!count && !detail) return <span className="text-text-muted">0</span>;
-  if (product.source !== "bundled" && !product.host_filter) return <span>{detail ? label : count}</span>;
-  return (
-    <Link to="/hosts" search={{ product: product.host_filter ?? product.id }}
-      aria-label={`${label} with ${product.name}`}
-      className="font-medium tabular-nums text-accent hover:underline"
-      onClick={(event) => event.stopPropagation()}>
-      {detail ? label : count}
-    </Link>
-  );
+function catalogSummary(makers: Maker[]) {
+  const total = (key: "products" | "models") => makers.reduce((sum, maker) => sum + maker[key], 0);
+  const amount = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+  const models = total("models");
+  return [amount(makers.length, "maker"), amount(total("products"), "product"), ...models ? [amount(models, "model")] : []]
+    .join(", ");
 }
 
 function LocalLabel() {
@@ -57,7 +53,7 @@ function ProductDetails({ id, close, products, selectLocal, count }: {
     <DetailDrawer label={title} onClose={close} returnFocusTo="#catalog">
       <div className="flex items-center justify-between gap-3 border-b border-border p-4">
         <h2 ref={heading} tabIndex={-1} className="font-semibold wrap-anywhere">
-          {title}{product && product.source !== "bundled" && <> <LocalLabel /></>}
+          {title}{product && product.source !== "bundled" && <> <AddedByYou /></>}
         </h2>
         <button type="button" onClick={close} aria-label="Close product details" className="p-2">
           <X className="size-4" />
@@ -79,8 +75,12 @@ function ProductDetails({ id, close, products, selectLocal, count }: {
         ) : product && data && (
           <>
             <Diagnostics items={data.diagnostics ?? []} />
-            <p><HostCount product={product} count={count} detail /></p>
-            <Recognition paths={data.recognition} local={product.source !== "bundled"} />
+            <p><HostCount product={product} count={count} detail />
+              {/* The catalog row of a family adds the hosts of its models. */}
+              {count !== undefined && (products.some((p) => p.parent === product.id)
+                ? " on your network without an exact model" : " on your network")}</p>
+            <Recognition paths={data.recognition} local={product.source !== "bundled"}
+              nameOf={(productId) => products.find((p) => p.id === productId)?.name} />
             <dl className="space-y-3 border-t border-border pt-3">
               {([
                 ["ID", <code>{product.id}</code>],
@@ -160,22 +160,58 @@ function CatalogView() {
   const [search, setSearch] = useState("");
   const { kind, sort: sortBy = "hosts", order: sortOrder = sortBy === "hosts" ? "desc" : "asc" } = params;
   const found = data?.products.some((p) => (counts?.[p.id] ?? 0) > 0);
-  const showAll = params.view === "all" || !found;
+  // Until both lists are here, keep the table that the link asks for. Swapping
+  // it during loading would drop the keyboard focus.
+  const loaded = !!data && !counting;
+  const showAll = params.view === "all" || (loaded && !found);
   const sorted = useMemo(() => {
     const products = data?.products.filter((p) =>
-      (!kind || p.kind === kind) && (showAll || (counts?.[p.id] ?? 0) > 0)) ?? [];
+      (!kind || p.kind === kind) && (counts?.[p.id] ?? 0) > 0) ?? [];
     return products.sort((a, b) => {
       const comparison = sortBy === "hosts"
         ? (counts?.[a.id] ?? 0) - (counts?.[b.id] ?? 0)
         : collator.compare(a[sortBy], b[sortBy]);
       return (sortOrder === "asc" ? comparison : -comparison) || collator.compare(a.name, b.name);
     });
-  }, [data, counts, showAll, kind, sortBy, sortOrder]);
+  }, [data, counts, kind, sortBy, sortOrder]);
   const rows = searchProducts(sorted, search);
+
+  // The catalog starts with the makers in order. Links that sort by a column
+  // it doesn't have sort by maker, and a page number means nothing here.
+  const order: CatalogOrder = useMemo(() => {
+    const by = params.sort === "hosts" ? "hosts" : "maker";
+    return { by, direction: params.order ?? (by === "hosts" ? "desc" : "asc") };
+  }, [params.sort, params.order]);
+  const catalog = useMemo(() => showAll
+    ? groupByMaker(data?.products.filter((p) => !kind || p.kind === kind) ?? [], counts ?? {}, order)
+    : [], [showAll, data, counts, kind, order]);
+  const makers = useMemo(() => searchCatalog(catalog, search, counts ?? {}), [catalog, search, counts]);
   const pageSize = params.size ?? DEFAULT_PRODUCT_PAGE_SIZE;
   const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
   const page = Math.min(params.page ?? 1, totalPages);
   const pageRows = rows.slice((page - 1) * pageSize, page * pageSize);
+
+  function select(product: CatalogProduct) {
+    if (product.source === "bundled") update({ id: product.id });
+    else selectLocal(product.id);
+  }
+
+  const columnCount = showAll ? 3 : 5;
+  const message = isLoading || (!isError && counting) ? (
+    <tr><Td colSpan={columnCount}><Skeleton className="h-8 w-full" /></Td></tr>
+  ) : isError ? (
+    <TableMessage colSpan={columnCount} tone="danger">
+      <p role="alert" className="mb-2">Could not load the product catalog. Try again.</p>
+      <Button variant="secondary" loading={isFetching} onClick={(event) => {
+        event.currentTarget.closest("table")?.focus();
+        void refetch();
+      }}>Retry catalog</Button>
+    </TableMessage>
+  ) : !(showAll ? makers : rows).length ? (
+    <TableMessage colSpan={columnCount}>
+      {data?.products.length ? "No entries match these filters." : "The product catalog is empty."}
+    </TableMessage>
+  ) : undefined;
 
   return (
     <div className="space-y-3">
@@ -187,7 +223,7 @@ function CatalogView() {
       )}
       <div className={controlStyles.bar}>
         <div role="group" aria-label="Products to show" className="flex rounded border border-border text-xs">
-          {([["On your network", undefined], ["All products", "all"]] as const).map(([label, view]) => (
+          {([["On your network", undefined], ["All makes and models", "all"]] as const).map(([label, view]) => (
             <button key={label} type="button" disabled={!view && !found}
               aria-pressed={showAll === (view === "all")}
               className="h-7 flex-1 whitespace-nowrap rounded-sm px-3 text-text-secondary hover:text-text-primary aria-pressed:bg-accent/15 aria-pressed:font-medium aria-pressed:text-accent disabled:opacity-60"
@@ -207,7 +243,7 @@ function CatalogView() {
               setSearch(e.target.value);
               if (params.page) update({ page: undefined }, true);
             }}
-            placeholder="Search products, vendors or models"
+            placeholder={showAll ? "Search makers, models or codes" : "Search products, vendors or models"}
             className={cn(controlStyles.field, "w-full pl-8")}
           />
         </div>
@@ -218,7 +254,11 @@ function CatalogView() {
           <option value="">All kinds</option>
           {Object.entries(kinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
-        {data && !counting && <span className="text-xs text-text-secondary">{rows.length} of {data.products.length} products</span>}
+        {loaded && (
+          <span className="text-xs text-text-secondary">
+            {showAll ? catalogSummary(makers) : `${rows.length} of ${data.products.length} products`}
+          </span>
+        )}
         {signedIn && (
           <Button variant="secondary" aria-expanded={rulesOpen} onClick={() => setRulesOpen(!rulesOpen)}>
             Local rules
@@ -227,12 +267,20 @@ function CatalogView() {
       </div>
       {signedIn && rulesOpen && <LocalRules />}
       {data && countsFailed && (
-        <p role="alert" className="text-xs text-danger">Could not load host counts. Showing all products.</p>
+        <p role="alert" className="text-xs text-danger">Could not load host counts. Showing all makes and models.</p>
       )}
       {!!data?.products.length && counts && !found && !countsFailed && (
         <p className="text-xs text-text-secondary">No products found on your network yet, so the full catalog is shown.</p>
       )}
-      <TableCard footer={showPagination(totalPages, rows.length) && (
+      {showAll ? (
+        <CatalogTable makers={makers} counts={counts} kind={kind} search={search} order={order} message={message}
+          onSelect={select}
+          onSort={(by) => update({
+            sort: by === "hosts" ? "hosts" : "vendor",
+            order: by === order.by ? (order.direction === "asc" ? "desc" : "asc") : undefined,
+            page: undefined,
+          })} />
+      ) : <TableCard footer={showPagination(totalPages, rows.length) && (
         <PaginationBar page={page} totalPages={totalPages} pageSize={pageSize}
           onPageSizeChange={(size) => update({
             page: undefined, size: size === DEFAULT_PRODUCT_PAGE_SIZE ? undefined : size,
@@ -254,26 +302,11 @@ function CatalogView() {
             <Th>Models</Th>
           </TableHead>
           <tbody>
-            {isLoading || (!isError && counting) ? (
-              <tr><Td colSpan={5}><Skeleton className="h-8 w-full" /></Td></tr>
-            ) : isError ? (
-              <TableMessage colSpan={5} tone="danger">
-                <p role="alert" className="mb-2">Could not load the product catalog. Try again.</p>
-                <Button variant="secondary" loading={isFetching} onClick={(event) => {
-                  event.currentTarget.closest("table")?.focus();
-                  void refetch();
-                }}>Retry catalog</Button>
-              </TableMessage>
-            ) : !rows.length ? (
-              <TableMessage colSpan={5}>
-                {data?.products.length ? "No entries match these filters." : "The product catalog is empty."}
-              </TableMessage>
-            ) : pageRows.map((p) => (
+            {message ?? pageRows.map((p) => (
               <tr key={p.id} className={cn(tableStyles.row, tableStyles.rowInteractive)}
                 onClick={(e) => {
                   e.currentTarget.querySelector("button")?.focus();
-                  if (p.source === "bundled") update({ id: p.id });
-                  else selectLocal(p.id);
+                  select(p);
                 }}>
                 <Td className="whitespace-nowrap">
                   <button type="button" className="text-left font-medium text-accent hover:underline"
@@ -288,7 +321,7 @@ function CatalogView() {
             ))}
           </tbody>
         </DataTable>
-      </TableCard>
+      </TableCard>}
       {selected && (
         <ProductDetails id={selected} count={counts && (counts[selected] ?? 0)}
           products={data?.products ?? []} selectLocal={selectLocal} close={closeDetails} />

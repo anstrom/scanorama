@@ -14,7 +14,8 @@ const { catalog, detail, counts } = vi.hoisted(() => ({
 vi.mock("../api/hooks/use-catalog", () => ({ useCatalog: catalog, useCatalogProduct: detail, useProductCounts: counts }));
 
 function setupDefaultMocks() {
-  counts.mockReturnValue({ data: {} });
+  // Every product has a host, so the page starts with the list of found products.
+  counts.mockReturnValue({ data: new Proxy({}, { get: () => 1 }) });
   catalog.mockReturnValue({ data: list });
   detail.mockImplementation((id) => ({ data: details.find((d) => d.product.id === id) }));
   resetAuthForTests();
@@ -204,7 +205,7 @@ it.each(["private", "administrator"])("keeps the %s selection and its parent out
   expect(within(drawer).getByRole("link").getAttribute("href")).not.toContain("local-");
   await user.click(within(drawer).getByRole("button", { name: "Sample family" }));
   expect(screen.getByRole("dialog", { name: "Sample family" })).toBeVisible();
-  expect(screen.getByRole("heading", { name: "Sample family Local" })).toHaveFocus();
+  expect(screen.getByRole("heading", { name: "Sample family added by you" })).toHaveFocus();
   await user.tab();
   expect(screen.getByRole("button", { name: "Close product details" })).toHaveFocus();
   await user.keyboard("{Escape}");
@@ -253,9 +254,9 @@ it("leads with found products, links to their hosts and keeps the view in the UR
   const user = userEvent.setup();
   await user.click(screen.getByRole("columnheader", { name: "Hosts" }));
   expect(screen.getAllByRole("row")[1]).toHaveTextContent("iPhone 6");
-  await user.click(screen.getByRole("button", { name: "All products" }));
+  await user.click(screen.getByRole("button", { name: "All makes and models" }));
   expect(screen.getByRole("status")).toHaveTextContent("view=all");
-  expect(screen.getAllByRole("row")).toHaveLength(7);
+  expect(screen.getByRole("columnheader", { name: "Maker" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "On your network" }));
   expect(screen.getByRole("status")).not.toHaveTextContent("view=");
   await user.click(screen.getByText("iPhone 6"));
@@ -266,11 +267,13 @@ it("leads with found products, links to their hosts and keeps the view in the UR
 });
 
 it("shows the whole catalog when nothing was found and explains manual selection", async () => {
+  counts.mockReturnValue({ data: {} });
   detail.mockReturnValue({ data: { ...details[0], recognition: [] } });
   await renderPage();
   expect(screen.getByText(/No products found on your network/)).toBeVisible();
-  expect(screen.getAllByRole("row")).toHaveLength(7);
-  await userEvent.click(screen.getByText("iPhone 6"));
+  expect(screen.getByRole("button", { name: "All makes and models" })).toHaveAttribute("aria-pressed", "true");
+  await userEvent.type(screen.getByRole("searchbox"), "iPhone 6");
+  await userEvent.click(screen.getByRole("button", { name: "iPhone 6" }));
   expect(screen.getByText(/Scanorama cannot recognize this by itself/)).toBeVisible();
 });
 
@@ -278,7 +281,8 @@ it("keeps the catalog available without claiming zero hosts when counts fail", a
   counts.mockReturnValue({ isError: true });
   await renderPage();
   expect(screen.getByRole("alert")).toHaveTextContent("Could not load host counts");
-  expect(screen.getAllByRole("row")).toHaveLength(7);
+  expect(screen.getByRole("button", { name: "Apple" })).toBeVisible();
+  expect(screen.getByText(/^5 makers/)).toBeVisible();
   expect(screen.queryByText("0")).toBeNull();
 });
 

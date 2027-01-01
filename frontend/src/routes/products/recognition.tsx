@@ -1,6 +1,7 @@
 import { type ReactNode } from "react";
 import type { IdentityRecognitionPath } from "../../api/generated";
 import { deviceTypeLabel, isDeviceType } from "../../lib/device-types";
+import { ModelTables } from "./model-tables";
 
 type Path = IdentityRecognitionPath;
 type Condition = Path["conditions"][number];
@@ -50,7 +51,6 @@ const verbs: Record<string, string> = {
 };
 
 function describe(path: Path, { field, operator, values }: Condition, first: boolean): ReactNode {
-  if (field === "model_code" && operator === "unmapped") return "the captured model code has no catalog match";
   if (operator === "suffix_capture") return "the name includes the end of the MAC address";
   if (field === "snmp_oid" && operator === "regex") return "SNMP product ID belongs to this family";
   if (field === "model" && operator === "regex" && path.source === "identifier") {
@@ -145,9 +145,13 @@ function Matches({ paths }: { paths: Path[] }) {
   </ul>;
 }
 
-export function Recognition({ paths, local }: { paths: Path[]; local: boolean }) {
+export function Recognition({ paths, local, nameOf }: {
+  paths: Path[];
+  local: boolean;
+  nameOf: (productId: string) => string | undefined;
+}) {
   const byGroup = new Map<string, Path[]>();
-  for (const path of paths.toSorted((a, b) => Number(a.suggestion_only) - Number(b.suggestion_only))) {
+  for (const path of paths.filter((p) => !p.model_table).toSorted((a, b) => Number(a.suggestion_only) - Number(b.suggestion_only))) {
     const key = group(path);
     const matches = byGroup.get(key) ?? [];
     // One family can span several bounded expressions in the rule engine.
@@ -161,6 +165,7 @@ export function Recognition({ paths, local }: { paths: Path[]; local: boolean })
       {local ? <p>See Local rules for the patterns that suggest this product.</p> : !paths.length && (
         <p>Scanorama cannot recognize this by itself. You can choose it on a host's page.</p>
       )}
+      <ModelTables paths={paths} nameOf={nameOf} />
       {Array.from(byGroup, ([label, matches]) => (
         <div key={label}>
           <h4 className="mb-1 text-xs font-medium text-text-secondary">{label}</h4>
