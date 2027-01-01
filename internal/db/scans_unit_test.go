@@ -270,8 +270,9 @@ var scanColumns = []string{
 }
 
 // getScanColumns are the columns returned by GetScan: scanColumns, then
-// os_detection.
-var getScanColumns = append(slices.Clone(scanColumns), "os_detection")
+// OS detection and the stored stage key.
+var getScanColumns = append(slices.Clone(scanColumns),
+	"os_detection", "smart_stage", "stage_address", "address_period", "stage_variant")
 
 // driverValues converts []interface{} to []driver.Value so it can be spread
 // into sqlmock's AddRow(...driver.Value) variadic parameter.
@@ -645,6 +646,7 @@ func TestGetScan_Unit(t *testing.T) {
 				now, nil, nil, nil, sql.NullString{Valid: false},
 				nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
 				nil, nil, nil, false, // nmap_version, skipped_targets, skipped_target_count, os_detection
+				"", "", 0, "", // smart stage, address, address period and variant
 			))
 
 		scan, err := NewScanRepository(db).GetScan(context.Background(), id)
@@ -671,6 +673,7 @@ func TestGetScan_Unit(t *testing.T) {
 				now, nil, nil, nil, sql.NullString{Valid: false},
 				nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
 				nil, nil, nil, true, // nmap_version, skipped_targets, skipped_target_count, os_detection
+				"", "", 0, "", // smart stage, address, address period and variant
 			))
 
 		scan, err := NewScanRepository(db).GetScan(context.Background(), id)
@@ -694,6 +697,7 @@ func TestGetScan_Unit(t *testing.T) {
 				now, started, completed, nil, sql.NullString{Valid: false},
 				nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
 				nil, nil, nil, false, // nmap_version, skipped_targets, skipped_target_count, os_detection
+				"", "", 0, "", // smart stage, address, address period and variant
 			))
 
 		scan, err := NewScanRepository(db).GetScan(context.Background(), id)
@@ -713,6 +717,7 @@ func TestGetScan_Unit(t *testing.T) {
 				now, started, nil, nil, sql.NullString{Valid: false},
 				nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
 				nil, nil, nil, false, // nmap_version, skipped_targets, skipped_target_count, os_detection
+				"", "", 0, "", // smart stage, address, address period and variant
 			))
 
 		scan, err := NewScanRepository(db).GetScan(context.Background(), id)
@@ -731,6 +736,7 @@ func TestGetScan_Unit(t *testing.T) {
 				now, nil, nil, nil, sql.NullString{String: execDetails, Valid: true},
 				nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
 				nil, nil, nil, false, // nmap_version, skipped_targets, skipped_target_count, os_detection
+				"", "", 0, "", // smart stage, address, address period and variant
 			))
 
 		scan, err := NewScanRepository(db).GetScan(context.Background(), id)
@@ -747,6 +753,7 @@ func TestGetScan_Unit(t *testing.T) {
 				now, nil, nil, nil, sql.NullString{Valid: false},
 				nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
 				"7.94SVN", nil, nil, false, // nmap_version, skipped_targets, skipped_target_count, os_detection
+				"", "", 0, "", // smart stage, address, address period and variant
 			))
 
 		scan, err := NewScanRepository(db).GetScan(context.Background(), id)
@@ -765,6 +772,7 @@ func TestGetScan_Unit(t *testing.T) {
 				now, nil, nil, nil, sql.NullString{String: execDetails, Valid: true},
 				nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
 				nil, nil, nil, false, // nmap_version, skipped_targets, skipped_target_count, os_detection
+				"", "", 0, "", // smart stage, address, address period and variant
 			))
 
 		scan, err := NewScanRepository(db).GetScan(context.Background(), id)
@@ -783,6 +791,7 @@ func TestGetScan_Unit(t *testing.T) {
 				sql.NullString{Valid: false},
 				"scheduled", networkID.String(), 3, 7,
 				nil, nil, nil, false, // nmap_version, skipped_targets, skipped_target_count, os_detection
+				StageFullTCP, "192.0.2.8", 4, "",
 			))
 
 		scan, err := NewScanRepository(db).GetScan(context.Background(), id)
@@ -795,6 +804,7 @@ func TestGetScan_Unit(t *testing.T) {
 		assert.Equal(t, 3, *scan.HostsUp)
 		require.NotNil(t, scan.OpenPorts)
 		assert.Equal(t, 7, *scan.OpenPorts)
+		assert.Equal(t, StageKey{Stage: StageFullTCP, Address: "192.0.2.8", Period: 4}, scan.Smart)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 }
@@ -1530,6 +1540,7 @@ func TestUpdateScan_Unit(t *testing.T) {
 				sql.NullString{Valid: false},
 				nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
 				nil, nil, nil, false, // nmap_version, skipped_targets, skipped_target_count, os_detection
+				"", "", 0, "", // smart stage, address, address period and variant
 			))
 
 		renamed := "Renamed"
@@ -1558,6 +1569,7 @@ func TestUpdateScan_Unit(t *testing.T) {
 				sql.NullString{Valid: false},
 				nil, nil, nil, 0, // source, network_id, hosts_up, open_ports
 				nil, nil, nil, false, // nmap_version, skipped_targets, skipped_target_count, os_detection
+				"", "", 0, "", // smart stage, address, address period and variant
 			))
 
 		scan, err := NewScanRepository(db).UpdateScan(context.Background(), id, UpdateScanInput{})

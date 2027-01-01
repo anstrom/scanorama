@@ -413,6 +413,7 @@ type SkippedTarget struct {
 
 // Scan represents a scan configuration and execution state.
 type Scan struct {
+	Smart        StageKey               `json:"-" db:"-"` // Stored stage and address period for execution.
 	ID           uuid.UUID              `json:"id" db:"id"`
 	Name         string                 `json:"name" db:"name"`
 	Description  string                 `json:"description" db:"description"`

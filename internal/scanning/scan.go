@@ -303,7 +303,7 @@ func RunScanWithContext(
 	if len(runs) == 0 || runCancelled(ctx) {
 		return nil, err
 	}
-	return finishScan(ctx, database, config, scanResult, runs, skipped, stale, err, scannerMACs)
+	return finishScan(ctx, nmapCtx, database, config, scanResult, runs, skipped, stale, err, scannerMACs)
 }
 
 func cancelledAfterScan(ctx context.Context, err error) bool {
@@ -311,7 +311,7 @@ func cancelledAfterScan(ctx context.Context, err error) bool {
 }
 
 func finishScan(
-	ctx context.Context, database *db.DB, config *ScanConfig, result *ScanResult,
+	ctx, nmapCtx context.Context, database *db.DB, config *ScanConfig, result *ScanResult,
 	runs []*nmapexec.Report, skipped, stale nmapexec.Skipped, scanErr error, scannerMACs map[string]string,
 ) (*ScanResult, error) {
 	for _, run := range runs {
@@ -330,6 +330,14 @@ func finishScan(
 	result.Error = scanErr
 
 	if database != nil {
+		if config.rechecksTCPRefusals() {
+			result.Duration = time.Since(result.StartTime)
+			recheckBulkTCP(nmapCtx, database, config, result)
+			if ctx.Err() != nil {
+				return nil, errors.WrapScanError(errors.CodeScanFailed, "scan cancelled before its results were stored",
+					context.Cause(ctx))
+			}
+		}
 		if err := storeScanResults(ctx, database, config, result, config.ScanID); err != nil {
 			recordScanError(ctx, config, "storage_failed")
 			result.Error = stderrors.Join(scanErr, fmt.Errorf("failed to store scan results: %w", err))
@@ -1138,6 +1146,7 @@ type scanStats struct {
 	// SkippedTargetCount counts all of them. ScanRepository reads both.
 	SkippedTargets     []db.SkippedTarget `json:"skipped_targets,omitempty"`
 	SkippedTargetCount int                `json:"skipped_target_count,omitempty"`
+	BulkTCPRefusals    *bulkTCPRefusals   `json:"bulk_tcp_refusals,omitempty"`
 }
 
 // scanStatsJSON encodes result's summary for scan_jobs.scan_stats. It
@@ -1164,6 +1173,7 @@ func scanStatsJSON(result *ScanResult) (string, error) {
 		NmapVersion:        result.NmapVersion,
 		SkippedTargets:     skipped,
 		SkippedTargetCount: result.SkippedTargets.Total,
+		BulkTCPRefusals:    result.bulkTCPRefusals,
 	})
 	if err != nil {
 		return "", fmt.Errorf("encode scan stats: %w", err)
@@ -1524,6 +1534,9 @@ func hostPortScans(ctx context.Context, database *db.DB, dbHost *db.Host, host *
 ) (*db.Host, []*db.PortScan, error) {
 	portScans := make([]*db.PortScan, 0, len(host.Ports))
 	for _, port := range host.Ports {
+		if host.dropsTCPRefusal(port.Protocol, port.State, int(port.Number)) {
+			continue
+		}
 		portScan := &db.PortScan{
 			ID:             uuid.New(),
 			JobID:          jobID,
@@ -1610,6 +1623,9 @@ func foldedPortScans(ctx context.Context, database *db.DB, hostID, jobID uuid.UU
 		seen[endpoint{port.Port, port.Protocol}] = true
 		state, found := foldedState(host.folded, port.Protocol, port.Port)
 		if !found || state == portStateOpen || state == portStateUnknown || (!port.Open && state != portStateClosed) {
+			continue
+		}
+		if host.dropsTCPRefusal(port.Protocol, state, port.Port) {
 			continue
 		}
 		scans = append(scans, &db.PortScan{
@@ -1771,6 +1787,7 @@ func storeHostResults(
 					"address", host.Address, "host_id", dbHost.ID)
 				dbHost = nil
 			default:
+				storeTCPRecheck(ctx, portRepo, dbHost.ID, host)
 				storedHosts = append(storedHosts, dbHost)
 				observations = append(observations, *host)
 				recordPortScan(ctx, hostRepo, dbHost.ID, host)

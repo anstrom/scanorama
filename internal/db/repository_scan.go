@@ -516,6 +516,7 @@ func (r *ScanRepository) CreateScan(ctx context.Context, input CreateScanInput) 
 	scan := buildScanResponse(jobID, input.Name, input.Description, input.Targets,
 		input.ScanType, input.Ports, input.ProfileID, now)
 	scan.TargetHostIDs = input.TargetHostIDs
+	scan.Smart = input.Smart
 	return scan, nil
 }
 
@@ -602,7 +603,9 @@ func getScan(ctx context.Context, q interface {
 			sj.error_message,
 			sj.execution_details::text                                                     AS execution_details,` +
 		scanOriginResultColumns + `,
-			COALESCE((sj.execution_details->>'os_detection')::boolean, false)              AS os_detection
+			COALESCE((sj.execution_details->>'os_detection')::boolean, false)              AS os_detection,
+			COALESCE(sj.smart_stage, ''), COALESCE(host(sj.stage_address), ''),
+			COALESCE(sj.address_period, 0), COALESCE(sj.stage_variant, '')
 		FROM scan_jobs sj
 		LEFT JOIN networks n ON sj.network_id = n.id
 		LEFT JOIN scan_profiles sp ON sj.profile_id = sp.id
@@ -610,7 +613,9 @@ func getScan(ctx context.Context, q interface {
 	`
 
 	var osDetection bool
-	scan, err := processScanRow(q.QueryRowContext(ctx, query, id), &osDetection)
+	var smart StageKey
+	scan, err := processScanRow(q.QueryRowContext(ctx, query, id), &osDetection,
+		&smart.Stage, &smart.Address, &smart.Period, &smart.Variant)
 	if err != nil {
 		if stderrors.Is(err, sql.ErrNoRows) {
 			return nil, errors.ErrNotFoundWithID("scan", id.String())
@@ -618,6 +623,7 @@ func getScan(ctx context.Context, q interface {
 		return nil, sanitizeDBError("get scan", err)
 	}
 	scan.Options = map[string]interface{}{colOSDetection: osDetection}
+	scan.Smart = smart
 
 	return scan, nil
 }

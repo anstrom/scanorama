@@ -1,6 +1,7 @@
 package scanning
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/localiface"
@@ -46,10 +48,12 @@ func (e *ExecError) Unwrap() error {
 
 // ScanConfig represents the configuration for a network scan.
 type ScanConfig struct {
-	smartRunID      *uuid.UUID
-	smartRunStage   string
-	smartRunPlugin  string
-	localInterfaces localiface.List // test override for the scanner's own interfaces
+	smart             db.StageKey
+	waitForTCPRecheck func(context.Context, time.Duration) error
+	smartRunID        *uuid.UUID
+	smartRunStage     string
+	smartRunPlugin    string
+	localInterfaces   localiface.List // test override for the scanner's own interfaces
 	// Probes is provided by the local application, never by a report or
 	// profile. A nil engine leaves existing enrichment unchanged.
 	Probes *probe.Engine `json:"-" yaml:"-"`
@@ -281,6 +285,7 @@ type ScanResult struct {
 	// adhocJobID is the scan job a scan without a ScanID is stored under,
 	// set when that job is first built.
 	adhocJobID        uuid.UUID
+	bulkTCPRefusals   *bulkTCPRefusals
 	ownershipSnapshot string
 	// remote says another machine ran the scan (see db.HostRepository.ForRemoteScan).
 	remote bool
@@ -320,7 +325,10 @@ type Host struct {
 	// Ports contains information about all scanned ports
 	Ports []Port
 	// folded holds the ports nmap summarized instead of listing in Ports.
-	folded []foldedPorts
+	folded          []foldedPorts
+	tcpRefusals     []int
+	skipTCPRefusals bool
+	tcpRecheck      *tcpRecheckReply
 	// pluginPorts marks endpoints whose summarized closures matter
 	// even before the first plugin observation has been written.
 	pluginPorts   []probe.Endpoint
