@@ -93,6 +93,8 @@ var sources = map[string]source{
 			airPlayVersionField:     {ParserRef: mdnsServiceV1},
 			"ver":                   {ParserRef: mdnsServiceV1},
 			applicationVersionField: {ParserRef: mdnsServiceV1},
+			devialetVersionField:    {ParserRef: mdnsServiceV1},
+			heosVersionField:        {ParserRef: mdnsServiceV1},
 		},
 	},
 	"mdns.device": {

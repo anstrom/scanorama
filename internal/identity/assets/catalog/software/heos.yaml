@@ -1,0 +1,6 @@
+kind: software
+id: heos
+name: HEOS
+vendor: Denon
+source:
+  provider: scanorama

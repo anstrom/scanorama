@@ -24,6 +24,12 @@ func TestMDNSTXTVersion(t *testing.T) {
 		{"_ipp._tcp", "version=2025.3.2", ""},
 		{"_esphomelib._tcp", "project_version=1.0 version=2025.3.2", "2025.3.2"},
 		{"_home-assistant._tcp", "version=2025.11.0", "2025.11.0"},
+		{"_homey._tcp", "version=14.2.3", "14.2.3"},
+		{"_heos-audio._tcp", "version=4.123.456", ""},
+		{"_heos-audio._tcp", "vers=4.123.456", "4.123.456"},
+		{"_devialet-http._tcp", "firmwareVersion=4.31.5.12345", "4.31.5.12345"},
+		{"_devialet-http._tcp", "firmwareVersion=4.31.5.123456", ""},
+		{"_devialet-http._tcp", "firmwareVersion=4.31.5.12345 FIRMWAREVERSION=4.31.5.12345", ""},
 	} {
 		require.Equal(t, tc.want, MDNSTXTVersion(tc.service, strings.Split(tc.fields, " ")), tc.service)
 	}

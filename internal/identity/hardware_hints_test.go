@@ -98,6 +98,8 @@ func TestUnlistedServiceModel(t *testing.T) {
 		"type": "_airplay._tcp", "model": "Example Speaker",
 	}}
 	assert.Equal(t, Target{Label: "Example Speaker"}, r.ReplyTarget(reply, ""))
+	reply.Fields["type"], reply.Fields["model"] = "_heos-audio._tcp", "Marantz Example Receiver"
+	assert.Equal(t, Target{Label: "Marantz Example Receiver"}, r.ReplyTarget(reply, ""))
 	reply.Fields["type"] = "_ipp._tcp"
 	assert.Empty(t, r.ReplyTarget(reply, ""))
 }

@@ -417,7 +417,7 @@ func (h *resolverHost) addAdvertisedSoftware(e *HostEvidence, catalog *identity.
 			Subject: identity.Subject{Address: address, Transport: transport, Port: port},
 		}
 		item := identity.ObservedItem{Evidence: identity.Evidence{
-			Signal: "mdns-service", Name: service, Version: reply.Fields["version"],
+			Signal: "mdns-service", Name: service, Version: capability.MDNSApplicationVersion(reply.Fields),
 		}}
 		reports := catalog.ObservedReports(&observed, []identity.ObservedItem{item})
 		for j := range reports {
@@ -780,6 +780,9 @@ func (h *resolverHost) addReplySystem(
 	} else if capability.ReportsDeviceInformation(reply.Source) {
 		report.ReportedFirmware = reply.Fields["firmware"]
 	} else {
+		if reply.Source == mdnsServiceSource {
+			report.ReportedFirmware = capability.MDNSFirmwareVersion(reply.Fields)
+		}
 		system, release := rules.Catalog.ReplyOS(reply)
 		h.addSystem(at, system, release, report.Service)
 	}

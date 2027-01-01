@@ -7,10 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
-	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/db"
@@ -47,8 +44,6 @@ type MDNSResult struct {
 	KnownListings int `json:"known_listings,omitempty"`
 }
 
-const maxMDNSModelBytes = 128
-
 func (s MDNSEndpoint) valid(c *productrules.Catalog) bool {
 	if s.Port == nil || !productrules.ValidMDNSType(s.Type) {
 		return false
@@ -60,9 +55,7 @@ func (s MDNSEndpoint) valid(c *productrules.Catalog) bool {
 		return true
 	}
 	_, known := c.MDNS[s.Type]
-	return *s.Port != 0 && (!known || len(c.MDNSModelKeys[s.Type]) > 0) && len(s.Model) <= maxMDNSModelBytes &&
-		strings.TrimSpace(s.Model) == s.Model && utf8.ValidString(s.Model) &&
-		strings.IndexFunc(s.Model, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
+	return *s.Port != 0 && (!known || len(c.MDNSModelKeys[s.Type]) > 0) && dnssd.ValidModel(s.Model)
 }
 
 // Catalogs can differ across versions. A bare listing never becomes a

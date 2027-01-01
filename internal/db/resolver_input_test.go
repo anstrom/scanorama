@@ -903,3 +903,53 @@ func TestReceiverSoftwareDoesNotIdentifyItsHost(t *testing.T) {
 		})
 	}
 }
+
+func TestMDNSDeviceIdentity(t *testing.T) {
+	rules := defaultRules(t)
+	now := time.Now().UTC()
+	resolver := (&ResolverPage{At: now}).Resolver(rules.Catalog.ProductInfo)
+	const address = "192.0.2.42"
+	for _, tc := range []struct {
+		service, model, version, product, maker, system string
+		role                                            devicetype.Type
+	}{
+		{"_adx._tcp", "", "", "adax-heater", "Adax", "", devicetype.Climate},
+		{"_plejd._tcp", "GWY-01", "", "plejd-gateway", "Plejd", "", devicetype.SmartHome},
+		{"_heos-audio._tcp", "Denon AVC-X4800H", "4.123.456", "denon-avc-x4800h", "Denon", "", devicetype.Unknown},
+		{"_devialet-http._tcp", "Phantom 108 dB", "4.3.2.12345", "devialet-phantom-108-db", "Devialet",
+			"Devialet OS 4.3.2", devicetype.Unknown},
+	} {
+		t.Run(tc.service, func(t *testing.T) {
+			h := &resolverHost{}
+			h.Host.Address = address
+			h.Host.DeviceType = devicetype.Classify(devicetype.Signals{MDNSServices: []string{tc.service}}).Type
+			require.Equal(t, tc.role, h.Host.DeviceType)
+			facts := mdnsReplies([]MDNSService{{Type: tc.service, Port: 8000, Model: tc.model, Version: tc.version}})
+			h.addReply(&probe.Observation{Source: mdnsServiceSource, ObservedAt: now, Facts: facts[0].Facts,
+				Target: probe.Target{Endpoint: netip.MustParseAddrPort(address + ":0")}}, "", rules)
+			require.Equal(t, tc.model, h.Reports[0].ReportedModel)
+
+			check := func() {
+				got := resolver.Resolve(&h.ResolverInput, now).Identity
+				require.Equal(t, new(tc.product), got.Hardware.ProductID)
+				p, ok := rules.Catalog.Product(tc.product)
+				require.True(t, ok)
+				require.Equal(t, tc.maker, p.Vendor)
+				if tc.model == "" {
+					require.Empty(t, p.Model)
+				}
+				if tc.system == "" {
+					require.Nil(t, got.OS.Shown)
+				} else {
+					require.NotNil(t, got.OS.Shown)
+					require.Equal(t, tc.system, got.OS.Shown.Label)
+				}
+			}
+			check()
+			if tc.maker == "Devialet" {
+				addReceiverReply(t, h, rules, now, capability.AirPlayInfo, tc.maker, tc.model)
+				check()
+			}
+		})
+	}
+}

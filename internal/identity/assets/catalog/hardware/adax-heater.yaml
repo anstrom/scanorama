@@ -1,0 +1,7 @@
+kind: hardware
+os_applicability: embedded
+id: adax-heater
+name: Adax heater
+vendor: Adax
+source:
+  provider: scanorama

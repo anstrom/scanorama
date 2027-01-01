@@ -88,8 +88,11 @@ repeats the same keyword for that role, only the higher score counts. The
 `structured_hints` only for sources reviewed to report host hardware.
 An ordinary service response cannot suggest a host model. The one exception
 is an advertised mDNS service (`mdns.service`): a rule must name both its `type`
-and its `model`. Never add one for a type that can describe another device, such
-as `_ipp._tcp`, where a print server advertises the models of its printers.
+and its `model` to identify an exact model. A `service_family` rule may match
+the type alone when the service identifies a hardware family, as with Adax
+heaters. Never add such rules for a type that can describe
+another device, such as `_ipp._tcp`, where a print server advertises the models
+of its printers.
 
 For example, this synthetic entry under a device uses a test-only source.
 A second model can use a different board value and hardware catalog ID.
@@ -361,16 +364,22 @@ name and model matching. A Cast receiver must supply both the service type and
 a recognized model in the same reply. A Mac, iPad or Apple Watch code can
 suggest a family while keeping the more specific reported label.
 
-Home Assistant, ESPHome and Kodi advertise application-specific DNS-SD types.
+Home Assistant, ESPHome, HEOS, Homey and Kodi advertise application-specific DNS-SD types.
 Scanorama accepts the software on the advertised address, transport and port
 only when a scan independently found that listener open. The announcement must
 be at least as recent as the latest open observation. After a new scan, the
 software may need to advertise again. A type listing alone never opens a port.
 The TXT key `version` gives the application release for
 [Home Assistant](https://github.com/home-assistant/core/blob/dev/homeassistant/components/zeroconf/__init__.py)
-and [ESPHome](https://api-docs.esphome.io/mdns__component_8cpp_source).
-Both can run on [general computers](https://esphome.io/components/host/), so
-neither field establishes the host OS.
+and [ESPHome](https://api-docs.esphome.io/mdns__component_8cpp_source), as
+well as Homey. HEOS reports its software release in `vers` and can report
+the receiver's hardware model in `model`. Homey also runs on self-hosted
+servers, so its service identifies the application.
+
+Devialet can report firmware over mDNS. Its build number
+stays in the observation while its release uses the same three-part version
+as AirPlay. The browser keeps only
+reviewed TXT fields, leaving out unit IDs, serial numbers and custom names.
 
 [Text rules](../internal/evidencerules/rules) suggest products. A matching
 web title can describe a service behind a proxy. A manufacturer may use an

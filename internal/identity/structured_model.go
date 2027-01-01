@@ -7,6 +7,8 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/anstrom/scanorama/internal/capability"
+	"github.com/anstrom/scanorama/internal/productcatalog"
+	"github.com/anstrom/scanorama/internal/productrules"
 	"github.com/anstrom/scanorama/internal/structured"
 )
 
@@ -14,9 +16,10 @@ const mdnsServiceSource = "mdns.service"
 const mdnsDeviceSource = "mdns.device"
 
 type structuredHint struct {
-	ID      yaml.Node        `yaml:"id"`
-	Product string           `yaml:"product"`
-	Match   structured.Match `yaml:"match"`
+	ID            yaml.Node        `yaml:"id"`
+	Product       string           `yaml:"product"`
+	Match         structured.Match `yaml:"match"`
+	ServiceFamily bool             `yaml:"service_family"`
 }
 
 type structuredModelRule struct {
@@ -33,14 +36,9 @@ func (r *DeviceRecognition) addStructuredHint(deviceID string, hint *structuredH
 	if err := hint.Match.Validate(); err != nil {
 		return err
 	}
-	if !hint.Match.ReportsHardware() && !namesServiceModel(hint.Match) {
-		return errors.New("source cannot identify host hardware")
-	}
 	p := r.byID[hint.Product]
-	// A service can name the whole family (for example a Cast receiver).
-	// Require a reviewed model claim and the family's own device ID.
-	if p == nil || p.Model == "" && (p.ID != deviceID || !namesDeviceFamily(deviceID, hint.Match, siblings)) {
-		return fmt.Errorf("invalid model %q", hint.Product)
+	if err := hint.validateTarget(deviceID, p, siblings); err != nil {
+		return err
 	}
 	m := ModelMatch{DeviceID: deviceID, Model: p.Model}
 	for _, rule := range r.structured {
@@ -57,6 +55,27 @@ func (r *DeviceRecognition) addStructuredHint(deviceID string, hint *structuredH
 		return err
 	}
 	r.structured = append(r.structured, structuredModelRule{id, hint.Match, m})
+	return nil
+}
+
+func (h *structuredHint) validateTarget(deviceID string, p *productcatalog.Product, siblings []structuredHint) error {
+	if p == nil {
+		return fmt.Errorf("invalid model %q", h.Product)
+	}
+	if h.ServiceFamily {
+		if p.ID != deviceID || p.Model != "" || h.Match.Source != mdnsServiceSource ||
+			len(h.Match.Fields) != 1 || !productrules.ValidMDNSType(h.Match.Fields["type"]) {
+			return errors.New("expected a hardware family identified by its mDNS service type")
+		}
+		return nil
+	}
+	if !h.Match.ReportsHardware() && !namesServiceModel(h.Match) {
+		return errors.New("source cannot identify host hardware")
+	}
+	// Even a reviewed model may name the whole family, such as a Cast receiver.
+	if p.Model == "" && (p.ID != deviceID || !namesDeviceFamily(deviceID, h.Match, siblings)) {
+		return fmt.Errorf("invalid model %q", h.Product)
+	}
 	return nil
 }
 

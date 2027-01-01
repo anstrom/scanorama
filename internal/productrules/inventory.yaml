@@ -4,6 +4,7 @@
 3cx:
   keywords: ["3cx"]
 adax:
+  mdns: ["_adx._tcp"]
   keywords: ["adax"]
   hostnames: ["adax"]
 amazon:
@@ -223,7 +224,7 @@ generic:
     "_bond._tcp", "_czc._tcp", "_daap._tcp", "_deako._tcp",
     "_droplet._tcp", "_dvl-deviceapi._tcp", "_easylink._tcp", "_ecobee._tcp",
     "_elg._tcp", "_elmax-ssl._tcp", "_enphase-envoy._tcp", "_fbx-api._tcp",
-    "_gasleser._tcp", "_gaspulse._tcp", "_haven._tcp", "_heos-audio._tcp",
+    "_gasleser._tcp", "_gaspulse._tcp", "_haven._tcp",
     "_homeconnect._tcp", "_homewizard._tcp", "_hscp._tcp", "_hwenergy._tcp",
     "_indi-allsky._tcp", "_iometer._tcp", "_kiosker._tcp", "_kizbox._tcp",
     "_kizboxdev._tcp", "_linkplay._tcp", "_lookin._tcp", "_lutron._tcp",
@@ -275,6 +276,8 @@ hikvision:
   oids: ["1.3.6.1.4.1.39165"]
 hisense:
   keywords: ["hisense"]
+heos:
+  mdns: ["_heos-audio._tcp"]
 home-assistant:
   keywords: ["home assistant", "homeassistant"]
   ports: ["8123/tcp"]
@@ -283,6 +286,8 @@ home-assistant:
 homebridge:
   keywords: ["homebridge"]
   ports: ["51826/tcp"]
+homey:
+  mdns: ["_homey._tcp"]
 hp-printers:
   keywords: ["deskjet", "hewlett packard", "hewlett-packard", "hp inc", "jetdirect", "laserjet",
     "officejet", "pagewide"]
@@ -428,6 +433,7 @@ panasonic-air-conditioners:
 parallels:
   keywords: ["parallels"]
 plejd-gateway:
+  mdns: ["_plejd._tcp"]
   hostnames: ["plejd-gateway"]
 plex:
   ports: ["32400/tcp"]

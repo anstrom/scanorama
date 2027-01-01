@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/miekg/dns"
 	"golang.org/x/net/ipv4"
@@ -345,13 +346,18 @@ func model(keys, fields []string) string {
 		for _, field := range fields {
 			k, v, ok := strings.Cut(field, "=")
 			v = strings.TrimSpace(v)
-			if ok && strings.EqualFold(k, key) && v != "" && len(v) <= maxModelBytes &&
-				strings.IndexFunc(v, func(r rune) bool { return !unicode.IsPrint(r) }) < 0 {
+			if ok && strings.EqualFold(k, key) && ValidModel(v) {
 				return v
 			}
 		}
 	}
 	return ""
+}
+
+// ValidModel checks a trimmed model in the DNS-SD browser and the import.
+func ValidModel(value string) bool {
+	return value != "" && len(value) <= maxModelBytes && strings.TrimSpace(value) == value &&
+		utf8.ValidString(value) && strings.IndexFunc(value, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
 }
 
 func matches(instance, owner, service string) bool {

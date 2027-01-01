@@ -5,12 +5,13 @@ The scoped catalog lists bundled hardware, operating systems and software.
 Recognition rules, shared platforms and private rules are not listed here; see [local rules](LOCAL_RULES.md).
 See [Roon Server discovery](PRODUCT_INVENTORY.md#roon-server) for how Scanorama recognizes the software and its version.
 
-242 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
+245 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
 
 ## Hardware
 
 | Name | ID | Vendor | Aliases | Model | End of support |
 | --- | --- | --- | --- | --- | --- |
+| Adax heater | adax-heater | Adax | — | — | — |
 | Airthings Hub | airthings-hub | Airthings | — | — | — |
 | Amazon Echo | amazon-echo | Amazon | Echo | — | — |
 | Amazon Fire TV | amazon-fire-tv | Amazon | FireTV | — | — |
@@ -240,8 +241,10 @@ See [Roon Server discovery](PRODUCT_INVENTORY.md#roon-server) for how Scanorama 
 | FreePBX | freepbx | Sangoma | — |
 | GitLab Runner | gitlab-runner | GitLab | — |
 | GitLab | gitlab | GitLab | — |
+| HEOS | heos | Denon | — |
 | Home Assistant | home-assistant | Home Assistant | HomeAssistant, HASS |
 | Homebridge | homebridge | Homebridge | — |
+| Homey | homey | Athom | — |
 | Kodi | kodi | Kodi Foundation | — |
 | lighttpd | lighttpd | lighttpd | — |
 | Lyrion Music Server | lyrion | Lyrion | Lyrion |

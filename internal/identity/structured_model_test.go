@@ -114,6 +114,30 @@ func TestServiceHintNeedsTypeAndModel(t *testing.T) {
 	}
 }
 
+func TestMDNSFamilyHintValidation(t *testing.T) {
+	const template = `version: 1
+devices:
+  - device_id: adax-heater
+    brand: Adax
+    structured_hints:
+      - id: lab-family
+        product: adax-heater
+        service_family: true
+        match: {source: mdns.service, fields: {type: _adx._tcp}}
+`
+	_, err := LoadDeviceRecognition([]byte(template))
+	require.NoError(t, err)
+	for _, tc := range []struct{ old, replacement string }{
+		{"service_family: true", "service_family: false"},
+		{"type: _adx._tcp", "type: _adx._tcp, model: Sample"},
+		{"type: _adx._tcp", "type: _adx"},
+		{"product: adax-heater", "product: plejd-gateway"},
+	} {
+		_, err := LoadDeviceRecognition([]byte(strings.Replace(template, tc.old, tc.replacement, 1)))
+		require.Error(t, err, tc.replacement)
+	}
+}
+
 func TestUniFiBoardHint(t *testing.T) {
 	r, err := DefaultDeviceRecognition()
 	require.NoError(t, err)
