@@ -10,6 +10,7 @@ import {
   useDeleteScan,
 } from "../api/hooks/use-scans";
 import { isNotFound } from "../api/errors";
+import { BESIDE_HOST_PANEL_CLASS, SCAN_PANEL_CLASS } from "./scan-panel-styles";
 import { StatusBadge } from "./status-badge";
 import { Skeleton } from "./skeleton";
 import { Button } from "./button";
@@ -374,15 +375,8 @@ export function ScanDetailPanel({
         role="dialog"
         aria-label="Scan details"
         className={cn(
-          "fixed top-0 right-0 bottom-0 z-50",
-          // The host panel is max-w-105 (420px) wide and this one 480px: dock
-          // left of it only from lg (1024px), where both fit; narrower
-          // windows keep the overlay.
-          besideHostPanel && "lg:right-105 lg:border-r",
-          "w-full max-w-120",
-          "bg-surface border-l border-border",
-          "flex flex-col overflow-hidden",
-          "shadow-xl",
+          SCAN_PANEL_CLASS,
+          besideHostPanel && BESIDE_HOST_PANEL_CLASS,
         )}
       >
         {/* Header */}
