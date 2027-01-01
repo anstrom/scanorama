@@ -124,7 +124,7 @@ func listHostsBeforePaging(
 	defer closeRows(rows)
 	hosts, err = repo.scanHostRows(rows)
 	require.NoError(t, err)
-	require.NoError(t, attachNames(ctx, repo.db, hosts))
+	require.NoError(t, attachNames(ctx, repo.db, hosts, repo.db.evidenceWindow(InventoryTime(ctx))))
 	require.NoError(t, InventoryFrom(ctx).applyScores(ctx, hosts, false))
 	return hosts, total
 }

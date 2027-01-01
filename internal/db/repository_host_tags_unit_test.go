@@ -599,6 +599,7 @@ func TestHostRepository_ScanHostRows_PopulatesTags(t *testing.T) {
 	// And the names in their PTR records.
 	mock.ExpectQuery("FROM host_dns_records").
 		WillReturnRows(sqlmock.NewRows([]string{"host_id", "value"}).AddRow(id, "a.example.com"))
+	mock.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 
 	expectEmptyScoreInputs(mock)
 	mock.ExpectRollback()

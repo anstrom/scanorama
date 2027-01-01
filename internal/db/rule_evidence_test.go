@@ -46,6 +46,7 @@ func TestNamedEvidence(t *testing.T) {
 		m.ExpectQuery(`FROM host_snmp_data`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 		m.ExpectQuery(`FROM certificates`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 		m.ExpectQuery(`FROM host_dns_records`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+		m.ExpectQuery("SELECT host_id,host").WillReturnRows(sqlmock.NewRows([]string{"host_id"}))
 	}
 	db, mock := newMockDB(t)
 	evidence(mock)

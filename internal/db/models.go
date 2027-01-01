@@ -487,7 +487,8 @@ type Host struct {
 	OpenPortKeys []string `db:"-" json:"-"`
 	// CurrentMDNSName is the mDNS name that may identify the host now (see
 	// HostPlatform.MDNSName). MDNSName is for display.
-	CurrentMDNSName string `db:"-" json:"-"`
+	CurrentMDNSName    string             `db:"-" json:"-"`
+	DeviceReportedName DeviceReportedName `db:"-" json:"-"`
 	// CurrentOSFamily is the resolved family for hardware and platform hints.
 	CurrentOSFamily string `db:"-" json:"-"`
 	// DeviceType is the kind of device (see internal/devicetype). NULL means

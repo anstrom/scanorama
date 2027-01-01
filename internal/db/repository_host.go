@@ -1124,7 +1124,7 @@ func (r *HostRepository) readHostPage(ctx context.Context, fullQuery string, par
 	if err := r.db.projectPage(ctx, hosts, window, systems); err != nil {
 		return nil, 0, err
 	}
-	if err := attachNames(ctx, r.db, hosts); err != nil {
+	if err := attachNames(ctx, r.db, hosts, r.db.evidenceWindow(InventoryTime(ctx))); err != nil {
 		return nil, 0, err
 	}
 

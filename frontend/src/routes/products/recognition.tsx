@@ -12,7 +12,7 @@ const fields: Record<string, string> = {
   service_banner: "Service banner", tls_product: "Certificate product", hostname: "Network name",
   os_text: "OS description", snmp_text: "SNMP description", snmp_oid: "SNMP object ID",
   description: "SNMP description", model: "Model", type: "Service type", product: "Product in the banner",
-  board: "Board", chipset: "Chipset", platform: "Platform",
+  manufacturer: "Manufacturer", board: "Board", chipset: "Chipset", platform: "Platform",
 };
 
 const reports: Record<string, string> = {
@@ -30,6 +30,8 @@ const groups: Record<string, string> = {
 function group(path: Path) {
   if (path.conditions[0]?.field === "certificate_name") return "Certificates";
   switch (path.signal) {
+    case "cast.info": return "Cast device information";
+    case "airplay.info": return "AirPlay device information";
     case "mdns-service":
     case "mdns.service": return "mDNS services";
     case "mdns.device": return "mDNS device reports";

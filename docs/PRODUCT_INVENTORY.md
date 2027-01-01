@@ -217,17 +217,34 @@ A printer with another maker's adapter needs an HP printer banner and
 either the printer role or open TCP 9100. An unfamiliar model can appear
 as the text the printer reported.
 
-A current exact or reported model or a user decision, including **Unknown**,
-ends model checks. UniFi can still refresh interface links if the device
-last answered discovery between 7 and 90 days ago during this address
-assignment. Setting or confirming the device type skips full identification.
+Cast device information uses one HTTPS request to TCP 8443. It applies when
+that port is open and the host advertises Cast, a service probe identifies
+Cast on TCP 8443 or 8009, or both TCP 8008 and 8009 are open. TCP 8008
+helps find the device. The information request only uses TCP 8443.
+
+AirPlay device information reads `/info` on TCP 7000. It needs that port
+to be open and an AirPlay or AirTunes advertisement or a service reply
+identifying AirPlay, AirTunes or RAOP on TCP 7000.
+
+These checks record the name, manufacturer, model and firmware the receiver
+reported. Firmware appears as the host's system version when the reply names
+the same hardware product that Scanorama identified and the catalog marks it
+as embedded. A device can answer both checks in one Smart Scan. A 403 reply
+records that the check was asked and delays its next attempt for seven days.
+An automatic follow-up waits seven days after a successful reply. A Smart Scan
+run can ask again for a fresh reply.
+
+A current exact or reported model ends the printer check. A user decision,
+including **Unknown**, also ends the media device checks. UniFi can still
+refresh interface links if the device last answered discovery between 7
+and 90 days ago during this address assignment. Setting or confirming the device type skips full identification.
 Smart Scan can still check the model using the type you chose.
 
 A stage you request for a host also waits for running identification. Each
 check has its own seven-day retry interval for the current address assignment,
 also on identified hosts. A port that opens after a service scan lets the next
 one run sooner. A full identification scan
-can cover several plugin ports but run only one plugin, so it has separate
+can cover several plugin ports but run at most two plugins, so it has separate
 history. Full identification waits only if the previous full scan covered
 all the ports and protocols needed now. A refresh tries each variant at
 most once per host while it holds the address.
