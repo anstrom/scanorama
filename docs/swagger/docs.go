@@ -21606,7 +21606,8 @@ const docTemplate = `{
                         "asked",
                         "not_asked",
                         "no_reply",
-                        "answered"
+                        "answered",
+                        "known"
                     ]
                 },
                 "ports": {

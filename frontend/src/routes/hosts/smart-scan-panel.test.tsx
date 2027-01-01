@@ -220,7 +220,7 @@ describe("SmartScanPanel ports and checks", () => {
     await userEvent.click(within(details).getByText("How this was checked"));
     show(smartRun());
     expect(details.open).toBe(true);
-    expect(details).toHaveTextContent("TCP connectionAskedTries a TCP connection.Found 2 open TCP ports.");
+    expect(details).toHaveTextContent("TCP connectionAnsweredTries a TCP connection.Found 2 open TCP ports.");
     expect(within(details).getAllByText(/No reply/)).toHaveLength(1);
   });
 
@@ -234,12 +234,14 @@ describe("SmartScanPanel ports and checks", () => {
             { port: 161, protocol: "udp", outcome: "no_reply", result: "" },
           ] },
           { id: "printer", name: "Printer", outcome: "not_asked", reason: "TCP port 631 is closed." },
+          { id: "device_clue_1", name: "Web page title", outcome: "known", result: "Media library" },
         ],
       }),
     }));
     expect(stage(SERVICES)).toHaveTextContent("22/tcpOpenSSH 9.2");
     expect(stage(SERVICES)).toHaveTextContent("161/udpNo reply");
     expect(stage(SERVICES)).toHaveTextContent("PrinterNot askedTCP port 631 is closed.");
+    expect(stage(SERVICES)).toHaveTextContent("Web page titleAlready knownMedia library");
   });
 });
 

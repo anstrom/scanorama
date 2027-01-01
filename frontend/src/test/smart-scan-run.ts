@@ -24,7 +24,7 @@ export const portsDone: Partial<ServicesSmartRunStage> = {
   tcp: { checked: 76, open: [22, 9330], new: [9330] },
   udp: { checked: 12, open: [], new: [] },
   checks: [
-    { id: "tcp", name: "TCP connection", description: "Tries a TCP connection.", outcome: "asked", result: "Found 2 open TCP ports." },
+    { id: "tcp", name: "TCP connection", description: "Tries a TCP connection.", outcome: "answered", result: "Found 2 open TCP ports." },
     { id: "udp", name: "UDP probe", description: "Sends UDP probes.", outcome: "no_reply", result: "No reply." },
   ],
 };
@@ -33,7 +33,7 @@ export function smartRun(overrides: Partial<ServicesSmartRunResponse> = {}): Ser
   return {
     id: "run-1", host_id: "host-1", address: "192.0.2.20", state: "running", started_at: START, finished_at: null,
     reason: "You started this Smart Scan.", best_answer: "Server",
-    stages: smartStages(portsDone, { state: "running", started_at: START, reason: "Port 9330/tcp is newly open.", result: "The check is running." }),
+    stages: smartStages(portsDone, { state: "running", started_at: START, reason: "Port 9330/tcp is newly open.", result: "Asking 2 ports what runs on them. This can take a few minutes." }),
     changes: [], unchanged: [],
     ...overrides,
   };

@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -90,7 +90,16 @@ func readRunFacts(
 	}
 	view := v.DeviceIdentity(h, identities[h.ID])
 	h.Ports = ports
-	return snapshotRunFacts(h, view, name), nil
+	facts := snapshotRunFacts(h, view, name)
+	confirmed, err := db.NewSmartRunRepository(database).ConfirmedServices(ctx, h.ID)
+	if err != nil {
+		return runFacts{}, err
+	}
+	facts.confirmed = make(map[portKey]string, len(confirmed))
+	for _, p := range confirmed {
+		facts.confirmed[portKey{p.Port, p.Protocol}] = p.Service
+	}
+	return facts, nil
 }
 
 func (s *SmartRunService) scanStage(
@@ -204,7 +213,11 @@ func (s *SmartRunService) queueRunStage(
 	}
 	step.State = db.RunRunning
 	step.Reason = runStepReason(decision, before, current, time.Now())
-	step.Result = "The check is running."
+	asked := askedPorts(stage)
+	if decision.Stage == db.StageServices {
+		step.Reason = strings.TrimSpace(step.Reason + " " + report.earlierPorts(asked))
+	}
+	step.Result = runningText(decision, len(asked), report)
 	if err := s.save(ctx, run.ID, db.RunRunning, report); err != nil {
 		return nil, nil, uuid.Nil, err
 	}
@@ -213,6 +226,62 @@ func (s *SmartRunService) queueRunStage(
 		step.ScanIDs = append(step.ScanIDs, job)
 	}
 	return stage, step, job, err
+}
+
+// runningText says what a stage is doing while its job runs.
+func runningText(d db.ScanDecision, ports int, report *SmartRunReport) string {
+	switch d.Stage {
+	case db.StagePorts:
+		return "Checking which ports are open."
+	case db.StageServices:
+		if ports == 1 {
+			return "Asking 1 port what runs on it. This can take a few minutes."
+		}
+		return fmt.Sprintf("Asking %d ports what runs on them. This can take a few minutes.", ports)
+	case db.StageIdentity:
+		return "Asking DNS, mDNS and SNMP for the name of this host."
+	case db.StageIdentify:
+		if d.Variant != db.VariantFull {
+			return "Running the direct check for " + report.plugin(d.Variant).Name + "."
+		}
+		return "Checking ports that help tell what kind of device this is. This can take a few minutes."
+	case db.StageOS:
+		return "Comparing network replies with known operating systems."
+	}
+	return ""
+}
+
+// askedPorts lists the numbers in a services stage's port list, once for TCP and UDP.
+func askedPorts(stage *ScanStage) []int {
+	if stage.Stage != db.StageServices {
+		return nil
+	}
+	var ports []int
+	for entry := range strings.SplitSeq(stage.Ports, ",") {
+		port, err := strconv.Atoi(strings.TrimLeft(entry, "TU:"))
+		if err == nil && !slices.Contains(ports, port) {
+			ports = append(ports, port)
+		}
+	}
+	return ports
+}
+
+// earlierPorts explains why the services stage asks more ports than this run found open.
+func (r *SmartRunReport) earlierPorts(asked []int) string {
+	sweep := r.stage(db.ScanDecision{Stage: db.StagePorts})
+	earlier := 0
+	for _, port := range asked {
+		if !slices.Contains(sweep.TCP.Open, port) && !slices.Contains(sweep.UDP.Open, port) {
+			earlier++
+		}
+	}
+	switch earlier {
+	case 0:
+		return ""
+	case len(asked):
+		return "Asks " + countOf(earlier, "port") + " found open in an earlier scan."
+	}
+	return "Also asks " + countOf(earlier, "port") + " found open in an earlier scan."
 }
 
 func (s *SmartRunService) waitJob(
@@ -313,8 +382,8 @@ func (s *SmartRunService) recordStep(
 		}
 	}
 	step.describeChecks(after, checks)
-	if stage.Stage == db.StageServices && stepErr == nil && servicesChanged(before, after) {
-		step.Change = runChanged
+	if stage.Stage == db.StageServices && stepErr == nil {
+		step.Change = step.serviceChange(before)
 	}
 	if err := s.recordStepPorts(ctx, step, stage, job, before); err != nil {
 		return err
@@ -398,13 +467,14 @@ func (s *SmartRunService) recordStepPorts(
 	}
 	step.recordPorts(stage, results, before, tally)
 	if stage.Stage == db.StageIdentify && stage.variant == db.VariantFull && tally.TCP+tally.UDP > 0 {
-		step.addCheck("identifying_ports", "Identifying ports", scanning.RunIdentificationDescription, runAsked,
-			fmt.Sprintf("Checked %d TCP ports and %d UDP ports.", tally.TCP, tally.UDP))
+		step.addCheck("identifying_ports", "Identifying ports", scanning.RunIdentificationDescription,
+			askedOrAnswered(len(step.TCP.Open)+len(step.UDP.Open)),
+			"Checked "+countOf(tally.TCP, "TCP port")+" and "+countOf(tally.UDP, "UDP port")+".")
 	}
 	if stage.Stage == db.StageIdentity && tally.TCP > 0 {
 		const description = "Tries TCP ports 22, 80, and 443 to see whether they accept connections."
-		step.addCheck("name_ports", "TCP listeners", description, runAsked,
-			fmt.Sprintf("Checked %d TCP ports for listeners.", tally.TCP))
+		step.addCheck("name_ports", "TCP listeners", description, askedOrAnswered(len(step.TCP.Open)),
+			"Checked "+countOf(tally.TCP, "TCP port")+" for listeners.")
 	}
 	return nil
 }
@@ -553,10 +623,6 @@ func (s *SmartRunService) runFailure(ctx context.Context, stage string, job uuid
 		return message + " The scanner could not start."
 	}
 	return message
-}
-
-func servicesChanged(before, after runFacts) bool {
-	return !maps.Equal(before.servicesByPort, after.servicesByPort)
 }
 
 func sweepPacing(options *db.ScanRunOptions) *db.ScanRunOptions {

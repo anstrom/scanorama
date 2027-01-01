@@ -134,6 +134,29 @@ func (r *SmartRunRepository) CheckOutcomes(ctx context.Context, scan uuid.UUID) 
 	return outcomes, nil
 }
 
+var confirmedServicesOfHost = "SELECT port, protocol, service FROM " +
+	confirmedServicesSQL("$1::uuid", "'-infinity'", "$2") + " confirmed ORDER BY port, protocol"
+
+// ConfirmedServices lists the last service a reply confirmed on each port of a host,
+// however long ago, as long as the evidence still belongs to the host.
+func (r *SmartRunRepository) ConfirmedServices(ctx context.Context, host uuid.UUID) ([]PortInfo, error) {
+	rows, err := r.db.QueryContext(ctx, confirmedServicesOfHost, host, InventoryTime(ctx))
+	if err != nil {
+		return nil, sanitizeDBError("read confirmed services", err)
+	}
+	defer closeRows(rows)
+	ports := make([]PortInfo, 0)
+	for rows.Next() {
+		var p PortInfo
+		if err := rows.Scan(&p.Port, &p.Protocol, &p.Service); err != nil {
+			return nil, fmt.Errorf("read confirmed service: %w", err)
+		}
+		p.State = PortStateOpen
+		ports = append(ports, p)
+	}
+	return ports, sanitizeDBError("read confirmed services", rows.Err())
+}
+
 func (r *SmartRunRepository) RecordCheck(ctx context.Context, scan uuid.UUID, check, outcome string) error {
 	_, err := r.db.ExecContext(ctx, `
 		UPDATE smart_scan_run_steps SET check_outcomes=check_outcomes || jsonb_build_object($2::text,$3::text)

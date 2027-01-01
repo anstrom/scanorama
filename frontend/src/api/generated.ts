@@ -3614,7 +3614,7 @@ export interface ServicesSmartRunChange {
   value?: string;
 }
 
-export type ServicesSmartRunCheckOutcome = 'asked' | 'not_asked' | 'no_reply' | 'answered';
+export type ServicesSmartRunCheckOutcome = 'asked' | 'not_asked' | 'no_reply' | 'answered' | 'known';
 export interface ServicesSmartRunPortResult {
   outcome?: string;
   port?: number;
