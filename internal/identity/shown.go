@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
 // Shown is the one candidate for a summary. Its state describes what is
@@ -36,6 +38,22 @@ func named(label, family, version *string) string {
 		name += " " + *version
 	}
 	return name
+}
+
+func (a *answered) showHardware(products ProductLookup, maker string) {
+	a.show(nil, nil, maker)
+	if a.State != AnswerReported || a.Shown == nil || a.reportedCodeFamily == "" {
+		return
+	}
+	if slices.ContainsFunc(a.Rejected, func(r Rejection) bool {
+		return r.ProductID != nil && *r.ProductID == a.reportedCodeFamily
+	}) {
+		return
+	}
+	family := products.product(productcatalog.Hardware, Target{ProductID: a.reportedCodeFamily})
+	if family.Name != "" && !family.Private && !family.Overridden {
+		a.Shown.Label = family.Name
+	}
 }
 
 func (a *Answer) show(family, version *string, maker string) {

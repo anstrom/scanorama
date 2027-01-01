@@ -136,7 +136,7 @@ func TestCatalogRecognitionConditions(t *testing.T) {
 		return d.Recognition
 	}
 	for id, code := range map[string]string{
-		"apple-mac": "MacBookAir99,1", "apple-ipad": "iPad99,1", "apple-watch": "Watch99,1",
+		"apple-ipad": "iPad99,1", "apple-watch": "Watch99,1",
 	} {
 		family := paths(id)
 		i := slices.IndexFunc(family, func(p identity.RecognitionPath) bool { return p.Source == "identifier" })
@@ -151,6 +151,26 @@ func TestCatalogRecognitionConditions(t *testing.T) {
 		require.Len(t, match.Values, 1)
 		assert.Regexp(t, match.Values[0], code)
 		assert.NotRegexp(t, match.Values[0], code+" extra")
+	}
+	for id, code := range map[string]string{"apple-mac": "macBOOKair99,1", "apple-homepod": "AudioAccessory99,1"} {
+		family := paths(id)
+		i := slices.IndexFunc(family, func(p identity.RecognitionPath) bool {
+			return p.Source == "reported_model" && p.Signal == "mdns.device" && p.SuggestionOnly
+		})
+		require.NotEqual(t, -1, i, id)
+		require.Len(t, family[i].Conditions, 3)
+		match, unmapped, maker := family[i].Conditions[0], family[i].Conditions[1], family[i].Conditions[2]
+		assert.Equal(t, "model", match.Field)
+		assert.Equal(t, "regex", match.Operator)
+		require.Len(t, match.Values, 1)
+		assert.Regexp(t, match.Values[0], code)
+		assert.NotRegexp(t, match.Values[0], code+" extra")
+		assert.Equal(t, "model_code", unmapped.Field)
+		assert.Equal(t, "unmapped", unmapped.Operator)
+		assert.Equal(t, "adapter_vendor", maker.Field)
+		assert.Equal(t, "if_known_brand", maker.Operator)
+		assert.Contains(t, maker.Values, "Apple")
+		assert.Contains(t, maker.Values, "Apple Inc.")
 	}
 	assert.Contains(t, paths("google-chromecast"), identity.RecognitionPath{Source: "reply", Signal: "mdns.service",
 		Conditions: []identity.RecognitionCondition{

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/anstrom/scanorama/internal/capability"
+	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/oui"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 	"github.com/anstrom/scanorama/internal/structured"
@@ -43,7 +44,7 @@ func (f *identifierFamily) match(reply structured.Reply) (ModelMatch, bool) {
 		return ModelMatch{}, false
 	}
 	if f.matchCode != nil {
-		return f.matchCode(value)
+		return f.matchCode(devicetype.MDNSModelName(value))
 	}
 	if model, found := f.models[f.key(value)]; found {
 		return model.ModelMatch, true

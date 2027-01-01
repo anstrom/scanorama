@@ -1,0 +1,8 @@
+kind: hardware
+os_applicability: embedded
+id: apple-homepod
+name: HomePod
+vendor: Apple
+source:
+  provider: apple
+  revision: https://support.apple.com/en-us/101609

@@ -1,6 +1,7 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -796,11 +797,11 @@ func (h *resolverHost) addReply(o *probe.Observation, adapter AdapterSighting, r
 		return
 	}
 	vendor := adapter.Vendor
-	target := rules.Devices.ReplyTarget(reply, vendor)
+	target, advertisedProduct, codeFamily := replyHardwareTarget(o.Source, reply, vendor, rules.Devices)
 	at := replyEndpoint(o, service, reply.Fields["port"])
 	// An unrecognized reply still replaces the previous one from this service.
 	report := hardwareAt(at, target, identity.StrengthHint)
-	report.Service = service
+	report.Service, report.AdvertisedCodeProduct = service, advertisedProduct
 	report.ReportedManufacturer = reply.Fields["manufacturer"]
 	switch {
 	case target.ProductID != "":
@@ -829,7 +830,9 @@ func (h *resolverHost) addReply(o *probe.Observation, adapter AdapterSighting, r
 		}
 	}
 	if report.Strength == identity.StrengthReported {
-		report.ReportedFamily = rules.Devices.ReportedFamily(reply, vendor)
+		report.ReportedFamily = cmp.Or(codeFamily, rules.Devices.ReportedFamily(reply, vendor))
+		report.ReportedCodeFamily = o.Source == mdnsDeviceSource &&
+			rules.Devices.ReportedCodeFamily(report.ReportedFamily) != ""
 	}
 	h.addReplySystem(report, at, reply, vendor, rules)
 	h.add(report)
@@ -839,6 +842,22 @@ func (h *resolverHost) addReply(o *probe.Observation, adapter AdapterSighting, r
 		hint.Service = service
 		h.add(hint)
 	}
+}
+
+// A service can advertise the model it imitates. Keep a service-only code
+// as a reported label, with the catalog entry available for version decoding.
+func replyHardwareTarget(
+	source string, reply structured.Reply, vendor string, devices *identity.DeviceRecognition,
+) (target identity.Target, advertisedProduct, codeFamily string) {
+	target = devices.ReplyTarget(reply, vendor)
+	if source != mdnsServiceSource {
+		return target, "", ""
+	}
+	family := devices.ReportedCodeFamily(target.ProductID)
+	if family == "" {
+		return target, "", ""
+	}
+	return identity.Target{Label: devicetype.MDNSModelName(reply.Fields["model"])}, target.ProductID, family
 }
 
 func (h *resolverHost) addMDNSCode(

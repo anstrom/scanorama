@@ -11,6 +11,8 @@ import (
 	"github.com/anstrom/scanorama/internal/structured"
 )
 
+const macFamily = "apple-mac"
+
 // Only reviewed Darwin generations. See the device-info table and release
 // history in docs/PRODUCT_INVENTORY.md. Never infer a patch level.
 var macOSGeneration = map[string]string{
@@ -25,7 +27,7 @@ type AppleAdvertisement struct {
 }
 
 func (r *DeviceRecognition) AppleAdvertisement(reply structured.Reply, vendor string) *AppleAdvertisement {
-	if reply.Source != mdnsDeviceSource || !r.AcceptsVendor("apple-mac", vendor) {
+	if reply.Source != mdnsDeviceSource || !r.AcceptsVendor(macFamily, vendor) {
 		return nil
 	}
 	version := reply.Fields["osvers"]
@@ -80,7 +82,8 @@ func (v *view) matchesAppleModel(r *Report) bool {
 	}
 	switch h.State {
 	case AnswerAccepted:
-		return h.ProductID != nil && (*h.ProductID == r.Target.ProductID || *h.ProductID == r.ReportedFamily)
+		return h.ProductID != nil && (*h.ProductID == r.Target.ProductID ||
+			*h.ProductID == r.ReportedFamily || *h.ProductID == r.AdvertisedCodeProduct)
 	case AnswerReported:
 		return h.Label != nil && strings.EqualFold(*h.Label, r.Target.Label)
 	default:
@@ -90,14 +93,18 @@ func (v *view) matchesAppleModel(r *Report) bool {
 
 func (v *view) appleRelease(r *Report) (id, version string) {
 	version = r.Apple.Version
-	product := v.Products.product(productcatalog.Hardware, r.Target)
+	target := r.Target
+	if target.ProductID == "" && r.AdvertisedCodeProduct != "" {
+		target = Target{ProductID: r.AdvertisedCodeProduct}
+	}
+	product := v.Products.product(productcatalog.Hardware, target)
 	switch {
-	case r.ReportedFamily == "apple-mac":
+	case r.ReportedFamily == macFamily || product.Parent == macFamily:
 		return "apple-macos", cmp.Or(version, macOSGeneration[r.Apple.Generation])
 	case version == "":
 		return "", ""
-	case product.OSProduct == "apple-tvos":
-		return "apple-tvos", version
+	case product.OSProduct == "apple-tvos" || product.OSProduct == "apple-homepod-software":
+		return product.OSProduct, version
 	case product.Parent == "apple-iphone":
 		return "apple-ios", version
 	case r.ReportedFamily == "apple-ipad":
@@ -108,12 +115,6 @@ func (v *view) appleRelease(r *Report) (id, version string) {
 			return "apple-ipados", version
 		}
 		return "apple-ios", version
-	}
-	// https://github.com/postlund/pyatv/blob/master/pyatv/support/device_info.py
-	switch r.Target.Label {
-	case "AudioAccessory1,1", "AudioAccessory1,2", "AudioAccessory5,1",
-		"AudioAccessory6,1", "AudioAccessorySingle5,1":
-		return "apple-homepod-software", version
 	}
 	return "", ""
 }

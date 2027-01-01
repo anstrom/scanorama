@@ -22,7 +22,7 @@ func TestReportedIdentifiers(t *testing.T) {
 		"AppleTV3,1": "apple-tv-3", "AppleTV3,2": "apple-tv-3", "AppleTV14,1": "apple-tv-4k-3",
 		"AppleTV99,1": "apple-tv", "iPhone15,4": "apple-iphone-15", "iPhone16,1": "apple-iphone-15-pro",
 		"iPhone99,1": "apple-iphone", "AppleTV": "", "AppleTV14,1.local": "", "AppleTV14,1 extra": "",
-		"TV": "", "AudioAccessory5,1": "", "AirPlay": "", "AppleTV0,0": "", "iPhone15": "",
+		"TV": "", "AudioAccessory5,1": "apple-homepod-mini", "AirPlay": "", "AppleTV0,0": "", "iPhone15": "",
 	} {
 		model, from, ok := r.StructuredModel([]structured.Reply{reply(code)})
 		require.True(t, ok)
@@ -83,7 +83,7 @@ func TestIdentifierFamilyVendorPolicy(t *testing.T) {
 		_, err = LoadDeviceRecognition([]byte(change))
 		require.Error(t, err, aliases)
 	}
-	for _, id := range []string{"apple-iphone", "apple-tv"} {
+	for _, id := range []string{"apple-iphone", "apple-tv", "apple-mac", "apple-homepod"} {
 		require.True(t, rules.IsFamily(id))
 		for _, vendor := range []string{"Apple", " apple, INC. ", "", "unknown", oui.RandomizedLabel} {
 			require.True(t, rules.AcceptsVendor(id, vendor), "%s vendor %q", id, vendor)

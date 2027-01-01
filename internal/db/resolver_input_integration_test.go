@@ -306,8 +306,8 @@ func TestResolverInputHints(t *testing.T) {
 			g.mdns(id, ip, "iPhone15,4", now)
 		}, []string{"mdns.device|device||apple-iphone-15|"}},
 		{"unlisted device model", "", defaultRules(t), func(g *retentionFixture, id uuid.UUID, ip string) {
-			g.mdns(id, ip, "MacBookPro18,3", now)
-		}, []string{"mdns.device|hint||apple-mac|", "mdns.device|reported||MacBookPro18,3|"}},
+			g.mdns(id, ip, "MacBookPro99,3", now)
+		}, []string{"mdns.device|hint||apple-mac|", "mdns.device|reported||MacBookPro99,3|"}},
 		{"advertised services", "", defaultRules(t), func(g *retentionFixture, id uuid.UUID, ip string) {
 			g.advertise(ip, now, MDNSService{Type: "_ipp._tcp", Port: 631, Model: "HP LaserJet"},
 				MDNSService{Type: "_airplay._tcp", Port: 7000, Model: "AppleTV6,2"})
@@ -873,7 +873,7 @@ func TestStoredHardwareOwnership(t *testing.T) {
 
 func TestReportedFamilyWithSharedPrinter(t *testing.T) {
 	f := newMigratedRetentionFixture(t)
-	const ip, code = "192.0.2.120", "MacBookPro18,3"
+	const ip, code = "192.0.2.120", "MacBookPro99,3"
 	id := f.host(ip)
 	f.mdns(id, ip, code, time.Now())
 	f.advertise(ip, time.Now(), MDNSService{Type: "_ipp._tcp", Port: 631, Model: "HP LaserJet"})
@@ -894,6 +894,7 @@ func TestDeviceAndServiceModelAgreement(t *testing.T) {
 		{"iPhone15,4@ECOLOR=1,2,3", "iPhone15,4", "apple-iphone-15"},
 		{"iPhone15,4", "AT&T TV", ""},
 		{"iPhone15,4", "iphone15,4", "apple-iphone-15"},
+		{"AudioAccessory5,1", "AudioAccessorySingle5,1", "apple-homepod-mini"},
 	} {
 		ip := fmt.Sprintf("192.0.2.%d", 120+i)
 		id := f.host(ip)
@@ -970,10 +971,10 @@ func TestResolverRejectedLinuxDoesNotEstablishVirtualHost(t *testing.T) {
 
 func TestDeviceEvidenceAgainstOSGuess(t *testing.T) {
 	for _, tc := range []struct {
-		model, family, name string
+		model, family, name, product string
 	}{
-		{"MacBookPro18,3", "iOS", "Apple iOS 13.7 (Darwin 19.6.0)"},
-		{"Example printer", "Linux", "Android 11 (Linux 4.19)"},
+		{"MacBookPro18,3", "iOS", "Apple iOS 13.7 (Darwin 19.6.0)", "apple-macbook-pro-14-inch-m1-pro-2021"},
+		{"Example printer", "Linux", "Android 11 (Linux 4.19)", ""},
 	} {
 		t.Run(tc.model, func(t *testing.T) {
 			f := newRefreshFixture(t)
@@ -983,8 +984,15 @@ func TestDeviceEvidenceAgainstOSGuess(t *testing.T) {
 				OSConfidence: new(100), OSDetectedAt: &f.read, OSDetails: JSONB(`{"open_and_closed_tcp":true}`),
 			}))
 			got := f.resolve(f.id).Identity
-			assert.Equal(t, identity.AnswerReported, got.Hardware.State)
-			assert.Equal(t, &tc.model, got.Hardware.Label)
+			if tc.product != "" {
+				assert.Equal(t, identity.AnswerAccepted, got.Hardware.State)
+				assert.Equal(t, &tc.product, got.Hardware.ProductID)
+				require.NotNil(t, got.OS.Shown)
+				assert.Equal(t, "macOS", got.OS.Shown.Label)
+			} else {
+				assert.Equal(t, identity.AnswerReported, got.Hardware.State)
+				assert.Equal(t, &tc.model, got.Hardware.Label)
+			}
 			assert.Equal(t, identity.AnswerUnidentified, got.OS.State)
 			require.NotNil(t, got.OS.NmapGuess)
 			assert.Equal(t, tc.name, got.OS.NmapGuess.Name)

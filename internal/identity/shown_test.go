@@ -52,6 +52,29 @@ func TestShownHardwarePrecedence(t *testing.T) {
 	assert.Nil(t, a.Shown)
 }
 
+func TestShownCodeFamilyRespectsOverrides(t *testing.T) {
+	const code = "Mac99,1"
+	r, _ := testResolver(t)
+	model := hardwareReport("", "mdns.device", StrengthReported)
+	model.Target.Label, model.ReportedFamily, model.ReportedCodeFamily = code, macFamily, true
+	in := testInput(model)
+
+	answer := r.Resolve(in, resolvedAt).Identity.Hardware
+	require.NotNil(t, answer.Shown)
+	assert.Equal(t, "Apple Mac", answer.Shown.Label)
+	assert.Equal(t, new(code), answer.Shown.Target.Label)
+
+	base := r.Products
+	r.Products = func(id string) (ProductInfo, bool) {
+		product, ok := base(id)
+		product.Overridden = id == macFamily
+		return product, ok
+	}
+	answer = r.Resolve(in, resolvedAt).Identity.Hardware
+	require.NotNil(t, answer.Shown)
+	assert.Equal(t, code, answer.Shown.Label)
+}
+
 func TestModelAnswered(t *testing.T) {
 	catalog, err := DefaultCatalog()
 	require.NoError(t, err)

@@ -1,0 +1,78 @@
+{
+  "AudioAccessory1,2": {
+    "upstream": [
+      {
+        "name": "HomePod (1st generation, Unknown Model)",
+        "type": "HomePod",
+        "year": 2018
+      }
+    ],
+    "model": "HomePod (1st generation)",
+    "reason": "AppleDB identifies the generation but cannot identify a distinct retail variant. Keep the previously recognized first-generation code."
+  },
+  "Mac18,2": {
+    "upstream": [
+      {
+        "name": "iMac (24-inch, M6, 2026)",
+        "type": "iMac",
+        "year": 2026
+      }
+    ],
+    "model": null,
+    "reason": "Apple Support 108054 lists Mac18,3 and Mac18,4 for the M6 iMac. AppleDB's Mac18,2 is unverified and falls back to Apple Mac."
+  },
+  "PowerBook2,1": {
+    "upstream": [
+      {
+        "name": "iBook",
+        "type": "iBook",
+        "year": 1999
+      },
+      {
+        "name": "iBook SE",
+        "type": "iBook",
+        "year": 2000
+      }
+    ],
+    "model": "iBook (1999–2000)",
+    "reason": "The original iBook and iBook SE both use this identifier. The code establishes only the shared model line and years."
+  },
+  "PowerBook3,2": {
+    "upstream": [
+      {
+        "name": "PowerBook G4",
+        "type": "PowerBook",
+        "year": 2001
+      }
+    ],
+    "model": "PowerBook G4 (2001)",
+    "reason": "AppleDB uses PowerBook G4 for both the original 2001 and the 2002 model. Use the first retail release year to distinguish them."
+  },
+  "PowerBook3,4": {
+    "upstream": [
+      {
+        "name": "PowerBook G4",
+        "type": "PowerBook",
+        "year": 2002
+      }
+    ],
+    "model": "PowerBook G4 (2002)",
+    "reason": "AppleDB uses PowerBook G4 for both the original 2001 and the 2002 model. Use the first retail release year to distinguish them."
+  },
+  "iMac16,2": {
+    "upstream": [
+      {
+        "name": "iMac (21.5-inch, Late 2015)",
+        "type": "iMac",
+        "year": 2015
+      },
+      {
+        "name": "iMac (Retina 4K, 21.5-inch, Late 2015)",
+        "type": "iMac",
+        "year": 2015
+      }
+    ],
+    "model": "iMac (Retina 4K, 21.5-inch, Late 2015)",
+    "reason": "Apple Support 108054 identifies iMac16,2 as Retina 4K. AppleDB also assigns it to a non-Retina model, which Apple lists as iMac16,1."
+  }
+}

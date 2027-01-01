@@ -4,9 +4,9 @@
 The scoped catalog lists bundled hardware, operating systems and software.
 Recognition rules, shared platforms and private rules are not listed here; see [local rules](LOCAL_RULES.md).
 See [Roon Server discovery](PRODUCT_INVENTORY.md#roon-server) for how Scanorama recognizes the software and its version.
-See [model codes](MODEL_CODES.md) for how a code in a name gives the exact model, and how to update the lists.
+See [model codes](MODEL_CODES.md) for how codes in reports or names identify models, and how to update the lists.
 
-289 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
+535 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
 
 ## Hardware
 
@@ -17,6 +17,70 @@ See [model codes](MODEL_CODES.md) for how a code in a name gives the exact model
 | Amazon Echo | amazon-echo | Amazon | Echo | — | — |
 | Amazon Fire TV | amazon-fire-tv | Amazon | FireTV | — | — |
 | APC Network Management Card | apc-network-management-card | APC | — | — | — |
+| eMac (2002–2003) | apple-emac-2002-2003 | Apple | — | eMac (2002–2003) | — |
+| eMac (2004–2005) | apple-emac-2004-2005 | Apple | — | eMac (2004–2005) | — |
+| HomePod (1st generation) | apple-homepod-1st-generation | Apple | — | HomePod (1st generation) | — |
+| HomePod (2nd generation) | apple-homepod-2nd-generation | Apple | — | HomePod (2nd generation) | — |
+| HomePod mini 2 | apple-homepod-mini-2 | Apple | — | HomePod mini 2 | — |
+| HomePod mini | apple-homepod-mini | Apple | — | HomePod mini | — |
+| HomePod | apple-homepod | Apple | — | — | — |
+| iBook (14.1-inch) | apple-ibook-14-1-inch | Apple | — | iBook (14.1-inch) | — |
+| iBook (1999–2000) | apple-ibook-1999-2000 | Apple | — | iBook (1999–2000) | — |
+| iBook (2001) | apple-ibook-2001 | Apple | — | iBook (2001) | — |
+| iBook (2002–2003) | apple-ibook-2002-2003 | Apple | — | iBook (2002–2003) | — |
+| iBook (FireWire) | apple-ibook-firewire | Apple | — | iBook (FireWire) | — |
+| iBook G4 (2003) | apple-ibook-g4-2003 | Apple | — | iBook G4 (2003) | — |
+| iBook G4 (2004) | apple-ibook-g4-2004 | Apple | — | iBook G4 (2004) | — |
+| iBook G4 (2005) | apple-ibook-g4-2005 | Apple | — | iBook G4 (2005) | — |
+| iMac (17-inch Flat Panel) | apple-imac-17-inch-flat-panel | Apple | — | iMac (17-inch Flat Panel) | — |
+| iMac (17-inch, Late 2006, Integrated Graphics) | apple-imac-17-inch-late-2006-integrated-graphics | Apple | — | iMac (17-inch, Late 2006, Integrated Graphics) | — |
+| iMac (17-inch, Mid 2006) | apple-imac-17-inch-mid-2006 | Apple | — | iMac (17-inch, Mid 2006) | — |
+| iMac (17-inch) | apple-imac-17-inch | Apple | — | iMac (17-inch) | — |
+| iMac (2001) | apple-imac-2001 | Apple | — | iMac (2001) | — |
+| iMac (2002–2003) | apple-imac-2002-2003 | Apple | — | iMac (2002–2003) | — |
+| iMac (2003) | apple-imac-2003 | Apple | — | iMac (2003) | — |
+| iMac (2009) | apple-imac-2009 | Apple | — | iMac (2009) | — |
+| iMac (21.5-inch, 2011) | apple-imac-21-5-inch-2011 | Apple | — | iMac (21.5-inch, 2011) | — |
+| iMac (21.5-inch, 2017) | apple-imac-21-5-inch-2017 | Apple | — | iMac (21.5-inch, 2017) | — |
+| iMac (21.5-inch, Early 2013) | apple-imac-21-5-inch-early-2013 | Apple | — | iMac (21.5-inch, Early 2013) | — |
+| iMac (21.5-inch, Late 2012) | apple-imac-21-5-inch-late-2012 | Apple | — | iMac (21.5-inch, Late 2012) | — |
+| iMac (21.5-inch, Late 2013, Dedicated Graphics) | apple-imac-21-5-inch-late-2013-dedicated-graphics | Apple | — | iMac (21.5-inch, Late 2013, Dedicated Graphics) | — |
+| iMac (21.5-inch, Late 2013, Integrated Graphics) | apple-imac-21-5-inch-late-2013-integrated-graphics | Apple | — | iMac (21.5-inch, Late 2013, Integrated Graphics) | — |
+| iMac (21.5-inch, Late 2015) | apple-imac-21-5-inch-late-2015 | Apple | — | iMac (21.5-inch, Late 2015) | — |
+| iMac (21.5-inch, Mid 2010) | apple-imac-21-5-inch-mid-2010 | Apple | — | iMac (21.5-inch, Mid 2010) | — |
+| iMac (21.5-inch, Mid 2014) | apple-imac-21-5-inch-mid-2014 | Apple | — | iMac (21.5-inch, Mid 2014) | — |
+| iMac (24-inch, Late 2006) | apple-imac-24-inch-late-2006 | Apple | — | iMac (24-inch, Late 2006) | — |
+| iMac (24-inch, M1, 2021, Four Ports) | apple-imac-24-inch-m1-2021-four-ports | Apple | — | iMac (24-inch, M1, 2021, Four Ports) | — |
+| iMac (24-inch, M1, 2021, Two Ports) | apple-imac-24-inch-m1-2021-two-ports | Apple | — | iMac (24-inch, M1, 2021, Two Ports) | — |
+| iMac (24-inch, M3, 2023, Four Ports) | apple-imac-24-inch-m3-2023-four-ports | Apple | — | iMac (24-inch, M3, 2023, Four Ports) | — |
+| iMac (24-inch, M3, 2023, Two Ports) | apple-imac-24-inch-m3-2023-two-ports | Apple | — | iMac (24-inch, M3, 2023, Two Ports) | — |
+| iMac (24-inch, M4, 2024, Four Ports) | apple-imac-24-inch-m4-2024-four-ports | Apple | — | iMac (24-inch, M4, 2024, Four Ports) | — |
+| iMac (24-inch, M4, 2024, Two Ports) | apple-imac-24-inch-m4-2024-two-ports | Apple | — | iMac (24-inch, M4, 2024, Two Ports) | — |
+| iMac (27-inch, Late 2009, Core i5/i7) | apple-imac-27-inch-late-2009-core-i5-i7 | Apple | — | iMac (27-inch, Late 2009, Core i5/i7) | — |
+| iMac (27-inch, Late 2012) | apple-imac-27-inch-late-2012 | Apple | — | iMac (27-inch, Late 2012) | — |
+| iMac (27-inch, Late 2013) | apple-imac-27-inch-late-2013 | Apple | — | iMac (27-inch, Late 2013) | — |
+| iMac (27-inch, Mid 2010) | apple-imac-27-inch-mid-2010 | Apple | — | iMac (27-inch, Mid 2010) | — |
+| iMac (27-inch, Mid 2011) | apple-imac-27-inch-mid-2011 | Apple | — | iMac (27-inch, Mid 2011) | — |
+| iMac (Early 2006) | apple-imac-early-2006 | Apple | — | iMac (Early 2006) | — |
+| iMac (Early 2008) | apple-imac-early-2008 | Apple | — | iMac (Early 2008) | — |
+| iMac G5 (2004) | apple-imac-g5-2004 | Apple | — | iMac G5 (2004) | — |
+| iMac G5 (ALS, 2005) | apple-imac-g5-als-2005 | Apple | — | iMac G5 (ALS, 2005) | — |
+| iMac G5 (iSight, 2005) | apple-imac-g5-isight-2005 | Apple | — | iMac G5 (iSight, 2005) | — |
+| iMac (Late 2006) | apple-imac-late-2006 | Apple | — | iMac (Late 2006) | — |
+| iMac (Late 2009) | apple-imac-late-2009 | Apple | — | iMac (Late 2009) | — |
+| iMac (Mid 2007) | apple-imac-mid-2007 | Apple | — | iMac (Mid 2007) | — |
+| iMac Pro (Retina 5K, 27-inch, Late 2017) | apple-imac-pro-retina-5k-27-inch-late-2017 | Apple | — | iMac Pro (Retina 5K, 27-inch, Late 2017) | — |
+| iMac (Retina 4K, 21.5-inch, 2017) | apple-imac-retina-4k-21-5-inch-2017 | Apple | — | iMac (Retina 4K, 21.5-inch, 2017) | — |
+| iMac (Retina 4K, 21.5-inch, 2019) | apple-imac-retina-4k-21-5-inch-2019 | Apple | — | iMac (Retina 4K, 21.5-inch, 2019) | — |
+| iMac (Retina 4K, 21.5-inch, Late 2015) | apple-imac-retina-4k-21-5-inch-late-2015 | Apple | — | iMac (Retina 4K, 21.5-inch, Late 2015) | — |
+| iMac (Retina 5K, 27-inch, 2014–2015) | apple-imac-retina-5k-27-inch-2014-2015 | Apple | — | iMac (Retina 5K, 27-inch, 2014–2015) | — |
+| iMac (Retina 5K, 27-inch, 2017) | apple-imac-retina-5k-27-inch-2017 | Apple | — | iMac (Retina 5K, 27-inch, 2017) | — |
+| iMac (Retina 5K, 27-inch, 2019) | apple-imac-retina-5k-27-inch-2019 | Apple | — | iMac (Retina 5K, 27-inch, 2019) | — |
+| iMac (Retina 5K, 27-inch, 2020, RX 5700/XT) | apple-imac-retina-5k-27-inch-2020-rx-5700-xt | Apple | — | iMac (Retina 5K, 27-inch, 2020, RX 5700/XT) | — |
+| iMac (Retina 5K, 27-inch, 2020) | apple-imac-retina-5k-27-inch-2020 | Apple | — | iMac (Retina 5K, 27-inch, 2020) | — |
+| iMac (Retina 5K, 27-inch, Late 2015) | apple-imac-retina-5k-27-inch-late-2015 | Apple | — | iMac (Retina 5K, 27-inch, Late 2015) | — |
+| iMac (Slot Loading) | apple-imac-slot-loading | Apple | — | iMac (Slot Loading) | — |
+| iMac (Summer 2000) | apple-imac-summer-2000 | Apple | — | iMac (Summer 2000) | — |
 | Apple iPad | apple-ipad | Apple | — | — | — |
 | iPhone (1st generation) | apple-iphone-1 | Apple | Apple iPhone (1st generation) | (1st generation) | — |
 | iPhone 11 Pro Max | apple-iphone-11-pro-max | Apple | Apple iPhone 11 Pro Max | 11 Pro Max | — |
@@ -74,7 +138,183 @@ See [model codes](MODEL_CODES.md) for how a code in a name gives the exact model
 | iPhone XS Max | apple-iphone-xs-max | Apple | Apple iPhone XS Max | XS Max | — |
 | iPhone XS | apple-iphone-xs | Apple | Apple iPhone XS | XS | — |
 | iPhone | apple-iphone | Apple | Apple iPhone | — | — |
+| Mac mini (2006) | apple-mac-mini-2006 | Apple | — | Mac mini (2006) | — |
+| Mac mini (2009) | apple-mac-mini-2009 | Apple | — | Mac mini (2009) | — |
+| Mac mini (Early 2005) | apple-mac-mini-early-2005 | Apple | — | Mac mini (Early 2005) | — |
+| Mac mini (Late 2005) | apple-mac-mini-late-2005 | Apple | — | Mac mini (Late 2005) | — |
+| Mac mini (Late 2012, Core i5) | apple-mac-mini-late-2012-core-i5 | Apple | — | Mac mini (Late 2012, Core i5) | — |
+| Mac mini (Late 2012) | apple-mac-mini-late-2012 | Apple | — | Mac mini (Late 2012) | — |
+| Mac mini (Late 2014) | apple-mac-mini-late-2014 | Apple | — | Mac mini (Late 2014) | — |
+| Mac mini (Late 2018) | apple-mac-mini-late-2018 | Apple | — | Mac mini (Late 2018) | — |
+| Mac mini (M1, Late 2020) | apple-mac-mini-m1-late-2020 | Apple | — | Mac mini (M1, Late 2020) | — |
+| Mac mini (M2, 2023) | apple-mac-mini-m2-2023 | Apple | — | Mac mini (M2, 2023) | — |
+| Mac mini (M2 Pro, 2023) | apple-mac-mini-m2-pro-2023 | Apple | — | Mac mini (M2 Pro, 2023) | — |
+| Mac mini (M4, 2024) | apple-mac-mini-m4-2024 | Apple | — | Mac mini (M4, 2024) | — |
+| Mac mini (M4 Pro, 2024) | apple-mac-mini-m4-pro-2024 | Apple | — | Mac mini (M4 Pro, 2024) | — |
+| Mac mini (M5 Pro) | apple-mac-mini-m5-pro | Apple | — | Mac mini (M5 Pro) | — |
+| Mac mini (M6) | apple-mac-mini-m6 | Apple | — | Mac mini (M6) | — |
+| Mac mini (Mid 2007) | apple-mac-mini-mid-2007 | Apple | — | Mac mini (Mid 2007) | — |
+| Mac mini (Mid 2010) | apple-mac-mini-mid-2010 | Apple | — | Mac mini (Mid 2010) | — |
+| Mac mini (Mid 2011, Dedicated graphics) | apple-mac-mini-mid-2011-dedicated-graphics | Apple | — | Mac mini (Mid 2011, Dedicated graphics) | — |
+| Mac mini (Mid 2011, Integrated graphics) | apple-mac-mini-mid-2011-integrated-graphics | Apple | — | Mac mini (Mid 2011, Integrated graphics) | — |
+| Mac mini (Mid 2011, Server) | apple-mac-mini-mid-2011-server | Apple | — | Mac mini (Mid 2011, Server) | — |
+| Mac Pro (2010–2012) | apple-mac-pro-2010-2012 | Apple | — | Mac Pro (2010–2012) | — |
+| Mac Pro (2019) | apple-mac-pro-2019 | Apple | — | Mac Pro (2019) | — |
+| Mac Pro (2023) | apple-mac-pro-2023 | Apple | — | Mac Pro (2023) | — |
+| Mac Pro (Early 2007) | apple-mac-pro-early-2007 | Apple | — | Mac Pro (Early 2007) | — |
+| Mac Pro (Early 2008) | apple-mac-pro-early-2008 | Apple | — | Mac Pro (Early 2008) | — |
+| Mac Pro (Early 2009) | apple-mac-pro-early-2009 | Apple | — | Mac Pro (Early 2009) | — |
+| Mac Pro (Late 2013) | apple-mac-pro-late-2013 | Apple | — | Mac Pro (Late 2013) | — |
+| Mac Pro (Mid 2006) | apple-mac-pro-mid-2006 | Apple | — | Mac Pro (Mid 2006) | — |
+| Mac Studio (M1 Max) | apple-mac-studio-m1-max | Apple | — | Mac Studio (M1 Max) | — |
+| Mac Studio (M1 Ultra) | apple-mac-studio-m1-ultra | Apple | — | Mac Studio (M1 Ultra) | — |
+| Mac Studio (M2 Max, 2023) | apple-mac-studio-m2-max-2023 | Apple | — | Mac Studio (M2 Max, 2023) | — |
+| Mac Studio (M2 Ultra, 2023) | apple-mac-studio-m2-ultra-2023 | Apple | — | Mac Studio (M2 Ultra, 2023) | — |
+| Mac Studio (M3 Ultra, 2025) | apple-mac-studio-m3-ultra-2025 | Apple | — | Mac Studio (M3 Ultra, 2025) | — |
+| Mac Studio (M4 Max, 2025) | apple-mac-studio-m4-max-2025 | Apple | — | Mac Studio (M4 Max, 2025) | — |
+| Mac Studio (M5 Max) | apple-mac-studio-m5-max | Apple | — | Mac Studio (M5 Max) | — |
+| Mac Studio (M5 Ultra) | apple-mac-studio-m5-ultra | Apple | — | Mac Studio (M5 Ultra) | — |
 | Apple Mac | apple-mac | Apple | MacBook, iMac, Mac mini, Mac Pro, Mac Studio | — | — |
+| MacBook (13-inch, 2006–2007) | apple-macbook-13-inch-2006-2007 | Apple | — | MacBook (13-inch, 2006–2007) | — |
+| MacBook (13-inch, 2008) | apple-macbook-13-inch-2008 | Apple | — | MacBook (13-inch, 2008) | — |
+| MacBook (13-inch, 2009) | apple-macbook-13-inch-2009 | Apple | — | MacBook (13-inch, 2009) | — |
+| MacBook (13-inch, Aluminum, Late 2008) | apple-macbook-13-inch-aluminum-late-2008 | Apple | — | MacBook (13-inch, Aluminum, Late 2008) | — |
+| MacBook (13-inch, Late 2007) | apple-macbook-13-inch-late-2007 | Apple | — | MacBook (13-inch, Late 2007) | — |
+| MacBook (13-inch, Late 2009) | apple-macbook-13-inch-late-2009 | Apple | — | MacBook (13-inch, Late 2009) | — |
+| MacBook (13-inch, Mid 2006) | apple-macbook-13-inch-mid-2006 | Apple | — | MacBook (13-inch, Mid 2006) | — |
+| MacBook (13-inch, Mid 2010) | apple-macbook-13-inch-mid-2010 | Apple | — | MacBook (13-inch, Mid 2010) | — |
+| MacBook Air (11-inch, 2013–2014) | apple-macbook-air-11-inch-2013-2014 | Apple | — | MacBook Air (11-inch, 2013–2014) | — |
+| MacBook Air (11-inch, Early 2015) | apple-macbook-air-11-inch-early-2015 | Apple | — | MacBook Air (11-inch, Early 2015) | — |
+| MacBook Air (11-inch, Late 2010) | apple-macbook-air-11-inch-late-2010 | Apple | — | MacBook Air (11-inch, Late 2010) | — |
+| MacBook Air (11-inch, Mid 2011) | apple-macbook-air-11-inch-mid-2011 | Apple | — | MacBook Air (11-inch, Mid 2011) | — |
+| MacBook Air (11-inch, Mid 2012) | apple-macbook-air-11-inch-mid-2012 | Apple | — | MacBook Air (11-inch, Mid 2012) | — |
+| MacBook Air (13-inch, 2013–2014) | apple-macbook-air-13-inch-2013-2014 | Apple | — | MacBook Air (13-inch, 2013–2014) | — |
+| MacBook Air (13-inch, 2015–2017) | apple-macbook-air-13-inch-2015-2017 | Apple | — | MacBook Air (13-inch, 2015–2017) | — |
+| MacBook Air (13-inch, Late 2010) | apple-macbook-air-13-inch-late-2010 | Apple | — | MacBook Air (13-inch, Late 2010) | — |
+| MacBook Air (13-inch, M3, 2024) | apple-macbook-air-13-inch-m3-2024 | Apple | — | MacBook Air (13-inch, M3, 2024) | — |
+| MacBook Air (13-inch, M4, 2025) | apple-macbook-air-13-inch-m4-2025 | Apple | — | MacBook Air (13-inch, M4, 2025) | — |
+| MacBook Air (13-inch, M5) | apple-macbook-air-13-inch-m5 | Apple | — | MacBook Air (13-inch, M5) | — |
+| MacBook Air (13-inch, Mid 2011) | apple-macbook-air-13-inch-mid-2011 | Apple | — | MacBook Air (13-inch, Mid 2011) | — |
+| MacBook Air (13-inch, Mid 2012) | apple-macbook-air-13-inch-mid-2012 | Apple | — | MacBook Air (13-inch, Mid 2012) | — |
+| MacBook Air (15-inch, M2, 2023) | apple-macbook-air-15-inch-m2-2023 | Apple | — | MacBook Air (15-inch, M2, 2023) | — |
+| MacBook Air (15-inch, M3, 2024) | apple-macbook-air-15-inch-m3-2024 | Apple | — | MacBook Air (15-inch, M3, 2024) | — |
+| MacBook Air (15-inch, M4, 2025) | apple-macbook-air-15-inch-m4-2025 | Apple | — | MacBook Air (15-inch, M4, 2025) | — |
+| MacBook Air (15-inch, M5) | apple-macbook-air-15-inch-m5 | Apple | — | MacBook Air (15-inch, M5) | — |
+| MacBook Air (2008–2009) | apple-macbook-air-2008-2009 | Apple | — | MacBook Air (2008–2009) | — |
+| MacBook Air (Early 2008) | apple-macbook-air-early-2008 | Apple | — | MacBook Air (Early 2008) | — |
+| MacBook Air (M1, 2020) | apple-macbook-air-m1-2020 | Apple | — | MacBook Air (M1, 2020) | — |
+| MacBook Air (M2, 2022) | apple-macbook-air-m2-2022 | Apple | — | MacBook Air (M2, 2022) | — |
+| MacBook Air (Retina, 13-inch, 2018) | apple-macbook-air-retina-13-inch-2018 | Apple | — | MacBook Air (Retina, 13-inch, 2018) | — |
+| MacBook Air (Retina, 13-inch, 2019) | apple-macbook-air-retina-13-inch-2019 | Apple | — | MacBook Air (Retina, 13-inch, 2019) | — |
+| MacBook Air (Retina, 13-inch, 2020) | apple-macbook-air-retina-13-inch-2020 | Apple | — | MacBook Air (Retina, 13-inch, 2020) | — |
+| MacBook Neo | apple-macbook-neo | Apple | — | MacBook Neo | — |
+| MacBook Pro (13-inch, 2011) | apple-macbook-pro-13-inch-2011 | Apple | — | MacBook Pro (13-inch, 2011) | — |
+| MacBook Pro (13-inch, 2016, Four Thunderbolt 3 ports) | apple-macbook-pro-13-inch-2016-four-thunderbolt-3-ports | Apple | — | MacBook Pro (13-inch, 2016, Four Thunderbolt 3 ports) | — |
+| MacBook Pro (13-inch, 2016, Two Thunderbolt 3 ports) | apple-macbook-pro-13-inch-2016-two-thunderbolt-3-ports | Apple | — | MacBook Pro (13-inch, 2016, Two Thunderbolt 3 ports) | — |
+| MacBook Pro (13-inch, 2017, Four Thunderbolt 3 ports) | apple-macbook-pro-13-inch-2017-four-thunderbolt-3-ports | Apple | — | MacBook Pro (13-inch, 2017, Four Thunderbolt 3 ports) | — |
+| MacBook Pro (13-inch, 2017, Two Thunderbolt 3 ports) | apple-macbook-pro-13-inch-2017-two-thunderbolt-3-ports | Apple | — | MacBook Pro (13-inch, 2017, Two Thunderbolt 3 ports) | — |
+| MacBook Pro (13-inch, 2018–2019) | apple-macbook-pro-13-inch-2018-2019 | Apple | — | MacBook Pro (13-inch, 2018–2019) | — |
+| MacBook Pro (13-inch, 2019, Two Thunderbolt 3 ports) | apple-macbook-pro-13-inch-2019-two-thunderbolt-3-ports | Apple | — | MacBook Pro (13-inch, 2019, Two Thunderbolt 3 ports) | — |
+| MacBook Pro (13-inch, 2020, Four Thunderbolt 3 ports) | apple-macbook-pro-13-inch-2020-four-thunderbolt-3-ports | Apple | — | MacBook Pro (13-inch, 2020, Four Thunderbolt 3 ports) | — |
+| MacBook Pro (13-inch, 2020, Two Thunderbolt 3 ports) | apple-macbook-pro-13-inch-2020-two-thunderbolt-3-ports | Apple | — | MacBook Pro (13-inch, 2020, Two Thunderbolt 3 ports) | — |
+| MacBook Pro (13-inch, M1, 2020) | apple-macbook-pro-13-inch-m1-2020 | Apple | — | MacBook Pro (13-inch, M1, 2020) | — |
+| MacBook Pro (13-inch, M2, 2022) | apple-macbook-pro-13-inch-m2-2022 | Apple | — | MacBook Pro (13-inch, M2, 2022) | — |
+| MacBook Pro (13-inch, Mid 2009) | apple-macbook-pro-13-inch-mid-2009 | Apple | — | MacBook Pro (13-inch, Mid 2009) | — |
+| MacBook Pro (13-inch, Mid 2010) | apple-macbook-pro-13-inch-mid-2010 | Apple | — | MacBook Pro (13-inch, Mid 2010) | — |
+| MacBook Pro (13-inch, Mid 2012) | apple-macbook-pro-13-inch-mid-2012 | Apple | — | MacBook Pro (13-inch, Mid 2012) | — |
+| MacBook Pro (14-inch, 14-core M3 Max, Nov 2023) | apple-macbook-pro-14-inch-14-core-m3-max-nov-2023 | Apple | — | MacBook Pro (14-inch, 14-core M3 Max, Nov 2023) | — |
+| MacBook Pro (14-inch, 16-core M3 Max, Nov 2023) | apple-macbook-pro-14-inch-16-core-m3-max-nov-2023 | Apple | — | MacBook Pro (14-inch, 16-core M3 Max, Nov 2023) | — |
+| MacBook Pro (14-inch, M1 Max, 2021) | apple-macbook-pro-14-inch-m1-max-2021 | Apple | — | MacBook Pro (14-inch, M1 Max, 2021) | — |
+| MacBook Pro (14-inch, M1 Pro, 2021) | apple-macbook-pro-14-inch-m1-pro-2021 | Apple | — | MacBook Pro (14-inch, M1 Pro, 2021) | — |
+| MacBook Pro (14-inch, M2 Max, 2023) | apple-macbook-pro-14-inch-m2-max-2023 | Apple | — | MacBook Pro (14-inch, M2 Max, 2023) | — |
+| MacBook Pro (14-inch, M2 Pro, 2023) | apple-macbook-pro-14-inch-m2-pro-2023 | Apple | — | MacBook Pro (14-inch, M2 Pro, 2023) | — |
+| MacBook Pro (14-inch, M3, Nov 2023) | apple-macbook-pro-14-inch-m3-nov-2023 | Apple | — | MacBook Pro (14-inch, M3, Nov 2023) | — |
+| MacBook Pro (14-inch, M3 Pro, Nov 2023) | apple-macbook-pro-14-inch-m3-pro-nov-2023 | Apple | — | MacBook Pro (14-inch, M3 Pro, Nov 2023) | — |
+| MacBook Pro (14-inch, M4 Max, Nov 2024) | apple-macbook-pro-14-inch-m4-max-nov-2024 | Apple | — | MacBook Pro (14-inch, M4 Max, Nov 2024) | — |
+| MacBook Pro (14-inch, M4, Nov 2024) | apple-macbook-pro-14-inch-m4-nov-2024 | Apple | — | MacBook Pro (14-inch, M4, Nov 2024) | — |
+| MacBook Pro (14-inch, M4 Pro, Nov 2024) | apple-macbook-pro-14-inch-m4-pro-nov-2024 | Apple | — | MacBook Pro (14-inch, M4 Pro, Nov 2024) | — |
+| MacBook Pro (14-inch, M5 Max) | apple-macbook-pro-14-inch-m5-max | Apple | — | MacBook Pro (14-inch, M5 Max) | — |
+| MacBook Pro (14-inch, M5 Pro) | apple-macbook-pro-14-inch-m5-pro | Apple | — | MacBook Pro (14-inch, M5 Pro) | — |
+| MacBook Pro (14-inch, M5) | apple-macbook-pro-14-inch-m5 | Apple | — | MacBook Pro (14-inch, M5) | — |
+| MacBook Pro (14-inch, M6) | apple-macbook-pro-14-inch-m6 | Apple | — | MacBook Pro (14-inch, M6) | — |
+| MacBook Pro (14-inch PROLED XDR, M5 Max) | apple-macbook-pro-14-inch-proled-xdr-m5-max | Apple | — | MacBook Pro (14-inch PROLED XDR, M5 Max) | — |
+| MacBook Pro (14-inch PROLED XDR, M5 Pro) | apple-macbook-pro-14-inch-proled-xdr-m5-pro | Apple | — | MacBook Pro (14-inch PROLED XDR, M5 Pro) | — |
+| MacBook Pro (15-inch, 2008–2009) | apple-macbook-pro-15-inch-2008-2009 | Apple | — | MacBook Pro (15-inch, 2008–2009) | — |
+| MacBook Pro (15-inch, 2011) | apple-macbook-pro-15-inch-2011 | Apple | — | MacBook Pro (15-inch, 2011) | — |
+| MacBook Pro (15-inch, 2016) | apple-macbook-pro-15-inch-2016 | Apple | — | MacBook Pro (15-inch, 2016) | — |
+| MacBook Pro (15-inch, 2017) | apple-macbook-pro-15-inch-2017 | Apple | — | MacBook Pro (15-inch, 2017) | — |
+| MacBook Pro (15-inch, 2018–2019) | apple-macbook-pro-15-inch-2018-2019 | Apple | — | MacBook Pro (15-inch, 2018–2019) | — |
+| MacBook Pro (15-inch, Early 2006) | apple-macbook-pro-15-inch-early-2006 | Apple | — | MacBook Pro (15-inch, Early 2006) | — |
+| MacBook Pro (15-inch, Late 2006) | apple-macbook-pro-15-inch-late-2006 | Apple | — | MacBook Pro (15-inch, Late 2006) | — |
+| MacBook Pro (15-inch, Mid 2009, Dedicated Graphics) | apple-macbook-pro-15-inch-mid-2009-dedicated-graphics | Apple | — | MacBook Pro (15-inch, Mid 2009, Dedicated Graphics) | — |
+| MacBook Pro (15-inch, Mid 2009, Integrated Graphics) | apple-macbook-pro-15-inch-mid-2009-integrated-graphics | Apple | — | MacBook Pro (15-inch, Mid 2009, Integrated Graphics) | — |
+| MacBook Pro (15-inch, Mid 2010) | apple-macbook-pro-15-inch-mid-2010 | Apple | — | MacBook Pro (15-inch, Mid 2010) | — |
+| MacBook Pro (15-inch, Mid 2012) | apple-macbook-pro-15-inch-mid-2012 | Apple | — | MacBook Pro (15-inch, Mid 2012) | — |
+| MacBook Pro (15-inch, Radeon Pro Vega Graphics, 2018–2019) | apple-macbook-pro-15-inch-radeon-pro-vega-graphics-2018-2019 | Apple | — | MacBook Pro (15-inch, Radeon Pro Vega Graphics, 2018–2019) | — |
+| MacBook Pro (16-inch, 14-core M3 Max, Nov 2023) | apple-macbook-pro-16-inch-14-core-m3-max-nov-2023 | Apple | — | MacBook Pro (16-inch, 14-core M3 Max, Nov 2023) | — |
+| MacBook Pro (16-inch, 16-core M3 Max, Nov 2023) | apple-macbook-pro-16-inch-16-core-m3-max-nov-2023 | Apple | — | MacBook Pro (16-inch, 16-core M3 Max, Nov 2023) | — |
+| MacBook Pro (16-inch, 2019, Radeon Pro 5600M Graphics) | apple-macbook-pro-16-inch-2019-radeon-pro-5600m-graphics | Apple | — | MacBook Pro (16-inch, 2019, Radeon Pro 5600M Graphics) | — |
+| MacBook Pro (16-inch, 2019) | apple-macbook-pro-16-inch-2019 | Apple | — | MacBook Pro (16-inch, 2019) | — |
+| MacBook Pro (16-inch, M1 Max, 2021) | apple-macbook-pro-16-inch-m1-max-2021 | Apple | — | MacBook Pro (16-inch, M1 Max, 2021) | — |
+| MacBook Pro (16-inch, M1 Pro, 2021) | apple-macbook-pro-16-inch-m1-pro-2021 | Apple | — | MacBook Pro (16-inch, M1 Pro, 2021) | — |
+| MacBook Pro (16-inch, M2 Max, 2023) | apple-macbook-pro-16-inch-m2-max-2023 | Apple | — | MacBook Pro (16-inch, M2 Max, 2023) | — |
+| MacBook Pro (16-inch, M2 Pro, 2023) | apple-macbook-pro-16-inch-m2-pro-2023 | Apple | — | MacBook Pro (16-inch, M2 Pro, 2023) | — |
+| MacBook Pro (16-inch, M3 Pro, Nov 2023) | apple-macbook-pro-16-inch-m3-pro-nov-2023 | Apple | — | MacBook Pro (16-inch, M3 Pro, Nov 2023) | — |
+| MacBook Pro (16-inch, M4 Max, Nov 2024) | apple-macbook-pro-16-inch-m4-max-nov-2024 | Apple | — | MacBook Pro (16-inch, M4 Max, Nov 2024) | — |
+| MacBook Pro (16-inch, M4 Pro, Nov 2024) | apple-macbook-pro-16-inch-m4-pro-nov-2024 | Apple | — | MacBook Pro (16-inch, M4 Pro, Nov 2024) | — |
+| MacBook Pro (16-inch, M5 Max) | apple-macbook-pro-16-inch-m5-max | Apple | — | MacBook Pro (16-inch, M5 Max) | — |
+| MacBook Pro (16-inch, M5 Pro) | apple-macbook-pro-16-inch-m5-pro | Apple | — | MacBook Pro (16-inch, M5 Pro) | — |
+| MacBook Pro (16-inch PROLED XDR, M5 Max) | apple-macbook-pro-16-inch-proled-xdr-m5-max | Apple | — | MacBook Pro (16-inch PROLED XDR, M5 Max) | — |
+| MacBook Pro (16-inch PROLED XDR, M5 Pro) | apple-macbook-pro-16-inch-proled-xdr-m5-pro | Apple | — | MacBook Pro (16-inch PROLED XDR, M5 Pro) | — |
+| MacBook Pro (17-inch, 2009) | apple-macbook-pro-17-inch-2009 | Apple | — | MacBook Pro (17-inch, 2009) | — |
+| MacBook Pro (17-inch, 2011) | apple-macbook-pro-17-inch-2011 | Apple | — | MacBook Pro (17-inch, 2011) | — |
+| MacBook Pro (17-inch, Early 2006) | apple-macbook-pro-17-inch-early-2006 | Apple | — | MacBook Pro (17-inch, Early 2006) | — |
+| MacBook Pro (17-inch, Late 2006) | apple-macbook-pro-17-inch-late-2006 | Apple | — | MacBook Pro (17-inch, Late 2006) | — |
+| MacBook Pro (17-inch, Mid 2010) | apple-macbook-pro-17-inch-mid-2010 | Apple | — | MacBook Pro (17-inch, Mid 2010) | — |
+| MacBook Pro (2007) | apple-macbook-pro-2007 | Apple | — | MacBook Pro (2007) | — |
+| MacBook Pro (Early 2008) | apple-macbook-pro-early-2008 | Apple | — | MacBook Pro (Early 2008) | — |
+| MacBook Pro (Retina, 13-inch, 2012–2013) | apple-macbook-pro-retina-13-inch-2012-2013 | Apple | — | MacBook Pro (Retina, 13-inch, 2012–2013) | — |
+| MacBook Pro (Retina, 13-inch, 2013–2014) | apple-macbook-pro-retina-13-inch-2013-2014 | Apple | — | MacBook Pro (Retina, 13-inch, 2013–2014) | — |
+| MacBook Pro (Retina, 13-inch, Early 2015) | apple-macbook-pro-retina-13-inch-early-2015 | Apple | — | MacBook Pro (Retina, 13-inch, Early 2015) | — |
+| MacBook Pro (Retina, 15-inch, 2012–2013) | apple-macbook-pro-retina-15-inch-2012-2013 | Apple | — | MacBook Pro (Retina, 15-inch, 2012–2013) | — |
+| MacBook Pro (Retina, 15-inch, Dedicated graphics, 2013–2014) | apple-macbook-pro-retina-15-inch-dedicated-graphics-2013-2014 | Apple | — | MacBook Pro (Retina, 15-inch, Dedicated graphics, 2013–2014) | — |
+| MacBook Pro (Retina, 15-inch, Integrated graphics, 2013–2014) | apple-macbook-pro-retina-15-inch-integrated-graphics-2013-2014 | Apple | — | MacBook Pro (Retina, 15-inch, Integrated graphics, 2013–2014) | — |
+| MacBook Pro (Retina, 15-inch, Mid 2015, Dedicated graphics) | apple-macbook-pro-retina-15-inch-mid-2015-dedicated-graphics | Apple | — | MacBook Pro (Retina, 15-inch, Mid 2015, Dedicated graphics) | — |
+| MacBook Pro (Retina, 15-inch, Mid 2015, Integrated graphics) | apple-macbook-pro-retina-15-inch-mid-2015-integrated-graphics | Apple | — | MacBook Pro (Retina, 15-inch, Mid 2015, Integrated graphics) | — |
+| MacBook (Retina, 12-inch, 2017) | apple-macbook-retina-12-inch-2017 | Apple | — | MacBook (Retina, 12-inch, 2017) | — |
+| MacBook (Retina, 12-inch, Early 2015) | apple-macbook-retina-12-inch-early-2015 | Apple | — | MacBook (Retina, 12-inch, Early 2015) | — |
+| MacBook (Retina, 12-inch, Early 2016) | apple-macbook-retina-12-inch-early-2016 | Apple | — | MacBook (Retina, 12-inch, Early 2016) | — |
+| Power Mac G4 (2001–2002) | apple-power-mac-g4-2001-2002 | Apple | — | Power Mac G4 (2001–2002) | — |
+| Power Mac G4 (2002–2003) | apple-power-mac-g4-2002-2003 | Apple | — | Power Mac G4 (2002–2003) | — |
+| Power Mac G4 (AGP Graphics) | apple-power-mac-g4-agp-graphics | Apple | — | Power Mac G4 (AGP Graphics) | — |
+| Power Mac G4 Cube | apple-power-mac-g4-cube | Apple | — | Power Mac G4 Cube | — |
+| Power Mac G4 (Digital Audio) | apple-power-mac-g4-digital-audio | Apple | — | Power Mac G4 (Digital Audio) | — |
+| Power Mac G4 (Gigabit Internet) | apple-power-mac-g4-gigabit-internet | Apple | — | Power Mac G4 (Gigabit Internet) | — |
+| Power Mac G4 (PCI Graphics) | apple-power-mac-g4-pci-graphics | Apple | — | Power Mac G4 (PCI Graphics) | — |
+| Power Mac G5 (2003–2005) | apple-power-mac-g5-2003-2005 | Apple | — | Power Mac G5 (2003–2005) | — |
+| Power Mac G5 (2004–2005) | apple-power-mac-g5-2004-2005 | Apple | — | Power Mac G5 (2004–2005) | — |
+| Power Mac G5 (Late 2004) | apple-power-mac-g5-late-2004 | Apple | — | Power Mac G5 (Late 2004) | — |
+| Power Mac G5 (Late 2005) | apple-power-mac-g5-late-2005 | Apple | — | Power Mac G5 (Late 2005) | — |
+| Power Macintosh G3 (Blue &amp; White) | apple-power-macintosh-g3-blue-white | Apple | — | Power Macintosh G3 (Blue &amp; White) | — |
+| PowerBook (FireWire) | apple-powerbook-firewire | Apple | — | PowerBook (FireWire) | — |
+| PowerBook G3 (Bronze Keyboard) | apple-powerbook-g3-bronze-keyboard | Apple | — | PowerBook G3 (Bronze Keyboard) | — |
+| PowerBook G4 (12-inch 1.33GHz) | apple-powerbook-g4-12-inch-1-33ghz | Apple | — | PowerBook G4 (12-inch 1.33GHz) | — |
+| PowerBook G4 (12-inch 1.5GHz) | apple-powerbook-g4-12-inch-1-5ghz | Apple | — | PowerBook G4 (12-inch 1.5GHz) | — |
+| PowerBook G4 (12-inch DVI) | apple-powerbook-g4-12-inch-dvi | Apple | — | PowerBook G4 (12-inch DVI) | — |
+| PowerBook G4 (12-inch) | apple-powerbook-g4-12-inch | Apple | — | PowerBook G4 (12-inch) | — |
+| PowerBook G4 (15-inch 1.5/1.33 GHz) | apple-powerbook-g4-15-inch-1-5-1-33-ghz | Apple | — | PowerBook G4 (15-inch 1.5/1.33 GHz) | — |
+| PowerBook G4 (15-inch 1.67/1.5 GHz) | apple-powerbook-g4-15-inch-1-67-1-5-ghz | Apple | — | PowerBook G4 (15-inch 1.67/1.5 GHz) | — |
+| PowerBook G4 (15-inch Double Layer SD) | apple-powerbook-g4-15-inch-double-layer-sd | Apple | — | PowerBook G4 (15-inch Double Layer SD) | — |
+| PowerBook G4 (15-inch FW800) | apple-powerbook-g4-15-inch-fw800 | Apple | — | PowerBook G4 (15-inch FW800) | — |
+| PowerBook G4 (17-inch 1.33GHz) | apple-powerbook-g4-17-inch-1-33ghz | Apple | — | PowerBook G4 (17-inch 1.33GHz) | — |
+| PowerBook G4 (17-inch 1.5GHz) | apple-powerbook-g4-17-inch-1-5ghz | Apple | — | PowerBook G4 (17-inch 1.5GHz) | — |
+| PowerBook G4 (17-inch 1.67 GHz) | apple-powerbook-g4-17-inch-1-67-ghz | Apple | — | PowerBook G4 (17-inch 1.67 GHz) | — |
+| PowerBook G4 (17-inch Double Layer SD) | apple-powerbook-g4-17-inch-double-layer-sd | Apple | — | PowerBook G4 (17-inch Double Layer SD) | — |
+| PowerBook G4 (17-inch) | apple-powerbook-g4-17-inch | Apple | — | PowerBook G4 (17-inch) | — |
+| PowerBook G4 (1GHz/867MHz) | apple-powerbook-g4-1ghz-867mhz | Apple | — | PowerBook G4 (1GHz/867MHz) | — |
+| PowerBook G4 (2001) | apple-powerbook-g4-2001 | Apple | — | PowerBook G4 (2001) | — |
+| PowerBook G4 (2002) | apple-powerbook-g4-2002 | Apple | — | PowerBook G4 (2002) | — |
+| PowerBook G4 (Gigabit Ethernet) | apple-powerbook-g4-gigabit-ethernet | Apple | — | PowerBook G4 (Gigabit Ethernet) | — |
 | Apple TV (1st generation) | apple-tv-1 | Apple | — | (1st generation) | — |
 | Apple TV (2nd generation) | apple-tv-2 | Apple | — | (2nd generation) | — |
 | Apple TV (3rd generation) | apple-tv-3 | Apple | — | (3rd generation) | — |
@@ -85,6 +325,12 @@ See [model codes](MODEL_CODES.md) for how a code in a name gives the exact model
 | Apple TV HD | apple-tv-hd | Apple | — | HD | — |
 | Apple TV | apple-tv | Apple | — | — | — |
 | Apple Watch | apple-watch | Apple | — | — | — |
+| Xserve (2003) | apple-xserve-2003 | Apple | — | Xserve (2003) | — |
+| Xserve (Early 2008) | apple-xserve-early-2008 | Apple | — | Xserve (Early 2008) | — |
+| Xserve (Early 2009) | apple-xserve-early-2009 | Apple | — | Xserve (Early 2009) | — |
+| Xserve G5 (2004–2005) | apple-xserve-g5-2004-2005 | Apple | — | Xserve G5 (2004–2005) | — |
+| Xserve (Late 2006) | apple-xserve-late-2006 | Apple | — | Xserve (Late 2006) | — |
+| Xserve | apple-xserve | Apple | — | Xserve | — |
 | Athom Homey | athom-homey | Athom | — | — | — |
 | AVM FRITZ!Box | avm-fritz-box | AVM | — | — | — |
 | Belkin Wemo | belkin-wemo | Belkin | WeMo | — | — |

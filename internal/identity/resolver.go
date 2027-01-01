@@ -153,6 +153,10 @@ type Report struct {
 	IssuerBrand string
 	// ReportedFamily is the catalog family matched by this same structured reply.
 	ReportedFamily string
+	// ReportedCodeFamily allows the summary to show the table fallback for an unmapped code.
+	ReportedCodeFamily bool
+	// AdvertisedCodeProduct maps an endpoint-only label for comparisons and version decoding.
+	AdvertisedCodeProduct string
 	// Apple is version evidence from the same advertisement as this model.
 	Apple *AppleAdvertisement
 	// ListenerOS describes the system behind one listener. It can supply an
@@ -256,8 +260,8 @@ func (v *view) result(software []SoftwareAnswer) Resolution {
 		ModelAnswered:    v.Products.modelAnswered(&v.hardware.Answer),
 		ModelUserDecided: v.hardware.userDecided(), HardwareManufacturer: v.maker != ""}
 	facts.SoftwareDecisions = v.softwareDecisions()
+	v.hardware.showHardware(v.Products, v.maker)
 	host := HostIdentity{Form: v.form, Hardware: v.hardware.Answer, OS: os, Software: software}
-	host.Hardware.show(nil, nil, v.maker)
 	host.OS.show(os.Family, os.Version, "")
 	for i := range software {
 		software[i].show(nil, nil, "")
