@@ -215,28 +215,39 @@ func (r *modelCodeRule) paths(id string) []RecognitionPath {
 		paths = append(paths, r.path(condition("model_code", "unmapped", all...), true))
 	}
 	if codes := r.codes(id); len(codes) > 0 {
-		mapped := r.path(condition("model_code", exactMatch, codes...), id == r.Table.Fallback)
-		mapped.ModelTable.Example = r.Table.Example(codes[0])
-		paths = append(paths, mapped)
+		paths = append(paths, r.path(condition("model_code", exactMatch, codes...), id == r.Table.Fallback))
 	}
 	return paths
 }
 
 func (r *modelCodeRule) path(code RecognitionCondition, family bool) RecognitionPath {
-	maker := condition(adapterMaker, "brand", r.Table.AdapterBrand)
-	var p RecognitionPath
-	if r.Input == mdnsDeviceSource {
-		pattern := r.Table.Pattern
-		if r.Table.AdapterBrand == "" {
-			maker = condition(adapterMaker, "if_known_brand", append([]string{r.vendor}, r.VendorAliases...)...)
-			pattern = "(?i)" + pattern
-		}
-		p = path(reportedModel, family, condition(modelField, "regex", pattern), code, maker)
-		p.Signal = r.Input
-	} else {
-		p = path("name", false, condition(networkName, "regex", r.Table.Pattern), code,
-			condition(deviceRole, exactMatch, r.DeviceType), maker)
+	p := ModelCodePath(&r.Table, r.Input, r.DeviceType, code, r.Input == mdnsDeviceSource && family)
+	if r.Input == mdnsDeviceSource && r.Table.AdapterBrand == "" {
+		p.Conditions[0].Values[0] = "(?i)" + r.Table.Pattern
+		p.Conditions = append(p.Conditions,
+			condition(adapterMaker, "if_known_brand", append([]string{r.vendor}, r.VendorAliases...)...))
 	}
-	p.ModelTable = &RecognitionTable{Fallback: r.Table.Fallback, Source: r.Table.Source, License: r.Table.License}
+	return p
+}
+
+// ModelCodePath describes the conditions that a bundled or local table checks.
+func ModelCodePath(
+	table *productcatalog.ModelCodeTable, input, role string, code RecognitionCondition, suggestionOnly bool,
+) RecognitionPath {
+	p := path("name", suggestionOnly, condition(networkName, "regex", table.Pattern), code)
+	if input == mdnsDeviceSource {
+		p.Source, p.Signal = reportedModel, input
+		p.Conditions[0].Field = modelField
+	}
+	if role != "" {
+		p.Conditions = append(p.Conditions, condition(deviceRole, exactMatch, role))
+	}
+	if table.AdapterBrand != "" {
+		p.Conditions = append(p.Conditions, condition(adapterMaker, "brand", table.AdapterBrand))
+	}
+	p.ModelTable = &RecognitionTable{Fallback: table.Fallback, Source: table.Source, License: table.License}
+	if code.Operator == exactMatch && len(code.Values) > 0 {
+		p.ModelTable.Example = table.Example(code.Values[0])
+	}
 	return p
 }

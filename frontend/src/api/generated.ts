@@ -3239,8 +3239,8 @@ export interface IdentityRecognitionTable {
   example?: string;
   /** Fallback is the product family for a code that is not in the list. */
   fallback: string;
-  license: string;
-  source: string;
+  license?: string;
+  source?: string;
 }
 
 export interface IdentityRecognitionPath {

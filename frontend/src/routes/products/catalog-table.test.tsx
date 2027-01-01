@@ -287,3 +287,35 @@ it("searches and shows more models in an Apple-sized group without changing its 
   expect(visibleNames.indexOf("Mac model 2")).toBeLessThan(visibleNames.indexOf("Mac model 10"));
   expect(cells("Apple Mac")).toEqual(["245", "3"]);
 });
+
+it.each([
+  { adapter: undefined, license: undefined },
+  { adapter: maker, license: "Example license" },
+])("finds local model codes and explains their table without exposing them in the URL", async ({ adapter, license }) => {
+  const family = entry("local-readers", "Readers", "Example Labs", { source: "private" });
+  const model = entry("local-reader-r2", "Reader R2", "Example Labs", {
+    source: "private", parent: family.id, model: "R2", model_codes: ["private-code"],
+  });
+  catalog.mockReturnValue({ data: { products: [family, model] } });
+  detail.mockReturnValue({ data: { product: model, rules: [], structured_rules: [], recognition: [{
+    source: "local_rule", suggestion_only: true, model_table: { fallback: family.id, license },
+    conditions: [codes("exact", "private-code"), ...(adapter ? [adapter] : [])],
+  }] } });
+  const { user } = await openCatalog();
+  await user.type(screen.getByRole("searchbox"), "private-code");
+  await user.click(button("Reader R2"));
+  const dialog = screen.getByRole("dialog");
+  expect(dialog).toHaveTextContent("The network name matches the table's pattern, with the model code private-code");
+  expect(dialog).toHaveTextContent("With an unknown code, Scanorama suggests “Readers”.");
+  expect(dialog).not.toHaveTextContent("See Local rules");
+  expect(dialog).toHaveTextContent("Scanorama suggests this model");
+  if (adapter) {
+    expect(dialog).toHaveTextContent("the network adapter is made by Acme");
+    expect(dialog).toHaveTextContent("Example license");
+    expect(within(dialog).queryByRole("link", { name: "Example license" })).toBeNull();
+  } else {
+    expect(dialog).not.toHaveTextContent("network adapter");
+    expect(dialog).not.toHaveTextContent("Where the model list comes from");
+  }
+  expect(screen.getByRole("status").textContent).toBe("?view=all");
+});

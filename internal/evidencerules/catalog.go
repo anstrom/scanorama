@@ -108,6 +108,7 @@ type Catalog struct {
 	products    map[string]ProductEntry
 	definitions []definition
 	rulesHash   string
+	localCodes  map[string][]localCodeRecognition
 }
 
 // bundle is the reviewed part of a catalog.
@@ -271,6 +272,7 @@ func newCatalog(b *bundle, local []definition) *Catalog {
 			}
 		}
 		if def.table != nil {
+			c.indexLocalCodes(def.table)
 			for _, model := range def.table.models {
 				c.products[model.ID] = ProductEntry{
 					Product: *model, Source: def.source, Version: digestJSON(model),

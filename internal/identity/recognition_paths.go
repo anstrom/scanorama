@@ -28,8 +28,8 @@ type RecognitionPath struct {
 type RecognitionTable struct {
 	// Fallback is the product family for a code that is not in the list.
 	Fallback string `json:"fallback" validate:"required"`
-	Source   string `json:"source" validate:"required" format:"uri"`
-	License  string `json:"license" validate:"required"`
+	Source   string `json:"source,omitempty" format:"uri"`
+	License  string `json:"license,omitempty"`
 	// Example carries the first code of this path. It is absent when the
 	// pattern does not say what such a value looks like.
 	Example string `json:"example,omitempty"`
