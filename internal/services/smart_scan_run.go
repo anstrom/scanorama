@@ -25,6 +25,28 @@ const (
 
 const smartRunRetryDelay = 250 * time.Millisecond
 
+// Reasons in the API's answer when it refuses to start or stop a run.
+const (
+	SmartRunActive      = "run_active"       // RunID is the run already active.
+	SmartRunLimit       = "run_limit"        // Too many hosts have a run.
+	SmartRunUnavailable = "host_unavailable" // The host may not be scanned now.
+	SmartRunReplaced    = "run_replaced"     // RunID is the run that followed the given one.
+)
+
+// SmartRunConflictError is a refused start or stop of a run. It is a conflict
+// for the errors package.
+type SmartRunConflictError struct {
+	Reason  string
+	RunID   uuid.UUID // Nil unless the reason names a run.
+	Message string
+}
+
+func (e *SmartRunConflictError) Error() string { return e.Unwrap().Error() }
+
+func (e *SmartRunConflictError) Unwrap() error {
+	return apierrors.ErrConflictWithReason("Smart Scan", e.Message)
+}
+
 var errSmartRunStopped = errors.New("smart scan stopped by user")
 
 // errSmartRunStageLimit ends a stage whose job stayed queued or ran for too long.
@@ -33,6 +55,7 @@ var errSmartRunStageLimit = errors.New("scan stage exceeded its time limit")
 var errSmartRunBusy = errors.New("another scan is active")
 
 type activeSmartRun struct {
+	id     uuid.UUID
 	cancel context.CancelCauseFunc
 	done   chan struct{}
 }
@@ -90,8 +113,11 @@ func (s *SmartRunService) Start(ctx context.Context, id uuid.UUID) (SmartRunResp
 	if s.smart.database == nil {
 		return SmartRunResponse{}, errors.New("smart scan run service unavailable")
 	}
-	if s.isActive(id) {
-		return SmartRunResponse{}, apierrors.ErrConflictWithReason("Smart Scan", "A run is already active.")
+	s.mu.Lock()
+	err := s.refuseActive(id)
+	s.mu.Unlock()
+	if err != nil {
+		return SmartRunResponse{}, err
 	}
 	host, knowledge, decision, facts, err := s.read(ctx, id, nil)
 	if err != nil {
@@ -99,7 +125,9 @@ func (s *SmartRunService) Start(ctx context.Context, id uuid.UUID) (SmartRunResp
 	}
 	if decision.Stage == db.StageSkip && decision.Reason != db.ReasonComplete &&
 		decision.Reason != db.ReasonInFlight {
-		return SmartRunResponse{}, apierrors.ErrConflictWithReason("Smart Scan", runBlockReason(decision.Reason))
+		return SmartRunResponse{}, &SmartRunConflictError{
+			Reason: SmartRunUnavailable, Message: runBlockReason(decision.Reason),
+		}
 	}
 	run := db.SmartRun{ID: uuid.New(), HostID: id, Address: host.IPAddress.String(), Period: knowledge.Period}
 	report := newSmartRunReport(facts)
@@ -120,7 +148,7 @@ func (s *SmartRunService) start(
 	lock := s.smart.autoQueueLock(run.Address)
 	lock.Lock()
 	defer lock.Unlock()
-	runCtx, active, err := s.reserve(run.HostID)
+	runCtx, active, err := s.reserve(run.HostID, run.ID)
 	if err != nil {
 		return SmartRunResponse{}, err
 	}
@@ -130,6 +158,12 @@ func (s *SmartRunService) start(
 	}
 	if err := s.store.Start(ctx, run); err != nil {
 		s.release(run.HostID, active)
+		// No other run can be active here, so the host itself changed.
+		if apierrors.IsConflict(err) {
+			err = &SmartRunConflictError{
+				Reason: SmartRunUnavailable, Message: "The host's address just changed. Try again.",
+			}
+		}
 		return SmartRunResponse{}, err
 	}
 	go s.run(runCtx, *run, active, facts, newSmartRunReport(facts))
@@ -141,18 +175,31 @@ func (s *SmartRunService) runHostLock(id uuid.UUID) *sync.Mutex {
 	return lock.(*sync.Mutex)
 }
 
-func (s *SmartRunService) reserve(id uuid.UUID) (context.Context, *activeSmartRun, error) {
+// refuseActive refuses a start while the host has an active run. The caller holds s.mu.
+func (s *SmartRunService) refuseActive(host uuid.UUID) error {
+	if active := s.active[host]; active != nil {
+		return &SmartRunConflictError{Reason: SmartRunActive, RunID: active.id, Message: "A run is already active."}
+	}
+	return nil
+}
+
+func (s *SmartRunService) reserve(host, run uuid.UUID) (context.Context, *activeSmartRun, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.server == nil || s.server.Err() != nil || s.smart.dispatcher == nil {
 		return nil, nil, errors.New("smart scan run service unavailable")
 	}
-	if s.active[id] != nil || len(s.active) >= smartRunLimit {
-		return nil, nil, apierrors.ErrConflictWithReason("Smart Scan", "A run is active or the run limit was reached.")
+	if err := s.refuseActive(host); err != nil {
+		return nil, nil, err
+	}
+	if len(s.active) >= smartRunLimit {
+		return nil, nil, &SmartRunConflictError{
+			Reason: SmartRunLimit, Message: "Too many Smart Scans are running. Try again when one has finished.",
+		}
 	}
 	ctx, cancel := context.WithCancelCause(s.server)
-	active := &activeSmartRun{cancel: cancel, done: make(chan struct{})}
-	s.active[id] = active
+	active := &activeSmartRun{id: run, cancel: cancel, done: make(chan struct{})}
+	s.active[host] = active
 	return ctx, active, nil
 }
 
@@ -191,19 +238,48 @@ func (s *SmartRunService) Latest(ctx context.Context, id uuid.UUID) (SmartRunRes
 	return smartRunResponse(run, report), nil
 }
 
-func (s *SmartRunService) Stop(ctx context.Context, id uuid.UUID) (SmartRunResponse, error) {
-	s.mu.Lock()
-	active := s.active[id]
-	s.mu.Unlock()
+// Stop stops the given run of a host. It refuses when another run has taken its
+// place, and returns the report of one that had already ended.
+func (s *SmartRunService) Stop(ctx context.Context, id, runID uuid.UUID) (SmartRunResponse, error) {
+	active, err := s.cancelRun(id, runID)
+	if err != nil {
+		return SmartRunResponse{}, err
+	}
 	if active != nil {
-		active.cancel(errSmartRunStopped)
 		select {
 		case <-active.done:
 		case <-ctx.Done():
 			return SmartRunResponse{}, ctx.Err()
 		}
+		return s.Latest(ctx, id)
 	}
-	return s.Latest(ctx, id)
+	run, err := s.Latest(ctx, id)
+	if err == nil && run.ID != runID {
+		return SmartRunResponse{}, runReplaced(run.ID)
+	}
+	return run, err
+}
+
+// cancelRun checks and cancels the host's active run under one lock, so that a
+// run started in between cannot be cancelled instead.
+func (s *SmartRunService) cancelRun(host, runID uuid.UUID) (*activeSmartRun, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	active := s.active[host]
+	if active == nil {
+		return nil, nil
+	}
+	if active.id != runID {
+		return nil, runReplaced(active.id)
+	}
+	active.cancel(errSmartRunStopped)
+	return active, nil
+}
+
+func runReplaced(by uuid.UUID) error {
+	return &SmartRunConflictError{
+		Reason: SmartRunReplaced, RunID: by, Message: "That run has already ended. Another one followed it.",
+	}
 }
 
 func (s *SmartRunService) closeOrphan(ctx context.Context, id uuid.UUID) error {

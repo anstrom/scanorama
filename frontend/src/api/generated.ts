@@ -2781,6 +2781,17 @@ export interface HandlersServiceReportResponse {
   pagination: HandlersPaginationInfo;
 }
 
+export type HandlersSmartRunConflictReason = 'run_active' | 'run_limit' | 'host_unavailable' | 'run_replaced';
+export interface HandlersSmartRunConflict {
+  error?: string;
+  message?: string;
+  reason: HandlersSmartRunConflictReason;
+  request_id?: string;
+  /** RunID is the active run for run_active, and the newer run for run_replaced. */
+  run_id?: string;
+  timestamp?: string;
+}
+
 export interface HandlersSmartScanScheduleRequest {
   cron_expr?: string;
   enabled?: boolean;
@@ -4470,6 +4481,11 @@ export type GetServiceSummaryParams = {
 };
 
 export type GetServiceSummaryProtocol = 'tcp' | 'udp';
+export type StopSmartScanRunParams = {
+  /** UUID of the run to stop */
+  run_id: string;
+};
+
 export type GetSmartScanSuggestionsParams = {
   /** Only count hosts within this CIDR or IP, e.g. 192.168.1.0/24 */
   network_cidr?: string;
@@ -7057,13 +7073,16 @@ export const startSmartScanRun = (
     }
 
 /**
+ * Answers 409 and stops nothing when another run has taken the place of the given one.
  * @summary Stop a Smart Scan run
  */
 export const stopSmartScanRun = (
     id: string,
+    params: StopSmartScanRunParams,
  options?: SecondParameter<typeof request<ServicesSmartRunResponse>>,) => {
       return request<ServicesSmartRunResponse>(
-      {url: `/smart-scan/hosts/${encodeURIComponent(String(id))}/run`, method: 'DELETE'
+      {url: `/smart-scan/hosts/${encodeURIComponent(String(id))}/run`, method: 'DELETE',
+        params
     },
       options);
     }

@@ -30,13 +30,13 @@ func (m mockSmartRun) Latest(ctx context.Context, id uuid.UUID) (services.SmartR
 	return m.call(ctx, id)
 }
 
-func (m mockSmartRun) Stop(ctx context.Context, id uuid.UUID) (services.SmartRunResponse, error) {
+func (m mockSmartRun) Stop(ctx context.Context, id, _ uuid.UUID) (services.SmartRunResponse, error) {
 	return m.call(ctx, id)
 }
 
 func TestSmartRunHandlers(t *testing.T) {
 	id := uuid.New()
-	path := "/smart-scan/hosts/" + id.String() + "/run"
+	path := "/smart-scan/hosts/" + id.String() + "/run?run_id=" + uuid.NewString()
 	for _, tc := range []struct {
 		method  string
 		success int
@@ -91,4 +91,64 @@ func TestSmartRunHandlers(t *testing.T) {
 			}
 		})
 	}
+}
+
+type stoppedRuns struct {
+	smartRunServicer
+	stop func(host, run uuid.UUID) error
+}
+
+func (s stoppedRuns) Stop(_ context.Context, host, run uuid.UUID) (services.SmartRunResponse, error) {
+	return services.SmartRunResponse{}, s.stop(host, run)
+}
+
+func TestSmartRunStopNeedsTheRunItStops(t *testing.T) {
+	host, run, newer := uuid.New(), uuid.New(), uuid.New()
+	calls := 0
+	h := NewSmartRunHandler(stoppedRuns{stop: func(gotHost, gotRun uuid.UUID) error {
+		calls++
+		assert.Equal(t, host, gotHost)
+		assert.Equal(t, run, gotRun)
+		return &services.SmartRunConflictError{Reason: services.SmartRunReplaced, RunID: newer, Message: "It ended."}
+	}}, slog.New(slog.DiscardHandler))
+	r := mux.NewRouter()
+	r.HandleFunc("/smart-scan/hosts/{id}/run", h.Stop)
+	request := func(query string) (int, map[string]any) {
+		w := httptest.NewRecorder()
+		target := "/smart-scan/hosts/" + host.String() + "/run" + query
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, target, nil))
+		var body map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+		return w.Code, body
+	}
+
+	for _, query := range []string{"", "?run_id=", "?run_id=latest"} {
+		code, _ := request(query)
+		assert.Equal(t, http.StatusBadRequest, code, query)
+	}
+	assert.Zero(t, calls)
+
+	code, body := request("?run_id=" + run.String())
+	assert.Equal(t, http.StatusConflict, code)
+	assert.Equal(t, "Conflict", body["error"])
+	assert.Equal(t, "It ended.", body["message"])
+	assert.Equal(t, "run_replaced", body["reason"])
+	assert.Equal(t, newer.String(), body["run_id"])
+}
+
+func TestSmartRunStartSaysWhyItWasRefused(t *testing.T) {
+	refusal := &services.SmartRunConflictError{Reason: services.SmartRunUnavailable, Message: "This host is down."}
+	h := NewSmartRunHandler(mockSmartRun{func(context.Context, uuid.UUID) (services.SmartRunResponse, error) {
+		return services.SmartRunResponse{}, fmt.Errorf("start: %w", refusal)
+	}}, slog.New(slog.DiscardHandler))
+	r := mux.NewRouter()
+	r.HandleFunc("/smart-scan/hosts/{id}/run", h.Start)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/smart-scan/hosts/"+uuid.NewString()+"/run", nil))
+	require.Equal(t, http.StatusConflict, w.Code)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	assert.Equal(t, "host_unavailable", body["reason"])
+	assert.Equal(t, "This host is down.", body["message"])
+	assert.NotContains(t, body, "run_id")
 }

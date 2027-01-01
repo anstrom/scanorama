@@ -169,7 +169,10 @@ restart marks any unfinished run as interrupted. Scanorama keeps the five
 most recent runs per host and removes them when the host is deleted.
 
 API clients start a run with `POST /api/v1/smart-scan/hosts/{id}/run`, poll the
-same URL with `GET`, and stop with `DELETE`. The report gives the latest
+same URL with `GET`, and stop with `DELETE` and the run's ID in `run_id`. If
+another run has followed the given one, the stop is refused and the newer run
+goes on. A refusal to start or stop gives a `reason`, and names the run it is
+about, if any. The report gives the latest
 answer, each check's outcome, and what changed after the run finished. A
 change with an empty value and a previous value means the item was removed.
 
