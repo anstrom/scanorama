@@ -503,13 +503,17 @@ func (r *ScanRepository) CreateScan(ctx context.Context, input CreateScanInput) 
 		return nil, err
 	}
 
-	firstJobID := jobID
+	if opts := input.RunOptions; opts != nil && opts.SmartRunID != nil {
+		if err := linkSmartRunStep(ctx, tx, *opts.SmartRunID, jobID, input.Smart); err != nil {
+			return nil, err
+		}
+	}
 
 	if err = tx.Commit(); err != nil {
 		return nil, fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
-	scan := buildScanResponse(firstJobID, input.Name, input.Description, input.Targets,
+	scan := buildScanResponse(jobID, input.Name, input.Description, input.Targets,
 		input.ScanType, input.Ports, input.ProfileID, now)
 	scan.TargetHostIDs = input.TargetHostIDs
 	return scan, nil

@@ -46,6 +46,9 @@ func (e *ExecError) Unwrap() error {
 
 // ScanConfig represents the configuration for a network scan.
 type ScanConfig struct {
+	smartRunID      *uuid.UUID
+	smartRunStage   string
+	smartRunPlugin  string
 	localInterfaces localiface.List // test override for the scanner's own interfaces
 	// Probes is provided by the local application, never by a report or
 	// profile. A nil engine leaves existing enrichment unchanged.

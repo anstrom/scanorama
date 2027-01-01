@@ -44,6 +44,7 @@ const (
 	IntentScheduled ScanIntent = "scheduled"
 	IntentExplicit  ScanIntent = "explicit"
 	IntentFullTCP   ScanIntent = "full_tcp"
+	IntentRun       ScanIntent = "run"
 )
 
 // ScanRequest separates a specifically requested stage from an ordinary
@@ -55,10 +56,12 @@ type ScanRequest struct {
 	RequireUp, ExcludeSlow, FillGaps bool
 	FullTCPBlock                     string
 	Window                           time.Duration
+	RunAttempts                      []ScanDecision
 }
 
 type ScanDecision struct {
 	Stage, Variant, Reason string
+	Skipped                []ScanDecision
 }
 
 func (r ScanRequest) exclusion(h *Host, excluded bool) string {
@@ -80,7 +83,7 @@ func (r ScanRequest) exclusion(h *Host, excluded bool) string {
 	return ""
 }
 
-func (k ScanKnowledge) identificationVariants(h *Host) []string {
+func (k ScanKnowledge) identificationVariants(h *Host, run bool) []string {
 	roleDecided := h.DeviceTypeSource != nil && devicetype.UserDecided(*h.DeviceTypeSource)
 	e := k.Evidence
 	if h.DeviceType != nil {
@@ -90,11 +93,12 @@ func (k ScanKnowledge) identificationVariants(h *Host) []string {
 		e.Vendor = *h.Vendor
 	}
 	var variants []string
-	if !roleDecided && (e.Role == "" || e.Role == string(devicetype.Unknown) ||
+	if !roleDecided && (run || e.Role == "" || e.Role == string(devicetype.Unknown) ||
 		h.DeviceTypeConfidence == nil || *h.DeviceTypeConfidence < UncertainTypeConfidence) {
 		variants = append(variants, VariantFull)
 	}
 	for plugin := range plugins.All() {
+		e.IgnoreReplyWait = run
 		if plugin.Matches(e) {
 			variants = append(variants, plugin.ID)
 		}
@@ -127,6 +131,13 @@ func DecideScan(r ScanRequest, h *Host, k ScanKnowledge, history StageHistory, e
 			return ScanDecision{Stage: StageSkip, Reason: ReasonInFlight}
 		}
 	}
+	if r.Intent == IntentRun {
+		return r.chooseRun(h, k)
+	}
+	return r.chooseOrdinary(h, k, history)
+}
+
+func (r ScanRequest) chooseOrdinary(h *Host, k ScanKnowledge, history StageHistory) ScanDecision {
 	if r.Stage == StageFullTCP && r.FullTCPBlock != "" {
 		needsSample := r.FullTCPBlock == ReasonNoTimingSample || r.FullTCPBlock == ReasonSmallTimingSample
 		if r.Intent != IntentAuto || !needsSample {
@@ -155,7 +166,7 @@ func (k ScanKnowledge) candidates(r ScanRequest, h *Host) []scanCandidate {
 		{StageServices, "", k.HasOpenPorts && !k.HasServices},
 		{StageIdentity, "", !HasUsableHostName(h)},
 	}
-	for _, variant := range k.identificationVariants(h) {
+	for _, variant := range k.identificationVariants(h, false) {
 		candidates = append(candidates, scanCandidate{StageIdentify, variant, true})
 	}
 	return append(candidates, []scanCandidate{

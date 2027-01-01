@@ -84,10 +84,22 @@ func runPluginEnrichment(ctx context.Context, database *db.DB, cfg *ScanConfig,
 	for i := range hosts {
 		if e, ok := facts[hosts[i].ID]; ok {
 			hosts[i].Evidence = e
+			configureRunProbe(ctx, database, cfg, &hosts[i])
 			hosts[i].CanProbe = repo.CanProbeHost
 		}
 	}
 	return cfg.Probes.Run(ctx, hosts, prefixes)
+}
+
+func configureRunProbe(ctx context.Context, database *db.DB, cfg *ScanConfig, host *probe.Host) {
+	if cfg.smartRunPlugin == "" || cfg.ScanID == nil {
+		return
+	}
+	host.OnlyPlugin = cfg.smartRunPlugin
+	host.Evidence.IgnoreReplyWait = true
+	host.Report = func(outcome string) {
+		reportRunCheck(ctx, database, cfg, cfg.smartRunPlugin, outcome)
+	}
 }
 
 // Only use the exact host/address pairs accepted by storeHostResults.

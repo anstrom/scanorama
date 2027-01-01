@@ -137,3 +137,31 @@ func portsForScan(scanType, spec string) string {
 	}
 	return strings.Join(tcp, ",")
 }
+
+// These descriptions match the scan options used for the run's port sweep.
+const (
+	RunTCPConnectDescription = "Tries a TCP connection to see whether the port accepts connections."
+	RunTCPSYNDescription     = "Starts a TCP connection and leaves it unfinished. The reply can show an open port."
+	RunUDPDescription        = "Sends UDP probes. A UDP reply shows an open port. Silence leaves its state unknown."
+)
+
+// BoundedPortSpec accepts only explicit numeric ports and closed ranges.
+func BoundedPortSpec(spec string) bool {
+	const maxRunPorts, maxPort = 4096, 65535
+	if spec == "" {
+		return false
+	}
+	for token := range strings.SplitSeq(spec, ",") {
+		if proto, value, ok := strings.Cut(token, ":"); ok {
+			if proto != "T" && proto != "U" {
+				return false
+			}
+			token = value
+		}
+		ranges := parsePortRanges(token)
+		if len(ranges) != 1 || ranges[0][0] <= 0 || ranges[0][1] < ranges[0][0] || ranges[0][1] > maxPort {
+			return false
+		}
+	}
+	return countPorts(spec) <= maxRunPorts
+}

@@ -173,7 +173,7 @@ func (s *scanHost) needsPluginEvidence() bool {
 	if s.pluginSignal || s.priorReply {
 		return true
 	}
-	for _, variant := range s.identificationVariants(&s.host) {
+	for _, variant := range s.identificationVariants(&s.host, false) {
 		if variant != VariantFull {
 			return true
 		}
@@ -337,7 +337,13 @@ func (k ScanKnowledge) MatchesScope(h *Host, score int, cutoff *time.Time, fillG
 		return true
 	}
 	at, active := k.History.Last(StageOS, "")
-	return fillGaps && (k.OSDue && at.IsZero() && !active || len(k.identificationVariants(h)) > 0 ||
+	return fillGaps && (k.OSDue && at.IsZero() && !active || len(k.identificationVariants(h, false)) > 0 ||
 		k.HasOpenPorts && k.NeedsRegularPortScan && DecideScan(
 			ScanRequest{Intent: IntentAuto, Now: now}, h, k, k.History, false).Stage == StagePorts)
+}
+
+// RunOSBlock uses the established answer even when a recent fingerprint would
+// defer an automatic renewal on this address.
+func (v *InventoryRead) RunOSBlock(id uuid.UUID) string {
+	return v.noOSScan(id)
 }

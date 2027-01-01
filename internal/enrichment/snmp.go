@@ -185,13 +185,20 @@ func (e *SNMPEnricher) EnrichHost(ctx context.Context, target SNMPTarget) error 
 		}
 	}()
 
+	runCheck(ctx, CheckSNMP, 0, checkAsked, "")
 	result, err := g.Get(systemOIDs)
 	if err != nil {
+		var timeout net.Error
+		if stderrors.Is(err, context.DeadlineExceeded) || stderrors.As(err, &timeout) && timeout.Timeout() ||
+			strings.HasPrefix(err.Error(), "request timeout (after ") {
+			runCheck(ctx, CheckSNMP, 0, checkNoReply, "")
+		}
 		e.logger.Debug("snmp: get failed", "ip", target.IP, "err", err)
 		return nil
 	}
 
 	data := parseSystemOIDs(result.Variables)
+	runNameCheck(ctx, CheckSNMP, ptrStr(data.SysName))
 
 	// Best effort: when the interfaces cannot be read, Interfaces stays nil and
 	// the stored ones are kept.

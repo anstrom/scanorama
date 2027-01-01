@@ -24,30 +24,48 @@ const (
 // Plugin describes one read-only Roon Server discovery exchange.
 func Plugin() probe.Plugin {
 	return probe.Plugin{
-		ID: source, UDPPort: discoveryPort, AllowOpenFiltered: true,
+		Name:        "Roon Server",
+		Description: "Asks UDP port 9003 for the Roon Server version and build.",
+		ID:          source, UDPPort: discoveryPort, AllowOpenFiltered: true,
 		Reason:       "check the Roon Server version",
 		HintTCPPorts: []uint16{serverPort},
 		Capabilities: []string{
 			source + ".port", source + ".version", source + ".build",
 			source + ".tcp_port", source + ".http_port", source + ".https_port",
 		},
-		Trigger: trigger, Request: request, Decode: decode,
+		Trigger: trigger, Request: request, Decode: decode, SkipReason: skipReason, ReplySummary: replySummary,
 	}
 }
 
 func trigger(e probe.Evidence) bool {
+	if skipReason(e) != "" {
+		return false
+	}
+	if age, replied := e.ReplyAge[source]; replied && age <= refreshMaxAge {
+		return e.IgnoreReplyWait || age >= refreshInterval
+	}
+	return e.State == probe.Open || e.State == probe.OpenOrFiltered ||
+		slices.Contains(e.Ports, probe.Endpoint{Protocol: "tcp", Port: serverPort})
+}
+
+func skipReason(e probe.Evidence) string {
 	endpoint := probe.Endpoint{Protocol: "udp", Port: discoveryPort}
 	for _, d := range e.SoftwareDecisions[endpoint] {
 		if d.Rejected && d.ProductID == productID ||
 			!d.Rejected && (d.ProductID != productID || d.HasVersion) {
-			return false
+			return "You already made a choice about the software on this port."
 		}
 	}
-	if age, replied := e.ReplyAge[source]; replied && age <= refreshMaxAge {
-		return age >= refreshInterval
+	return ""
+}
+
+func replySummary(values []probe.Value) string {
+	for _, v := range values {
+		if v.Capability == source+".version" {
+			return "version " + v.Text
+		}
 	}
-	return e.State == probe.Open || e.State == probe.OpenOrFiltered ||
-		slices.Contains(e.Ports, probe.Endpoint{Protocol: "tcp", Port: serverPort})
+	return ""
 }
 
 func request(ctx context.Context, _ probe.Target) ([]byte, error) {

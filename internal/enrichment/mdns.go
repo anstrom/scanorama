@@ -3,6 +3,7 @@ package enrichment
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -105,6 +106,7 @@ func (e *MDNSEnricher) Enrich(ctx context.Context, ip string) (db.MDNSInfo, erro
 	ctx, cancel := context.WithTimeout(ctx, e.timeout)
 	defer cancel()
 	target := net.JoinHostPort(ip, fmt.Sprintf("%d", e.port))
+	runCheck(ctx, CheckMDNS, 0, checkAsked, "")
 	records := e.query(ctx, target, arpa, dns.TypePTR)
 	var info db.MDNSInfo
 	for _, rr := range records {
@@ -119,6 +121,7 @@ func (e *MDNSEnricher) Enrich(ctx context.Context, ip string) (db.MDNSInfo, erro
 		}
 	}
 
+	runNameCheck(ctx, CheckMDNS, info.Name)
 	if info.Name != "" {
 		owner := mdnsOwner{fqdn: dns.Fqdn(info.Name), ip: net.ParseIP(ip)}
 		owner.readModel(e.serviceRecords(ctx, target, owner, records), &info)
@@ -136,6 +139,11 @@ func (e *MDNSEnricher) query(ctx context.Context, target, name string, qtype uin
 	}
 	client := &dns.Client{Net: "udp", Timeout: e.timeout, UDPSize: dns.DefaultMsgSize}
 	resp, _, err := client.ExchangeContext(ctx, msg, target)
+	var timeout net.Error
+	if qtype == dns.TypePTR && !dns.IsSubDomain("local.", name) &&
+		errors.As(err, &timeout) && timeout.Timeout() && ctx.Err() != context.Canceled {
+		runCheck(ctx, CheckMDNS, 0, checkNoReply, "")
+	}
 	if err != nil || resp.Rcode != dns.RcodeSuccess {
 		return nil
 	}

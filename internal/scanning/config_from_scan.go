@@ -117,6 +117,7 @@ func applyRunOptions(cfg *ScanConfig, opts *db.ScanRunOptions) {
 	if opts == nil {
 		return
 	}
+	cfg.smartRunID, cfg.smartRunStage, cfg.smartRunPlugin = opts.SmartRunID, opts.SmartRunStage, opts.SmartRunPlugin
 	cfg.Exclusions = opts.ExcludedIPs
 	cfg.Timing = opts.Timing
 	cfg.Scripts = opts.Scripts

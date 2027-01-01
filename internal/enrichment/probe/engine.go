@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -48,6 +49,8 @@ type Host struct {
 	PortState          func(Endpoint) State
 	CanProbe           Policy
 	ConfiguredNetworks []netip.Prefix
+	OnlyPlugin         string
+	Report             func(string)
 }
 
 // Target contains no handles to mutable inventory or network configuration.
@@ -81,6 +84,7 @@ type Evidence struct {
 	State             State
 	Role, Vendor      string
 	ModelAnswered     bool
+	IgnoreReplyWait   bool
 	Ports             []Endpoint
 	Services, Banners []string
 	Names             []string
@@ -104,8 +108,10 @@ type Endpoint struct {
 // Plugin callbacks are trusted, concurrent Go code. Trigger is a pure
 // predicate. Request and Decode must honor cancellation and perform no I/O.
 type Plugin struct {
-	ID     string
-	Reason string // plain description for the scan preview
+	ID          string
+	Reason      string // plain description for the scan preview
+	Name        string
+	Description string // what the request sends and what its reply means
 	// Exactly one transport. Only UDP accepts a request builder. IPP always
 	// uses the engine-defined Get-Printer-Attributes operation.
 	UDPPort, IPPPort  uint16
@@ -113,6 +119,8 @@ type Plugin struct {
 	HintTCPPorts      []uint16 // open TCP ports that can suggest this check during planning
 	Capabilities      []string
 	Trigger           func(Evidence) bool
+	SkipReason        func(Evidence) string
+	ReplySummary      func([]Value) string
 	Request           func(context.Context, Target) ([]byte, error)
 	Decode            func(context.Context, Target, []byte) ([]Value, error)
 }
@@ -178,7 +186,8 @@ func New(limits Limits, writer Writer, plugins ...Plugin) (*Engine, error) {
 	const sendsPerSecond = 8
 	e.sends = rate.NewLimiter(sendsPerSecond, sendsPerSecond)
 	seen := make(map[string]bool, len(plugins))
-	for _, p := range plugins {
+	for i := range plugins {
+		p := &plugins[i]
 		if seen[p.ID] {
 			return nil, fmt.Errorf("duplicate probe plugin %q", p.ID)
 		}
@@ -192,13 +201,20 @@ func New(limits Limits, writer Writer, plugins ...Plugin) (*Engine, error) {
 	return e, nil
 }
 
-func register(p Plugin) (registered, error) {
+func register(p *Plugin) (registered, error) {
 	udp := p.UDPPort != 0 && p.IPPPort == 0 && p.Request != nil
 	ipp := p.IPPPort != 0 && p.UDPPort == 0 && p.Request == nil && !p.AllowOpenFiltered
 	if !pluginID.MatchString(p.ID) || (!udp && !ipp) ||
 		p.Trigger == nil || p.Decode == nil || len(p.Capabilities) == 0 {
 		return registered{}, fmt.Errorf("invalid probe plugin %q", p.ID)
 	}
+	if strings.TrimSpace(p.Description) == "" || strings.TrimSpace(p.Name) == "" {
+		return registered{}, fmt.Errorf("probe plugin %q needs a name and description", p.ID)
+	}
+	return registerOutputs(p)
+}
+
+func registerOutputs(p *Plugin) (registered, error) {
 	outputs := make(map[string]capability.Output, len(p.Capabilities))
 	for _, id := range p.Capabilities {
 		output, known := capability.Lookup(id)
@@ -207,7 +223,7 @@ func register(p Plugin) (registered, error) {
 		}
 		outputs[id] = output
 	}
-	return registered{Plugin: p, outputs: outputs}, nil
+	return registered{Plugin: *p, outputs: outputs}, nil
 }
 
 // Enabled lets the caller skip even the policy queries for an empty registry.
@@ -269,6 +285,7 @@ type job struct {
 	target    Target
 	canProbe  Policy
 	networkID uuid.UUID
+	report    func(string)
 }
 
 // Resolve port evidence before waiting for a slot. An unrelated scan should
@@ -282,6 +299,9 @@ func (e *Engine) jobs(ctx context.Context, h *Host) []job {
 	var jobs []job
 	for i := range e.plugins {
 		p := &e.plugins[i]
+		if h.OnlyPlugin != "" && h.OnlyPlugin != p.ID {
+			continue
+		}
 		endpoint := p.Endpoint()
 		state := h.PortState(endpoint)
 		eligible := state == Open || (p.AllowOpenFiltered && state == OpenOrFiltered)
@@ -294,7 +314,8 @@ func (e *Engine) jobs(ctx context.Context, h *Host) []job {
 		facts := h.Evidence
 		facts.State = state
 		if p.Matches(facts) {
-			jobs = append(jobs, job{registered: p, target: t, canProbe: h.CanProbe, networkID: h.NetworkID})
+			jobs = append(jobs, job{registered: p, target: t, canProbe: h.CanProbe,
+				networkID: h.NetworkID, report: h.Report})
 		}
 	}
 	return jobs
@@ -383,6 +404,7 @@ func (e *Engine) collect(ctx context.Context, id uuid.UUID, p *job) (Observation
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	reply, err := exchange(ctx, t.Endpoint)
+	p.reportExchange(err)
 	if err != nil {
 		return Observation{}, false
 	}
@@ -404,7 +426,34 @@ func (e *Engine) collect(ctx context.Context, id uuid.UUID, p *job) (Observation
 			Source: v.Capability, ParserRef: output.ParserRef, Value: v.Text, Interfaces: v.Interfaces,
 		})
 	}
-	return o, o.Valid()
+	if !o.Valid() {
+		return Observation{}, false
+	}
+	p.reportAnswer(values)
+	return o, true
+}
+
+func (p *job) reportAnswer(values []Value) {
+	if p.report == nil {
+		return
+	}
+	outcome := "answered"
+	if p.ReplySummary != nil {
+		outcome += "|" + p.ReplySummary(values)
+	}
+	p.report(outcome)
+}
+
+func (p *job) reportExchange(err error) {
+	if p.report == nil {
+		return
+	}
+	var timeout net.Error
+	if errors.As(err, &timeout) && timeout.Timeout() {
+		p.report("no_reply")
+		return
+	}
+	p.report("asked")
 }
 
 // Valid verifies a complete reply against the currently reviewed parsers.

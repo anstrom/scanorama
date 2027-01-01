@@ -439,7 +439,7 @@ func TestImport_FollowUpReachesNoHost(t *testing.T) {
 
 	// The same results from a scan run here are probed: the listener does
 	// tell when the server connects.
-	runBannerEnrichment(database, imported.result.Hosts)
+	runBannerEnrichment(t.Context(), database, imported.result.Hosts)
 	require.Eventually(t, func() bool { return connections.Load() > 0 }, 10*time.Second, 50*time.Millisecond,
 		"banner grabbing of the same results did not connect, so the check above proves nothing")
 }
