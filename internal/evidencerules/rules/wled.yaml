@@ -1,0 +1,5 @@
+target: wled
+provenance: >-
+  https://github.com/wled/WLED/blob/main/wled00/data/index.htm
+rules:
+  - {signal: http_title, operator: exact, pattern: 'WLED'}

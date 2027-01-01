@@ -1,0 +1,5 @@
+target: roundcube
+provenance: >-
+  https://github.com/roundcube/roundcubemail/blob/master/config/defaults.inc.php
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Roundcube Webmail :: Welcome to Roundcube Webmail'}

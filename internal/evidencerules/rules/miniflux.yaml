@@ -1,0 +1,5 @@
+target: miniflux
+provenance: >-
+  https://github.com/miniflux/v2/tree/main/internal/template/templates
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Sign In - Miniflux'}

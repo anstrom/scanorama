@@ -1,0 +1,5 @@
+target: paperless-ng
+provenance: >-
+  https://github.com/jonaswinkler/paperless-ng/blob/master/src/documents/templates/registration/login.html
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Paperless-ng sign in'}

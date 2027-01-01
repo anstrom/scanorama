@@ -1,0 +1,5 @@
+target: ceph
+provenance: >-
+  https://github.com/ceph/ceph/blob/main/src/pybind/mgr/dashboard/frontend/src/index.html
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Ceph'}

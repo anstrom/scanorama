@@ -1,0 +1,5 @@
+target: cockroachdb
+provenance: >-
+  https://github.com/cockroachdb/cockroach/blob/master/pkg/ui/ui.go
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Cockroach Console'}

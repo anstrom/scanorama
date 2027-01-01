@@ -1,0 +1,5 @@
+target: drupal
+provenance: >-
+  https://github.com/drupal/drupal/blob/11.x/core/tests/Drupal/FunctionalTests/Installer/InstallerTest.php
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Choose language | Drupal'}

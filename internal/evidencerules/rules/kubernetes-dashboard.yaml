@@ -1,0 +1,5 @@
+target: kubernetes-dashboard
+provenance: >-
+  https://github.com/kubernetes-retired/dashboard/blob/master/modules/web/src/index.html
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Kubernetes Dashboard'}

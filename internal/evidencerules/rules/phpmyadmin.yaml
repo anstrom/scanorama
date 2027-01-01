@@ -1,0 +1,5 @@
+target: phpmyadmin
+provenance: >-
+  https://github.com/phpmyadmin/phpmyadmin/blob/QA_5_2/libraries/classes/Header.php
+rules:
+  - {signal: http_title, operator: exact, pattern: 'phpMyAdmin'}

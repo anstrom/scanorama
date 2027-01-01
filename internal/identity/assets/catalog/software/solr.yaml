@@ -1,0 +1,8 @@
+kind: software
+id: solr
+name: Apache Solr
+vendor: Apache Software Foundation
+aliases: [Solr]
+subtype: database
+source:
+  provider: scanorama

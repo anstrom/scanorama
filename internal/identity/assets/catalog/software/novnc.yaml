@@ -1,0 +1,7 @@
+kind: software
+id: novnc
+name: noVNC
+vendor: noVNC
+subtype: application
+source:
+  provider: scanorama

@@ -1,0 +1,7 @@
+kind: software
+id: vaultwarden
+name: Vaultwarden
+vendor: Vaultwarden
+subtype: application
+source:
+  provider: scanorama

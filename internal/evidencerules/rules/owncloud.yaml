@@ -1,0 +1,5 @@
+target: owncloud
+provenance: >-
+  https://github.com/owncloud/web/blob/master/vite.config.ts
+rules:
+  - {signal: http_title, operator: exact, pattern: 'ownCloud'}

@@ -1,0 +1,7 @@
+kind: software
+id: cacti
+name: Cacti
+vendor: The Cacti Group
+subtype: application
+source:
+  provider: scanorama

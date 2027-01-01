@@ -1,0 +1,7 @@
+kind: software
+id: jellyseerr
+name: Jellyseerr
+vendor: Jellyseerr
+subtype: application
+source:
+  provider: scanorama

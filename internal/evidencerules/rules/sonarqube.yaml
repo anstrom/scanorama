@@ -1,0 +1,5 @@
+target: sonarqube
+provenance: >-
+  https://github.com/SonarSource/sonarqube/blob/master/server/sonar-webserver/src/main/java/org/sonar/server/platform/web/WebPagesCache.java
+rules:
+  - {signal: http_title, operator: exact, pattern: 'SonarQube'}

@@ -1,0 +1,7 @@
+kind: software
+id: radarr
+name: Radarr
+vendor: Radarr
+subtype: application
+source:
+  provider: scanorama

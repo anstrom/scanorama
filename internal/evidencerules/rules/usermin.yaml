@@ -1,0 +1,5 @@
+target: usermin
+provenance: >-
+  https://github.com/webmin/usermin/blob/master/ulang/en
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Login to Usermin'}

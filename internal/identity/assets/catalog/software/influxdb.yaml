@@ -1,0 +1,7 @@
+kind: software
+id: influxdb
+name: InfluxDB
+vendor: InfluxData
+subtype: database
+source:
+  provider: scanorama

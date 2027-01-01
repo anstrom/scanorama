@@ -1,0 +1,7 @@
+kind: software
+id: redmine
+name: Redmine
+vendor: Redmine
+subtype: application
+source:
+  provider: scanorama

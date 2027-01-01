@@ -1,0 +1,7 @@
+kind: software
+id: webmin
+name: Webmin
+vendor: Webmin
+subtype: application
+source:
+  provider: scanorama

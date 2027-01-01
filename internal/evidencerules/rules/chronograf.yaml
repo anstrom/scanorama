@@ -1,0 +1,5 @@
+target: chronograf
+provenance: >-
+  https://github.com/influxdata/chronograf/blob/master/ui/src/index.html
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Chronograf'}

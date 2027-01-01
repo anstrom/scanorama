@@ -1,0 +1,7 @@
+kind: software
+id: jupyterhub
+name: JupyterHub
+vendor: Project Jupyter
+subtype: application
+source:
+  provider: scanorama

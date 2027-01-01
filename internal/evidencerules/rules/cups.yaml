@@ -1,0 +1,5 @@
+target: cups
+provenance: >-
+  https://github.com/OpenPrinting/cups/blob/2.4.x/doc/index.html.in
+rules:
+  - {signal: http_title, operator: regex, pattern: '^Home - CUPS [0-9]+\.[0-9]+[0-9a-z.]*$'}

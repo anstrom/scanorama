@@ -1,0 +1,7 @@
+kind: software
+id: openfire
+name: Openfire
+vendor: Ignite Realtime
+subtype: daemon
+source:
+  provider: scanorama

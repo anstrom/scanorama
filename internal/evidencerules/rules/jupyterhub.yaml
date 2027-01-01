@@ -1,0 +1,5 @@
+target: jupyterhub
+provenance: >-
+  https://github.com/jupyterhub/jupyterhub/blob/main/share/jupyterhub/templates/page.html
+rules:
+  - {signal: http_title, operator: exact, pattern: 'JupyterHub'}

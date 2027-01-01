@@ -1,0 +1,7 @@
+kind: software
+id: sonarqube
+name: SonarQube
+vendor: SonarSource
+subtype: application
+source:
+  provider: scanorama

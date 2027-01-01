@@ -1,0 +1,5 @@
+target: zabbix
+provenance: >-
+  https://github.com/zabbix/zabbix/blob/master/ui/include/page_header.php
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Zabbix'}

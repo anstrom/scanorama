@@ -1,0 +1,7 @@
+kind: software
+id: sabnzbd
+name: SABnzbd
+vendor: SABnzbd
+subtype: application
+source:
+  provider: scanorama

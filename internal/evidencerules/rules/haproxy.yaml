@@ -1,0 +1,5 @@
+target: haproxy
+provenance: >-
+  https://github.com/haproxy/haproxy/blob/master/src/stats-html.c
+rules:
+  - {signal: http_title, operator: regex, pattern: '^Statistics Report for HAProxy( on .+)?$'}

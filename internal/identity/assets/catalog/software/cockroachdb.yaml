@@ -1,0 +1,7 @@
+kind: software
+id: cockroachdb
+name: CockroachDB
+vendor: Cockroach Labs
+subtype: database
+source:
+  provider: scanorama

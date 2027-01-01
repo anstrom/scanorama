@@ -1,0 +1,5 @@
+target: adminer
+provenance: >-
+  https://github.com/vrana/adminer/blob/master/adminer/include/design.inc.php
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Login - Adminer'}

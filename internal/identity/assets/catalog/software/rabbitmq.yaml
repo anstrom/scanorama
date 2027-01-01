@@ -1,0 +1,7 @@
+kind: software
+id: rabbitmq
+name: RabbitMQ
+vendor: Broadcom
+subtype: daemon
+source:
+  provider: scanorama

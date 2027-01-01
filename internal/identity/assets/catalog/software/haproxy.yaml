@@ -1,0 +1,7 @@
+kind: software
+id: haproxy
+name: HAProxy
+vendor: HAProxy Technologies
+subtype: daemon
+source:
+  provider: scanorama

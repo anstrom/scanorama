@@ -1,0 +1,7 @@
+kind: software
+id: miniflux
+name: Miniflux
+vendor: Miniflux
+subtype: application
+source:
+  provider: scanorama

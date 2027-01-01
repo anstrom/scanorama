@@ -1,0 +1,5 @@
+target: nexus-repository
+provenance: >-
+  https://github.com/sonatype/nexus-public/blob/main/public/common/components/nexus-rapture/src/main/resources/org/sonatype/nexus/rapture/internal/index.vm
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Sonatype Nexus Repository'}

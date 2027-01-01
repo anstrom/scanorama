@@ -1,0 +1,5 @@
+target: supervisor
+provenance: >-
+  https://github.com/Supervisor/supervisor/blob/main/supervisor/ui/status.html
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Supervisor Status'}

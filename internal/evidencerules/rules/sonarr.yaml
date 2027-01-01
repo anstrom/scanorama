@@ -1,0 +1,6 @@
+target: sonarr
+provenance: >-
+  https://github.com/Sonarr/Sonarr/tree/main/frontend/src
+rules:
+  - {signal: http_title, operator: exact, pattern: 'Sonarr'}
+  - {signal: http_title, operator: exact, pattern: 'Login - Sonarr'}

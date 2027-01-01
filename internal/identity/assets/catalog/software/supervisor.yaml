@@ -1,0 +1,7 @@
+kind: software
+id: supervisor
+name: Supervisor
+vendor: Agendaless Consulting
+subtype: daemon
+source:
+  provider: scanorama

@@ -1,0 +1,7 @@
+kind: software
+id: librenms
+name: LibreNMS
+vendor: LibreNMS
+subtype: application
+source:
+  provider: scanorama

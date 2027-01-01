@@ -1,0 +1,7 @@
+kind: software
+id: jellyfin
+name: Jellyfin
+vendor: Jellyfin
+subtype: application
+source:
+  provider: scanorama

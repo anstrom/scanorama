@@ -1,0 +1,7 @@
+kind: software
+id: phpmyadmin
+name: phpMyAdmin
+vendor: phpMyAdmin
+subtype: application
+source:
+  provider: scanorama

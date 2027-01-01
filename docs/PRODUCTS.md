@@ -6,7 +6,7 @@ Recognition rules, shared platforms and private rules are not listed here; see [
 See [Roon Server discovery](PRODUCT_INVENTORY.md#roon-server) for how Scanorama recognizes the software and its version.
 See [model codes](MODEL_CODES.md) for how codes in reports or names identify models, and how to update the lists.
 
-535 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
+586 entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) dated 2026-12-27. A dash means the catalog has no value for that field; under **End of support**, it means no end date is known or support is not tracked, not that the product is supported.
 
 ## Hardware
 
@@ -520,42 +520,93 @@ See [model codes](MODEL_CODES.md) for how codes in reports or names identify mod
 
 | Name | ID | Vendor | Aliases |
 | --- | --- | --- | --- |
+| Adminer | adminer | Adminer | — |
+| Apache Airflow | apache-airflow | Apache Software Foundation | Airflow |
 | Apache HTTP Server | apache-http-server | Apache Software Foundation | Apache httpd |
 | APC PowerChute | apc-powerchute | APC | PowerChute |
 | Asterisk | asterisk | Asterisk | — |
+| Bitwarden | bitwarden | Bitwarden | — |
 | Broadcom FASTPATH | broadcom-fastpath | Broadcom | — |
+| Cacti | cacti | The Cacti Group | — |
+| Ceph | ceph | Ceph | — |
+| Chronograf | chronograf | InfluxData | — |
+| CockroachDB | cockroachdb | Cockroach Labs | — |
+| Consul | consul | HashiCorp | — |
+| CUPS | cups | OpenPrinting | — |
 | deCONZ | deconz | dresden elektronik | — |
 | Docker | docker | Docker | Docker Engine, Docker Remote API |
 | Dropbear | dropbear | Dropbear | Dropbear sshd |
+| Drupal | drupal | Drupal | — |
 | Envoy | envoy-proxy | Envoy Project | — |
 | ESPHome | esphome | ESPHome | — |
 | FreePBX | freepbx | Sangoma | — |
+| frp | frp | fatedier | — |
 | GitLab Runner | gitlab-runner | GitLab | — |
 | GitLab | gitlab | GitLab | — |
+| Grafana | grafana | Grafana Labs | — |
+| Graylog | graylog | Graylog | — |
+| HAProxy | haproxy | HAProxy Technologies | — |
 | HEOS | heos | Denon | — |
 | Home Assistant | home-assistant | Home Assistant | HomeAssistant, HASS |
 | Homebridge | homebridge | Homebridge | — |
 | Homey | homey | Athom | — |
+| InfluxDB | influxdb | InfluxData | — |
+| Jellyfin | jellyfin | Jellyfin | — |
+| Jellyseerr | jellyseerr | Jellyseerr | — |
+| Jenkins | jenkins | Jenkins | — |
+| JupyterHub | jupyterhub | Project Jupyter | — |
 | Kodi | kodi | Kodi Foundation | — |
+| Kubernetes Dashboard | kubernetes-dashboard | Kubernetes | — |
+| LibreNMS | librenms | LibreNMS | — |
 | lighttpd | lighttpd | lighttpd | — |
 | Lyrion Music Server | lyrion | Lyrion | Lyrion |
 | MariaDB | mariadb | MariaDB | — |
+| Metabase | metabase | Metabase | — |
 | Microsoft Hyper-V | microsoft-hyper-v | Microsoft | — |
+| Miniflux | miniflux | Miniflux | — |
+| mongo-express | mongo-express | mongo-express | — |
 | moOde | moode | moOde | — |
 | MySQL | mysql | Oracle | — |
+| Nextcloud | nextcloud | Nextcloud | — |
+| Nexus Repository | nexus-repository | Sonatype | Sonatype Nexus Repository |
 | NGINX | nginx | F5 | nginx httpd |
+| noVNC | novnc | noVNC | — |
+| ntopng | ntopng | ntop | — |
 | OpenSSH | openbsd-openssh | OpenBSD | — |
+| Openfire | openfire | Ignite Realtime | — |
 | openHAB | openhab | openHAB | — |
 | OpenMediaVault | openmediavault | openmediavault | — |
+| OpenSearch Dashboards | opensearch-dashboards | OpenSearch | — |
+| ownCloud | owncloud | ownCloud | — |
+| Paperless-ng | paperless-ng | Paperless-ng | — |
+| Paperless-ngx | paperless-ngx | Paperless-ngx | — |
+| phpMyAdmin | phpmyadmin | phpMyAdmin | — |
 | Plex Media Server | plex | Plex | — |
 | PostgreSQL | postgresql | PostgreSQL Global Development Group | PostgreSQL DB |
+| Prometheus | prometheus | Prometheus | — |
 | Proxmox Virtual Environment | proxmox-virtual-environment | Proxmox | PVE |
+| RabbitMQ | rabbitmq | Broadcom | — |
+| Radarr | radarr | Radarr | — |
 | Redis | redis | Redis | Redis key-value store |
+| Redmine | redmine | Redmine | — |
 | Roon Server | roon-server | Roon Labs | RoonServer |
+| Roundcube Webmail | roundcube | Roundcube | Roundcube |
+| Rundeck | rundeck | PagerDuty | — |
+| SABnzbd | sabnzbd | SABnzbd | — |
 | Samsung SyncThru | samsung-syncthru | Samsung | — |
+| Apache Solr | solr | Apache Software Foundation | Solr |
+| SonarQube | sonarqube | SonarSource | — |
+| Sonarr | sonarr | Sonarr | — |
+| Supervisor | supervisor | Agendaless Consulting | — |
 | Toshiba TopAccess | toshiba-topaccess | Toshiba | — |
+| Transmission | transmission | Transmission Project | — |
+| Usermin | usermin | Webmin | — |
 | Valetudo | valetudo | Valetudo | — |
+| Vaultwarden | vaultwarden | Vaultwarden | — |
+| Webmin | webmin | Webmin | — |
+| WLED | wled | WLED | — |
 | Xiongmai NETSurveillance | xiongmai-netsurveillance | Xiongmai | — |
+| Zabbix | zabbix | Zabbix | — |
 | Zigbee2MQTT | zigbee2mqtt | Zigbee2MQTT | — |
 
 ### GitLab maintenance support

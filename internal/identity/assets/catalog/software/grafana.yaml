@@ -1,0 +1,7 @@
+kind: software
+id: grafana
+name: Grafana
+vendor: Grafana Labs
+subtype: application
+source:
+  provider: scanorama

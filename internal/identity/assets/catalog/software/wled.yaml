@@ -1,0 +1,7 @@
+kind: software
+id: wled
+name: WLED
+vendor: WLED
+subtype: application
+source:
+  provider: scanorama

@@ -1,0 +1,7 @@
+kind: software
+id: metabase
+name: Metabase
+vendor: Metabase
+subtype: application
+source:
+  provider: scanorama

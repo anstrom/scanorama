@@ -1,0 +1,7 @@
+kind: software
+id: drupal
+name: Drupal
+vendor: Drupal
+subtype: application
+source:
+  provider: scanorama

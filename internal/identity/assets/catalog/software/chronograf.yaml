@@ -1,0 +1,7 @@
+kind: software
+id: chronograf
+name: Chronograf
+vendor: InfluxData
+subtype: application
+source:
+  provider: scanorama

@@ -1,0 +1,8 @@
+kind: software
+id: apache-airflow
+name: Apache Airflow
+vendor: Apache Software Foundation
+aliases: [Airflow]
+subtype: application
+source:
+  provider: scanorama

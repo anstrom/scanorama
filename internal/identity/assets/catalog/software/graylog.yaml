@@ -1,0 +1,7 @@
+kind: software
+id: graylog
+name: Graylog
+vendor: Graylog
+subtype: application
+source:
+  provider: scanorama

@@ -1,0 +1,7 @@
+kind: software
+id: zabbix
+name: Zabbix
+vendor: Zabbix
+subtype: application
+source:
+  provider: scanorama

@@ -1,0 +1,7 @@
+kind: software
+id: kubernetes-dashboard
+name: Kubernetes Dashboard
+vendor: Kubernetes
+subtype: application
+source:
+  provider: scanorama
