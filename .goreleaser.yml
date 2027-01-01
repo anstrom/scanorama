@@ -41,6 +41,8 @@ archives:
         dst: LICENSE.python-roborock
       - src: internal/productrules/LICENSE.appledb
         dst: LICENSE.appledb
+      - src: internal/evidencerules/LICENSE.recog
+        dst: LICENSE.recog
       # Everything deploy/install.sh needs, so an extracted tarball installs with
       # `sudo ./deploy/install.sh ./scanorama`.
       - deploy/install.sh
@@ -92,6 +94,9 @@ nfpms:
       - src: internal/productrules/LICENSE.home-assistant
         dst: /usr/share/doc/scanorama/LICENSE.home-assistant
         packager: deb
+      - src: internal/evidencerules/LICENSE.recog
+        dst: /usr/share/doc/scanorama/LICENSE.recog
+        packager: deb
       - src: internal/productrules/LICENSE.home-assistant
         dst: /usr/share/licenses/scanorama/LICENSE.home-assistant
         packager: rpm
@@ -106,6 +111,9 @@ nfpms:
         packager: deb
       - src: internal/productrules/LICENSE.appledb
         dst: /usr/share/licenses/scanorama/LICENSE.appledb
+        packager: rpm
+      - src: internal/evidencerules/LICENSE.recog
+        dst: /usr/share/licenses/scanorama/LICENSE.recog
         packager: rpm
       - src: deploy/ensure-secret-key.sh
         dst: /usr/lib/scanorama/ensure-secret-key.sh
@@ -142,6 +150,7 @@ dockers:
       - internal/productrules/LICENSE.home-assistant
       - internal/productrules/LICENSE.python-roborock
       - internal/productrules/LICENSE.appledb
+      - internal/evidencerules/LICENSE.recog
     goos: linux
     goarch: amd64
     use: buildx
@@ -159,6 +168,7 @@ dockers:
       - internal/productrules/LICENSE.home-assistant
       - internal/productrules/LICENSE.python-roborock
       - internal/productrules/LICENSE.appledb
+      - internal/evidencerules/LICENSE.recog
     goos: linux
     goarch: arm64
     use: buildx
