@@ -152,6 +152,7 @@ If either test suite is red, fix before pushing — CI round-trip is 2–3 min.
 - PR titles use the commit format too: `fix(schedules): keep disabled networks in schedule edits`, not
   `Correct disabled network selections`. The `PR Title` check enforces it and reruns when the title is edited.
   Retitle a PR made with GitHub's Revert button: `fix(schedules): revert ...`
+- Always push the branch and open or update a PR for implementation work, unless the user asks to keep it local
 - Every PR body must include `Closes #NNN` or `Fixes #NNN` (links to the issue and auto-closes it on merge)
 - Use `Mentions #NNN` when the PR is related to but does not close the issue
 - Merge strategy: always `gh pr merge --rebase --delete-branch` — never squash unless explicitly asked
