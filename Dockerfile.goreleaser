@@ -19,6 +19,7 @@ WORKDIR /app
 COPY scanorama /app/scanorama
 COPY internal/productrules/LICENSE.home-assistant /usr/share/licenses/scanorama/LICENSE.home-assistant
 COPY internal/productrules/LICENSE.python-roborock /usr/share/licenses/scanorama/LICENSE.python-roborock
+COPY internal/productrules/LICENSE.appledb /usr/share/licenses/scanorama/LICENSE.appledb
 
 # Create config directory and set ownership
 RUN mkdir -p /app/config && \

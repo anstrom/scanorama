@@ -49,7 +49,8 @@ backend+='|^frontend/src/test/fixtures/activity-messages\.json$'
 frontend='^frontend/|^test/fixtures/identity/|^\.nvmrc$'
 docs='\.go$|^(tools/)?go\.(mod|sum)$|^docs/|^frontend/(package|package-lock)\.json$|^Makefile$'
 docs+='|^frontend/orval\.config\.ts$|^frontend/src/api/(client\.ts$|generated)|^scripts/docs-drift\.sh$'
-docs+='|^scripts/roborock/|^internal/identity/assets/(model-codes-roborock\.yaml$|catalog/hardware/roborock[-.])'
+docs+='|^scripts/(roborock/|appledb/|modelcodes\.py$)|^internal/productrules/LICENSE\.appledb$'
+docs+='|^internal/identity/assets/(model-codes-(roborock|appledb)\.yaml$|catalog/hardware/(roborock[-.]|apple-))'
 docs+='|^\.github/workflows/'
 # A change to the checks themselves runs all of them.
 gate='^\.githooks/|^\.github/workflows/main\.yml$'
@@ -93,9 +94,9 @@ else
 fi
 
 if affects "$docs|$gate"; then
-    echo "  Roborock catalog drift..."
-    if ! make --no-print-directory roborock-check; then
-        echo "Roborock catalog check failed."
+    echo "  Model catalog drift..."
+    if ! make --no-print-directory model-codes-check; then
+        echo "Model catalog check failed."
         exit 1
     fi
     echo "  swagger drift..."
@@ -108,7 +109,7 @@ if affects "$docs|$gate"; then
         exit 1
     fi
 else
-    echo "  Swagger and Roborock drift: no matching changes, skipped"
+    echo "  Swagger and model catalog drift: no matching changes, skipped"
 fi
 
 echo "Pre-push checks passed."
