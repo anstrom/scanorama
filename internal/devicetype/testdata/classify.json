@@ -44,7 +44,7 @@
 {"signals":{"Hostnames":["pulseaudio"]},"want":{"Type":"unknown","Confidence":0,"Scores":{},"Evidence":[]}},
 {"signals":{"Hostnames":["pve01"]},"want":{"Type":"hypervisor","Confidence":45,"Scores":{"hypervisor":45},"Evidence":[{"source":"hostname","detail":"pve01","points":45}]}},
 {"signals":{"Hostnames":["roborock-vacuum-a70"]},"want":{"Type":"appliance","Confidence":50,"Scores":{"appliance":50},"Evidence":[{"source":"hostname","detail":"roborock-vacuum-a70","points":50}]}},
-{"signals":{"Hostnames":["roon"]},"want":{"Type":"tv_media","Confidence":45,"Scores":{"tv_media":45},"Evidence":[{"source":"hostname","detail":"roon","points":45}]}},
+{"signals":{"Hostnames":["kodi"]},"want":{"Type":"tv_media","Confidence":45,"Scores":{"tv_media":45},"Evidence":[{"source":"hostname","detail":"kodi","points":45}]}},
 {"signals":{"Hostnames":["smartphone"]},"want":{"Type":"unknown","Confidence":0,"Scores":{},"Evidence":[]}},
 {"signals":{"Hostnames":["sw01"]},"want":{"Type":"unknown","Confidence":0,"Scores":{"switch":35},"Evidence":[]}},
 {"signals":{"Hostnames":["switch"]},"want":{"Type":"switch","Confidence":45,"Scores":{"switch":45},"Evidence":[{"source":"hostname","detail":"switch","points":45}]}},

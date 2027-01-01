@@ -431,7 +431,6 @@ plejd-gateway:
   hostnames: ["plejd-gateway"]
 plex:
   ports: ["32400/tcp"]
-  hostnames: ["plex"]
 polycom:
   keywords: ["polycom"]
   hostnames: ["polycom"]
@@ -458,9 +457,6 @@ roku:
   keywords: ["roku"]
   ports: ["8060/tcp"]
   hostnames: ["roku"]
-roon:
-  keywords: ["roon labs", "roonserver"]
-  hostnames: ["roon"]
 ruckus:
   keywords: ["ruckus"]
   oids: ["1.3.6.1.4.1.25053"]

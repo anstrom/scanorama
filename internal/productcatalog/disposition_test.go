@@ -52,9 +52,10 @@ func TestAuditedDisposition(t *testing.T) {
 			fmt.Fprintln(digest, strings.Join(byID[row[4]].Aliases, "\t"))
 		}
 		id := strings.TrimSuffix(path.Base(row[0]), ".yaml")
-		// Every audited role hint still has its weighted lookup coverage.
+		// Every audited role hint still has its weighted lookup coverage. Roon
+		// is software, so its names no longer say anything about a device.
 		switch id {
-		case "wiim", "wiim-pro", "esp-idf", "linkplay", "network-services":
+		case "wiim", "wiim-pro", "esp-idf", "linkplay", "network-services", "roon":
 		default:
 			require.Contains(t, inventory, id)
 		}

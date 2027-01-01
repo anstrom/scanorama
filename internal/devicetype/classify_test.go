@@ -211,7 +211,11 @@ func TestClassify_EachType(t *testing.T) {
 			Signals{OSFamily: "Linux", OSName: "Linux 5.3 - 5.4", OpenPorts: ports(cat(9100, "monitoring"))},
 			Unknown,
 		},
-		{"tv_media: Roon server hostname", Signals{Hostnames: names("roon")}, TVMedia},
+		// Server software says nothing about the device that it runs on.
+		{"unknown: Roon hostname", Signals{Hostnames: names("roon")}, Unknown},
+		{"unknown: Plex hostname", Signals{Hostnames: names("plex")}, Unknown},
+		{"unknown: Roon banner", Signals{Banners: []string{"RoonServer", "Roon Labs"}}, Unknown},
+		{"nas: named after Roon", Signals{Vendor: "Synology Incorporated", Hostnames: names("roon")}, NAS},
 	}
 
 	for _, tt := range tests {
@@ -1320,17 +1324,19 @@ func TestClassify_VMGuests(t *testing.T) {
 		{"guessed Linux family", Signals{Vendor: xen, OSFamily: "Linux"}, Unknown},
 		{"reported Linux family", Signals{Vendor: xen, OSFamily: "Linux", OSReported: true}, VirtualMachine},
 
-		// Other types keep winning, and a hint of one blocks the guess.
+		// Server software is no hint of another type.
 		{"Roon server", Signals{Vendor: proxmox, OSFamily: "Linux", OpenPorts: ports(tcp(22), tcp(80)),
-			Hostnames: names("roon")}, TVMedia},
+			Hostnames: names("roon")}, Server},
+		{"Roon banner is no rival hint", Signals{Vendor: proxmox, OpenPorts: ports(tcp(22)),
+			Banners: []string{"RoonServer"}}, VirtualMachine},
+
+		// Other types keep winning, and a hint of one blocks the guess.
 		{"pfSense", Signals{Vendor: proxmox, OpenPorts: ports(tcp(22), tcp(443)),
 			HTTPTitles: []string{"pfSense - Login"}}, Firewall},
 		{"TrueNAS", Signals{Vendor: vmware, OpenPorts: ports(tcp(22), tcp(80)),
 			HTTPTitles: []string{"TrueNAS"}}, NAS},
 		{"Home Assistant", Signals{Vendor: proxmox, OSFamily: "Linux", OpenPorts: ports(tcp(22), tcp(8123))},
 			SmartHome},
-		{"Roon banner is a rival hint", Signals{Vendor: proxmox, OpenPorts: ports(tcp(22)),
-			Banners: []string{"RoonServer"}}, VirtualMachine},
 		{"Windows family", Signals{Vendor: vmware, OSFamily: "Windows", OpenPorts: ports(tcp(80))}, Unknown},
 		{"RDP is a workstation hint", vm(vmware, tcp(3389)), Unknown},
 
