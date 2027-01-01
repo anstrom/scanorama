@@ -176,8 +176,14 @@ func (r *DeviceRecognition) codeProduct(input, role, value, vendor string) (prod
 
 // codes lists the table's codes for one product in order.
 func (r *modelCodeRule) codes(id string) []string {
-	codes := slices.Sorted(maps.Keys(r.Table.Codes))
-	return slices.DeleteFunc(codes, func(code string) bool { return r.Table.Codes[code] != id })
+	var codes []string
+	for code, target := range r.Table.Codes {
+		if target == id {
+			codes = append(codes, code)
+		}
+	}
+	slices.Sort(codes)
+	return codes
 }
 
 func (r *modelCodeRule) paths(id string) []RecognitionPath {

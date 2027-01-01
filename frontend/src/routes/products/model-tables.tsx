@@ -24,7 +24,9 @@ function Codes({ values }: { values: string[] }) {
 function TableMatch({ path, nameOf }: { path: TablePath; nameOf: (productId: string) => string | undefined }) {
   const values = (field: string) => path.conditions.find((c) => c.field === field)?.values ?? [];
   const unknown = path.conditions.some((c) => c.field === "model_code" && c.operator === "unmapped");
-  const [maker] = values("adapter_vendor");
+  const adapter = path.conditions.find((c) => c.field === "adapter_vendor");
+  const maker = adapter?.values[0];
+  const knownMakerOnly = adapter?.operator === "if_known_brand";
   const [type] = values("device_type");
   const reported = path.signal === "mdns.device";
   const { fallback, example } = path.model_table;
@@ -32,14 +34,19 @@ function TableMatch({ path, nameOf }: { path: TablePath; nameOf: (productId: str
   return (
     <div className="space-y-1">
       <p>
-        {reported ? "The model that the device reports over mDNS" : "The network name"} has the format that {maker} uses,
-        {" "}with {unknown ? "a model code that is not in the list" : <Codes values={values("model_code")} />}{type ? <>, the device type is {isDeviceType(type) ? deviceTypeLabel(type) : type},</> : ","}
-        {" "}and the network adapter is made by {maker}.
+        {reported ? "The model that the device reports over mDNS" : "The network name"} has{" "}
+        {knownMakerOnly ? "the expected format" : `the format that ${maker} uses`},
+        {" "}with {unknown ? "a model code that is not in the list" : <Codes values={values("model_code")} />}{type &&
+          <>, the device type is {isDeviceType(type) ? deviceTypeLabel(type) : type}</>}
+        {knownMakerOnly
+          ? <>. If the adapter maker is known, it must be {maker}. A private MAC address is fine.</>
+          : <>, and the network adapter is made by {maker}.</>}
       </p>
       <p className="text-text-secondary">
         {!unknown && "With an unknown code, "}
-        {reported ? <>{unknown ? "Scanorama" : "Scanorama only"} suggests {family}.</>
-          : <>{unknown ? "The" : "the"} host shows as {family}.</>}
+        {reported && !knownMakerOnly
+          ? <>{unknown ? "Scanorama" : "Scanorama only"} suggests {family}.</>
+          : <>{unknown ? "The" : "the"} {knownMakerOnly ? "host list shows" : "host shows as"} {family}.</>}
       </p>
       {example && (
         <div className="pt-2">

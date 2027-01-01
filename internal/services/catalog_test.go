@@ -1,6 +1,7 @@
 package services
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -107,4 +108,30 @@ func TestCatalogModelCodes(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, []string{"iPhone7,2"}, phone.Product.ModelCodes)
 	assert.Nil(t, table(&phone), "codes outside a shared table have no list to cite")
+}
+
+func TestAppleModelCodesInCatalog(t *testing.T) {
+	view, err := BundledCatalog()
+	require.NoError(t, err)
+	const air = "apple-macbook-air-m2-2022"
+	detail, ok := view.Detail(air)
+	require.True(t, ok)
+	assert.Equal(t, []string{"Mac14,2"}, detail.Product.ModelCodes)
+	i := slices.IndexFunc(detail.Recognition, func(path identity.RecognitionPath) bool {
+		return path.ModelTable != nil
+	})
+	require.NotEqual(t, -1, i)
+	table := detail.Recognition[i].ModelTable
+	assert.Equal(t, "Mac14,2", table.Example)
+	assert.Equal(t, "apple-mac", table.Fallback)
+	assert.Equal(t, "MIT", table.License)
+	var models []string
+	for _, product := range view.List().Products {
+		for _, code := range product.ModelCodes {
+			if code == "Mac14,2" {
+				models = append(models, product.ID)
+			}
+		}
+	}
+	assert.Equal(t, []string{air}, models)
 }
