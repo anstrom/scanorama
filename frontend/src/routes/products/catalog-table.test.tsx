@@ -230,3 +230,60 @@ it("keeps the text of other rules", async () => {
   expect(dialog).toHaveTextContent("Web page title is Cube");
   expect(dialog).not.toHaveTextContent("Where the model list comes from");
 });
+
+it.each(["exact", "unmapped"])("explains optional adapter makers for %s reported codes", async (operator) => {
+  const mapped = operator === "exact";
+  const path = byReport(codes(operator, "Mac14,2"), mapped ? "Mac14,2" : undefined);
+  const knownMaker = { field: "adapter_vendor", operator: "if_known_brand", values: ["Apple", "Apple, Inc.", "Apple Inc."] };
+  path.conditions = [path.conditions[0], path.conditions[1], knownMaker];
+  path.model_table = { ...path.model_table!, fallback: "apple-mac" };
+  const family = entry("apple-mac", "Apple Mac", "Apple");
+  const mac = entry("apple-macbook-air-m2-2022", "MacBook Air (M2, 2022)", "Apple", { parent: family.id });
+  catalog.mockReturnValue({ data: { products: [family, mac] } });
+  const product = mapped ? mac : family;
+  detail.mockReturnValue({ data: { product, recognition: [path], rules: [], structured_rules: [] } });
+  await openCatalog({ id: product.id });
+  const dialog = screen.getByRole("dialog", { name: product.name });
+  expect(dialog).toHaveTextContent("If the adapter maker is known, it must be Apple. A private MAC address is fine.");
+  expect(dialog).toHaveTextContent(mapped
+    ? "With an unknown code, the host list shows “Apple Mac”."
+    : "The host list shows “Apple Mac”.");
+  expect(dialog).not.toHaveTextContent("Apple, Inc.");
+  if (mapped) expect(dialog).toHaveTextContent("Example of a reported modelMac14,2");
+});
+
+it("searches and shows more models in an Apple-sized group without changing its totals", async () => {
+  const family = entry("apple-mac", "Apple Mac", "Apple");
+  const air = entry("apple-macbook-air-m2-2022", "MacBook Air (M2, 2022)", "Apple", {
+    parent: family.id, model: "MacBook Air (M2, 2022)", model_codes: ["Mac14,2"],
+  });
+  const others = Array.from({ length: 244 }, (_, index) => {
+    const name = `Mac model ${244 - index}`;
+    return entry(`example-model-${index}`, name, "Apple", { parent: family.id, model: name });
+  });
+  catalog.mockReturnValue({ data: { products: [family, ...others, air] } });
+  counts.mockReturnValue({ data: { [family.id]: 1, [air.id]: 2 } });
+
+  const { user } = await openCatalog();
+  const search = screen.getByRole("searchbox");
+  for (const code of ["Mac14,2", "mac14,2"]) {
+    await user.type(search, code);
+    expect(screen.getByText("1 maker, 2 products, 1 model")).toBeVisible();
+    expect(button(air.name)).toBeVisible();
+    await user.clear(search);
+  }
+
+  expect(cells("Apple")).toEqual(["245", "3"]);
+  await user.click(button("Apple"));
+  expect(cells("Apple Mac")).toEqual(["245", "3"]);
+  await user.click(button("Models of Apple Mac"));
+  expect(button(air.name)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Mac model 244" })).toBeNull();
+  await user.click(button(/Show \d+ more of Apple Mac/));
+
+  const visibleNames = Array.from(screen.getByRole("table").querySelectorAll("tbody tr[data-row] button"))
+    .map((item) => item.textContent);
+  expect(visibleNames.filter((name) => name?.startsWith("Mac model "))).toHaveLength(244);
+  expect(visibleNames.indexOf("Mac model 2")).toBeLessThan(visibleNames.indexOf("Mac model 10"));
+  expect(cells("Apple Mac")).toEqual(["245", "3"]);
+});
