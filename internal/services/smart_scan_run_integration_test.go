@@ -205,6 +205,7 @@ func TestSmartRunWaitsForManualScanAndStopsAfterAddressChange(t *testing.T) {
 	require.NoError(t, dispatch.repo.QueueScan(ctx, manual.ID))
 	run, err := svc.Start(ctx, host)
 	require.NoError(t, err)
+	assert.Equal(t, address, run.Address)
 	select {
 	case <-dispatch.queued:
 		t.Fatal("a run stage queued beside the manual scan")
@@ -232,6 +233,7 @@ func TestSmartRunWaitsForManualScanAndStopsAfterAddressChange(t *testing.T) {
 		require.NoError(c, err)
 		assert.NotEqual(c, db.RunRunning, final.State)
 		assert.Equal(c, runNotStarted, final.Stages[1].State)
+		assert.Equal(c, address, final.Address, "the report keeps the address it scanned")
 	}, 5*time.Second, 50*time.Millisecond)
 }
 

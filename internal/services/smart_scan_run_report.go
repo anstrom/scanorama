@@ -36,8 +36,10 @@ const (
 )
 
 type SmartRunResponse struct {
-	ID         uuid.UUID  `json:"id"`
-	HostID     uuid.UUID  `json:"host_id"`
+	ID     uuid.UUID `json:"id"`
+	HostID uuid.UUID `json:"host_id"`
+	// Address is the one the run scanned. The host may hold another by now.
+	Address    string     `json:"address"`
 	State      string     `json:"state" enums:"running,done,failed,stopped,interrupted"`
 	StartedAt  time.Time  `json:"started_at"`
 	FinishedAt *time.Time `json:"finished_at" extensions:"x-nullable"`
@@ -108,7 +110,7 @@ type SmartRunCheck struct {
 }
 
 func smartRunResponse(run db.SmartRun, report SmartRunReport) SmartRunResponse {
-	return SmartRunResponse{ID: run.ID, HostID: run.HostID, State: run.State,
+	return SmartRunResponse{ID: run.ID, HostID: run.HostID, Address: run.Address, State: run.State,
 		StartedAt: run.StartedAt, FinishedAt: run.FinishedAt, SmartRunReport: report}
 }
 

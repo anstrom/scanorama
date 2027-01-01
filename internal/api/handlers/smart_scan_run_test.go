@@ -65,7 +65,7 @@ func TestSmartRunHandlers(t *testing.T) {
 			require.Equal(t, tc.success, w.Code)
 			var raw map[string]any
 			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
-			keys := []string{"id", "host_id", "state", "started_at", "finished_at", "reason", "best_answer"}
+			keys := []string{"id", "host_id", "address", "state", "started_at", "finished_at", "reason", "best_answer"}
 			for _, key := range keys {
 				assert.Contains(t, raw, key)
 			}
