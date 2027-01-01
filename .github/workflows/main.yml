@@ -75,6 +75,9 @@ jobs:
               - 'Makefile'
               - '.githooks/**'
               - 'scripts/*.sh'
+              - 'scripts/*.py'
+              - '.claude/hooks/**'
+              - '.claude/settings.json'
               - '.github/workflows/**'
               - '.github/actions/**'
             all:
@@ -155,6 +158,9 @@ jobs:
 
       - name: Test git hooks
         run: scripts/test-hooks.sh
+
+      - name: Test the approval check for agent commands
+        run: scripts/test-approval-scope.py
 
       - name: Test the scratch database cleanup check
         run: scripts/test-check-scratch-cleanup.sh
