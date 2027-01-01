@@ -23,7 +23,9 @@ func TestStoreFoldedPluginClosure(t *testing.T) {
 	ctx := t.Context()
 	const address = "192.0.2.17"
 	plugin := probe.Plugin{
-		ID: "synthetic", UDPPort: 57002, Capabilities: []string{"http.title"},
+		Name:        "Test plugin",
+		Description: "Sends a test request and checks the reply.",
+		ID:          "synthetic", UDPPort: 57002, Capabilities: []string{"http.title"},
 		Trigger: func(probe.Evidence) bool { return true },
 		Request: func(context.Context, probe.Target) ([]byte, error) { panic("unexpected request") },
 		Decode:  func(context.Context, probe.Target, []byte) ([]probe.Value, error) { panic("unexpected reply") },

@@ -60,7 +60,9 @@ func (r *probeRecorder) config(t *testing.T) *ScanConfig {
 		}
 	}()
 	plugin := probe.Plugin{
-		ID: "lab.device", UDPPort: port, Capabilities: []string{"lab.device.board"},
+		Name:        "Test plugin",
+		Description: "Sends a test request and checks the reply.",
+		ID:          "lab.device", UDPPort: port, Capabilities: []string{"lab.device.board"},
 		Trigger: func(probe.Evidence) bool { return true },
 		Request: func(context.Context, probe.Target) ([]byte, error) {
 			r.built.Add(1)

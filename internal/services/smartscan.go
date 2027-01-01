@@ -237,6 +237,7 @@ type SmartScanService struct {
 	// are never removed; the map grows to one small mutex per address that
 	// has been auto-queued, so it is bounded by the number of hosts.
 	autoQueueLocks sync.Map
+	runs           *SmartRunService
 
 	// failUnqueuedFn marks a smart scan failed when its row was created but it
 	// could not be queued or started, so it does not sit pending forever.
@@ -1054,10 +1055,12 @@ func (s *SmartScanService) autoQueueStageWithWindow(
 	id := host.ID
 	ip := host.IPAddress.String()
 
-	mu, _ := s.autoQueueLocks.LoadOrStore(ip, &sync.Mutex{})
-	lock := mu.(*sync.Mutex)
+	lock := s.autoQueueLock(ip)
 	lock.Lock()
 	defer lock.Unlock()
+	if s.runs != nil && s.runs.isActive(id) {
+		return false
+	}
 
 	if s.autoProgressMaxPerWin > 0 && s.exceedsAutoQueueLimit(ctx, ip) {
 		s.logger.Debug("Auto-progression skipped: loop guard triggered",
@@ -1077,6 +1080,11 @@ func (s *SmartScanService) autoQueueStageWithWindow(
 	s.logger.Info("Auto-progression queued next scan stage",
 		"host_id", id, "stage", stage.Stage, "score", host.KnowledgeScore)
 	return true
+}
+
+func (s *SmartScanService) autoQueueLock(ip string) *sync.Mutex {
+	mu, _ := s.autoQueueLocks.LoadOrStore(ip, &sync.Mutex{})
+	return mu.(*sync.Mutex)
 }
 
 func (s *SmartScanService) effectiveAutoWindow() time.Duration {
@@ -1322,6 +1330,9 @@ func (s *SmartScanService) createAndQueueScan(
 	if s.dispatcher != nil {
 		if _, err := s.dispatcher.Enqueue(ctx, scan.ID); err != nil {
 			s.failUnqueued(scan.ID)
+			if stage.runOptions != nil && stage.runOptions.SmartRunID != nil {
+				return scan.ID, fmt.Errorf("failed to queue smart scan: %w", err)
+			}
 			return uuid.Nil, fmt.Errorf("failed to queue smart scan: %w", err)
 		}
 		return scan.ID, nil

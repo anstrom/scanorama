@@ -21,15 +21,19 @@ const interfaceRefreshMaxAge = 90 * 24 * time.Hour
 // socket policy and all I/O belong to the probe engine.
 func Plugin() probe.Plugin {
 	return probe.Plugin{
-		ID: source, UDPPort: discoveryPort, Reason: "check the UniFi model and interfaces", AllowOpenFiltered: true,
+		Name:        "UniFi device",
+		Description: "Asks UDP port 10001 for a discovery reply with the model and network interfaces.",
+		ID:          source, UDPPort: discoveryPort, Reason: "check the UniFi model and interfaces",
+		AllowOpenFiltered: true,
 		Capabilities: []string{
 			source + ".name", source + ".mac", source + ".platform", source + ".chipset",
 			source + ".board", source + ".description", source + ".component_firmware", source + ".uptime_seconds",
 			source + ".model_code",
 		},
-		Trigger: trigger,
-		Request: request,
-		Decode:  decode,
+		Trigger:    trigger,
+		Request:    request,
+		Decode:     decode,
+		SkipReason: modelSkipReason,
 	}
 }
 
@@ -38,7 +42,7 @@ func trigger(e probe.Evidence) bool {
 	age, participated := e.ReplyAge[source]
 	participated = participated && age <= interfaceRefreshMaxAge
 	if e.ModelAnswered {
-		return participated && age >= interfaceRefreshInterval
+		return participated && (e.IgnoreReplyWait || age >= interfaceRefreshInterval)
 	}
 	// A local scan has already checked the endpoint. For a new scan,
 	// require a past reply or a router with a compatible adapter.
@@ -84,4 +88,11 @@ func decode(ctx context.Context, target probe.Target, packet []byte) ([]probe.Va
 		add("uptime_seconds", strconv.FormatUint(uint64(*d.uptime), 10))
 	}
 	return values, nil
+}
+
+func modelSkipReason(e probe.Evidence) string {
+	if e.ModelAnswered {
+		return "The model is already known or was set by a user."
+	}
+	return ""
 }

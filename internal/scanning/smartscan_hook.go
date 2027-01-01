@@ -57,3 +57,8 @@ func callPostScanHook(database *db.DB, hostIDs []uuid.UUID) {
 		fn(database, hostIDs)
 	}
 }
+
+// NotifySmartRunFinished calls the inventory hook once the run's stages have ended.
+func NotifySmartRunFinished(database *db.DB, host uuid.UUID) {
+	callPostScanHook(database, []uuid.UUID{host})
+}

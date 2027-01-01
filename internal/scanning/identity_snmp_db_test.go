@@ -92,7 +92,7 @@ func TestSNMPCommunityOnWire(t *testing.T) {
 					<ports><port protocol="udp" portid="161"><state state="%s"/></port></ports>
 					</host>`, addr, tc.portState)))
 				require.NotNil(t, observation)
-				runSNMPEnrichment(database, []Host{*observation}, config)
+				runSNMPEnrichment(t.Context(), database, []Host{*observation}, config)
 			}
 			capture := <-answered
 			require.NoError(t, capture.err)
@@ -153,7 +153,7 @@ func TestSNMPIdentityProbe_PendingMACConflict(t *testing.T) {
 			_, observations, err := storeHostResults(ctx, database, created.ID,
 				[]Host{{Address: addr, Status: tc.status, MACAddress: tc.mac}})
 			require.NoError(t, err)
-			runSNMPEnrichment(database, observations, config)
+			runSNMPEnrichment(t.Context(), database, observations, config)
 
 			data, err := snmp.GetSNMPData(ctx, host.ID)
 			if tc.vip {

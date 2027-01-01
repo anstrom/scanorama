@@ -677,3 +677,28 @@ func TestIfStatusString(t *testing.T) {
 		})
 	}
 }
+
+func TestSNMPRunReportsSilentUDPListener(t *testing.T) {
+	listener, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+	raw, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = raw.Close() })
+	expectSNMPRead(mock)
+	repo := db.NewSNMPRepository(&db.DB{DB: sqlx.NewDb(raw, "sqlmock")})
+	ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
+	defer cancel()
+	var outcomes []string
+	ctx = WithRunChecks(ctx, func(kind string, _ int, outcome, _ string) {
+		if kind == CheckSNMP {
+			outcomes = append(outcomes, outcome)
+		}
+	})
+	// Leave the loopback listener open without answering the request.
+	require.NoError(t, NewSNMPEnricher(repo, slog.Default()).EnrichHost(ctx, SNMPTarget{
+		HostID: uuid.New(), IP: "127.0.0.1", Port: listener.LocalAddr().(*net.UDPAddr).AddrPort().Port(),
+	}))
+	require.Equal(t, []string{checkAsked, checkNoReply}, outcomes)
+	require.NoError(t, mock.ExpectationsWereMet())
+}

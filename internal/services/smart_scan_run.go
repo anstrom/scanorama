@@ -1,0 +1,360 @@
+package services
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/anstrom/scanorama/internal/db"
+	apierrors "github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/scanning"
+)
+
+const (
+	smartRunWorkLimit  = 45 * time.Minute
+	smartRunQueueLimit = 2 * time.Hour
+	smartRunCleanup    = 15 * time.Second
+	smartRunLimit      = 16
+)
+
+const smartRunRetryDelay = 250 * time.Millisecond
+
+var errSmartRunStopped = errors.New("smart scan stopped by user")
+
+var errSmartRunBusy = errors.New("another scan is active")
+
+type activeSmartRun struct {
+	cancel context.CancelCauseFunc
+	done   chan struct{}
+}
+
+type smartRunStore interface {
+	Start(context.Context, *db.SmartRun) error
+	Latest(context.Context, uuid.UUID) (db.SmartRun, error)
+	Save(context.Context, uuid.UUID, string, []byte) error
+	FinishStep(context.Context, uuid.UUID, db.StageKey, string) error
+	CheckOutcomes(context.Context, uuid.UUID) (map[string]string, error)
+	Interrupt(context.Context) error
+	InterruptHost(context.Context, uuid.UUID) error
+}
+
+type SmartRunService struct {
+	smart   *SmartScanService
+	store   smartRunStore
+	jobs    refreshStore
+	stopJob func(context.Context, uuid.UUID, ...string) error
+
+	mu        sync.Mutex
+	server    context.Context
+	active    map[uuid.UUID]*activeSmartRun
+	hostLocks sync.Map
+}
+
+func NewSmartRunService(database *db.DB, smart *SmartScanService,
+	stopJob func(context.Context, uuid.UUID, ...string) error,
+) *SmartRunService {
+	s := &SmartRunService{
+		smart: smart, store: db.NewSmartRunRepository(database), jobs: db.NewRefreshRepository(database),
+		stopJob: stopJob, active: make(map[uuid.UUID]*activeSmartRun),
+	}
+	smart.runs = s
+	return s
+}
+
+func (s *SmartRunService) Bind(ctx context.Context) error {
+	if err := s.store.Interrupt(ctx); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.server = ctx
+	return nil
+}
+
+func (s *SmartRunService) isActive(id uuid.UUID) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.active[id] != nil
+}
+
+func (s *SmartRunService) Start(ctx context.Context, id uuid.UUID) (SmartRunResponse, error) {
+	if s.smart.database == nil {
+		return SmartRunResponse{}, errors.New("smart scan run service unavailable")
+	}
+	if s.isActive(id) {
+		return SmartRunResponse{}, apierrors.ErrConflictWithReason("Smart Scan", "A run is already active.")
+	}
+	host, knowledge, decision, facts, err := s.read(ctx, id, nil)
+	if err != nil {
+		return SmartRunResponse{}, err
+	}
+	if decision.Stage == db.StageSkip && decision.Reason != db.ReasonComplete &&
+		decision.Reason != db.ReasonInFlight {
+		return SmartRunResponse{}, apierrors.ErrConflictWithReason("Smart Scan", runBlockReason(decision.Reason))
+	}
+	run := db.SmartRun{ID: uuid.New(), HostID: id, Address: host.IPAddress.String(), Period: knowledge.Period}
+	report := newSmartRunReport(facts)
+	run.Report, err = json.Marshal(report)
+	if err != nil {
+		return SmartRunResponse{}, fmt.Errorf("encode initial Smart Scan run: %w", err)
+	}
+	return s.start(ctx, &run, report, facts)
+}
+
+func (s *SmartRunService) start(
+	ctx context.Context, run *db.SmartRun, report SmartRunReport, facts runFacts,
+) (SmartRunResponse, error) {
+	hostLock := s.runHostLock(run.HostID)
+	hostLock.Lock()
+	defer hostLock.Unlock()
+	// The automatic producer takes the same address lock before queueing.
+	lock := s.smart.autoQueueLock(run.Address)
+	lock.Lock()
+	defer lock.Unlock()
+	runCtx, active, err := s.reserve(run.HostID)
+	if err != nil {
+		return SmartRunResponse{}, err
+	}
+	if err := s.recoverHost(ctx, run.HostID); err != nil {
+		s.release(run.HostID, active)
+		return SmartRunResponse{}, err
+	}
+	if err := s.store.Start(ctx, run); err != nil {
+		s.release(run.HostID, active)
+		return SmartRunResponse{}, err
+	}
+	go s.run(runCtx, *run, active, facts, newSmartRunReport(facts))
+	return smartRunResponse(*run, report), nil
+}
+
+func (s *SmartRunService) runHostLock(id uuid.UUID) *sync.Mutex {
+	lock, _ := s.hostLocks.LoadOrStore(id, &sync.Mutex{})
+	return lock.(*sync.Mutex)
+}
+
+func (s *SmartRunService) reserve(id uuid.UUID) (context.Context, *activeSmartRun, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.server == nil || s.server.Err() != nil || s.smart.dispatcher == nil {
+		return nil, nil, errors.New("smart scan run service unavailable")
+	}
+	if s.active[id] != nil || len(s.active) >= smartRunLimit {
+		return nil, nil, apierrors.ErrConflictWithReason("Smart Scan", "A run is active or the run limit was reached.")
+	}
+	ctx, cancel := context.WithCancelCause(s.server)
+	active := &activeSmartRun{cancel: cancel, done: make(chan struct{})}
+	s.active[id] = active
+	return ctx, active, nil
+}
+
+func (s *SmartRunService) release(id uuid.UUID, active *activeSmartRun) {
+	active.cancel(nil)
+	s.mu.Lock()
+	delete(s.active, id)
+	close(active.done)
+	s.mu.Unlock()
+}
+
+func (s *SmartRunService) Latest(ctx context.Context, id uuid.UUID) (SmartRunResponse, error) {
+	if s.smart.database == nil {
+		return SmartRunResponse{}, errors.New("smart scan run service unavailable")
+	}
+	run, err := s.store.Latest(ctx, id)
+	if err != nil {
+		return SmartRunResponse{}, err
+	}
+	if run.State == db.RunRunning && !s.isActive(id) {
+		if err := s.closeOrphan(ctx, id); err != nil {
+			return SmartRunResponse{}, err
+		}
+		run, err = s.store.Latest(ctx, id)
+		if err != nil {
+			return SmartRunResponse{}, err
+		}
+	}
+	var report SmartRunReport
+	if err := json.Unmarshal(run.Report, &report); err != nil {
+		return SmartRunResponse{}, fmt.Errorf("decode Smart Scan run: %w", err)
+	}
+	if run.State == db.RunInterrupted && run.FinishedAt != nil && report.EndReason == "" {
+		report.endUnfinished("The run ended before this check finished.", *run.FinishedAt)
+	}
+	return smartRunResponse(run, report), nil
+}
+
+func (s *SmartRunService) Stop(ctx context.Context, id uuid.UUID) (SmartRunResponse, error) {
+	s.mu.Lock()
+	active := s.active[id]
+	s.mu.Unlock()
+	if active != nil {
+		active.cancel(errSmartRunStopped)
+		select {
+		case <-active.done:
+		case <-ctx.Done():
+			return SmartRunResponse{}, ctx.Err()
+		}
+	}
+	return s.Latest(ctx, id)
+}
+
+func (s *SmartRunService) closeOrphan(ctx context.Context, id uuid.UUID) error {
+	lock := s.runHostLock(id)
+	lock.Lock()
+	defer lock.Unlock()
+	s.mu.Lock()
+	orphan := s.active[id] == nil && s.server != nil
+	s.mu.Unlock()
+	if orphan {
+		return s.recoverHost(ctx, id)
+	}
+	return nil
+}
+
+func (s *SmartRunService) Shutdown(ctx context.Context) {
+	s.mu.Lock()
+	s.server = nil
+	active := maps.Clone(s.active)
+	for _, run := range active {
+		run.cancel(context.Canceled)
+	}
+	s.mu.Unlock()
+	for _, run := range active {
+		select {
+		case <-run.done:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (s *SmartRunService) run(
+	ctx context.Context, run db.SmartRun, active *activeSmartRun, before runFacts, report SmartRunReport,
+) {
+	_, err := s.runSteps(ctx, run, before, &report)
+	state := db.RunDone
+	switch {
+	case errors.Is(context.Cause(ctx), errSmartRunStopped):
+		state = db.RunStopped
+		report.endUnfinished("The run was stopped.", time.Now().UTC())
+	case ctx.Err() != nil:
+		state = db.RunInterrupted
+		report.endUnfinished("The server stopped before the run finished.", time.Now().UTC())
+	case err != nil:
+		state = db.RunFailed
+		report.endUnfinished("The run ended before this check finished.", time.Now().UTC())
+		if !apierrors.IsNotFound(err) {
+			s.smart.logger.Warn("Smart Scan run failed", "host_id", run.HostID, "error", err)
+		}
+	}
+	report.compare(before, state == db.RunDone)
+	saveCtx, cancel := context.WithTimeout(context.Background(), smartRunCleanup)
+	defer cancel()
+	saveErr := s.save(saveCtx, run.ID, state, &report)
+	s.release(run.HostID, active)
+	if saveErr == nil && state == db.RunDone && report.EndReason == "" {
+		scanning.NotifySmartRunFinished(s.smart.database, run.HostID)
+	}
+	if saveErr != nil && !apierrors.IsNotFound(saveErr) {
+		s.smart.logger.Error("Smart Scan could not store its final state", "run_id", run.ID, "error", saveErr)
+	}
+}
+
+func (s *SmartRunService) save(ctx context.Context, id uuid.UUID, state string, report *SmartRunReport) error {
+	payload, err := json.Marshal(report)
+	if err != nil {
+		return fmt.Errorf("encode Smart Scan report: %w", err)
+	}
+	return retrySmartRun(ctx, func() error { return s.store.Save(ctx, id, state, payload) })
+}
+
+func (s *SmartRunService) runSteps(
+	ctx context.Context, run db.SmartRun, after runFacts, report *SmartRunReport,
+) (runFacts, error) {
+	before := after
+	var attempts []db.ScanDecision
+	blockedSince := time.Now()
+	for ctx.Err() == nil {
+		host, knowledge, decision, facts, err := s.read(ctx, run.HostID, attempts)
+		if err != nil {
+			return after, err
+		}
+		if !matchesRunAddress(run, host, knowledge) {
+			report.endUnfinished("The host no longer holds the address from the start of the run.", time.Now().UTC())
+			return after, nil
+		}
+		report.BestAnswer = facts.bestAnswer()
+		err = s.applyStep(ctx, run, host, knowledge, report, decision, before, facts)
+		if errors.Is(err, errSmartRunBusy) || decision.Reason == db.ReasonInFlight {
+			report.waitForHostScan(decision)
+			if err := s.save(ctx, run.ID, db.RunRunning, report); err != nil {
+				return facts, err
+			}
+			if time.Since(blockedSince) >= smartRunQueueLimit {
+				return facts, fmt.Errorf("timed out waiting for another scan of the host")
+			}
+			if err := waitSmartRun(ctx); err != nil {
+				return facts, err
+			}
+			continue
+		}
+		if err != nil {
+			return facts, err
+		}
+		blockedSince = time.Now()
+		after = facts
+		attempts = append(attempts, decision.Skipped...)
+		if decision.Stage == db.StageSkip {
+			return after, nil
+		}
+		attempts = append(attempts, decision)
+	}
+	return after, ctx.Err()
+}
+
+func waitSmartRun(ctx context.Context) error {
+	timer := time.NewTimer(refreshPoll)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func retrySmartRun(ctx context.Context, work func() error) error {
+	deadline := time.Now().Add(smartRunCleanup)
+	for {
+		err := work()
+		if err == nil || apierrors.IsNotFound(err) || ctx.Err() != nil || time.Now().After(deadline) {
+			return err
+		}
+		timer := time.NewTimer(smartRunRetryDelay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
+func (s *SmartRunService) recoverHost(ctx context.Context, id uuid.UUID) error {
+	return retrySmartRun(ctx, func() error { return s.store.InterruptHost(ctx, id) })
+}
+
+func retryRunRead[T any](ctx context.Context, read func() (T, error)) (T, error) {
+	var result T
+	err := retrySmartRun(ctx, func() error {
+		var err error
+		result, err = read()
+		return err
+	})
+	return result, err
+}

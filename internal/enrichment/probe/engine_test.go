@@ -55,7 +55,10 @@ func echoPort(t *testing.T) uint16 {
 
 func synthetic(id string, port uint16) Plugin {
 	return Plugin{
-		ID: id, UDPPort: port, Trigger: func(Evidence) bool { return true }, Capabilities: []string{"http.title"},
+		Name:        "Test plugin",
+		Description: "Sends a test request and checks the reply.",
+		ID:          id, UDPPort: port,
+		Trigger: func(Evidence) bool { return true }, Capabilities: []string{"http.title"},
 		Request: func(context.Context, Target) ([]byte, error) { return []byte(id), nil },
 		Decode: func(_ context.Context, _ Target, reply []byte) ([]Value, error) {
 			return []Value{{Capability: "http.title", Text: string(reply)}}, nil
@@ -364,4 +367,38 @@ func TestPolicyRecheckedForEveryExchange(t *testing.T) {
 	host.CanProbe = nil
 	assert.Empty(t, engine.Run(t.Context(), []Host{host}, nil))
 	assert.Len(t, sources, 1)
+}
+
+func TestRunProbeRequiresNameAndDescription(t *testing.T) {
+	for _, field := range []string{"name", "description"} {
+		t.Run(field, func(t *testing.T) {
+			p := synthetic("test.plugin", 1234)
+			if field == "name" {
+				p.Name = ""
+			} else {
+				p.Description = ""
+			}
+			_, err := register(&p)
+			require.ErrorContains(t, err, "name and description")
+		})
+	}
+}
+
+func TestRunProbeSelectsOnlyRequestedPlugin(t *testing.T) {
+	one, two := synthetic("test.one", 1234), synthetic("test.two", 5678)
+	two.Trigger = func(e Evidence) bool { return e.IgnoreReplyWait }
+	first, err := register(&one)
+	require.NoError(t, err)
+	second, err := register(&two)
+	require.NoError(t, err)
+	engine := &Engine{plugins: []registered{first, second}}
+	host := &Host{
+		OnlyPlugin: two.ID, Address: netip.MustParseAddr("192.0.2.1"),
+		PortState: func(Endpoint) State { return Open },
+	}
+	require.Empty(t, engine.jobs(t.Context(), host))
+	host.Evidence.IgnoreReplyWait = true
+	jobs := engine.jobs(t.Context(), host)
+	require.Len(t, jobs, 1)
+	require.Equal(t, two.ID, jobs[0].ID)
 }

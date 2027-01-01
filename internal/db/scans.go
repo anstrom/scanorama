@@ -461,6 +461,9 @@ func DurationMs(start, end *time.Time) *int64 {
 
 // ScanRunOptions holds profile tuning and one-run exclusions at creation.
 type ScanRunOptions struct {
+	SmartRunID     *uuid.UUID `json:"smart_run_id,omitempty"`
+	SmartRunStage  string     `json:"smart_run_stage,omitempty"`
+	SmartRunPlugin string     `json:"smart_run_plugin,omitempty"`
 	// ExcludedIPs snapshots the slow targets to skip, including inside CIDRs.
 	ExcludedIPs []string `json:"excluded_ips,omitempty"`
 	// Timing is the nmap timing template name (paranoid … insane).
@@ -489,7 +492,8 @@ type ScanRunOptions struct {
 
 // IsZero reports whether o carries no settings.
 func (o *ScanRunOptions) IsZero() bool {
-	return o.Timing == "" && len(o.Scripts) == 0 && !o.ServiceDetection && !o.DefaultScripts && !o.UDPScan &&
+	return o.SmartRunID == nil && o.Timing == "" && len(o.Scripts) == 0 && !o.ServiceDetection &&
+		!o.DefaultScripts && !o.UDPScan &&
 		o.MaxRetries == nil && o.MaxRatePPS == 0 && o.ScanDelay == "" && o.HostTimeout == 0 &&
 		len(o.ExcludedIPs) == 0 && !o.ProbeIdentitySNMP && !o.ExplicitIdentityRefresh
 }

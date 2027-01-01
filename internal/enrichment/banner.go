@@ -397,6 +397,7 @@ func (g *BannerGrabber) grabPlain(
 }
 
 func (g *BannerGrabber) readPlainEvidence(ctx context.Context, port int, addr string, stored tlsData) *db.PortBanner {
+	runCheck(ctx, CheckGreeting, port, checkAsked, "")
 	raw, connected := g.readPlainBanner(ctx, addr)
 	if !connected || (raw == nil && bannerBudgetExpired(ctx)) {
 		return nil
@@ -411,6 +412,11 @@ func (g *BannerGrabber) readPlainEvidence(ctx context.Context, port int, addr st
 	// Always attempt fingerprint matching: port-only rules (Pattern="") fire even
 	// when no banner was received (binary protocols that wait for the client to speak).
 	svc, ver, guessed := g.identifyPlainService(ctx, port, raw)
+	if raw == nil && connected {
+		runCheck(ctx, CheckGreeting, port, checkNoReply, "")
+	} else if raw != nil && !guessed {
+		runCheck(ctx, CheckGreeting, port, checkAnswered, strings.TrimSpace(svc+" "+ver))
+	}
 	return &db.PortBanner{
 		Port: port, RawBanner: raw, Service: optionalText(svc), Version: optionalText(ver), ServiceGuessed: guessed,
 	}
@@ -515,6 +521,7 @@ func (g *BannerGrabber) grabTLS(ctx context.Context, t BannerTarget, port int, a
 	if passiveBannerPort(port) {
 		return tlsNoConnection
 	}
+	runCheck(ctx, CheckCert, port, checkAsked, "")
 	cs, outcome := g.dialTLS(ctx, t.IP, addr)
 	if !cs.HandshakeComplete && !certificatePorts[port] {
 		return outcome
@@ -566,6 +573,13 @@ func (g *BannerGrabber) grabTLS(ctx context.Context, t BannerTarget, port int, a
 	summary := buildTLSSummary(cert)
 	cert.RawBanner = &summary
 
+	if cert.Fingerprint != "" {
+		names := strings.Join(cert.SANs, ", ")
+		if names == "" {
+			names = ptrStr(cert.SubjectCN)
+		}
+		runCheck(ctx, CheckCert, port, checkAnswered, names)
+	}
 	held, err := g.repo.UpsertCertificate(ctx, t.IP, cert)
 	g.logStored(t, port, "failed to store certificate", held, err)
 
@@ -748,6 +762,10 @@ func (g *BannerGrabber) scanHTTP(
 	}
 	target := &zgrab2.ScanTarget{IP: ip, Port: uint(port)}
 
+	runCheck(ctx, CheckWeb, port, checkAsked, "")
+	if useHTTPS {
+		runCheck(ctx, CheckCert, port, checkAsked, "")
+	}
 	_, result, scanErr := scanner.Scan(ctx, dialGroup, target)
 	results, ok := result.(*zgrabhttp.Results)
 	keepLastRedirectResponse(results)
@@ -821,10 +839,13 @@ func (g *BannerGrabber) logPartialZGrabScan(t BannerTarget, port int, scanErr er
 
 // grabZGrabSSH probes an SSH port (see scanSSH) and stores its banner.
 func (g *BannerGrabber) grabZGrabSSH(ctx context.Context, t BannerTarget, port int, addr string) error {
+	runCheck(ctx, CheckGreeting, port, checkAsked, "")
 	banner, _, err := g.scanSSH(ctx, t, port, addr)
 	if err != nil {
 		return err
 	}
+	name := strings.TrimSpace(ptrStr(banner.Service) + " " + ptrStr(banner.Version))
+	runCheck(ctx, CheckGreeting, port, checkAnswered, name)
 	g.storeSSHBanner(ctx, t, banner)
 	return nil
 }
@@ -1063,6 +1084,13 @@ func (g *BannerGrabber) storeZGrabCert(ctx context.Context, t BannerTarget, port
 	summary := buildTLSSummary(cert)
 	cert.RawBanner = &summary
 
+	if cert.Fingerprint != "" {
+		names := strings.Join(cert.SANs, ", ")
+		if names == "" {
+			names = ptrStr(cert.SubjectCN)
+		}
+		runCheck(ctx, CheckCert, port, checkAnswered, names)
+	}
 	held, err := g.repo.UpsertCertificate(ctx, t.IP, cert)
 	g.logStored(t, port, "failed to store zgrab certificate", held, err)
 }
@@ -1080,6 +1108,14 @@ func (g *BannerGrabber) storeZGrabHTTPBanner(
 
 // storeHTTPBanner stores a banner from zgrabHTTPBanner.
 func (g *BannerGrabber) storeHTTPBanner(ctx context.Context, t BannerTarget, banner *db.PortBanner) {
+	details := ptrStr(banner.HTTPTitle)
+	if server := ptrStr(banner.Service); server != "" && server != serviceHTTP && server != serviceHTTPS {
+		if details != "" {
+			details += ", "
+		}
+		details += server
+	}
+	runCheck(ctx, CheckWeb, banner.Port, checkAnswered, details)
 	held, err := g.repo.UpsertPortBanner(ctx, t.IP, banner)
 	g.logStored(t, banner.Port, "failed to store HTTP banner", held, err)
 }

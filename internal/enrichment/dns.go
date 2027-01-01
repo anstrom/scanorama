@@ -130,6 +130,7 @@ func (e *DNSEnricher) EnrichHosts(ctx context.Context, hosts []*db.Host) {
 // have read a newer name during the negative cache interval.
 func (e *DNSEnricher) ptrName(ctx context.Context, host *db.Host) (name string, keep bool, err error) {
 	ip, current := host.IPAddress.String(), ptrHostname(host)
+	runCheck(ctx, CheckDNS, 0, checkAsked, "")
 	names, fromCache, err := e.resolver.LookupAddrNames(ctx, ip)
 	name = matchingName(names, current)
 	if fromCache && (err == nil || errors.Is(err, internaldns.ErrNoRecords)) {
@@ -138,6 +139,7 @@ func (e *DNSEnricher) ptrName(ctx context.Context, host *db.Host) (name string, 
 			return "", true, checkErr
 		}
 		if err == nil && slices.Contains(kept, name) && matchesPTRHostname(name, current) {
+			runNameCheck(ctx, CheckDNS, name)
 			return name, false, nil
 		}
 		if errors.Is(err, internaldns.ErrNoRecords) && matchesPTRHostname(matchingName(kept, current), current) {
@@ -145,6 +147,9 @@ func (e *DNSEnricher) ptrName(ctx context.Context, host *db.Host) (name string, 
 		}
 		names, err = e.resolver.LookupAddrLive(ctx, ip)
 		name = matchingName(names, current)
+	}
+	if err == nil {
+		runNameCheck(ctx, CheckDNS, name)
 	}
 	empty := errors.Is(err, internaldns.ErrNoRecords)
 	if err != nil && !empty {

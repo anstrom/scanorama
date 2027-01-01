@@ -22,9 +22,12 @@ const (
 // system MIB, HTTP title and DNS-SD collection.
 func Plugin() probe.Plugin {
 	return probe.Plugin{
-		ID: source, IPPPort: ippPort, Reason: "check the printer model",
+		Name:        "HP printer",
+		Description: "Asks TCP port 631 for printer attributes that report the model and firmware.",
+		ID:          source, IPPPort: ippPort, Reason: "check the printer model",
 		Capabilities: []string{source + ".model", source + ".firmware"},
 		Trigger:      trigger, Decode: decode,
+		SkipReason: modelSkipReason,
 	}
 }
 
@@ -77,4 +80,11 @@ func decode(ctx context.Context, _ probe.Target, data []byte) ([]probe.Value, er
 		values = append(values, probe.Value{Capability: source + ".firmware", Text: strings.Join(attrs.versions, ", ")})
 	}
 	return values, nil
+}
+
+func modelSkipReason(e probe.Evidence) string {
+	if e.ModelAnswered {
+		return "The model is already known or was set by a user."
+	}
+	return ""
 }

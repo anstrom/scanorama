@@ -246,6 +246,7 @@ func (g *BannerGrabber) grabNotTLS(ctx context.Context, p *plainGrab) (string, b
 			return service, true
 		}
 	}
+	runCheck(ctx, CheckGreeting, p.port.Number, checkAsked, "")
 	raw, _ := g.readPlainBanner(ctx, p.addr)
 	if isSSH || claimsSSH(raw) {
 		if g.grabPlainSSH(ctx, p) {
@@ -358,6 +359,7 @@ func (g *BannerGrabber) storeGreeting(ctx context.Context, p *plainGrab, raw *st
 			svc, ver = parseServiceFromBanner(*text)
 		}
 	}
+	runCheck(ctx, CheckGreeting, port, checkAnswered, strings.TrimSpace(svc+" "+ver))
 	if p.stored.httpsBanner && (svc == "" || claimsSSH(raw)) {
 		return
 	}

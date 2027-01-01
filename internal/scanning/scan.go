@@ -260,6 +260,9 @@ func RunScanWithContext(
 		return result, err
 	}
 
+	if err := checkSmartRun(ctx, database, config); err != nil {
+		return nil, err
+	}
 	stale, err := checkTargetHosts(ctx, database, config)
 	if err != nil {
 		return nil, err
@@ -978,7 +981,11 @@ func storeScanResults(
 	ctx context.Context, database *db.DB, config *ScanConfig, result *ScanResult, scanID *uuid.UUID,
 ) error {
 	followUp, err := storeResults(ctx, database, config, result, scanID)
-	go followUp()
+	if config.smartRunID != nil {
+		followUp()
+	} else {
+		go followUp()
+	}
 	return err
 }
 
@@ -1053,7 +1060,7 @@ func storeResults(
 			followConfig.NetworkID = job.NetworkID
 		}
 	}
-	return func() { followStoredResults(database, &followConfig, storedHosts, observations) }, err
+	return func() { followResults(ctx, database, &followConfig, storedHosts, observations) }, err
 }
 
 // adhocRecordTimeout bounds the write of a failed scan's record: the queue
@@ -1159,6 +1166,14 @@ func scanStatsJSON(result *ScanResult) (string, error) {
 	return string(b), nil
 }
 
+func followResults(ctx context.Context, database *db.DB, config *ScanConfig, stored []*db.Host, observations []Host) {
+	if config.smartRunID != nil {
+		followStoredResults(ctx, database, config, stored, observations)
+		return
+	}
+	followStoredResults(context.Background(), database, config, stored, observations)
+}
+
 // followStoredResults runs what follows a scan whose results are stored:
 // alert evaluation, knowledge scores, enrichment and the post-scan hook. It
 // returns when all of it is done.
@@ -1170,15 +1185,21 @@ func scanStatsJSON(result *ScanResult) (string, error) {
 // SNMP data and names would be stored on the host the scanner saw, and a
 // smart-scan stage would scan a device nobody asked about. Such a scan keeps
 // what its report says, NSE output included, and refreshes device types.
-func followStoredResults(database *db.DB, config *ScanConfig, stored []*db.Host, observations []Host) {
+func followStoredResults(
+	ctx context.Context, database *db.DB, config *ScanConfig, stored []*db.Host, observations []Host,
+) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	wg.Go(callAlertEvaluator)
+	if config.smartRunID != nil {
+		followSmartRun(ctx, database, config, stored, observations)
+		return
+	}
 
 	remote := config.Source == db.ScanSourceRemote
 	if len(stored) == 0 {
 		if config.ProbeIdentitySNMP && !remote {
-			runSNMPEnrichment(database, observations, config)
+			runSNMPEnrichment(ctx, database, observations, config)
 		}
 		return
 	}
@@ -1197,14 +1218,14 @@ func followStoredResults(database *db.DB, config *ScanConfig, stored []*db.Host,
 	// hook waits for enrichment (see enrichThenReEvaluate).
 	enrichThenReEvaluate(database, hostIDs,
 		func() []uuid.UUID {
-			return runPluginEnrichment(context.Background(), database, config, stored, observations)
+			return runPluginEnrichment(ctx, database, config, stored, observations)
 		},
 		func() { refreshScanDeviceTypes(database, hostIDs) },
-		func() { runBannerEnrichment(database, observations) },
-		func() { runSNMPEnrichment(database, observations, config) },
+		func() { runBannerEnrichment(ctx, database, observations) },
+		func() { runSNMPEnrichment(ctx, database, observations, config) },
 		func() { runNSEDataStorage(database, stored, observations) },
-		func() { runDNSEnrichment(database, stored) },
-		func() { runMDNSEnrichment(database, stored) },
+		func() { runDNSEnrichment(ctx, database, stored) },
+		func() { runMDNSEnrichment(ctx, database, stored) },
 		func() { awaitScanEnd(database, config.ScanID) },
 	)
 }
@@ -1792,14 +1813,14 @@ func recordPortScan(ctx context.Context, hostRepo *db.HostRepository, hostID uui
 // runDNSEnrichment creates a short-lived DNS enricher and enriches the given
 // hosts. It is intended to be called in a goroutine after scan results are
 // stored. Any error is only logged, never returned.
-func runDNSEnrichment(database *db.DB, hosts []*db.Host) {
+func runDNSEnrichment(parent context.Context, database *db.DB, hosts []*db.Host) {
 	defer func() {
 		if r := recover(); r != nil {
 			logging.Error("panic in DNS enrichment goroutine", "error", r)
 		}
 	}()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
 	defer cancel()
 
 	resolver := internaldns.New(database)
@@ -1828,14 +1849,14 @@ type mdnsHostsEnricher interface {
 // runMDNSEnrichment saves mDNS names and model metadata, then refreshes
 // device types for updated hosts. Runs concurrently with
 // DNS, banner, and SNMP enrichment after scan results are stored.
-func runMDNSEnrichment(database *db.DB, hosts []*db.Host) {
+func runMDNSEnrichment(parent context.Context, database *db.DB, hosts []*db.Host) {
 	defer func() {
 		if r := recover(); r != nil {
 			logging.Error("panic in mDNS enrichment goroutine", "error", r)
 		}
 	}()
 
-	ctx, cancel := context.WithTimeout(context.Background(), mdnsEnrichmentTimeout)
+	ctx, cancel := context.WithTimeout(parent, mdnsEnrichmentTimeout)
 	defer cancel()
 
 	hostRepo := db.NewHostRepository(database)
@@ -1879,14 +1900,14 @@ func bannerPorts(ports []Port) []enrichment.PortInfo {
 
 // runBannerEnrichment looks up host IDs for all scanned hosts with open ports
 // and runs banner grabbing asynchronously. Errors are logged, not propagated.
-func runBannerEnrichment(database *db.DB, hosts []Host) {
+func runBannerEnrichment(parent context.Context, database *db.DB, hosts []Host) {
 	defer func() {
 		if r := recover(); r != nil {
 			logging.Error("panic in banner enrichment goroutine", "error", r)
 		}
 	}()
 
-	ctx, cancel := context.WithTimeout(context.Background(), bannerEnrichmentTimeout)
+	ctx, cancel := context.WithTimeout(parent, bannerEnrichmentTimeout)
 	defer cancel()
 
 	hostRepo := db.NewHostRepository(database)
@@ -1967,7 +1988,7 @@ const (
 
 // runSNMPEnrichment probes likely SNMP services or an explicit identity target.
 // Runs in a goroutine; errors are logged but not propagated.
-func runSNMPEnrichment(database *db.DB, hosts []Host, config *ScanConfig) {
+func runSNMPEnrichment(parent context.Context, database *db.DB, hosts []Host, config *ScanConfig) {
 	defer func() {
 		if r := recover(); r != nil {
 			logging.Error("panic in SNMP enrichment goroutine", "error", r)
@@ -1978,7 +1999,7 @@ func runSNMPEnrichment(database *db.DB, hosts []Host, config *ScanConfig) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), snmpEnrichmentTimeout)
+	ctx, cancel := context.WithTimeout(parent, snmpEnrichmentTimeout)
 	defer cancel()
 
 	hostRepo := db.NewHostRepository(database)
