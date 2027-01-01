@@ -118,6 +118,8 @@ export interface DbCertificate {
   sans?: string[];
   scanned_at?: string;
   subject_cn?: string;
+  subject_organizations?: string[];
+  subject_units?: string[];
   tls_version?: string;
 }
 
@@ -269,6 +271,8 @@ export interface DbExpiringCertificate {
   sans?: string[];
   scanned_at?: string;
   subject_cn?: string;
+  subject_organizations?: string[];
+  subject_units?: string[];
 }
 
 export interface DbExpiringCertificatesResponse {

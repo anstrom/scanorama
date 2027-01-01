@@ -91,8 +91,12 @@ func TestParseSSLCert_BasicFields(t *testing.T) {
 		ID: "ssl-cert",
 		Tables: []nmap.Table{
 			{
-				Key:      "subject",
-				Elements: []nmap.Element{{Key: "commonName", Value: "example.com"}},
+				Key: "subject",
+				Elements: []nmap.Element{
+					{Key: "commonName", Value: "example.com"},
+					{Key: "organizationName", Value: "Example Lab"},
+					{Key: "organizationalUnitName", Value: "Testing"},
+				},
 			},
 			{
 				Key:      "issuer",
@@ -112,6 +116,8 @@ func TestParseSSLCert_BasicFields(t *testing.T) {
 	got := parseSSLCert(s)
 	require.NotNil(t, got)
 	assert.Equal(t, "example.com", got.SubjectCN)
+	assert.Equal(t, []string{"Example Lab"}, got.SubjectOrganizations)
+	assert.Equal(t, []string{"Testing"}, got.SubjectUnits)
 	assert.Equal(t, "Let's Encrypt Authority X3", got.Issuer)
 	assert.Equal(t, "sha256WithRSAEncryption", got.KeyType)
 

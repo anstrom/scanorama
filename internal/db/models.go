@@ -872,19 +872,21 @@ type PortFilters struct {
 
 // Certificate is a TLS certificate record captured from a host/port.
 type Certificate struct {
-	ID          uuid.UUID  `db:"id"           json:"id"`
-	HostID      uuid.UUID  `db:"host_id"      json:"host_id"`
-	Port        int        `db:"port"         json:"port"`
-	SubjectCN   *string    `db:"subject_cn"   json:"subject_cn,omitempty"`
-	SANs        []string   `db:"sans"         json:"sans,omitempty"`
-	Issuer      *string    `db:"issuer"       json:"issuer,omitempty"`
-	NotBefore   *time.Time `db:"not_before"   json:"not_before,omitempty"`
-	NotAfter    *time.Time `db:"not_after"    json:"not_after,omitempty"`
-	KeyType     *string    `db:"key_type"     json:"key_type,omitempty"`
-	TLSVersion  *string    `db:"tls_version"  json:"tls_version,omitempty"`
-	CipherSuite *string    `db:"cipher_suite" json:"cipher_suite,omitempty"`
-	RawBanner   *string    `db:"raw_banner"   json:"raw_banner,omitempty"`
-	ScannedAt   time.Time  `db:"scanned_at"   json:"scanned_at"`
+	SubjectOrganizations []string   `json:"subject_organizations,omitempty"`
+	SubjectUnits         []string   `json:"subject_units,omitempty"`
+	ID                   uuid.UUID  `db:"id"           json:"id"`
+	HostID               uuid.UUID  `db:"host_id"      json:"host_id"`
+	Port                 int        `db:"port"         json:"port"`
+	SubjectCN            *string    `db:"subject_cn"   json:"subject_cn,omitempty"`
+	SANs                 []string   `db:"sans"         json:"sans,omitempty"`
+	Issuer               *string    `db:"issuer"       json:"issuer,omitempty"`
+	NotBefore            *time.Time `db:"not_before"   json:"not_before,omitempty"`
+	NotAfter             *time.Time `db:"not_after"    json:"not_after,omitempty"`
+	KeyType              *string    `db:"key_type"     json:"key_type,omitempty"`
+	TLSVersion           *string    `db:"tls_version"  json:"tls_version,omitempty"`
+	CipherSuite          *string    `db:"cipher_suite" json:"cipher_suite,omitempty"`
+	RawBanner            *string    `db:"raw_banner"   json:"raw_banner,omitempty"`
+	ScannedAt            time.Time  `db:"scanned_at"   json:"scanned_at"`
 	// Fingerprint is the SHA-256 of the certificate in hex, "" when the reader
 	// did not see the certificate itself. Queries leave it empty.
 	Fingerprint    string   `db:"-" json:"-"`

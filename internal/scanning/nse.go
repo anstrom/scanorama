@@ -142,6 +142,18 @@ func parseSSLCert(s *nmap.Script) *NSECertData {
 	cert := &NSECertData{SANs: scriptDNSNames(s)}
 	if subjectTable != nil {
 		cert.SubjectCN = findElem(subjectTable.Elements, "commonName")
+		for _, element := range subjectTable.Elements {
+			value := strings.TrimSpace(element.Value)
+			if value == "" {
+				continue
+			}
+			switch element.Key {
+			case "organizationName":
+				cert.SubjectOrganizations = append(cert.SubjectOrganizations, value)
+			case "organizationalUnitName":
+				cert.SubjectUnits = append(cert.SubjectUnits, value)
+			}
+		}
 	} else if len(cert.SANs) == 0 {
 		return nil
 	}
@@ -166,6 +178,7 @@ func parseSSLCert(s *nmap.Script) *NSECertData {
 func scriptFingerprint(s *nmap.Script, cert *NSECertData) string {
 	if block, _ := pem.Decode([]byte(findElem(s.Elements, "pem"))); block != nil {
 		if leaf, err := x509.ParseCertificate(block.Bytes); err == nil {
+			cert.SubjectOrganizations, cert.SubjectUnits = leaf.Subject.Organization, leaf.Subject.OrganizationalUnit
 			cert.IPSANs = leaf.IPAddresses
 			cert.AuthorityKeyID = hex.EncodeToString(leaf.AuthorityKeyId)
 			cert.SANs = leaf.DNSNames

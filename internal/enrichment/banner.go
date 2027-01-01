@@ -544,6 +544,7 @@ func (g *BannerGrabber) grabTLS(ctx context.Context, t BannerTarget, port int, a
 		cn := leaf.Subject.CommonName
 		cert.SubjectCN = &cn
 	}
+	cert.SubjectOrganizations, cert.SubjectUnits = leaf.Subject.Organization, leaf.Subject.OrganizationalUnit
 	cert.SANs = leaf.DNSNames
 	cert.IPSANs = leaf.IPAddresses
 	cert.AuthorityKeyID = hex.EncodeToString(leaf.AuthorityKeyId)
@@ -1040,6 +1041,7 @@ func populateCertFromParsed(cert *db.Certificate, parsed *zcrypto_x509.Certifica
 		cn := parsed.Subject.CommonName
 		cert.SubjectCN = &cn
 	}
+	cert.SubjectOrganizations, cert.SubjectUnits = parsed.Subject.Organization, parsed.Subject.OrganizationalUnit
 	cert.SANs = parsed.DNSNames
 	cert.IPSANs = parsed.IPAddresses
 	cert.AuthorityKeyID = hex.EncodeToString(parsed.AuthorityKeyId)
