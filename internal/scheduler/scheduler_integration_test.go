@@ -348,9 +348,7 @@ func TestIntegration_LoadJobsFromDatabase_ReturnsRows(t *testing.T) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// loadScheduledJobs — full rows loop including addJobToCronScheduler success
-// Covers lines 859-861 (deferred rows.Close), 929-931 (addDiscoveryJobToCron
-// cron.AddFunc return), 941-943 (addScanJobToCron cron.AddFunc return)
+// loadScheduledJobs — registers every stored job
 // ─────────────────────────────────────────────────────────────────────────────
 
 func TestIntegration_LoadScheduledJobs_RegistersJobsInCron(t *testing.T) {
@@ -372,52 +370,6 @@ func TestIntegration_LoadScheduledJobs_RegistersJobsInCron(t *testing.T) {
 
 	assert.True(t, discFound, "discovery job must be registered in memory by loadScheduledJobs")
 	assert.True(t, scanFound, "scan job must be registered in memory by loadScheduledJobs")
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// addDiscoveryJobToCron — cron.AddFunc success path
-// Covers lines 929-931
-// ─────────────────────────────────────────────────────────────────────────────
-
-func TestIntegration_AddDiscoveryJobToCron_Success(t *testing.T) {
-	database := connectIntegrationDB(t)
-	s := newIntegrationScheduler(t, database)
-
-	cfgJSON, _ := json.Marshal(DiscoveryJobConfig{Network: "127.0.0.1/32", Method: "tcp"})
-	job := &db.ScheduledJob{
-		ID:             uuid.New(),
-		Name:           "disc-cron-integ",
-		Type:           db.ScheduledJobTypeDiscovery,
-		CronExpression: "0 * * * *",
-		Config:         db.JSONB(cfgJSON),
-	}
-
-	cronID, err := s.addDiscoveryJobToCron(job)
-	require.NoError(t, err)
-	assert.NotZero(t, cronID, "cron.AddFunc must return a non-zero entry ID on success")
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// addScanJobToCron — cron.AddFunc success path
-// Covers lines 941-943
-// ─────────────────────────────────────────────────────────────────────────────
-
-func TestIntegration_AddScanJobToCron_Success(t *testing.T) {
-	database := connectIntegrationDB(t)
-	s := newIntegrationScheduler(t, database)
-
-	cfgJSON, _ := json.Marshal(ScanJobConfig{LiveHostsOnly: false})
-	job := &db.ScheduledJob{
-		ID:             uuid.New(),
-		Name:           "scan-cron-integ",
-		Type:           db.ScheduledJobTypeScan,
-		CronExpression: "0 * * * *",
-		Config:         db.JSONB(cfgJSON),
-	}
-
-	cronID, err := s.addScanJobToCron(job)
-	require.NoError(t, err)
-	assert.NotZero(t, cronID)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -36,6 +36,32 @@ func TestAddJobToCronScheduler_UnknownType_ReturnsError(t *testing.T) {
 	assert.Contains(t, err.Error(), "unknown job type")
 }
 
+func TestAddJobToCronScheduler_InvalidConfig_ReturnsError(t *testing.T) {
+	tests := []struct {
+		jobType string
+		wantErr string
+	}{
+		{db.ScheduledJobTypeDiscovery, "failed to unmarshal discovery config"},
+		{db.ScheduledJobTypeScan, "failed to unmarshal scan config"},
+		{db.ScheduledJobTypeSmartScan, "failed to unmarshal smart scan config"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.jobType, func(t *testing.T) {
+			s := NewScheduler(nil, nil, nil)
+
+			_, err := s.addJobToCronScheduler(&db.ScheduledJob{
+				ID:             uuid.New(),
+				Name:           "bad-config",
+				Type:           tt.jobType,
+				CronExpression: "0 * * * *",
+				Config:         db.JSONB(`not-valid-json{{{`),
+			})
+			require.ErrorContains(t, err, tt.wantErr)
+			assert.Empty(t, s.cron.Entries(), "a rejected job must not be registered")
+		})
+	}
+}
+
 func TestAddJobToCronScheduler_DiscoveryType_Succeeds(t *testing.T) {
 	s := NewScheduler(nil, nil, nil)
 
@@ -85,7 +111,7 @@ func TestLoadScheduledJobs_ProcessRowError_ContinuesOtherRows(t *testing.T) {
 	goodID := uuid.New()
 	badID := uuid.New()
 
-	// Row 1: bad config JSON so addDiscoveryJobToCron fails → error logged, continued.
+	// Row 1: bad config JSON so addJobToCronScheduler fails → error logged, continued.
 	// Row 2: good discovery job.
 	goodCfg, _ := json.Marshal(DiscoveryJobConfig{Network: "10.0.0.0/8", Method: "ping"})
 

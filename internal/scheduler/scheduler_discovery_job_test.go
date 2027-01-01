@@ -150,26 +150,6 @@ func TestExecuteDiscoveryJob_NilDiscovery_RunsAndCleansUp(t *testing.T) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// addDiscoveryJobToCron — unmarshal error path
-// ─────────────────────────────────────────────────────────────────────────────
-
-func TestAddDiscoveryJobToCron_UnmarshalError(t *testing.T) {
-	s := NewScheduler(nil, nil, nil)
-
-	job := &db.ScheduledJob{
-		ID:             uuid.New(),
-		Name:           "bad-disc",
-		Type:           db.ScheduledJobTypeDiscovery,
-		CronExpression: "0 * * * *",
-		Config:         db.JSONB(`not-valid-json{{{`),
-	}
-
-	_, err := s.addDiscoveryJobToCron(job)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to unmarshal discovery config")
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // AddDiscoveryJob — createScheduledJob error (DB save fails)
 // ─────────────────────────────────────────────────────────────────────────────
 

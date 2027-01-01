@@ -164,44 +164,6 @@ func TestExecuteSmartScanJob_QueueBatchError_IsLogged(t *testing.T) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// addSmartScanJobToCron
-// ─────────────────────────────────────────────────────────────────────────────
-
-func TestAddSmartScanJobToCron_Succeeds(t *testing.T) {
-	s := NewScheduler(nil, nil, nil)
-	s.smartScan = &mockSmartScanBatcher{}
-
-	cfgJSON, _ := json.Marshal(SmartScanJobConfig{ScoreThreshold: 80, Limit: 10})
-	job := &db.ScheduledJob{
-		ID:             uuid.New(),
-		Name:           "ss-cron",
-		Type:           db.ScheduledJobTypeSmartScan,
-		CronExpression: "0 * * * *",
-		Config:         db.JSONB(cfgJSON),
-	}
-
-	cronID, err := s.addSmartScanJobToCron(job)
-	require.NoError(t, err)
-	assert.NotZero(t, cronID)
-}
-
-func TestAddSmartScanJobToCron_UnmarshalError(t *testing.T) {
-	s := NewScheduler(nil, nil, nil)
-
-	job := &db.ScheduledJob{
-		ID:             uuid.New(),
-		Name:           "bad-ss",
-		Type:           db.ScheduledJobTypeSmartScan,
-		CronExpression: "0 * * * *",
-		Config:         db.JSONB(`not-valid-json{{{`),
-	}
-
-	_, err := s.addSmartScanJobToCron(job)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to unmarshal smart scan config")
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // AddSmartScanJob
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -242,7 +204,7 @@ func TestAddSmartScanJob_CreateScheduledJobError(t *testing.T) {
 }
 
 // TestAddJobToCronScheduler_SmartScanType confirms that addJobToCronScheduler
-// dispatches smart_scan jobs to addSmartScanJobToCron correctly.
+// registers smart_scan jobs.
 func TestAddJobToCronScheduler_SmartScanType_Succeeds(t *testing.T) {
 	s := NewScheduler(nil, nil, nil)
 	s.smartScan = &mockSmartScanBatcher{}
