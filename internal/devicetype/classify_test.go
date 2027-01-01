@@ -2,6 +2,7 @@ package devicetype
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -1523,4 +1524,48 @@ func TestMDNSHintsDoNotStack(t *testing.T) {
 			slices.Reverse(tc.services)
 		}
 	}
+}
+
+// TestClassify_TiedOSMatches covers fingerprints that nmap gives several equally
+// good matches: only what they all say about the device counts.
+func TestClassify_TiedOSMatches(t *testing.T) {
+	tied := func(s Signals, family string, names ...string) Signals {
+		s.OSFamily, s.OSName, s.OSMatches = family, strings.Join(names, " or "), names
+		s.OSAccuracy, s.OSPortEvidence = 100, OSPortsOpenAndClosed
+		return s
+	}
+	ssh := Signals{OpenPorts: []Port{{Number: 22, Protocol: "tcp", Category: "remote", Service: "ssh"}}}
+	guest := ssh
+	guest.Vendor, guest.MAC = "Proxmox Server Solutions GmbH", "bc:24:11:00:00:01"
+
+	linux := []string{"Linux 4.15 - 5.19", "OpenWrt 21.02 (Linux 5.4)", "MikroTik RouterOS 7.2 - 7.5 (Linux 5.6.3)"}
+	for _, names := range [][]string{linux, {linux[2], linux[1], linux[0]}} {
+		got := Classify(tied(guest, "Linux", names...))
+		assert.Equal(t, Classify(tied(guest, "Linux", linux[0])).Type, got.Type)
+		assert.NotEqual(t, Router, got.Type)
+		assert.Zero(t, got.Scores[Router])
+	}
+
+	dropbear := ssh
+	dropbear.Banners = []string{"SSH-2.0-dropbear_2020.81"}
+	got := Classify(tied(dropbear, "Linux", linux[:2]...))
+	assert.Zero(t, got.Scores[AccessPoint], "Dropbear doesn't make one of the matches OpenWrt")
+	dropbear.OpenPorts = append(slices.Clone(dropbear.OpenPorts), tcp(53))
+	assert.NotEqual(t, Router, Classify(tied(dropbear, "Linux", linux[:2]...)).Type)
+	assert.Equal(t, Router, Classify(tied(dropbear, "Linux", "OpenWrt 21.02 (Linux 5.4)", "OpenWrt 19.07")).Type)
+
+	module := Signals{Vendor: "Murata Manufacturing Co., Ltd."}
+	assert.Equal(t, Classify(module).Scores[IoT], Classify(tied(module, "", "Linux 5.4", "lwIP 2.1")).Scores[IoT])
+	assert.Greater(t, Classify(tied(module, "", "lwIP 2.1")).Scores[IoT], Classify(module).Scores[IoT])
+	assert.Equal(t, Classify(tied(module, "", "lwIP 2.1")).Scores[IoT],
+		Classify(tied(module, "", "lwIP 2.1", "lwIP 2.2")).Scores[IoT])
+
+	web := Signals{OpenPorts: []Port{tcp(80)}}
+	assert.Equal(t, Server, Classify(tied(web, "Windows",
+		"Microsoft Windows 2000 Server", "Microsoft Windows Server 2003")).Type)
+
+	got = Classify(tied(ssh, "Linux", linux[1:]...))
+	assert.Equal(t, Router, got.Type, "every match is router firmware")
+	assert.Equal(t, Classify(tied(ssh, "Linux", linux[1])).Scores[Router], got.Scores[Router],
+		"the matches are alternatives, so their points don't add up")
 }
