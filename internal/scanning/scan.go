@@ -244,6 +244,7 @@ func RunScanWithContext(
 			"duration", scanResult.Duration,
 			"hosts_scanned", len(scanResult.Hosts),
 			"status", status)
+		reportRunTimeout(ctx, database, config, scanErr)
 		if scanErr != nil {
 			recordAdhocFailure(ctx, database, config, scanResult, scanErr)
 		}

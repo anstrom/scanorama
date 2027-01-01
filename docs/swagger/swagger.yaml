@@ -6468,12 +6468,17 @@ definitions:
         type: string
         x-nullable: true
       state:
+        description: |-
+          A stage the user's stop interrupted is stopped. One the run ended before
+          is not_started, without a reason.
         enum:
         - waiting
         - running
         - done
         - skipped
         - failed
+        - stopped
+        - not_started
         type: string
       tcp:
         $ref: '#/definitions/services.SmartRunPorts'

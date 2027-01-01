@@ -3632,7 +3632,11 @@ export type ServicesSmartRunResponseState = 'running' | 'done' | 'failed' | 'sto
  * Change is empty until the stage completes successfully.
  */
 export type ServicesSmartRunStageChange = '' | 'new' | 'changed' | 'same';
-export type ServicesSmartRunStageState = 'waiting' | 'running' | 'done' | 'skipped' | 'failed';
+/**
+ * A stage the user's stop interrupted is stopped. One the run ended before
+ * is not_started, without a reason.
+ */
+export type ServicesSmartRunStageState = 'waiting' | 'running' | 'done' | 'skipped' | 'failed' | 'stopped' | 'not_started';
 export interface ServicesSmartRunStage {
   /** Change is empty until the stage completes successfully. */
   change?: ServicesSmartRunStageChange;
@@ -3648,6 +3652,10 @@ export interface ServicesSmartRunStage {
   scan_ids?: string[];
   /** @nullable */
   started_at?: string | null;
+  /**
+     * A stage the user's stop interrupted is stopped. One the run ended before
+     * is not_started, without a reason.
+     */
   state?: ServicesSmartRunStageState;
   tcp?: ServicesSmartRunPorts;
   udp?: ServicesSmartRunPorts;

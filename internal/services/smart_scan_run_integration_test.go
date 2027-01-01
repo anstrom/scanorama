@@ -125,8 +125,10 @@ func TestSmartRunStopRestartAndHostDeletion(t *testing.T) {
 	stopped, err := svc.Stop(ctx, host)
 	require.NoError(t, err)
 	assert.Equal(t, db.RunStopped, stopped.State)
-	assert.Equal(t, db.RunFailed, stopped.Stages[0].State)
-	assert.Equal(t, runSkipped, stopped.Stages[1].State)
+	assert.Equal(t, db.RunStopped, stopped.Stages[0].State)
+	assert.Empty(t, stopped.Stages[0].Result)
+	assert.Equal(t, runNotStarted, stopped.Stages[1].State)
+	assert.Empty(t, stopped.Stages[1].Reason)
 	scan, err := dispatch.repo.GetScan(ctx, job)
 	require.NoError(t, err)
 	assert.Equal(t, db.ScanJobStatusFailed, scan.Status)
@@ -138,6 +140,9 @@ func TestSmartRunStopRestartAndHostDeletion(t *testing.T) {
 	shutdown, err := svc.Latest(ctx, host)
 	require.NoError(t, err)
 	assert.Equal(t, db.RunInterrupted, shutdown.State)
+	assert.Equal(t, db.RunFailed, shutdown.Stages[0].State)
+	assert.Equal(t, "The check did not finish.", shutdown.Stages[0].Result)
+	assert.Equal(t, runNotStarted, shutdown.Stages[1].State)
 	require.NoError(t, svc.Bind(ctx))
 
 	// Persist a run and pending job as if the server exited before marking either terminal.
@@ -209,7 +214,7 @@ func TestSmartRunWaitsForManualScanAndStopsAfterAddressChange(t *testing.T) {
 		final, err := svc.Latest(ctx, host)
 		require.NoError(c, err)
 		assert.NotEqual(c, db.RunRunning, final.State)
-		assert.Equal(c, runSkipped, final.Stages[1].State)
+		assert.Equal(c, runNotStarted, final.Stages[1].State)
 	}, 5*time.Second, 50*time.Millisecond)
 }
 
@@ -237,6 +242,106 @@ func TestSmartRunRetainsFiveAndRecoversOrphan(t *testing.T) {
 	var count int
 	require.NoError(t, inv.db.GetContext(ctx, &count, "SELECT count(*) FROM smart_scan_runs WHERE host_id=$1", host))
 	assert.Equal(t, 5, count)
+}
+
+func TestSmartRunKeepsStagesStoredBeforeTheStoppedState(t *testing.T) {
+	inv := newStoredInventory(t)
+	ctx := t.Context()
+	const address = "192.0.2.94"
+	host := inv.host(address)
+	dispatch := refreshDispatcher{db.NewScanRepository(inv.db), make(chan uuid.UUID)}
+	smart := NewSmartScanService(inv.db, nil, dispatch, discardLogger())
+	svc := NewSmartRunService(inv.db, smart, dispatch.repo.StopScan)
+	run := db.SmartRun{ID: uuid.New(), HostID: host, Address: address, Report: []byte(`{
+		"end_reason":"The run was stopped.",
+		"stages":[{"id":"port_expansion","state":"failed","result":"The check did not finish."},
+		{"id":"service_scan","state":"skipped","reason":"The check did not start before the run ended."}]}`)}
+	require.NoError(t, svc.store.Start(ctx, &run))
+	require.NoError(t, svc.store.Save(ctx, run.ID, db.RunStopped, run.Report))
+	stored, err := svc.Latest(ctx, host)
+	require.NoError(t, err)
+	require.Len(t, stored.Stages, 2)
+	assert.Equal(t, "The check did not finish.", stored.Stages[0].Result)
+	assert.Equal(t, runSkipped, stored.Stages[1].State)
+	assert.Equal(t, "The check did not start before the run ended.", stored.Stages[1].Reason)
+}
+
+// The job's error text does not decide: only the outcome the worker recorded does.
+func TestSmartRunExplainsChecksCutOffByATimeout(t *testing.T) {
+	inv := newStoredInventory(t)
+	ctx := t.Context()
+	const address = "192.0.2.95"
+	host := inv.host(address)
+	repo := db.NewScanRepository(inv.db)
+	svc := NewSmartRunService(inv.db, NewSmartScanService(inv.db, nil, nil, discardLogger()), repo.StopScan)
+
+	record := func(t *testing.T, d db.ScanDecision, message string, checks map[string]string) *SmartRunReport {
+		t.Helper()
+		run := db.SmartRun{ID: uuid.New(), HostID: host, Address: address, Report: []byte(`{"stages":[]}`)}
+		require.NoError(t, svc.store.Start(ctx, &run))
+		options := &db.ScanRunOptions{SmartRunID: &run.ID}
+		if d.Variant != db.VariantFull && d.Stage == db.StageIdentify {
+			options.SmartRunPlugin = d.Variant
+		}
+		job, err := repo.CreateScan(ctx, db.CreateScanInput{
+			Name: "fixture", Targets: []string{address}, ScanType: scanTypeConnect,
+			Smart: db.StageKey{Address: address, Stage: d.Stage, Variant: d.Variant}, RunOptions: options,
+		})
+		require.NoError(t, err)
+		for check, outcome := range checks {
+			require.NoError(t, db.NewSmartRunRepository(inv.db).RecordCheck(ctx, job.ID, check, outcome))
+		}
+		require.NoError(t, repo.StartScan(ctx, job.ID))
+		require.NoError(t, repo.StopScan(ctx, job.ID, message))
+		report := newSmartRunReport(runFacts{})
+		step := report.stage(d)
+		step.State, step.StartedAt = db.RunRunning, new(time.Now())
+		stage := &ScanStage{Stage: d.Stage, variant: d.Variant, runOptions: options}
+		require.NoError(t, svc.recordStep(ctx, &report, step, stage, job.ID,
+			fmt.Errorf("scan finished in state %q", db.ScanJobStatusFailed), runFacts{}, runFacts{}))
+		require.NoError(t, svc.store.Save(ctx, run.ID, db.RunDone, run.Report))
+		return &report
+	}
+	timedOut := map[string]string{scanning.RunCheckTimedOut: "true"}
+	const reason = "The time ran out before this check recorded a result."
+
+	t.Run("operating system", func(t *testing.T) {
+		d := db.ScanDecision{Stage: db.StageOS}
+		step := record(t, d, "scanner ended", timedOut).stage(d)
+		assert.Equal(t, db.RunFailed, step.State)
+		assert.Equal(t, "Could not identify the operating system. The check ran out of time.", step.Result)
+		require.Len(t, step.Checks, 2)
+		for _, check := range step.Checks {
+			assert.Equal(t, runNotAsked, check.Outcome)
+			assert.Equal(t, reason, check.Reason)
+		}
+	})
+	t.Run("host given up on", func(t *testing.T) {
+		d := db.ScanDecision{Stage: db.StageOS}
+		checks := map[string]string{scanning.RunCheckTimedOut: "true", "port_counts": `{"TimedOut":true}`,
+			"os_fingerprint": "asked|No operating system match was reported."}
+		step := record(t, d, "scanner ended", checks).stage(d)
+		assert.Equal(t, "Could not identify the operating system. The check ran out of time.", step.Result)
+		assert.Empty(t, step.Checks[0].Reason)
+		assert.Equal(t, reason, step.Checks[1].Reason)
+	})
+	t.Run("ports", func(t *testing.T) {
+		d := db.ScanDecision{Stage: db.StagePorts}
+		step := record(t, d, "scanner ended", timedOut).stage(d)
+		assert.Equal(t, "Could not check which ports are open. The check ran out of time.", step.Result)
+	})
+	t.Run("product", func(t *testing.T) {
+		d := db.ScanDecision{Stage: db.StageIdentify, Variant: "hp.printer"}
+		report := record(t, d, "scanner ended", timedOut)
+		check := report.plugin("hp.printer")
+		assert.Equal(t, "The check ran out of time. HP printer could not be checked.", check.Result)
+		assert.Equal(t, db.RunRunning, report.stage(d).State)
+	})
+	t.Run("other failure that mentions a timeout", func(t *testing.T) {
+		d := db.ScanDecision{Stage: db.StageOS}
+		step := record(t, d, "storage timed out", nil).stage(d)
+		assert.Equal(t, "Could not identify the operating system.", step.Result)
+	})
 }
 
 type slowRunHost struct {
