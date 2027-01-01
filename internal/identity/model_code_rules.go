@@ -17,9 +17,11 @@ import (
 )
 
 type modelCodeRule struct {
-	Input      string                        `yaml:"input"`
-	DeviceType string                        `yaml:"device_type"`
-	Table      productcatalog.ModelCodeTable `yaml:"table"`
+	VendorAliases []string `yaml:"vendor_aliases"`
+	vendor        string
+	Input         string                        `yaml:"input"`
+	DeviceType    string                        `yaml:"device_type"`
+	Table         productcatalog.ModelCodeTable `yaml:"table"`
 }
 
 func (r *DeviceRecognition) loadModelCodes(root fs.FS) error {
@@ -64,14 +66,25 @@ func (r *DeviceRecognition) indexModelCodes(data []byte) error {
 		if err := rule.Table.Compile(r.byID); err != nil {
 			return err
 		}
+		if rule.Table.AdapterBrand == "" {
+			if err := r.addReportedCodes(rule); err != nil {
+				return fmt.Errorf("model code table %q: %w", rule.Table.ID, err)
+			}
+		}
 		r.modelCodes = append(r.modelCodes, *rule)
 	}
 	return nil
 }
 
 func (r *modelCodeRule) validateInput() error {
+	if r.VendorAliases != nil && (r.Input != mdnsDeviceSource || r.Table.AdapterBrand != "") {
+		return errors.New("vendor aliases require mDNS model input without a required adapter brand")
+	}
 	switch r.Input {
 	case networkName:
+		if r.Table.AdapterBrand == "" {
+			return errors.New("network name input needs an adapter brand")
+		}
 		if !devicetype.Valid(r.DeviceType) || r.DeviceType == string(devicetype.Unknown) {
 			return fmt.Errorf("network name input needs a valid device type, got %q", r.DeviceType)
 		}
@@ -85,6 +98,34 @@ func (r *modelCodeRule) validateInput() error {
 	return nil
 }
 
+// An adapter-free mDNS table is a reported identifier family. Reuse the
+// same matching, conflict and vendor checks as other reported identifiers.
+func (r *DeviceRecognition) addReportedCodes(rule *modelCodeRule) error {
+	family := rule.Table.Fallback
+	rule.vendor = r.byID[family].Vendor
+	for _, other := range r.families {
+		if other.deviceID == family {
+			return fmt.Errorf("duplicate reported identifier family %q", family)
+		}
+	}
+	if err := r.validateVendorAliases(rule.VendorAliases); err != nil {
+		return err
+	}
+	r.families = append(r.families, identifierFamily{
+		deviceID: family, source: mdnsDeviceSource, field: modelField,
+		// An empty, non-nil list still rejects unrelated known vendors.
+		vendorAliases: append([]string{}, rule.VendorAliases...),
+		matchCode: func(value string) (ModelMatch, bool) {
+			id := rule.Table.Lookup(value)
+			if id == "" {
+				return ModelMatch{}, false
+			}
+			return ModelMatch{DeviceID: family, Model: r.byID[id].Model}, true
+		},
+	})
+	return nil
+}
+
 // NameCodeProduct reads the first DNS label and requires the role and adapter
 // maker to agree. The resolver must still check the adapter's eligibility.
 func (r *DeviceRecognition) NameCodeProduct(role, name, vendor string) (product, fallback string) {
@@ -92,8 +133,8 @@ func (r *DeviceRecognition) NameCodeProduct(role, name, vendor string) (product,
 	return r.codeProduct(networkName, role, label, vendor)
 }
 
-// MDNSCodeProduct reads a model reported by the device over mDNS. A returned
-// family can support the reported label when no exact model is mapped.
+// MDNSCodeProduct reads a reported model that requires adapter corroboration.
+// ReplyTarget and ReportedFamily handle tables without that requirement.
 func (r *DeviceRecognition) MDNSCodeProduct(model, vendor string) (product, fallback string) {
 	return r.codeProduct(mdnsDeviceSource, "", model, vendor)
 }
@@ -104,7 +145,7 @@ func (r *DeviceRecognition) codeProduct(input, role, value, vendor string) (prod
 	}
 	for i := range r.modelCodes {
 		rule := &r.modelCodes[i]
-		if input != rule.Input || role != rule.DeviceType {
+		if input != rule.Input || role != rule.DeviceType || rule.Table.AdapterBrand == "" {
 			continue
 		}
 		id := rule.Table.Lookup(value)
@@ -144,7 +185,12 @@ func (r *modelCodeRule) path(code RecognitionCondition, family bool) Recognition
 	maker := condition(adapterMaker, "brand", r.Table.AdapterBrand)
 	var p RecognitionPath
 	if r.Input == mdnsDeviceSource {
-		p = path(reportedModel, family, condition(modelField, "regex", r.Table.Pattern), code, maker)
+		pattern := r.Table.Pattern
+		if r.Table.AdapterBrand == "" {
+			maker = condition(adapterMaker, "unknown_or_matches", append([]string{r.vendor}, r.VendorAliases...)...)
+			pattern = "(?i)" + pattern
+		}
+		p = path(reportedModel, family, condition(modelField, "regex", pattern), code, maker)
 		p.Signal = r.Input
 	} else {
 		p = path("name", false, condition(networkName, "regex", r.Table.Pattern), code,

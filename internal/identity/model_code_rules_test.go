@@ -40,8 +40,10 @@ func TestModelCodeRulesValidate(t *testing.T) {
 		{"(?P<code>", "()(?P<code>", "named code capture"},
 		{"[0-9]+", "[0-9]*", ""}, // the initial letter still guarantees a code
 		{"a70:", "a70: acme-speaker\n        a70:", "already defined"},
-		{"a70:", "b:", `table "acme-units": code "b" must be lowercase and match`},
-		{"a70:", "A70:", `table "acme-units": code "A70" must be lowercase and match`},
+		{"a70:", "b:", `table "acme-units": code "b" must match`},
+		{"a70:", "A70:", ""},
+		{"a70:", "A70: acme-speaker\n        a70:", "duplicate code"},
+		{"adapter_brand: Acme", "", "network name input needs an adapter brand"},
 		{"fallback: acme", "fallback: acme-speaker", "hardware family"},
 		{"a70: acme-speaker", "a70: acme", ""}, // a reviewed shared code may identify only its family
 		{"a70: acme-speaker", "a70: beta-speaker", `code "a70": "beta-speaker"`},
@@ -107,4 +109,20 @@ func TestModelCodeRecognitionPath(t *testing.T) {
 			assert.Empty(t, p.ModelTable.Example, "an unknown code has no example")
 		}
 	}
+}
+
+func TestReportedModelCodeWithoutAdapter(t *testing.T) {
+	root := os.DirFS("../productcatalog/testdata/synthetic/catalog")
+	mdns := strings.NewReplacer("network_name\n    device_type: appliance",
+		"mdns.device\n    vendor_aliases: ['Acme Inc.']",
+		"      adapter_brand: Acme\n", "", "[a-z][0-9]+", "[a-z][0-9]+,[0-9]+", "a70:", "A70,1:").Replace(codeRule)
+	r, err := LoadDeviceRecognitionFS([]byte(syntheticCodeHints), root, []byte(mdns))
+	require.NoError(t, err)
+	reply := mdnsDevice("unit-a70,1")
+	assert.Equal(t, Target{ProductID: "acme-speaker"}, r.ReplyTarget(reply, ""))
+	assert.Equal(t, Target{ProductID: "acme-speaker"}, r.ReplyTarget(reply, "Acme Inc."))
+	assert.Empty(t, r.ReplyTarget(reply, "Example Networks"))
+	assert.Equal(t, "acme", r.ReportedFamily(mdnsDevice("unit-A71,1"), ""))
+	id, _ := r.NameCodeProduct("appliance", "unit-A70,1", "Acme")
+	assert.Empty(t, id)
 }

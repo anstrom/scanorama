@@ -20,9 +20,10 @@ type ModelCodeTable struct {
 	Source       string            `yaml:"source"`
 	License      string            `yaml:"license"`
 	pattern      *regexp.Regexp
+	lookup       map[string]string
 }
 
-var modelCode = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+var modelCode = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_,\-]*$`)
 var tableID = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
 // Compile validates the table against its catalog before it can match values.
@@ -55,7 +56,7 @@ func (t *ModelCodeTable) validateMetadata(family *Product) error {
 	if family == nil || family.Kind != Hardware || family.Model != "" {
 		return fmt.Errorf("fallback %q must be a hardware family", t.Fallback)
 	}
-	if t.AdapterBrand == "" || t.AdapterBrand != family.Vendor {
+	if t.AdapterBrand != "" && t.AdapterBrand != family.Vendor {
 		return errors.New("adapter brand must be the fallback's vendor")
 	}
 	return nil
@@ -65,19 +66,26 @@ func (t *ModelCodeTable) validateCodes(products map[string]*Product, captured *r
 	if len(t.Codes) == 0 {
 		return errors.New("expected at least one code")
 	}
+	lookup := make(map[string]string, len(t.Codes))
 	for code, id := range t.Codes {
 		if !modelCode.MatchString(code) || !captured.MatchString(code) {
-			return fmt.Errorf("code %q must be lowercase and match the code capture", code)
+			return fmt.Errorf("code %q must match the code capture", code)
 		}
+		key := strings.ToLower(code)
+		if _, exists := lookup[key]; exists {
+			return fmt.Errorf("duplicate code %q (case-insensitive)", code)
+		}
+		lookup[key] = id
 		if id == t.Fallback {
 			continue
 		}
 		p := products[id]
 		if p == nil || p.Kind != Hardware || p.Model == "" ||
-			p.Vendor != t.AdapterBrand || p.Relations.Parent != t.Fallback {
+			p.Vendor != products[t.Fallback].Vendor || p.Relations.Parent != t.Fallback {
 			return fmt.Errorf("code %q: %q must be the fallback or a model of %q", code, id, t.Fallback)
 		}
 	}
+	t.lookup = lookup
 	return nil
 }
 
@@ -121,7 +129,7 @@ func (t *ModelCodeTable) Lookup(value string) string {
 	if len(parts) == 0 || parts[1] == "" {
 		return ""
 	}
-	if id := t.Codes[strings.ToLower(parts[1])]; id != "" {
+	if id := t.lookup[strings.ToLower(parts[1])]; id != "" {
 		return id
 	}
 	return t.Fallback

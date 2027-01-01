@@ -34,12 +34,16 @@ type identifierFamily struct {
 	pattern                 *regexp.Regexp
 	models                  map[string]identifierModel
 	vendorAliases           []string
+	matchCode               func(string) (ModelMatch, bool)
 }
 
 func (f *identifierFamily) match(reply structured.Reply) (ModelMatch, bool) {
 	value := reply.Fields[f.field]
 	if reply.Source != f.source || value == "" {
 		return ModelMatch{}, false
+	}
+	if f.matchCode != nil {
+		return f.matchCode(value)
 	}
 	if model, found := f.models[f.key(value)]; found {
 		return model.ModelMatch, true
@@ -71,23 +75,33 @@ func (r *DeviceRecognition) addIdentifiers(id string, c *identifierConfig) error
 	if err := r.bind(base, id); err != nil {
 		return err
 	}
+	if err := r.validateVendorAliases(c.VendorAliases); err != nil {
+		return err
+	}
+	if err := r.bindIdentifiers(&family, c); err != nil {
+		return err
+	}
+	r.families = append(r.families, family)
+	return nil
+}
+
+func (r *DeviceRecognition) validateVendorAliases(aliases []string) error {
+	if len(aliases) == 0 {
+		return nil
+	}
 	seen := make(map[string]bool)
 	for _, p := range r.byID {
 		if p.Kind == productcatalog.Hardware {
 			seen[strings.ToLower(p.Vendor)] = true
 		}
 	}
-	for _, alias := range c.VendorAliases {
+	for _, alias := range aliases {
 		key := strings.ToLower(strings.TrimSpace(alias))
 		if key == "" || seen[key] || alias != strings.TrimSpace(alias) {
 			return fmt.Errorf("invalid vendor alias %q", alias)
 		}
 		seen[key] = true
 	}
-	if err := r.bindIdentifiers(&family, c); err != nil {
-		return err
-	}
-	r.families = append(r.families, family)
 	return nil
 }
 
