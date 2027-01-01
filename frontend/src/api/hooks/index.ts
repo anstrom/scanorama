@@ -74,14 +74,10 @@ export type {
   ServiceSortColumn,
 } from "./use-services";
 export {
-  useSmartScanStage,
   useSmartScanSuggestions,
-  useTriggerSmartScan,
   useTriggerSmartScanBatch,
 } from "./use-smart-scan";
 export type {
-  ScanStage,
   SuggestionSummary,
   BatchResult,
-  TriggerHostResponse,
 } from "./use-smart-scan";

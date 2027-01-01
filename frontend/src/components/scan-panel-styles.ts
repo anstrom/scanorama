@@ -8,3 +8,6 @@ export const SCAN_PANEL_CLASS =
  * of it only from lg (1024px), where both fit; narrower windows keep the overlay.
  */
 export const BESIDE_HOST_PANEL_CLASS = "lg:right-105 lg:border-r";
+
+/** Where BESIDE_HOST_PANEL_CLASS docks the drawer; elsewhere it covers the host panel. */
+export const BESIDE_HOST_PANEL_QUERY = "(min-width: 64rem)";

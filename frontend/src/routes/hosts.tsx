@@ -1,4 +1,4 @@
-import { hostOwner, selectedOwners } from "../components/scan-how";
+import { hostOwner } from "../components/scan-how";
 import { formatPortTime } from "../lib/scan-time";
 import { formatDuration } from "../lib/utils";
 import { HostSpeed } from "./hosts/host-speed";
@@ -82,7 +82,7 @@ import { CoveragePanel } from "./hosts/coverage-panel";
 import { BulkSmartScanDialog } from "./hosts/bulk-smart-scan";
 import { gapStage } from "./hosts/coverage-filter";
 import { HostDetailPanel, type HostListNav } from "./hosts/host-detail-panel";
-import { HostScanPanel } from "./hosts/host-scan-panel";
+import { DockedScan, type HostScan } from "./hosts/docked-scan";
 import { HostnameCell } from "./hosts/hostname-cell";
 import { authGeneration, useAuth } from "../lib/auth";
 import { ProductsCell } from "./hosts/products-cell";
@@ -151,7 +151,7 @@ function HostsView() {
   const [scanTarget, setScanTarget] = useState<{ text: string; owners?: Record<string, string> } | null>(null);
   // A scan started from the host details panel, shown beside it until the
   // user closes it or opens another host.
-  const [hostScan, setHostScan] = useState<{ hostId: string; scanId: string; owners?: Record<string, string> } | null>(null);
+  const [hostScan, setHostScan] = useState<HostScan | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkScanHosts, setBulkScanHosts] = useState<Record<string, string> | null>(null);
   const [deleteRows, setDeleteRows] = useState<{ id: string; ip_address: string }[]>([]);
@@ -1029,9 +1029,7 @@ function HostsView() {
           certPort={search.hostId ? search.certPort : undefined}
           onClose={closeHost}
           onScan={(ip) => setScanTarget({ text: ip, owners: hostOwner(ip, selectedHost.id) })}
-          onScanStarted={(scanId) =>
-            setHostScan({ hostId: selectedHost.id ?? "", scanId, owners: hostOwner(selectedHost.ip_address, selectedHost.id) })
-          }
+          onShowSmartScan={() => setHostScan({ hostId: selectedHost.id ?? "", scanId: null })}
           allTags={allTags}
           onTagFilter={(tag) => {
             handleApplyFilter({
@@ -1046,14 +1044,7 @@ function HostsView() {
       )}
 
       {selectedHost && hostScan && hostScan.hostId === selectedHost.id && (
-        <HostScanPanel
-          key={hostScan.scanId}
-          scanId={hostScan.scanId}
-          onClose={() => setHostScan(null)}
-          onScanAgain={(targets) => setScanTarget({
-            text: targets.join(", "), owners: selectedOwners(targets, hostScan.owners),
-          })}
-        />
+        <DockedScan host={selectedHost} scan={hostScan} onChange={setHostScan} onScanAgain={setScanTarget} />
       )}
 
       {/* After the panels, so the dialog stacks above the host panel. */}

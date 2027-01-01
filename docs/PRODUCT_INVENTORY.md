@@ -168,6 +168,10 @@ Scanning all TCP ports is a separate action. You can stop a run, and a server
 restart marks any unfinished run as interrupted. Scanorama keeps the five
 most recent runs per host and removes them when the host is deleted.
 
+In the web UI, **Smart Scan** on a host starts a run and opens it beside the
+host's details. Closing that panel doesn't stop the run. **Show the last Smart
+Scan** opens the latest report again without starting a new run.
+
 API clients start a run with `POST /api/v1/smart-scan/hosts/{id}/run`, poll the
 same URL with `GET`, and stop with `DELETE` and the run's ID in `run_id`. If
 another run has followed the given one, the stop is refused and the newer run
