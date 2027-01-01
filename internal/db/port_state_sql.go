@@ -98,12 +98,17 @@ const openPortStates = `(SELECT host_id, port, transport AS protocol, observed_a
 // scannedServicesSQL reads actual scan replies, including the last one saved
 // by retention. Port state and the time of the service reply are independent.
 func scannedServicesSQL(selected string) string {
+	return scannedServiceFieldsSQL(selected, "")
+}
+
+func scannedServiceFieldsSQL(selected, fields string) string {
 	return `SELECT host_id, port, COALESCE(protocol, 'tcp') AS protocol, id,
-		service_name, service_product, service_version, service_tls, banner, origin
+		service_name, service_product, service_version, service_tls, banner, origin` + fields + `
 	FROM port_scans
 	WHERE recognized_scan_service(state, service_name, service_product, service_method)` + selected + `
 	UNION ALL
-	SELECT host_id, port, protocol, id, service_name, service_product, service_version, service_tls, banner, origin
+	SELECT host_id, port, protocol, id,
+		service_name, service_product, service_version, service_tls, banner, origin` + fields + `
 	FROM retained_service_scans WHERE true` + selected
 }
 

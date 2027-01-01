@@ -144,7 +144,8 @@ func retainPortsSQL(source string) string {
 // retainServicesSQL preserves the newest recognized scan of the owner, even
 // during a MAC conflict. Closures and ownership are checked on every read.
 func retainServicesSQL(source string) string {
-	const fields = "port, protocol, id, service_name, service_product, service_version, service_tls, banner, origin"
+	const fields = "port, protocol, id, service_name, service_product, service_version, service_tls, banner, origin, " +
+		"service_os, service_cpes"
 	return `
 	WITH incoming AS (` + source + `),
 	candidates AS (
@@ -166,7 +167,8 @@ func retainServicesSQL(source string) string {
 	ON CONFLICT (host_id, port, protocol) DO UPDATE SET
 		id = EXCLUDED.id, service_name = EXCLUDED.service_name, service_product = EXCLUDED.service_product,
 		service_version = EXCLUDED.service_version, service_tls = EXCLUDED.service_tls,
-		banner = EXCLUDED.banner, origin = EXCLUDED.origin`
+		banner = EXCLUDED.banner, origin = EXCLUDED.origin,
+		service_os = EXCLUDED.service_os, service_cpes = EXCLUDED.service_cpes`
 }
 
 // retainHostHistorySQL stores the earliest first scan and the latest timing
@@ -206,7 +208,7 @@ var purgeHostStatements = []struct{ name, query string }{
 		`SELECT * FROM port_observations WHERE host_id = $1 AND job_id = ANY($2::uuid[])`)},
 	{"retain recognized services", retainServicesSQL(`
 		SELECT port, COALESCE(protocol, 'tcp') AS protocol, id,
-			service_name, service_product, service_version, service_tls, banner, origin
+			service_name, service_product, service_version, service_tls, banner, origin, service_os, service_cpes
 		FROM port_scans WHERE host_id = $1 AND job_id = ANY($2::uuid[])
 			AND recognized_scan_service(state, service_name, service_product, service_method)`)},
 	{"retain host history", retainHostHistorySQL(

@@ -272,6 +272,7 @@ function explanation(answer: Answer, guess: Answer["shown"], kind: EditableKind)
   if (kind === "os" && guess.source === "ssh-banner") {
     return "The SSH server says it was packaged for " + (guess.target?.label ?? guess.label) + "." + seen;
   }
+  if (kind === "os" && guess.source === "nmap-service") return "An Nmap service probe reported this operating system." + seen;
   if (kind === "os" && guess.source === "banner-grab") return "A service banner suggests this operating system." + seen;
   if (evidence?.source === "certificate" && answer.product_id === "talos-linux") {
     return "The TLS certificate on TCP port 50000 names both talos and talos.default." + seen;
