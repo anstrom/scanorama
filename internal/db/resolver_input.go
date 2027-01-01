@@ -652,14 +652,8 @@ func describeHardware(e *HostEvidence) (maker, description string) {
 		maker = strings.TrimSpace(e.Vendor)
 	}
 	if role := string(e.Type); devicetype.Valid(role) && e.Type != devicetype.Unknown {
-		label := map[devicetype.Type]string{
-			devicetype.NAS: "NAS", devicetype.TVMedia: "TV / media",
-			devicetype.IoT: "IoT", devicetype.VoIP: "VoIP phone",
-		}[e.Type]
-		if label == "" {
-			label = strings.ToUpper(role[:1]) + strings.ReplaceAll(role[1:], "_", " ")
-		}
-		description = label
+		label := devicetype.Label(e.Type)
+		description = strings.ToUpper(label[:1]) + label[1:]
 	}
 	return maker, description
 }

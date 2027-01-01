@@ -374,7 +374,7 @@ func (s *SmartRunService) runSteps(
 				db.RunFailed, time.Now().UTC())
 			return after, nil
 		}
-		report.BestAnswer = facts.bestAnswer()
+		report.know(facts)
 		err = s.applyStep(ctx, run, host, knowledge, report, &decision, before, facts)
 		if errors.Is(err, errSmartRunBusy) || decision.Reason == db.ReasonInFlight {
 			report.waitForHostScan(decision)

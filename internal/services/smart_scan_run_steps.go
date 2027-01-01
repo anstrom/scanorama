@@ -193,7 +193,7 @@ func (s *SmartRunService) completeRunStep(
 		return nil
 	}
 	// The view for a completed stage comes from the resolver after the worker and its enrichment ended.
-	report.BestAnswer = latest.bestAnswer()
+	report.know(latest)
 	step.portTally = nil
 	if err := s.recordStep(ctx, report, step, stage, job, stepErr, before, latest); err != nil {
 		return err
@@ -578,11 +578,15 @@ func runStepReason(d db.ScanDecision, before, current runFacts, now time.Time) s
 	return ""
 }
 
+func typeSetByUser(h *db.Host) bool {
+	return h.DeviceTypeSource != nil && devicetype.UserDecided(*h.DeviceTypeSource)
+}
+
 func deviceTypeAnswer(h *db.Host) string {
 	if h.DeviceType == nil || *h.DeviceType == "" || *h.DeviceType == string(devicetype.Unknown) {
 		return ""
 	}
-	return strings.ReplaceAll(*h.DeviceType, "_", " ")
+	return devicetype.Label(devicetype.Type(*h.DeviceType))
 }
 
 func (s *SmartRunService) runPortSweep(ctx context.Context, host *db.Host) *ScanStage {
