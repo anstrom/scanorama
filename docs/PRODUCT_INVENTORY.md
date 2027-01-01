@@ -48,6 +48,12 @@ Scanorama shows a Debian release when the package revision includes it. For
 Ubuntu, it shows a release only when the OpenSSH version and package revision
 match a catalog entry verified in the Ubuntu archive.
 
+## Certificate subjects
+
+The certificate details on the host page show the organizations and units
+listed in the subject. These are separate from the certificate issuer and
+DNS names.
+
 ## Plugin observations
 
 The [local collection engine](PRODUCT_ARCHITECTURE.md#collecting-device-evidence-after-a-local-scan)

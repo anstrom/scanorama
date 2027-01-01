@@ -189,6 +189,14 @@ definitions:
         type: string
       subject_cn:
         type: string
+      subject_organizations:
+        items:
+          type: string
+        type: array
+      subject_units:
+        items:
+          type: string
+        type: array
       tls_version:
         type: string
     type: object
@@ -455,6 +463,14 @@ definitions:
         type: string
       subject_cn:
         type: string
+      subject_organizations:
+        items:
+          type: string
+        type: array
+      subject_units:
+        items:
+          type: string
+        type: array
     type: object
   db.ExpiringCertificatesResponse:
     properties:

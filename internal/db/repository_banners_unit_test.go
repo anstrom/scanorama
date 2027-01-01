@@ -30,6 +30,7 @@ var certCols = []string{
 	"id", "host_id", "port", "subject_cn", "sans", "issuer",
 	"not_before", "not_after", "key_type", "tls_version", "cipher_suite", "raw_banner", "scanned_at",
 	"dns_names", "dns_checked_at",
+	"subject_organizations", "subject_units",
 }
 
 // ── NewBannerRepository ─────────────────────────────────────────────────────
@@ -271,7 +272,7 @@ func TestBannerRepository_UpsertCertificate_OK(t *testing.T) {
 		WithArgs(
 			c.HostID, probedIP, nil, nil, nil,
 			c.ID, c.Port, c.SubjectCN, sqlmock.AnyArg(), c.Issuer, c.NotBefore, c.NotAfter,
-			c.KeyType, "", c.TLSVersion, c.CipherSuite, c.RawBanner, sqlmock.AnyArg(), "{}", "",
+			c.KeyType, "", c.TLSVersion, c.CipherSuite, c.RawBanner, sqlmock.AnyArg(), "{}", "", nil, nil,
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -296,7 +297,7 @@ func TestBannerRepository_UpsertCertificate_CleansText(t *testing.T) {
 			c.HostID, probedIP, nil, nil, nil, sqlmock.AnyArg(), c.Port, "ab",
 			pq.Array([]string{"www.example.com", "caf\uFFFD.example.com"}),
 			"Caf\uFFFD CA", nil, nil, "RSA", "", "TLS 1.2", "CIPHER", "TLS TLS 1.2 CN=ab",
-			sqlmock.AnyArg(), "{}", "",
+			sqlmock.AnyArg(), "{}", "", nil, nil,
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -320,7 +321,7 @@ func TestBannerRepository_UpsertCertificate_AssignsID(t *testing.T) {
 		WithArgs(
 			c.HostID, probedIP, nil, nil, nil,
 			sqlmock.AnyArg(), c.Port, c.SubjectCN, sqlmock.AnyArg(), c.Issuer, c.NotBefore, c.NotAfter,
-			c.KeyType, "", c.TLSVersion, c.CipherSuite, c.RawBanner, sqlmock.AnyArg(), "{}", "",
+			c.KeyType, "", c.TLSVersion, c.CipherSuite, c.RawBanner, sqlmock.AnyArg(), "{}", "", nil, nil,
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -370,7 +371,7 @@ func TestBannerRepository_ListCertificates_OK(t *testing.T) {
 			pq.Array([]string{"a.example.com"}),
 			&issuer, &notBefore, &notAfter,
 			&keyType, &tlsVer, nil, &raw, now,
-			pq.Array([]string{"example.com"}), now,
+			pq.Array([]string{"example.com"}), now, `{"Example Cooperative","Example Lab"}`, "{Testing}",
 		)
 
 	mock.ExpectQuery("SELECT .* FROM certificates").
@@ -419,6 +420,7 @@ func TestBannerRepository_ListCertificates_QueryError(t *testing.T) {
 
 var expiringWithHostsCols = []string{
 	"host_id", "ip_address", "hostname", "port", "subject_cn", "sans", "not_after", "scanned_at",
+	"subject_organizations", "subject_units",
 }
 
 func TestBannerRepository_ListExpiringCertificatesWithHosts_OK(t *testing.T) {
@@ -430,7 +432,7 @@ func TestBannerRepository_ListExpiringCertificatesWithHosts_OK(t *testing.T) {
 
 	rows := sqlmock.NewRows(expiringWithHostsCols).
 		AddRow(hostID, "192.168.1.100", "server01.local", 443, "server01.local",
-			`{api.local,web.local}`, notAfter, time.Now().UTC())
+			`{api.local,web.local}`, notAfter, time.Now().UTC(), nil, nil)
 
 	// host() strips the /32 or /128 netmask that ::text would include.
 	mock.ExpectQuery(`host\(h\.ip_address\)`).

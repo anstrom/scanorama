@@ -268,11 +268,14 @@ const (
 var upsertCertificateSQL = withEvidence + `
 	INSERT INTO certificates
 		(id, host_id, port, subject_cn, sans, issuer, not_before, not_after, key_type, fingerprint,
-		 tls_version, cipher_suite, raw_banner, scanned_at, origin, ip_sans, authority_key_id)
+		 tls_version, cipher_suite, raw_banner, scanned_at, origin, ip_sans, authority_key_id,
+		 subject_organizations, subject_units)
 	SELECT $6, held.id, $7, $8, $9, $10, $11, $12, $13, NULLIF($14, ''), $15, $16, $17, $18, held.origin,
-		NULLIF($19::inet[], '{}'), NULLIF($20, '') FROM held
+		NULLIF($19::inet[], '{}'), NULLIF($20, ''), NULLIF($21::text[], '{}'), NULLIF($22::text[], '{}') FROM held
 	ON CONFLICT (host_id, port) DO UPDATE SET
 		` + certField("subject_cn") + `,
+		` + certField("subject_organizations") + `,
+		` + certField("subject_units") + `,
 		sans = ` + newCertSANs + `,
 		` + certField("ip_sans") + `,
 		` + certField("authority_key_id") + `,
@@ -308,7 +311,8 @@ func (r *BannerRepository) UpsertCertificate(ctx context.Context, ip string, c *
 	result, err := r.db.ExecContext(ctx, upsertCertificateSQL, evidenceArgs(c.HostID, ip, c.Read, c.ScannedAt,
 		c.ID, c.Port, bannerText(c.SubjectCN), pq.Array(bannerTexts(c.SANs)), bannerText(c.Issuer),
 		c.NotBefore, c.NotAfter, bannerText(c.KeyType), c.Fingerprint, bannerText(c.TLSVersion),
-		bannerText(c.CipherSuite), bannerText(c.RawBanner), c.ScannedAt, pq.Array(addresses), c.AuthorityKeyID)...)
+		bannerText(c.CipherSuite), bannerText(c.RawBanner), c.ScannedAt, pq.Array(addresses), c.AuthorityKeyID,
+		pq.Array(bannerTexts(c.SubjectOrganizations)), pq.Array(bannerTexts(c.SubjectUnits)))...)
 	return evidenceWritten(ctx, r.db, result, err, "upsert certificate", c.HostID, ip, c.Read)
 }
 
@@ -322,6 +326,7 @@ func scanCertRows(rows *sql.Rows) ([]*Certificate, error) {
 			&c.ID, &c.HostID, &c.Port, &c.SubjectCN, &sans, &c.Issuer,
 			&c.NotBefore, &c.NotAfter, &c.KeyType, &c.TLSVersion,
 			&c.CipherSuite, &c.RawBanner, &c.ScannedAt, &dnsNames, &c.DNSCheckedAt,
+			pq.Array(&c.SubjectOrganizations), pq.Array(&c.SubjectUnits),
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan cert row: %w", err)
 		}
@@ -337,7 +342,7 @@ func (r *BannerRepository) ListCertificates(ctx context.Context, hostID uuid.UUI
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT id, host_id, port, subject_cn, sans, issuer, not_before, not_after,
 		       key_type, tls_version, cipher_suite, raw_banner, scanned_at,
-		       dns_names, dns_checked_at
+		       dns_names, dns_checked_at, subject_organizations, subject_units
 		FROM certificates
 		WHERE host_id = $1
 		ORDER BY port ASC`,
@@ -501,8 +506,10 @@ func clearHTTPSBanner(ctx context.Context, ex execer, ip string, b *PortBanner, 
 
 // ExpiringCertificate is a certificate record enriched with host IP and hostname.
 type ExpiringCertificate struct {
-	HostID string `json:"host_id"`
-	HostIP string `json:"host_ip"`
+	SubjectOrganizations []string `json:"subject_organizations,omitempty"`
+	SubjectUnits         []string `json:"subject_units,omitempty"`
+	HostID               string   `json:"host_id"`
+	HostIP               string   `json:"host_ip"`
 	HostName
 	// Hostname is the stored hostname, which may not be the display name.
 	Hostname  string    `json:"hostname"`
@@ -542,7 +549,7 @@ func (r *BannerRepository) ListExpiringCertificatesWithHosts(
 			COALESCE(c.subject_cn, '') AS subject_cn,
 			c.sans,
 			c.not_after,
-			c.scanned_at
+			c.scanned_at, c.subject_organizations, c.subject_units
 		FROM certificates c
 		JOIN hosts h ON h.id = c.host_id
 		WHERE c.not_after <= NOW() + ($1 * INTERVAL '1 day')
@@ -569,6 +576,7 @@ func (r *BannerRepository) ListExpiringCertificatesWithHosts(
 		if err := rows.Scan(
 			&c.HostID, &c.HostIP, &c.Hostname,
 			&c.Port, &c.SubjectCN, pq.Array(&c.SANs), &c.NotAfter, &c.ScannedAt,
+			pq.Array(&c.SubjectOrganizations), pq.Array(&c.SubjectUnits),
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan expiring cert row: %w", err)
 		}

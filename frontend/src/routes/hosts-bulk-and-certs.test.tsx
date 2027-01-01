@@ -409,6 +409,12 @@ describe("HostsPage", () => {
       expect(names[0].compareDocumentPosition(commonNames[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     });
 
+    it("shows the certificate's subject organization and unit", () => {
+      showCert({ subject_organizations: ["Example Cooperative", "Example Lab"], subject_units: ["Testing"] });
+      expect(screen.getAllByText("Example Cooperative, Example Lab")[0]).toBeVisible();
+      expect(screen.getAllByText("Testing")[0]).toBeVisible();
+    });
+
     it("does not repeat a SAN as a legacy CN", () => {
       showCert({ sans: ["A.TEST."] });
       expect(screen.getAllByText("A.TEST.").length).toBeGreaterThan(0);

@@ -8,7 +8,7 @@ import { cn, formatRelativeTime } from "../../lib/utils";
 import type { HostWithDetails, TLSCertificate } from "./types";
 import type { BannerExpansion } from "./use-banner-expansion";
 
-function CertificateNames({ cert }: { cert: Pick<TLSCertificate, "sans" | "subject_cn"> }) {
+function CertificateNames({ cert }: { cert: Pick<TLSCertificate, "sans" | "subject_cn" | "subject_organizations" | "subject_units"> }) {
   const { sans, cn } = certificateNames(cert);
   return (
     <>
@@ -24,6 +24,15 @@ function CertificateNames({ cert }: { cert: Pick<TLSCertificate, "sans" | "subje
           <span className="text-text-secondary break-all">{cn}</span>
         </div>
       )}
+      {([
+        ["Organization", cert.subject_organizations],
+        ["Organizational unit", cert.subject_units],
+      ] as const).map(([label, values]) => !!values?.length && (
+        <div className="flex gap-2" key={label}>
+          <span className="text-text-muted shrink-0">{label}</span>
+          <span className="text-text-secondary break-all">{values.join(", ")}</span>
+        </div>
+      ))}
     </>
   );
 }

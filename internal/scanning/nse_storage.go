@@ -135,6 +135,7 @@ func nseToDBCert(hostID uuid.UUID, port int, c *NSECertData) *db.Certificate {
 		IPSANs:         c.IPSANs,
 		AuthorityKeyID: c.AuthorityKeyID,
 	}
+	cert.SubjectOrganizations, cert.SubjectUnits = c.SubjectOrganizations, c.SubjectUnits
 	if c.SubjectCN != "" {
 		cert.SubjectCN = &c.SubjectCN
 	}

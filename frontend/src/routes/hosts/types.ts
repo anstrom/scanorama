@@ -27,6 +27,8 @@ export type TLSCertificate = {
   host_id: string;
   port: number;
   subject_cn?: string;
+  subject_organizations?: string[];
+  subject_units?: string[];
   sans?: string[];
   issuer?: string;
   not_before?: string;

@@ -401,13 +401,14 @@ func TestHostHandler_VerifiedCertNameIsDisplayName(t *testing.T) {
 	certCols := []string{
 		"id", "host_id", "port", "subject_cn", "sans", "issuer", "not_before", "not_after", "key_type",
 		"tls_version", "cipher_suite", "raw_banner", "scanned_at", "dns_names", "dns_checked_at",
+		"subject_organizations", "subject_units",
 	}
 	mock.ExpectQuery("FROM certificates").WithArgs(hostID).WillReturnRows(sqlmock.NewRows(certCols).
 		AddRow(uuid.New(), hostID, 443, "scanorama.s6.example.com",
 			"{scanorama.s6.example.com,scanorama.example.com}", nil, nil, nil, nil, nil, nil, nil, checked,
-			"{scanorama.s6.example.com,scanorama.example.com}", checked).
+			"{scanorama.s6.example.com,scanorama.example.com}", checked, nil, nil).
 		AddRow(uuid.New(), hostID, 8443, "new.example.com",
-			"{}", nil, nil, nil, nil, nil, nil, nil, checked, "{}", nil))
+			"{}", nil, nil, nil, nil, nil, nil, nil, checked, "{}", nil, nil, nil))
 	h.WithBannerRepository(db.NewBannerRepository(&db.DB{DB: sqlx.NewDb(mockDB, "sqlmock")}))
 
 	listed := *detail

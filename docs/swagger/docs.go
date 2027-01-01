@@ -13246,6 +13246,18 @@ const docTemplate = `{
                 "subject_cn": {
                     "type": "string"
                 },
+                "subject_organizations": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "subject_units": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "tls_version": {
                     "type": "string"
                 }
@@ -13590,6 +13602,18 @@ const docTemplate = `{
                 },
                 "subject_cn": {
                     "type": "string"
+                },
+                "subject_organizations": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "subject_units": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
