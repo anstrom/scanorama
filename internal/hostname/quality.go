@@ -17,6 +17,10 @@ var noiseSuffixes = []string{".dynamic.", ".dhcp.", ".broadband."}
 // e.g. "192-0-2-50" or "192.0.2.1" appearing inside a hostname label.
 var ipLiteralPattern = regexp.MustCompile(`\b\d{1,3}[-.]\d{1,3}[-.]\d{1,3}[-.]\d{1,3}\b`)
 
+// generatedLabel matches a label that is only a long hexadecimal number or a UUID.
+// Vendors name devices so to give each one a certificate of its own.
+var generatedLabel = regexp.MustCompile(`^(?:[0-9a-f]{16,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$`)
+
 // DNSNameIsUsable returns true when the PTR name is likely a stable, human-assigned
 // hostname rather than a DHCP-generated or ISP-generated artifact.
 //
@@ -24,6 +28,7 @@ var ipLiteralPattern = regexp.MustCompile(`\b\d{1,3}[-.]\d{1,3}[-.]\d{1,3}[-.]\d
 //   - Are a bare IP address literal
 //   - Contain an IP literal embedded with hyphens (e.g. 192-0-2-50)
 //   - Have a leftmost label starting with a DHCP-generated prefix (dhcp-, host-, ip-, client-)
+//   - Have a leftmost label that is only a long hexadecimal number or a UUID
 //   - Contain an ISP/DHCP infrastructure fragment (.dynamic., .dhcp., .broadband.)
 //   - Consist entirely of numeric labels (e.g. reversed-PTR arpa form "1.2.0.192")
 func DNSNameIsUsable(name string) bool {
@@ -43,8 +48,11 @@ func DNSNameIsUsable(name string) bool {
 		return false
 	}
 
-	// DHCP-generated prefix on the leftmost label.
+	// Generated number, or DHCP-generated prefix, as the leftmost label.
 	leftmost, _, _ := strings.Cut(lower, ".")
+	if generatedLabel.MatchString(leftmost) {
+		return false
+	}
 	for _, pfx := range dhcpPrefixes {
 		if strings.HasPrefix(leftmost, pfx) {
 			return false
