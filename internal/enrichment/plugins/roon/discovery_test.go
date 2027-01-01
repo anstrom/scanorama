@@ -2,8 +2,10 @@ package roon
 
 import (
 	"encoding/binary"
+	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -28,9 +30,19 @@ func TestRequest(t *testing.T) {
 	p := Plugin()
 	assert.EqualValues(t, 9003, p.UDPPort)
 	assert.True(t, p.AllowOpenFiltered)
-	got, err := p.Request(t.Context(), probe.Target{})
-	require.NoError(t, err)
-	assert.Equal(t, []byte("SOOD\x02Q\x10query_service_id\x00\x2400720724-5143-4a9b-abac-0e50cba674bb"), got)
+	const question = "SOOD\x02Q\x10query_service_id\x00\x2400720724-5143-4a9b-abac-0e50cba674bb\x04_tid\x00\x24"
+	seen := make(map[string]bool)
+	for range 3 {
+		got, err := p.Request(t.Context(), probe.Target{})
+		require.NoError(t, err)
+		id, ok := strings.CutPrefix(string(got), question)
+		require.True(t, ok, "%q", got)
+		assert.Len(t, id, 0x24, "the packet states this length")
+		_, err = uuid.Parse(id)
+		require.NoError(t, err)
+		assert.False(t, seen[id], "a server ignores a repeated transaction ID")
+		seen[id] = true
+	}
 }
 
 func TestDecode(t *testing.T) {
