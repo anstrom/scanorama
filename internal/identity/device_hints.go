@@ -58,6 +58,7 @@ type DeviceRecognition struct {
 	ambiguous    map[string]bool // model names shared with longer variants
 	roles        map[string]devicetype.Type
 	names        []nameHint
+	modelCodes   []modelCodeRule
 	brands       map[string][]brandHint
 	issuers      map[string][]brandHint
 	adapters     map[string][]brandHint
@@ -71,7 +72,14 @@ type DeviceRecognition struct {
 type Hardware struct{ ID, Vendor, Model, Parent, Family string }
 
 var defaultDeviceRules = sync.OnceValues(func() (*DeviceRecognition, error) {
-	return LoadDeviceRecognition(deviceHintYAML)
+	r, err := LoadDeviceRecognition(deviceHintYAML)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.loadModelCodes(bundled); err != nil {
+		return nil, err
+	}
+	return r, nil
 })
 
 // DefaultDeviceRecognition builds the hint index once, sharing the validated product snapshot.
@@ -89,7 +97,7 @@ func LoadDeviceRecognition(data []byte) (*DeviceRecognition, error) {
 
 // LoadDeviceRecognitionFS validates a standalone catalog and hints in isolation.
 // It neither installs the result nor consults the bundled catalog.
-func LoadDeviceRecognitionFS(data []byte, root fs.FS) (*DeviceRecognition, error) {
+func LoadDeviceRecognitionFS(data []byte, root fs.FS, modelTables ...[]byte) (*DeviceRecognition, error) {
 	products, err := productcatalog.Load(root)
 	if err != nil {
 		return nil, err
@@ -98,7 +106,16 @@ func LoadDeviceRecognitionFS(data []byte, root fs.FS) (*DeviceRecognition, error
 	for i := range products {
 		byID[products[i].ID] = &products[i]
 	}
-	return loadDeviceRecognition(data, byID)
+	r, err := loadDeviceRecognition(data, byID)
+	if err != nil {
+		return nil, err
+	}
+	for _, table := range modelTables {
+		if err := r.indexModelCodes(table); err != nil {
+			return nil, err
+		}
+	}
+	return r, nil
 }
 
 func loadDeviceRecognition(data []byte, byID map[string]*productcatalog.Product) (*DeviceRecognition, error) {

@@ -648,46 +648,9 @@ const reverseNameSource = "dns.reverse"
 // Only names with a known observation time in this address period count.
 // A PTR lookup and an mDNS announcement have independent lifetimes.
 func (h *resolverHost) addName(e *HostEvidence, devices *identity.DeviceRecognition) {
-	role := string(e.Type)
-	hasPortName := false
-	add := func(source string, name ObservedName) {
-		if name.ObservedAt.IsZero() || name.Name == "" {
-			return
-		}
-		at := &EvidenceEndpoint{Source: source, Address: h.Host.Address, ObservedAt: name.ObservedAt}
-		h.addAppliance(at, name.Name, e)
-		base := hardwareAt(at, identity.Target{}, identity.StrengthHint)
-		for _, r := range devices.PortNameReports(name.Name, e.Adapter.Vendor, e.Adapter.MAC, base) {
-			h.add(r)
-			hasPortName = true
-		}
-		suggest := func(product string, corroborated bool) {
-			report := hardwareAt(at, identity.Target{ProductID: product}, identity.StrengthHint)
-			// One PTR answer can name several products at the same lookup time.
-			// Keep their reports distinct.
-			if source == reverseNameSource {
-				report.Service = product
-			}
-			if !e.Adapter.ObservedAt.IsZero() && corroborated {
-				report.Strength, report.AdapterSeen = identity.StrengthDevice, e.Adapter.ObservedAt.UTC()
-			}
-			h.add(report)
-		}
-		for _, product := range devices.NameProducts(role, name.Name, e.Adapter.Vendor) {
-			suggest(product, devices.CorroboratesName(role, name.Name, e.Adapter.Vendor, product))
-		}
-		adapter := e.Adapter
-		if adapter.ObservedAt.IsZero() || !h.Host.PhysicalCandidate() {
-			adapter = AdapterSighting{}
-		}
-		product, agrees := devices.ObservedName(name.Name, adapter.Vendor, adapter.MAC, e.CertIssuers)
-		if product != "" {
-			suggest(product, agrees)
-		}
-	}
-	add(mdnsNameSource, e.MDNS)
+	hasPortName := h.addObservedName(mdnsNameSource, e.MDNS, e, devices)
 	for _, name := range e.ReverseNames {
-		add(reverseNameSource, name)
+		hasPortName = h.addObservedName(reverseNameSource, name, e, devices) || hasPortName
 	}
 	if hasPortName {
 		required := devices.RequiredNamePorts()
@@ -702,6 +665,69 @@ func (h *resolverHost) addName(e *HostEvidence, devices *identity.DeviceRecognit
 			})
 		}
 	}
+}
+
+func (h *resolverHost) addObservedName(
+	source string, name ObservedName, e *HostEvidence, devices *identity.DeviceRecognition,
+) bool {
+	if name.ObservedAt.IsZero() || name.Name == "" {
+		return false
+	}
+	role := string(e.Type)
+	at := &EvidenceEndpoint{Source: source, Address: h.Host.Address, ObservedAt: name.ObservedAt}
+	h.addAppliance(at, name.Name, e)
+	base := hardwareAt(at, identity.Target{}, identity.StrengthHint)
+	portReports := devices.PortNameReports(name.Name, e.Adapter.Vendor, e.Adapter.MAC, base)
+	for _, r := range portReports {
+		h.add(r)
+	}
+	suggest := func(product string, corroborated bool) {
+		report := hardwareAt(at, identity.Target{ProductID: product}, identity.StrengthHint)
+		// One PTR answer can name several products at the same lookup time.
+		// Keep their reports distinct.
+		if source == reverseNameSource {
+			report.Service = product
+		}
+		if !e.Adapter.ObservedAt.IsZero() && corroborated {
+			report.Strength, report.AdapterSeen = identity.StrengthDevice, e.Adapter.ObservedAt.UTC()
+		}
+		h.add(report)
+	}
+	fallback := h.addNameCode(at, name.Name, role, e.Adapter, devices)
+	for _, product := range devices.NameProducts(role, name.Name, e.Adapter.Vendor) {
+		corroborated := product != fallback && devices.CorroboratesName(role, name.Name, e.Adapter.Vendor, product)
+		suggest(product, corroborated)
+	}
+	adapter := e.Adapter
+	if adapter.ObservedAt.IsZero() || !h.Host.PhysicalCandidate() {
+		adapter = AdapterSighting{}
+	}
+	product, agrees := devices.ObservedName(name.Name, adapter.Vendor, adapter.MAC, e.CertIssuers)
+	if product != "" {
+		suggest(product, agrees)
+	}
+	return len(portReports) > 0
+}
+
+// A code rule owns confirmation of its fallback for this name. The usual
+// family hint can still suggest it if the adapter evidence has expired.
+func (h *resolverHost) addNameCode(
+	at *EvidenceEndpoint, name, role string, adapter AdapterSighting, devices *identity.DeviceRecognition,
+) string {
+	if adapter.ObservedAt.IsZero() || !h.Host.PhysicalCandidate() {
+		return ""
+	}
+	product, fallback := devices.NameCodeProduct(role, name, adapter.Vendor)
+	if product == "" {
+		return ""
+	}
+	report := hardwareAt(at, identity.Target{ProductID: product}, identity.StrengthAdapterName)
+	report.AdapterSeen = adapter.ObservedAt.UTC()
+	if at.Source == reverseNameSource {
+		report.Service = product
+	}
+	h.add(report)
+	return fallback
 }
 
 func (h *resolverHost) addAppliance(at *EvidenceEndpoint, name string, e *HostEvidence) {
@@ -764,11 +790,12 @@ func (h *resolverHost) addSystem(at *EvidenceEndpoint, target identity.Target, r
 	})
 }
 
-func (h *resolverHost) addReply(o *probe.Observation, vendor string, rules ResolverRules) {
+func (h *resolverHost) addReply(o *probe.Observation, adapter AdapterSighting, rules ResolverRules) {
 	reply, service, ok := hardwareReply(o)
 	if !ok {
 		return
 	}
+	vendor := adapter.Vendor
 	target := rules.Devices.ReplyTarget(reply, vendor)
 	at := replyEndpoint(o, service, reply.Fields["port"])
 	// An unrecognized reply still replaces the previous one from this service.
@@ -806,11 +833,35 @@ func (h *resolverHost) addReply(o *probe.Observation, vendor string, rules Resol
 	}
 	h.addReplySystem(report, at, reply, vendor, rules)
 	h.add(report)
+	h.addMDNSCode(at, report, reply.Fields["model"], adapter, rules.Devices)
 	if id := report.ReportedFamily; id != "" {
 		hint := hardwareAt(at, identity.Target{ProductID: id}, identity.StrengthHint)
 		hint.Service = service
 		h.add(hint)
 	}
+}
+
+func (h *resolverHost) addMDNSCode(
+	at *EvidenceEndpoint, original *identity.Report, model string, adapter AdapterSighting,
+	devices *identity.DeviceRecognition,
+) {
+	if at.Source != mdnsDeviceSource || original.Target.ProductID != "" ||
+		adapter.ObservedAt.IsZero() || !h.Host.PhysicalCandidate() {
+		return
+	}
+	model = devicetype.MDNSModelName(model)
+	product, family := devices.MDNSCodeProduct(model, adapter.Vendor)
+	if product == "" {
+		return
+	}
+	strength := identity.StrengthDevice
+	if product == family {
+		strength = identity.StrengthHint
+	}
+	report := hardwareAt(at, identity.Target{ProductID: product}, strength)
+	report.Service, report.ReportedModel = original.Service, model
+	report.AdapterSeen, report.AdapterRequired = adapter.ObservedAt.UTC(), true
+	h.add(report)
 }
 
 func (h *resolverHost) addReplySystem(
@@ -863,7 +914,7 @@ func (h *resolverHost) addHints(e *HostEvidence, rules ResolverRules) {
 		if h.Host.Floating && capability.ReportsDeviceInformation(o.Source) {
 			continue
 		}
-		h.addReply(o, e.Adapter.Vendor, rules)
+		h.addReply(o, e.Adapter, rules)
 	}
 	for _, cert := range e.Certificates {
 		for _, product := range devices.CertificateProducts(role, h.issuer(cert), cert.DNSNames, e.Adapter.Vendor) {

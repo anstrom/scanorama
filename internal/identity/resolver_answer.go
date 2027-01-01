@@ -278,7 +278,8 @@ func (v *view) addObserved(a *answered, k *knowledge, rejected []Target) {
 	for _, d := range k.answers {
 		chosen = append(chosen, d.Target)
 	}
-	for _, strength := range []Strength{StrengthObserved, strengthPortName, StrengthHint, StrengthPrivate} {
+	strengths := []Strength{StrengthObserved, strengthPortName, StrengthAdapterName, StrengthHint, StrengthPrivate}
+	for _, strength := range strengths {
 		if strength == StrengthObserved && len(chosen) > 0 && k.answers[0].Kind == productcatalog.Hardware {
 			claims, all := v.unsettled(k.reports, strength, nil, rejected)
 			if len(claims) > 1 && slices.ContainsFunc(claims, claims[0].disagrees) {
@@ -286,7 +287,7 @@ func (v *view) addObserved(a *answered, k *knowledge, rejected []Target) {
 				return
 			}
 		}
-		if strength == strengthPortName && a.State != AnswerUnidentified {
+		if (strength == strengthPortName || strength == StrengthAdapterName) && a.State != AnswerUnidentified {
 			continue
 		}
 		found, all := v.unsettled(k.reports, strength, chosen, rejected)
@@ -316,11 +317,12 @@ func (v *view) addObserved(a *answered, k *knowledge, rejected []Target) {
 }
 
 func (a *answered) canAccept(strength Strength) bool {
-	return a.State == AnswerUnidentified && (strength == StrengthObserved || strength == strengthPortName)
+	return a.State == AnswerUnidentified &&
+		(strength == StrengthObserved || strength == strengthPortName || strength == StrengthAdapterName)
 }
 
 func (v *view) suggest(a *answered, r *Report, strength Strength, chosen []Target) {
-	if strength == strengthPortName {
+	if strength == strengthPortName || strength == StrengthAdapterName {
 		strength = StrengthHint
 	}
 	evidence := r.evidence()

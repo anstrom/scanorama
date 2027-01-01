@@ -1,0 +1,97 @@
+package identity
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const syntheticCodeHints = `version: 1
+devices:
+  - device_id: acme
+    brand: Acme
+    model_hints: [acme-speaker]
+`
+
+const codeRule = `version: 1
+model_codes:
+  - input: network_name
+    device_type: appliance
+    table:
+      id: acme-units
+      source: https://example.com/models
+      license: Apache-2.0
+      pattern: '^unit-(?P<code>[a-z][0-9]+)$'
+      adapter_brand: Acme
+      fallback: acme
+      codes:
+        a70: acme-speaker
+`
+
+func TestModelCodeRulesValidate(t *testing.T) {
+	root := os.DirFS("../productcatalog/testdata/synthetic/catalog")
+	for _, tc := range []struct{ old, updated, want string }{
+		{"^unit-", "unit-", "anchored pattern"},
+		{"?P<code>", "?:", "named code capture"},
+		{"?P<code>", "?P<mac>", "named code capture"},
+		{"(?P<code>", "()(?P<code>", "named code capture"},
+		{"[0-9]+", "[0-9]*", ""}, // the initial letter still guarantees a code
+		{"a70:", "a70: acme-speaker\n        a70:", "already defined"},
+		{"a70:", "b:", `table "acme-units": code "b" must be lowercase and match`},
+		{"a70:", "A70:", `table "acme-units": code "A70" must be lowercase and match`},
+		{"fallback: acme", "fallback: acme-speaker", "hardware family"},
+		{"a70: acme-speaker", "a70: acme", ""}, // a reviewed shared code may identify only its family
+		{"a70: acme-speaker", "a70: beta-speaker", `code "a70": "beta-speaker"`},
+		{"a70: acme-speaker", "a70: nonexistent", `code "a70": "nonexistent"`},
+		{"adapter_brand: Acme", "adapter_brand: Example", "fallback's vendor"},
+		{"device_type: appliance", "device_type: radio", "valid device type"},
+		{"input: network_name", "input: other", "must be network_name or mdns.device"},
+		{"input: network_name", "input: mdns.device", "does not use a device type"},
+		{"source: https://example.com/models", "source: example", "source must be an HTTPS URL"},
+		{"license: Apache-2.0", "license: ''", "specify the source license"},
+	} {
+		t.Run(tc.updated, func(t *testing.T) {
+			rule := strings.Replace(codeRule, tc.old, tc.updated, 1)
+			_, err := LoadDeviceRecognitionFS([]byte(syntheticCodeHints), root, []byte(rule))
+			if tc.want == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestModelCodeRulesRejectRelatedTargetsInATie(t *testing.T) {
+	root := os.DirFS("../productcatalog/testdata/synthetic/catalog")
+	r, err := LoadDeviceRecognitionFS([]byte(syntheticCodeHints), root, []byte(codeRule))
+	require.NoError(t, err)
+	id, _ := r.NameCodeProduct("appliance", "unit-A70", "Acme")
+	require.Equal(t, "acme-speaker", id)
+	require.ErrorContains(t, r.indexModelCodes([]byte(codeRule)), "duplicate model code table ID")
+	// The second rule points to the family for the same label.
+	second := strings.NewReplacer("acme-units", "acme-other", "a70:", "a51:").Replace(codeRule)
+	require.NoError(t, r.indexModelCodes([]byte(second)))
+	id, fallback := r.NameCodeProduct("appliance", "unit-A70", "Acme")
+	assert.Empty(t, id)
+	assert.Empty(t, fallback)
+}
+
+func TestModelCodeRecognitionPath(t *testing.T) {
+	root := os.DirFS("../productcatalog/testdata/synthetic/catalog")
+	mdns := strings.NewReplacer("network_name\n    device_type: appliance", "mdns.device",
+		"acme-units", "acme-mdns").Replace(codeRule)
+	r, err := LoadDeviceRecognitionFS([]byte(syntheticCodeHints), root, []byte(codeRule), []byte(mdns))
+	require.NoError(t, err)
+	const pattern = "^unit-(?P<code>[a-z][0-9]+)$"
+	assert.Contains(t, r.RecognitionPaths("acme-speaker"), path("name", false,
+		condition(networkName, "regex", pattern), condition("model_code", exactMatch, "a70"),
+		condition(deviceRole, exactMatch, "appliance"), condition(adapterMaker, "brand", "Acme")))
+	report := path(reportedModel, false, condition(modelField, "regex", pattern),
+		condition("model_code", exactMatch, "a70"), condition(adapterMaker, "brand", "Acme"))
+	report.Signal = mdnsDeviceSource
+	assert.Contains(t, r.RecognitionPaths("acme-speaker"), report)
+}
