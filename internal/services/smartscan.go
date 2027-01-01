@@ -669,7 +669,7 @@ func portListStr(ctx context.Context, r portListResolverIface, stage string, hos
 }
 
 // stageWithProfile returns a ScanStage using the best matching profile,
-// falling back to a generic 1-1024 connect scan if none is found. It never
+// falling back to a generic connect scan if none is found. It never
 // detects the OS, whatever the profile says: that is a stage of its own, and
 // the planner decides which hosts get it.
 func (s *SmartScanService) stageWithProfile(ctx context.Context, host *db.Host, stage string) *ScanStage {
@@ -687,10 +687,14 @@ func (s *SmartScanService) stageWithProfile(ctx context.Context, host *db.Host, 
 		if err == nil && profile != nil {
 			profileID := profile.ID
 			opts := parseProfileOptions(profile.Options)
+			ports := profile.Ports
+			if profile.BuiltIn && ports != "" && profile.ScanType != scanTypeUDP {
+				ports = includeDiscoveryHints(ports)
+			}
 			return &ScanStage{
 				Stage:      stage,
 				ScanType:   withoutOSDetection(profile.ScanType),
-				Ports:      profile.Ports,
+				Ports:      ports,
 				ProfileID:  &profileID,
 				Reason:     fmt.Sprintf("%s %q", profileReason[stage], profile.Name),
 				runOptions: detectServices(stage, runOptionsFromProfile(profile, opts)),
@@ -700,10 +704,21 @@ func (s *SmartScanService) stageWithProfile(ctx context.Context, host *db.Host, 
 	return &ScanStage{
 		Stage:      stage,
 		ScanType:   scanTypeConnect,
-		Ports:      refreshPorts,
+		Ports:      includeDiscoveryHints(refreshPorts),
 		Reason:     fallbackReason[stage],
 		runOptions: detectServices(stage, nil),
 	}
+}
+
+// Include collector hints in the built-in Smart Scan port and service scans.
+func includeDiscoveryHints(spec string) string {
+	var ports []int64
+	for plugin := range plugins.All() {
+		for _, port := range plugin.HintTCPPorts {
+			ports = append(ports, int64(port))
+		}
+	}
+	return scanning.IncludeTCPPorts(spec, ports, 0)
 }
 
 // withoutOSDetection replaces the aggressive scan type, which always detects
