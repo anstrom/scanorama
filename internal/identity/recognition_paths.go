@@ -144,27 +144,7 @@ func (r *DeviceRecognition) RecognitionPaths(id string) []RecognitionPath {
 		}
 		paths = append(paths, reply)
 	}
-	for _, family := range r.families {
-		// ReportedFamily suggests the family alongside an unmapped code.
-		// Exact codes below identify individual models instead.
-		if family.deviceID == id {
-			hint := path("identifier", true, condition(family.field, "regex", family.pattern.String()))
-			hint.Signal = family.source
-			paths = append(paths, hint)
-		}
-		var codes []string
-		for _, model := range family.models {
-			if r.HardwareID(model.ModelMatch) == id {
-				codes = append(codes, model.code)
-			}
-		}
-		if len(codes) > 0 {
-			slices.Sort(codes)
-			code := path("identifier", false, condition(family.field, exactMatch, codes...))
-			code.Signal = family.source
-			paths = append(paths, code)
-		}
-	}
+	paths = append(paths, r.identifierPaths(id)...)
 	paths = append(paths, r.modelPaths(id)...)
 	for i := range r.names {
 		h := &r.names[i]
@@ -183,6 +163,35 @@ func (r *DeviceRecognition) RecognitionPaths(id string) []RecognitionPath {
 		if c.Suggest != "" && r.HardwareID(ModelMatch{DeviceID: c.Suggest}) == id {
 			paths = append(paths, path("corporation", true, condition(certificateIssuer, exactMatch, issuer),
 				condition(deviceRole, exactMatch, c.DeviceType)))
+		}
+	}
+	return paths
+}
+
+func (r *DeviceRecognition) identifierPaths(id string) []RecognitionPath {
+	var paths []RecognitionPath
+	for _, family := range r.families {
+		if family.matchCode != nil {
+			continue // the table supplies the recognition path
+		}
+		// ReportedFamily suggests the family alongside an unmapped code.
+		// Exact codes below identify individual models instead.
+		if family.deviceID == id {
+			hint := path("identifier", true, condition(family.field, "regex", family.pattern.String()))
+			hint.Signal = family.source
+			paths = append(paths, hint)
+		}
+		var codes []string
+		for _, model := range family.models {
+			if r.HardwareID(model.ModelMatch) == id {
+				codes = append(codes, model.code)
+			}
+		}
+		if len(codes) > 0 {
+			slices.Sort(codes)
+			code := path("identifier", false, condition(family.field, exactMatch, codes...))
+			code.Signal = family.source
+			paths = append(paths, code)
 		}
 	}
 	return paths
