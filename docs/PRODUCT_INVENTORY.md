@@ -233,6 +233,14 @@ configured ports.
 Smart Scan chooses the next check after the host's running checks finish. Full
 TCP scans and timing samples run in the background and don't hold it back.
 
+If a full TCP scan or timing sample finds a known open TCP port closed,
+Scanorama waits 31 seconds for connection rate limits to clear and checks
+the affected ports again with a slower connect scan. A confirmed refusal
+closes the port. A filtered or missing result leaves its state as it was.
+The recheck has up to 90 seconds within the job's remaining time. If it
+doesn't finish, the prior port state stays in place. The speed measurement
+uses only the original scan.
+
 When a Smart Scan stage would run a UDP-only port list as a connect scan and
 the scanner lacks raw-socket access, it uses the stage's default TCP ports.
 The stage preview explains the fallback.

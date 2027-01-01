@@ -29,6 +29,7 @@ func ConfigFromScan(scan *db.Scan, fallbackScanType string) *ScanConfig {
 	scanID := scan.ID
 
 	cfg := &ScanConfig{
+		smart:         scan.Smart,
 		Targets:       scan.Targets,
 		TargetHostIDs: scan.TargetHostIDs,
 		Ports:         scan.Ports,
