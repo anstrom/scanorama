@@ -80,6 +80,12 @@ vi.mock("./hosts/host-scan-panel", () => ({
   ),
 }));
 
+vi.mock("./hosts/full-tcp-scan", () => ({
+  FullTCPScan: ({ onStarted }: { onStarted: (scanId: string) => void }) => (
+    <button onClick={() => onStarted("scan-full")}>Scan all TCP ports</button>
+  ),
+}));
+
 vi.mock("../hooks/use-host-scan-refresh", () => ({
   useHostScanRefresh: vi.fn(),
 }));
@@ -1259,6 +1265,15 @@ describe("HostsPage", () => {
       expect(run).not.toBeInTheDocument();
       // Exactly one: a key shared with the run panel would leave a second copy.
       expect(screen.getAllByRole("dialog")).toEqual([panel]);
+    });
+
+    it("shows a full TCP scan started from the run in its place", async () => {
+      mockSmartScanRun(smartRun({ state: "done" }));
+      const panel = await openPanel();
+      await userEvent.click(within(panel).getByRole("button", { name: /Show the last Smart Scan/ }));
+      await userEvent.click(screen.getByRole("button", { name: "Scan all TCP ports" }));
+      expect(screen.getByTestId("host-scan-panel")).toHaveTextContent("scan-full");
+      expect(screen.queryByRole("dialog", { name: "Smart Scan" })).not.toBeInTheDocument();
     });
 
     it("offers no earlier run for a host without one", async () => {

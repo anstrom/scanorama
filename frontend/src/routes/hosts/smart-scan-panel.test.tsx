@@ -11,6 +11,7 @@ vi.mock("../../api/hooks/use-smart-scan-run", () => ({
   useStopSmartScanRun: vi.fn(),
 }));
 vi.mock("../../api/hooks/use-hosts", () => ({ useHost: vi.fn(() => ({ data: undefined })) }));
+vi.mock("./full-tcp-scan", () => ({ FullTCPScan: () => <p>Full TCP scan</p> }));
 vi.mock("../../lib/permissions", () => ({ useCan: vi.fn(() => true) }));
 const mockToastError = vi.fn();
 vi.mock("../../components/toast-provider", () => ({
@@ -33,8 +34,8 @@ function mockRun(run: unknown, rest: object = {}) {
 
 function renderPanel(run: unknown, rest?: object) {
   mockRun(run, rest);
-  const view = render(<SmartScanPanel host={host} onClose={onClose} />);
-  return { show: (next: unknown) => { mockRun(next); view.rerender(<SmartScanPanel host={host} onClose={onClose} />); } };
+  const view = render(<SmartScanPanel host={host} onClose={onClose} onScanStarted={vi.fn()} />);
+  return { show: (next: unknown) => { mockRun(next); view.rerender(<SmartScanPanel host={host} onClose={onClose} onScanStarted={vi.fn()} />); } };
 }
 
 const stage = (question: string) => screen.getByRole("heading", { name: question }).closest("li")!;
@@ -322,6 +323,13 @@ describe("SmartScanPanel after the run", () => {
     renderPanel(finished({ state, end_reason: "The server stopped before the run finished." }));
     expect(screen.getByRole("dialog")).toHaveTextContent(label);
     expect(screen.getByText("The server stopped before the run finished.")).toBeInTheDocument();
+  });
+
+  it("offers the full TCP scan only once the run has ended", () => {
+    const { show } = renderPanel(smartRun());
+    expect(screen.queryByText("Full TCP scan")).not.toBeInTheDocument();
+    show(finished());
+    expect(screen.getByText("Full TCP scan")).toBeInTheDocument();
   });
 
   it("scans again, and shows the reason when that is refused", async () => {

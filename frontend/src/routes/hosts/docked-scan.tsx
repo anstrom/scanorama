@@ -1,4 +1,4 @@
-import { selectedOwners } from "../../components/scan-how";
+import { hostOwner, selectedOwners } from "../../components/scan-how";
 import { HostScanPanel } from "./host-scan-panel";
 import { SmartScanPanel } from "./smart-scan-panel";
 import type { HostResponse } from "./types";
@@ -19,7 +19,13 @@ export function DockedScan({ host, scan, onChange, onScanAgain }: {
   onScanAgain: (target: { text: string; owners?: Record<string, string> }) => void;
 }) {
   if (scan.scanId === null) {
-    return <SmartScanPanel host={host} onClose={() => onChange(null)} />;
+    return (
+      <SmartScanPanel
+        host={host}
+        onClose={() => onChange(null)}
+        onScanStarted={(scanId) => onChange({ ...scan, scanId, owners: hostOwner(host.ip_address, host.id) })}
+      />
+    );
   }
   return (
     <HostScanPanel

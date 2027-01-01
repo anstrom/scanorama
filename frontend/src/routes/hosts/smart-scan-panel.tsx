@@ -12,6 +12,7 @@ import { useMediaQuery } from "../../hooks/use-media-query";
 import { hostDisplayName } from "../../lib/identity-sources";
 import { useCan } from "../../lib/permissions";
 import { cn, formatDuration, formatRelativeTime } from "../../lib/utils";
+import { FullTCPScan } from "./full-tcp-scan";
 import { SmartScanChanges } from "./smart-scan-changes";
 import { SmartScanStage } from "./smart-scan-stage";
 import type { HostResponse } from "./types";
@@ -113,7 +114,12 @@ function RunReport({ run }: { run: SmartScanRun }) {
  * The host's current or latest full Smart Scan, docked beside the host panel.
  * Closing it leaves the run going.
  */
-export function SmartScanPanel({ host, onClose }: { host: Partial<HostResponse>; onClose: () => void }) {
+export function SmartScanPanel({ host, onClose, onScanStarted }: {
+  host: Partial<HostResponse>;
+  onClose: () => void;
+  /** A separate scan was started from the panel; receives its ID. */
+  onScanStarted: (scanId: string) => void;
+}) {
   const hostId = host.id ?? "";
   const { data: full } = useHost(hostId);
   const { data: run, isLoading, isError, error, refetch } = useSmartScanRun(hostId);
@@ -191,6 +197,9 @@ export function SmartScanPanel({ host, onClose }: { host: Partial<HostResponse>;
               <Skeleton className="h-32 w-full" />
             </div>
           ) : !isError && <p className="text-text-secondary">This host has no Smart Scan yet.</p>}
+        {run && !running && h.ip_address && !h.ip_vacated && (
+          <FullTCPScan hostId={hostId} address={h.ip_address} onStarted={onScanStarted} />
+        )}
       </div>
     </div>
   );
