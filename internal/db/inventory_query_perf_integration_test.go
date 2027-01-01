@@ -382,8 +382,9 @@ func TestServiceInventoryPaginationAndEdgeCases(t *testing.T) {
 		require.NoError(t, f.db.QueryRowContext(f.ctx,
 			`SELECT host(h.ip_address), a.period FROM hosts h
 			 JOIN address_periods a ON a.ip_address = h.ip_address WHERE h.id = $1`, host).Scan(&ip, &period))
-		f.exec(`INSERT INTO port_scans (job_id, host_id, port, protocol, state, service_name, scanned_at, origin)
-			VALUES ($1, $2, $3, 'tcp', $4, $5, $6,
+		f.exec(`INSERT INTO port_scans
+			(job_id, host_id, port, protocol, state, service_name, service_method, scanned_at, origin)
+			VALUES ($1, $2, $3, 'tcp', $4, $5, 'probed', $6,
 			        ROW($7::inet, NULL::macaddr, $6::timestamptz, $8::bigint)::evidence_origin)`,
 			job, host, port, state, svc, at, ip, period)
 	}

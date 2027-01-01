@@ -289,9 +289,9 @@ func TestClusterPortNames(t *testing.T) {
 	assert.Equal(t, want, names(node))
 	assert.Equal(t, want, names(vip), "a cluster address answers for its node")
 	unproven := map[int]string{4240: "cilium-health", 4244: "hubble-peer", 6443: "kube-apiserver", 10250: "kubelet",
-		50000: "ibm-db2", 50001: ""}
+		50000: "", 50001: ""}
 	assert.Equal(t, unproven, names(other))
-	assert.Equal(t, map[int]string{4244: "vrml-multi-use", 50000: "ibm-db2", 50001: ""}, names(plain),
+	assert.Equal(t, map[int]string{4244: "", 50000: "", 50001: ""}, names(plain),
 		"not part of a cluster")
 
 	v, err := NewIdentityRepository(f.db).BeginInventory(f.ctx)

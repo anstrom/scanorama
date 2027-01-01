@@ -124,7 +124,7 @@ func TestMergeHosts_PortProducts(t *testing.T) {
 					require.Len(t, host.Ports, 2)
 					assert.Empty(t, host.Ports[0].Service)
 					assert.Equal(t, "http", host.Ports[1].Service)
-					assert.Equal(t, []string{"443/tcp http GitLab", "80/tcp unknown "}, f.services())
+					assert.Equal(t, []string{"443/tcp http GitLab"}, f.services())
 					assert.Equal(t, 1, f.count(`SELECT count(*) FROM port_observations
 						WHERE host_id=$1 AND port=443 AND (origin).address=$2 AND (origin).observed_at=$3
 						  AND (origin).period=address_period($2)`, m.target, mergeIPA, at))

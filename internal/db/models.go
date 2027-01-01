@@ -584,6 +584,8 @@ type PortScan struct {
 	Protocol       string    `db:"protocol" json:"protocol"`
 	State          string    `db:"state" json:"state"`
 	ServiceName    *string   `db:"service_name" json:"service_name,omitempty"`
+	ServiceMethod  string    `db:"service_method" json:"-"`
+	ServiceTLS     bool      `db:"service_tls" json:"-"`
 	ServiceVersion *string   `db:"service_version" json:"service_version,omitempty"`
 	ServiceProduct *string   `db:"service_product" json:"service_product,omitempty"`
 	Banner         *string   `db:"banner" json:"banner,omitempty"`

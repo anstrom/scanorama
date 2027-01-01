@@ -141,6 +141,34 @@ func retainPortsSQL(source string) string {
 		origin = EXCLUDED.origin, reopened_at = EXCLUDED.reopened_at`
 }
 
+// retainServicesSQL preserves the newest recognized scan of the owner, even
+// during a MAC conflict. Closures and ownership are checked on every read.
+func retainServicesSQL(source string) string {
+	const fields = "port, protocol, id, service_name, service_product, service_version, service_tls, banner, origin"
+	return `
+	WITH incoming AS (` + source + `),
+	candidates AS (
+		SELECT ` + fields + ` FROM incoming
+		UNION ALL
+		SELECT ` + fields + ` FROM retained_service_scans r WHERE r.host_id = $1
+			AND EXISTS (SELECT FROM incoming i WHERE i.port = r.port AND i.protocol = r.protocol)
+	)
+	INSERT INTO retained_service_scans (host_id, ` + fields + `)
+	SELECT DISTINCT ON (port, protocol) $1::uuid, ` + fields + `
+	FROM candidates
+	LEFT JOIN (
+		SELECT h.ip_address, held.period, CASE WHEN NOT h.is_vip THEN h.mac_address END AS mac
+		FROM hosts h JOIN address_periods held ON held.ip_address = h.ip_address
+		WHERE h.id = $1 AND NOT h.ip_vacated
+	) owner ON true
+	WHERE (origin).observed_at IS NOT NULL
+	ORDER BY port, protocol, ` + ownedPort + ` DESC, (origin).observed_at DESC, id DESC
+	ON CONFLICT (host_id, port, protocol) DO UPDATE SET
+		id = EXCLUDED.id, service_name = EXCLUDED.service_name, service_product = EXCLUDED.service_product,
+		service_version = EXCLUDED.service_version, service_tls = EXCLUDED.service_tls,
+		banner = EXCLUDED.banner, origin = EXCLUDED.origin`
+}
+
 // retainHostHistorySQL stores the earliest first scan and the latest timing
 // among what the two sources select and what is already retained for host $1.
 // firsts yields (job_id, scanned_at, id), timings (job_id, completed_at,
@@ -176,6 +204,11 @@ func retainHostHistorySQL(firsts, timings string) string {
 var purgeHostStatements = []struct{ name, query string }{
 	{"retain port states", retainPortsSQL(
 		`SELECT * FROM port_observations WHERE host_id = $1 AND job_id = ANY($2::uuid[])`)},
+	{"retain recognized services", retainServicesSQL(`
+		SELECT port, COALESCE(protocol, 'tcp') AS protocol, id,
+			service_name, service_product, service_version, service_tls, banner, origin
+		FROM port_scans WHERE host_id = $1 AND job_id = ANY($2::uuid[])
+			AND recognized_scan_service(state, service_name, service_product, service_method)`)},
 	{"retain host history", retainHostHistorySQL(
 		`SELECT job_id, scanned_at, id FROM port_scans WHERE host_id = $1 AND job_id = ANY($2::uuid[])`,
 		`SELECT s.job_id, j.completed_at, s.duration_ms, s.port_count
@@ -191,6 +224,8 @@ var purgeHostStatements = []struct{ name, query string }{
 var mergeRetainedStatements = []struct{ name, query string }{
 	{"merge retained port states", retainPortsSQL(
 		`SELECT * FROM retained_port_states WHERE host_id = $2`)},
+	{"merge retained services", retainServicesSQL(
+		`SELECT * FROM retained_service_scans WHERE host_id = $2`)},
 	{"merge retained host history", retainHostHistorySQL(
 		`SELECT first_job_id AS job_id, first_scanned_at AS scanned_at, NULL::uuid AS id
 		FROM retained_host_history WHERE host_id = $2 AND first_job_id IS NOT NULL`,

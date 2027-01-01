@@ -123,32 +123,26 @@ type HostCoverageDetail struct {
 }
 
 // portCoverageSQL counts the open ports of each host that has any, and those identified:
-// where something that answered on the port named its service. That is nmap's version
-// detection (a product), a banner that is not a port catalog guess, or SNMP on
-// 161/udp. The scan's service name alone does not count, because without version
-// detection nmap takes it from its own port table.
+// where a scan or banner recognized the service, or SNMP answered on 161/udp.
 //
 // Coverage counts current listeners and applies the evidence window to their
 // identification. selected is a query for the IDs of the hosts, empty for all of them, and
 // since and until are the placeholders of the evidenceWindow.
 func portCoverageSQL(selected, since, until string) string {
 	scan := "cps.identifies AND cps.scan_observed_at > " + since + " AND cps.scan_observed_at <= " + until
-	detected := scan + " AND COALESCE(BTRIM(cps.service_product), '') <> ''"
-	banner := "NOT COALESCE(pb.service_guessed, FALSE) AND COALESCE(BTRIM(pb.service), '') <> ''"
-	service := "CASE WHEN " + detected + " THEN cps.service_name WHEN " + banner + " THEN pb.service END"
-	cluster := kubernetesService("hosts", "cps.protocol", "cps.port", service)
-	identified := "(" + cluster + " IS NOT NULL OR (" + detected + ") OR (" + banner +
-		") OR " + snmpAnswersSQL("cps", since, until) + ")"
+	identified := "(" + displayServiceSQL("hosts", "cps") + " IS NOT NULL)"
 
 	return `
 		SELECT cps.host_id, COUNT(*) AS open_ports,
 			COUNT(*) FILTER (WHERE ` + identified + `) AS identified_ports,
 			COUNT(*) FILTER (WHERE NOT ` + identified + `
-				AND ((` + scan + ` AND COALESCE(NULLIF(LOWER(BTRIM(cps.service_name)), 'unknown'), '') <> '')
+				AND ((` + scan + ` AND regexp_replace(LOWER(BTRIM(COALESCE(cps.service_name, ''))), '^ssl/', '')
+						NOT IN ('', 'unknown', 'tcpwrapped'))
 					OR COALESCE(BTRIM(pb.service), '') <> '')) AS guessed_ports
-		FROM ` + portRowsSQL(selected, true, "service_name", "service_product") + ` cps
+		FROM ` + portRowsSQL(selected, true, "service_name") + ` cps
 		JOIN hosts ON hosts.id = cps.host_id
 		LEFT JOIN address_periods held ON held.ip_address = hosts.ip_address
+		` + confirmedServiceJoin("cps", selected, since, until, false) + `
 		` + portBannersSQL("pb", "origin", "cps", since, until) + `
 		WHERE cps.state = 'open'
 		GROUP BY cps.host_id`

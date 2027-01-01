@@ -227,20 +227,13 @@ func splitScanProductSQL(product, version string) string {
 	) scan_name ON true`
 }
 
-var inventoryListener = kubernetesService("hosts", "r.protocol", "r.port", recognizedService("hosts", "r"))
+var inventoryListener = kubernetesService("hosts", "r.protocol", "r.port", "confirmed.service")
 
 // serviceObsCTE yields one row per currently open port, by the latest state that
 // hostPortsSQL has, like the host inventory. A port that closed later is not counted.
 //
-// The service name comes from the port scan, then from a recognized banner, then
-// from an SNMP answer.
-// Product and version come from nmap service detection when present;
-// otherwise they are split out of the banner's version string
-// ("OpenSSH_9.6p1", "nginx/1.24.0 (Ubuntu)") at the first separator that is
-// followed by a digit. A leading FTP or SMTP reply code ("220 ProFTPD 1.3.5")
-// is dropped first, and a greeting that names no version yields neither. A
-// bare version number ("8.0.33") comes from a banner fingerprint, whose
-// service field holds the product ("MySQL").
+// Name, product and version come from the same recognized reply. Product
+// and version can be split out of a scan product or a banner's version text.
 //
 // A port is new when it was first seen open inside the look-back window and
 // was not open in the first scan job that reported the host: on a host that
@@ -249,14 +242,8 @@ var inventoryListener = kubernetesService("hosts", "r.protocol", "r.port", recog
 // marks the ports it adds. Both facts survive the deletion of old scans: the
 // retention task keeps them in retained_port_states and retained_host_history.
 //
-// What a banner or an SNMP answer says counts only while it is eligible (see
-// evidenceAt.eligible): a port that closed and opened again does not get the service
-// it had before. What the port scan says has no age limit, but the same rule for
-// everything else (see hostPortsSQL). The port is listed all the same, as "unknown".
-//
-// Placeholders: $1 new-signal window in days, $2 and $3 the evidenceWindow, then
-// the scope arguments. The %s take whether SNMP answers on the port, the ports, the joins
-// of the banner grabber's and of nmap's record, and extra AND conditions.
+// Service replies can label a listener while it belongs to the address
+// and the port has stayed open. Banners and SNMP use the evidence window.
 var serviceObsCTE = `
 	WITH scans AS (
 		SELECT ps.host_id, ps.port, COALESCE(ps.protocol, 'tcp') AS protocol,
@@ -277,32 +264,25 @@ var serviceObsCTE = `
 		GROUP BY host_id, port, protocol
 	),
 	raw_obs AS (
-		SELECT r.host_id, r.port, r.protocol, COALESCE(o.first_seen, r.last_seen) AS first_seen, r.last_seen,
+		SELECT r.host_id, r.port, r.protocol, COALESCE(o.first_seen, r.last_seen) AS first_seen,
+			COALESCE(confirmed.service_seen, r.last_seen) AS last_seen, confirmed.agreeing_banner_seen,
+			CASE WHEN confirmed.scan_id IS NOT NULL THEN '` + SourcePortScan + `'
+				WHEN confirmed.banner_service IS NOT NULL THEN '` + SourceBannerGrab + `'
+				ELSE '' END AS service_source,
 			hosts.ip_address, hosts.status,
 			COALESCE(hosts.hostname, '') AS hostname,
-			COALESCE(
-				` + inventoryListener + `,
-				NULLIF(LOWER(BTRIM(said.service_name)), ''),
-				CASE WHEN NOT COALESCE(b.service_guessed, false) THEN NULLIF(LOWER(BTRIM(b.service)), '') END,
-				CASE WHEN %s THEN 'snmp' END,
-				'unknown'
-			) AS service,
+			COALESCE(` + inventoryListener + `, confirmed.service) AS service,
 			CASE
 				WHEN scan_name.parts IS NOT NULL THEN scan_name.parts[1]
-				WHEN BTRIM(COALESCE(said.service_product, '')) <> '' THEN BTRIM(said.service_product)
-				WHEN BTRIM(COALESCE(said.service_version, '')) <> '' THEN ''
-				WHEN named.product = '' AND named.version <> '' AND NOT COALESCE(b.service_guessed, false)
-					THEN BTRIM(COALESCE(b.service, ''))
+				WHEN confirmed.scan_id IS NOT NULL THEN COALESCE(BTRIM(confirmed.service_product), '')
+				WHEN named.product = '' AND named.version <> '' THEN COALESCE(confirmed.banner_service, '')
 				ELSE named.product
 			END AS product,
-			CASE
-				WHEN BTRIM(COALESCE(said.service_product, '')) <> ''
-					OR BTRIM(COALESCE(said.service_version, '')) <> ''
-					THEN COALESCE(NULLIF(BTRIM(said.service_version), ''),
-					scan_name.parts[2], '')
+			CASE WHEN confirmed.scan_id IS NOT NULL
+				THEN COALESCE(NULLIF(BTRIM(confirmed.service_version), ''), scan_name.parts[2], '')
 				ELSE named.version
 			END AS version,
-			COALESCE(NULLIF(b.raw_banner, ''), NULLIF(sb.script_banner, ''), NULLIF(said.banner, ''), '') AS banner,
+			COALESCE(NULLIF(confirmed.banner, ''), NULLIF(sb.script_banner, ''), '') AS banner,
 			CASE WHEN ` + inventoryListener + ` IS NOT NULL
 				THEN 'container' ELSE COALESCE(pd.category, '') END AS category,
 			COALESCE(
@@ -315,13 +295,10 @@ var serviceObsCTE = `
 		LEFT JOIN opened o ON o.host_id = r.host_id AND o.port = r.port AND o.protocol = r.protocol
 		%s
 		%s
-		LEFT JOIN LATERAL (
-			SELECT r.service_name, r.service_product, r.service_version, r.banner WHERE r.identifies
-		) said ON true
 		LEFT JOIN port_definitions pd ON pd.port = r.port AND pd.protocol = r.protocol
-		` + splitServiceProductSQL("b.version", "named") +
-	splitScanProductSQL("said.service_product", "said.service_version") + `
-		WHERE r.state = 'open' %s
+		` + splitServiceProductSQL("confirmed.banner_version", "named") +
+	splitScanProductSQL("confirmed.service_product", "confirmed.service_version") + `
+		WHERE (` + inventoryListener + ` IS NOT NULL OR confirmed.service IS NOT NULL) %s
 	)`
 
 // serviceGroupCTEs groups the open ports by service, product and version and
@@ -413,9 +390,8 @@ func serviceObsQuery(scope ServiceScope, window evidenceWindow) (string, *sqlArg
 		conds = append(conds, "AND r.protocol = "+args.add(scope.Protocol))
 	}
 	return fmt.Sprintf(serviceObsCTE,
-		snmpAnswersSQL("r", since, until),
-		hostPortsSQL("service_name", "service_product", "service_version", "banner"),
-		portBannersSQL("b", "origin", "r", since, until),
+		openPortStates,
+		confirmedServiceJoin("r", "", since, until, true),
 		portBannersSQL("sb", "script_origin", "r", since, until),
 		strings.Join(conds, " ")), args
 }
@@ -499,25 +475,34 @@ func (v *InventoryRead) serviceProducts(
 	return p, err
 }
 
+func matchesServiceObservation(shown *identity.Shown, source string, at time.Time) bool {
+	return shown.Source == source && shown.ObservedAt != nil && shown.ObservedAt.Equal(at)
+}
+
 func (v *InventoryRead) projectServiceProducts(
 	ctx context.Context, cte, where string, args *sqlArgs,
 ) (*serviceProducts, error) {
 	var endpoints []struct {
-		HostID   uuid.UUID `db:"host_id"`
-		Address  string
-		Port     int
-		Protocol string
-		Product  string
-		Version  string
+		HostID             uuid.UUID `db:"host_id"`
+		Address            string
+		Port               int
+		Protocol           string
+		Product            string
+		Version            string
+		LastSeen           time.Time    `db:"last_seen"`
+		Source             string       `db:"service_source"`
+		AgreeingBannerSeen sql.NullTime `db:"agreeing_banner_seen"`
 	}
-	const selectEndpoints = " SELECT host_id, HOST(ip_address) AS address, port, protocol, product, version" +
+	const selectEndpoints = " SELECT host_id, HOST(ip_address) AS address, port, protocol, product, version, " +
+		"last_seen, service_source, agreeing_banner_seen" +
 		" FROM raw_obs"
 	if err := v.tx.SelectContext(ctx, &endpoints, cte+selectEndpoints+where, args.values...); err != nil {
 		return nil, sanitizeDBError("read service endpoints", err)
 	}
 	seen := make(map[uuid.UUID]bool)
 	var ids []uuid.UUID
-	for _, ep := range endpoints {
+	for i := range endpoints {
+		ep := &endpoints[i]
 		if !seen[ep.HostID] {
 			seen[ep.HostID] = true
 			ids = append(ids, ep.HostID)
@@ -527,10 +512,26 @@ func (v *InventoryRead) projectServiceProducts(
 		return nil, err
 	}
 	p := &serviceProducts{}
-	for _, ep := range endpoints {
+	for i := range endpoints {
+		ep := &endpoints[i]
 		if host := v.hosts[ep.HostID]; host != nil {
+			// Apply the catalog label of the reply that named this listener.
+			// A user's selection is still the display answer for the endpoint.
 			endpoint := identity.Endpoint{Address: ep.Address, Port: ep.Port, Transport: ep.Protocol}
-			_, product, version := shownServiceProduct(endpoint, host.Identity.Software)
+			matchesReply := func(answer *identity.Shown) bool {
+				return answer.Source == string(identity.SourceOperator) ||
+					matchesServiceObservation(answer, ep.Source, ep.LastSeen)
+			}
+			_, product, version := shownServiceProduct(endpoint, host.Identity.Software, matchesReply)
+			if product == "" && ep.AgreeingBannerSeen.Valid {
+				// The resolver may display the catalog label from the newer, agreeing banner.
+				// Use that label with the selected scan's version.
+				matchesBanner := func(answer *identity.Shown) bool {
+					return matchesServiceObservation(answer, SourceBannerGrab, ep.AgreeingBannerSeen.Time)
+				}
+				_, product, _ = shownServiceProduct(endpoint, host.Identity.Software, matchesBanner)
+				version = ep.Version
+			}
 			if product != "" && (product != ep.Product || version != ep.Version) {
 				p.hosts = append(p.hosts, ep.HostID)
 				p.ports = append(p.ports, ep.Port)

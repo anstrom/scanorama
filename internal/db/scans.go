@@ -286,10 +286,10 @@ func insertPortScans(ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID, origin 
 		INSERT INTO port_scans (
 			id, job_id, host_id, port, protocol, state,
 			service_name, service_version, service_product, banner,
-			scan_duration_ms, origin, scanned_at
+			scan_duration_ms, origin, scanned_at, service_method, service_tls
 		)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-			COALESCE(($12::evidence_origin).observed_at, NOW()))
+			COALESCE(($12::evidence_origin).observed_at, NOW()), NULLIF($13, ''), $14)
 		ON CONFLICT (job_id, host_id, port, protocol)
 		DO UPDATE SET
 			state = EXCLUDED.state,
@@ -299,11 +299,15 @@ func insertPortScans(ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID, origin 
 			banner = EXCLUDED.banner,
 			scan_duration_ms = EXCLUDED.scan_duration_ms,
 			origin = EXCLUDED.origin,
-			scanned_at = EXCLUDED.scanned_at
+			scanned_at = EXCLUDED.scanned_at,
+			service_method = EXCLUDED.service_method,
+			service_tls = EXCLUDED.service_tls
 		WHERE (port_scans.state, port_scans.service_name, port_scans.service_version, port_scans.service_product,
-				port_scans.banner, port_scans.scan_duration_ms, port_scans.origin)
+				port_scans.banner, port_scans.scan_duration_ms, port_scans.origin, port_scans.service_method,
+				port_scans.service_tls)
 			IS DISTINCT FROM (EXCLUDED.state, EXCLUDED.service_name, EXCLUDED.service_version,
-				EXCLUDED.service_product, EXCLUDED.banner, EXCLUDED.scan_duration_ms, EXCLUDED.origin)`
+				EXCLUDED.service_product, EXCLUDED.banner, EXCLUDED.scan_duration_ms, EXCLUDED.origin,
+				EXCLUDED.service_method, EXCLUDED.service_tls)`
 
 	insert, err := tx.PrepareContext(ctx, query)
 	if err != nil {
@@ -316,7 +320,7 @@ func insertPortScans(ctx context.Context, tx *sqlx.Tx, hostID uuid.UUID, origin 
 		}
 		if _, err := insert.ExecContext(ctx, scan.ID, scan.JobID, hostID, scan.Port, scan.Protocol, scan.State,
 			scan.ServiceName, scan.ServiceVersion, scan.ServiceProduct, scan.Banner,
-			scan.ScanDurationMs, origin); err != nil {
+			scan.ScanDurationMs, origin, scan.ServiceMethod, scan.ServiceTLS); err != nil {
 			return sanitizeDBError("insert port scan", err)
 		}
 	}

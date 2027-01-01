@@ -82,15 +82,12 @@ func (e evidenceAt) eligibleWithin(since, until string) string {
 	AND ` + e.current() + `)`)
 }
 
-// eligibleForJoinedPort is eligibleWithin for a caller that has already
-// filtered the host (not vacated, no open MAC conflict) and joined the unique
-// address_ports row for the same (address, port, transport) in heldPeriod.
-func (e evidenceAt) eligibleForJoinedPort(since, until, host, heldPeriod, closedAt string) string {
+// eligibleForCurrentPort uses a current_ports row for ownership, MAC
+// conflicts, periods and closures. The view's MAC is NULL for a VIP.
+func (e evidenceAt) eligibleForCurrentPort(since, until, port string) string {
 	return e.sql(`(@observed > ` + since + ` AND @observed <= ` + until + `
-	AND ` + host + `.ip_address = @address
-	AND (` + host + `.is_vip OR @mac IS NULL OR ` + host + `.mac_address IS NULL OR @mac = ` + host + `.mac_address)
-	AND @period = ` + heldPeriod + `
-	AND (` + closedAt + ` >= @observed) IS NOT TRUE)`)
+		AND ` + port + `.ip_address = @address AND (@mac <> ` + port + `.mac) IS NOT TRUE
+		AND @period = ` + port + `.period AND (` + port + `.closed_at >= @observed) IS NOT TRUE)`)
 }
 
 // current is true for a value of the current period of its address whose port was

@@ -188,13 +188,12 @@ func (v *InventoryRead) AddressServices(ctx context.Context, hosts []*Host, sing
 	if len(ids) == 0 {
 		return nil
 	}
+	window := newEvidenceWindow(v.at, v.repo.Policy)
 	rows, err := v.tx.QueryContext(ctx, `
- SELECT host_id,port,protocol,COALESCE(`+
-		kubernetesService("hosts", "protocol", "port", recognizedService("hosts", "cps"))+`,
- CASE WHEN identifies THEN service_name END,''),cps.last_seen
- FROM `+selectedPortsSQL("SELECT unnest($1::uuid[])", "service_name", "service_product")+` cps
- JOIN hosts ON hosts.id=cps.host_id WHERE state='open'
- ORDER BY host_id,port,protocol`, pq.Array(ids))
+ SELECT cps.host_id,cps.port,cps.protocol,COALESCE(`+displayServiceSQL("hosts", "cps")+`,''),cps.last_seen
+ FROM `+selectedPortsSQL("SELECT unnest($1::uuid[])")+` cps JOIN hosts ON hosts.id=cps.host_id
+ `+confirmedServiceJoin("cps", "SELECT unnest($1::uuid[])", "$2", "$3", true)+`
+ WHERE cps.state='open' ORDER BY cps.host_id,cps.port,cps.protocol`, pq.Array(ids), window.since, window.until)
 	if err != nil {
 		return sanitizeDBError("read device services", err)
 	}

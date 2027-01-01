@@ -306,7 +306,7 @@ func TestRetentionLaterScans(t *testing.T) {
 	assert.Equal(t, []string{"443/tcp"}, after.Hosts[host].OpenPortKeys)
 	assert.Equal(t, now.KnownPorts[host], after.KnownPorts[host])
 	assert.Equal(t, now.PortCounts, after.PortCounts)
-	assert.Equal(t, []string{"22/tcp svc Product", "443/tcp unknown "}, f.services())
+	assert.Equal(t, []string{"22/tcp svc Product"}, f.services())
 	assert.Equal(t, []int{2, 3}, []int{after.Hosts[host].OpenPorts, after.Hosts[host].ObservedPorts})
 	assert.True(t, after.Hosts[host].SlowScan)
 }

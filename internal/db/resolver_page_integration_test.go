@@ -17,10 +17,9 @@ func TestResolverPageReadOnly(t *testing.T) {
 	d := hardwareChoice("Lab speaker")
 	f.choose(host, d)
 	f.choose(omitted, d)
-	f.exec(`INSERT INTO identity_observations(host_id,address,observed_at,source,evidence,port,transport,state,period)
- SELECT id,ip_address,now(),'port-scan','[{"signal":"service","name":"GitLab"}]',p,'tcp','open',
- address_period(ip_address)
- FROM hosts CROSS JOIN unnest(ARRAY[80,443]) p WHERE id=$1`, host)
+	at := time.Now().Add(-time.Minute)
+	f.product(host, "192.0.2.1", at, 80, "GitLab", "")
+	f.product(host, "192.0.2.1", at, 443, "GitLab", "")
 	rules := defaultRules(t)
 	page, err := NewIdentityRepository(f.db).ResolverInputs(f.ctx, []uuid.UUID{empty, host}, time.Now(), rules)
 	require.NoError(t, err)

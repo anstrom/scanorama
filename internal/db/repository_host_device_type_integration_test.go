@@ -141,6 +141,11 @@ func TestHostRepository_LoadDeviceTypeSignals_PortServices(t *testing.T) {
 		older, latest, hostID)
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, `
+		INSERT INTO port_scans (job_id, host_id, port, protocol, state, service_name, service_method, scanned_at)
+		VALUES ($1, $2, 49152, 'tcp', 'open', 'http', 'probed', NOW()),
+		       ($1, $2, 49153, 'tcp', 'open', 'http', 'table', NOW())`, latest, hostID)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `
 		UPDATE port_scans s
 		SET origin = ROW(h.ip_address, h.mac_address, s.scanned_at, address_period(h.ip_address))::evidence_origin
 		FROM hosts h WHERE h.id = s.host_id AND h.id = $1`, hostID)
@@ -160,13 +165,15 @@ func TestHostRepository_LoadDeviceTypeSignals_PortServices(t *testing.T) {
 		services[p.Number] = p.Service
 	}
 	assert.Equal(t, map[int]string{
-		22:    "ssh",  // from the scan
+		22:    "",     // a port table name is not a reply
 		37777: "",     // the latest scan identified nothing
 		40001: "http", // scan said unknown; banner enrichment identified it
 		40002: "",     // scan said unknown; the banner's service is a catalog guess
 		40003: "rtsp", // no scan service; banner enrichment identified it
 		40004: "",     // neither says anything
 		41000: "",     // nmap's "unknown" is not a service
+		49152: "http", // a probe can identify the service without naming a product
+		49153: "",     // a port table guess does not identify an ephemeral listener
 	}, services)
 }
 

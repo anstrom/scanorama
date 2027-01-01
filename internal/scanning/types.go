@@ -426,7 +426,7 @@ type Port struct {
 	serviceTLS bool
 	// Service is the name nmap reported, if any.
 	Service string
-	// serviceMethod is how nmap obtained the name, for banner enrichment only.
+	// serviceMethod is how nmap obtained the name, as reported by nmap.
 	serviceMethod string
 	// Version is the version of the detected service, if available
 	Version string

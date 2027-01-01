@@ -461,7 +461,11 @@ func hardwareAt(at *EvidenceEndpoint, target identity.Target, strength identity.
 // and imports. A detection of an OS has no state: those with one are what operators
 // set, as earlier versions stored it, and so is the source operator.
 //
-// Of the reports of one source at one endpoint that name the same things, only the
+// A recognized name supersedes earlier scan products at that listener. Only
+// hosts with scan-product observations need the confirmed listener lookup.
+// Legacy product-only reports and virtual hosts can describe software without
+// naming the service on the listener.
+// For other reports of one source at one endpoint that name the same things, only the
 // newest is read, however long the history. The resolver chooses between the others,
 // which takes the catalog. Whole reports are ranked before checking whether they
 // count, so that one that does not never brings back an older one.
@@ -469,34 +473,56 @@ func hardwareAt(at *EvidenceEndpoint, target identity.Target, strength identity.
 // Older standalone SMB reports shared the host-os source. Group them
 // separately so a later fingerprint with the same name cannot replace them.
 //
-// The reports are read host by host. PostgreSQL expects almost none of them to count,
-// and could otherwise compare the reports of all hosts with each host.
+// Read the latest reports host by host, then match services once for the batch.
+// The full join prevents a nested loop over confirmed services for each report.
+// The final filter removes rows that have only a confirmed service.
 var observedSQL = `
-	SELECT hosts.id, latest.id, host(latest.address), latest.port, latest.transport, latest.virtual_host,
+	WITH latest_reports AS MATERIALIZED (
+		SELECT latest.*, hosts.os_detected_at, hosts.os_details, hosts.os_method
+		FROM hosts CROSS JOIN LATERAL (
+				SELECT DISTINCT ON (o.source, (o.evidence->0->>'method' = 'smb') IS TRUE,
+						o.transport, o.port, o.virtual_host, jsonb_path_query_array(o.evidence, '$[*].signal'),
+						jsonb_path_query_array(o.evidence, '$[*].name')) o.*
+				FROM identity_observations o
+				WHERE o.host_id = hosts.id AND o.address = hosts.ip_address
+				  AND o.state IN ('', 'open') AND o.source <> 'operator' AND o.observed_at > $2 AND o.observed_at <= $3
+				ORDER BY o.source, (o.evidence->0->>'method' = 'smb') IS TRUE, o.transport, o.port, o.virtual_host,
+					jsonb_path_query_array(o.evidence, '$[*].signal'), jsonb_path_query_array(o.evidence, '$[*].name'),
+					o.period DESC NULLS LAST, o.observed_at DESC, o.id DESC
+		) latest
+		WHERE hosts.id = ANY($1::uuid[])
+			AND ` + latestObservation("latest.transport", "latest.port").eligible() + `
+	), scan_hosts AS MATERIALIZED (
+		SELECT DISTINCT host_id FROM latest_reports WHERE source = 'port-scan'
+	), matched_reports AS MATERIALIZED (
+		SELECT latest.*, confirmed.service AS confirmed_service, confirmed.service_seen,
+			confirmed.scan_id, confirmed.service_product, confirmed.service_version
+		FROM latest_reports latest
+		FULL JOIN ` + confirmedServicesSQL("SELECT host_id FROM scan_hosts", "$2", "$3", false) + ` confirmed
+			ON latest.source = 'port-scan' AND confirmed.host_id = latest.host_id
+			AND confirmed.port = latest.port AND confirmed.protocol = latest.transport
+	)
+	SELECT latest.host_id, latest.id, host(latest.address), latest.port, latest.transport, latest.virtual_host,
 	       latest.state, latest.source, latest.observed_at,
-	       CASE WHEN latest.source = 'host-os' AND latest.observed_at = hosts.os_detected_at
-	            AND latest.evidence->0->>'name' = hosts.os_details->>'name'
+	       CASE WHEN latest.source = 'host-os' AND latest.observed_at = latest.os_detected_at
+	            AND latest.evidence->0->>'name' = latest.os_details->>'name'
 	       THEN jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
-	            'method', COALESCE(hosts.os_details->>'method', hosts.os_method),
-	            'ambiguous_classes', hosts.os_details->'ambiguous_classes',
-	            'vendor', hosts.os_details->>'vendor')) || (latest.evidence->0))
+	            'method', COALESCE(latest.os_details->>'method', latest.os_method),
+	            'ambiguous_classes', latest.os_details->'ambiguous_classes',
+	            'vendor', latest.os_details->>'vendor')) || (latest.evidence->0))
 	       WHEN scan_name.parts IS NOT NULL
 	       THEN jsonb_set(latest.evidence, '{0}', latest.evidence->0 || jsonb_build_object(
 	            'name', scan_name.parts[1], 'version', scan_name.parts[2]))
 	       ELSE latest.evidence END
-	FROM hosts CROSS JOIN LATERAL (
-		SELECT DISTINCT ON (o.source, (o.evidence->0->>'method' = 'smb') IS TRUE, o.transport, o.port, o.virtual_host,
-				jsonb_path_query_array(o.evidence, '$[*].signal'), jsonb_path_query_array(o.evidence, '$[*].name')) o.*
-		FROM identity_observations o
-		WHERE o.host_id = hosts.id AND o.address = hosts.ip_address
-		  AND o.state IN ('', 'open') AND o.source <> 'operator' AND o.observed_at > $2 AND o.observed_at <= $3
-		ORDER BY o.source, (o.evidence->0->>'method' = 'smb') IS TRUE, o.transport, o.port, o.virtual_host,
-			jsonb_path_query_array(o.evidence, '$[*].signal'), jsonb_path_query_array(o.evidence, '$[*].name'),
-			o.period DESC NULLS LAST, o.observed_at DESC, o.id DESC
-	) latest
+	FROM matched_reports latest
 	` + splitScanProductSQL("CASE WHEN latest.source = 'port-scan' AND latest.evidence->0->>'signal' = 'service' "+
 	"THEN latest.evidence->0->>'name' END", "latest.evidence->0->>'version'") + `
-	WHERE hosts.id = ANY($1::uuid[]) AND ` + latestObservation("latest.transport", "latest.port").eligible()
+	WHERE latest.host_id IS NOT NULL
+		AND (latest.source <> 'port-scan' OR latest.virtual_host <> '' OR latest.confirmed_service IS NULL
+			OR latest.observed_at > latest.service_seen
+			OR (latest.scan_id IS NOT NULL AND latest.service_seen = latest.observed_at
+				AND latest.service_product = latest.evidence->0->>'name'
+				AND COALESCE(latest.service_version, '') = COALESCE(latest.evidence->0->>'version', '')))`
 
 func (hosts resolverHosts) readObserved(
 	ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow, catalog *identity.Catalog,

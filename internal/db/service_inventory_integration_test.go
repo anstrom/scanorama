@@ -59,6 +59,13 @@ func (f *serviceFixture) portScan(job, host uuid.UUID, port int, state, name, pr
 	require.NoError(f.t, err)
 }
 
+func (f *serviceFixture) probed(host uuid.UUID, port int) {
+	f.t.Helper()
+	_, err := f.db.ExecContext(f.t.Context(),
+		"UPDATE port_scans SET service_method = 'probed' WHERE host_id = $1 AND port = $2", host, port)
+	require.NoError(f.t, err)
+}
+
 func (f *serviceFixture) banner(host uuid.UUID, port int, service, version, raw string) {
 	f.t.Helper()
 	_, err := f.db.ExecContext(context.Background(), `
@@ -102,13 +109,15 @@ func newServiceFixture(t *testing.T) (*serviceFixture, [4]uuid.UUID) {
 	f.portScan(f.jobOld, h2, 22, "open", "ssh", "", "")
 	f.banner(h2, 22, "ssh", "OpenSSH_7.4p1", "SSH OpenSSH_7.4p1")
 	f.portScan(f.jobNew, h2, 23, "open", "telnet", "", "")
+	f.probed(h2, 23)
 
 	h3 := f.host("10.92.0.3", "gamma")
 	f.portScan(f.jobMid, h3, 22, "open", "ssh", "", "")
 	f.banner(h3, 22, "ssh", "OpenSSH_10.2p1", "SSH OpenSSH_10.2p1")
 	f.portScan(f.jobMid, h3, 443, "open", "https", "nginx", "1.24.0")
-	f.banner(h3, 443, "https", "nginx/1.18.0", "HTTP 200 https")
+	f.banner(h3, 443, "https", "nginx/1.24.0 (Ubuntu)", "HTTP 200 https")
 	f.portScan(f.jobMid, h3, 5432, "open", "postgresql", "", "")
+	f.probed(h3, 5432)
 
 	h4 := f.host("10.92.0.4", "delta")
 	f.portScan(f.jobOld, h4, 22, "open", "ssh", "", "")
@@ -175,9 +184,11 @@ func TestServiceInventoryDB_ListServices_LatestState(t *testing.T) {
 	require.NotNil(t, ssh.LastSeen)
 	assert.True(t, ssh.FirstSeen.Before(*ssh.LastSeen), "first seen is the first open observation")
 
-	// nmap's product and version win over the banner.
+	// The scan wins over the later, compatible banner.
 	https := findGroup(t, groups, "https|nginx|1.24.0")
 	assert.Equal(t, []string{"443/tcp"}, https.Ports)
+	require.NotNil(t, https.LastSeen)
+	assert.Equal(t, *https.FirstSeen, *https.LastSeen, "the group uses the actual scan time")
 }
 
 func TestServiceInventoryDB_ListServices_Signals(t *testing.T) {
@@ -411,6 +422,10 @@ func TestServiceInventoryDB_BannerDerivation(t *testing.T) {
 		got, _, err := repo.ListServiceHosts(ctx,
 			&ServiceHostFilters{ServiceScope: ServiceScope{Port: c.port}, Service: c.name}, 0, 10)
 		require.NoError(t, err)
+		if c.guessed {
+			assert.Empty(t, got, "a guessed banner supplies neither a name nor a version")
+			continue
+		}
 		require.Len(t, got, 1, c.bannerVersion)
 		assert.Equal(t, c.wantProduct, got[0].Product, "product of %q", c.bannerVersion)
 		assert.Equal(t, c.wantVersion, got[0].Version, "version of %q", c.bannerVersion)
@@ -451,11 +466,16 @@ func TestServiceInventoryDB_ListServices_CategoryIsTheMostCommon(t *testing.T) {
 
 	// http: 8080/tcp is "web" on two hosts, 37777/tcp is "camera" on one.
 	f.portScan(f.jobNew, hosts[0], 8080, "open", "http", "", "")
+	f.probed(hosts[0], 8080)
 	f.portScan(f.jobNew, hosts[1], 8080, "open", "http", "", "")
+	f.probed(hosts[1], 8080)
 	f.portScan(f.jobNew, hosts[2], 37777, "open", "http", "", "")
+	f.probed(hosts[2], 37777)
 	// tied: one "web" and one "camera" observation.
 	f.portScan(f.jobNew, hosts[0], 8081, "open", "tied", "", "")
+	f.probed(hosts[0], 8081)
 	f.portScan(f.jobNew, hosts[1], 37777, "open", "tied", "", "")
+	f.probed(hosts[1], 37777)
 	_, err := f.db.ExecContext(ctx, `
 		INSERT INTO port_definitions (port, protocol, service, category) VALUES (8081, 'tcp', 'tied', 'web')
 		ON CONFLICT (port, protocol) DO UPDATE SET category = 'web'`)
@@ -467,7 +487,7 @@ func TestServiceInventoryDB_ListServices_CategoryIsTheMostCommon(t *testing.T) {
 	assert.Equal(t, "camera", findGroup(t, groups, "tied||").Category, "a tie is broken alphabetically")
 }
 
-// An open port keeps its place in the inventory. What it was before it closed does not.
+// An old banner cannot name a reopened port in the service inventory.
 func TestServiceInventoryLeavesOutEndedBanners(t *testing.T) {
 	f := newMigratedRetentionFixture(t)
 	const ip = "192.0.2.19"
@@ -477,7 +497,10 @@ func TestServiceInventoryLeavesOutEndedBanners(t *testing.T) {
 		t.Helper()
 		groups, total, err := inventory.ListServices(f.ctx, &ServiceListFilters{}, 0, 10)
 		require.NoError(t, err)
-		require.EqualValues(t, 1, total)
+		if total == 0 {
+			return nil
+		}
+		require.Len(t, groups, 1)
 		return []string{groups[0].Service, groups[0].Product, groups[0].Version}
 	}
 	hostBanner := func(service string) string {
@@ -502,8 +525,7 @@ func TestServiceInventoryLeavesOutEndedBanners(t *testing.T) {
 
 	f.listener(id, 22, "closed", now.Add(-2*time.Hour))
 	f.listener(id, 22, "open", now.Add(-time.Hour))
-	assert.Equal(t, []string{"unknown", "", ""}, services())
-	assert.Empty(t, hostBanner("unknown"))
+	assert.Empty(t, services())
 	stored, err := banners.ListPortBanners(f.ctx, id)
 	require.NoError(t, err)
 	assert.Equal(t, raw, *stored[0].RawBanner, "stays available for inspection")

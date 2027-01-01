@@ -25,17 +25,6 @@ func kubernetesService(host, protocol, port, detected string) string {
 		host, protocol, port, detected)
 }
 
-// recognizedService takes a row of hostPortsSQL with service_name and
-// service_product, for a row of hosts. Without a product, nmap took the name
-// from its port table, and only a banner that isn't a guess counts.
-func recognizedService(host, row string) string {
-	return fmt.Sprintf(`CASE WHEN %[2]s.identifies AND BTRIM(%[2]s.service_product) <> '' THEN %[2]s.service_name
-		ELSE (SELECT known.service FROM port_banners known WHERE known.host_id = %[2]s.host_id
-			AND known.port = %[2]s.port AND known.protocol = %[2]s.protocol AND NOT known.service_guessed
-			AND (known.origin).address = %[1]s.ip_address AND %[3]s) END`,
-		host, row, originAt("known.origin", "known.protocol", "known.port").current())
-}
-
 type kubeHost struct {
 	id                        uuid.UUID
 	ip, mac                   string

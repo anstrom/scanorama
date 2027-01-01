@@ -49,19 +49,10 @@ func (f *retentionFixture) services() []string {
 	return out
 }
 
-// openEverywhere compares the inventory and host views and checks live coverage separately.
+// openEverywhere compares the host views and checks live coverage separately.
 func (f *retentionFixture) openEverywhere(id uuid.UUID) []int {
 	f.t.Helper()
 	hosts := NewHostRepository(f.db)
-	groups, _, err := NewServiceInventoryRepository(f.db).ListServiceHosts(
-		f.ctx, &ServiceHostFilters{Service: "unknown"}, 0, 100)
-	require.NoError(f.t, err)
-	open := make([]int, 0, len(groups))
-	for i := range groups {
-		open = append(open, groups[i].Port)
-	}
-	slices.Sort(open)
-
 	host, err := hosts.GetHost(f.ctx, id)
 	require.NoError(f.t, err)
 	detail := make([]int, 0, len(host.Ports))
@@ -70,11 +61,11 @@ func (f *retentionFixture) openEverywhere(id uuid.UUID) []int {
 			detail = append(detail, p.Port)
 		}
 	}
-	assert.Equal(f.t, open, detail, "host details")
+
 	list, _, err := hosts.ListHosts(f.ctx, &HostFilters{}, 0, 10)
 	require.NoError(f.t, err)
 	require.Len(f.t, list, 1)
-	assert.Equal(f.t, len(open), list[0].OpenPorts, "host list")
+	assert.Equal(f.t, len(detail), list[0].OpenPorts, "host list")
 	assert.Equal(f.t, len(host.Ports), list[0].ObservedPorts, "host list")
 	details, err := hosts.HostCoverageDetails(f.ctx, []uuid.UUID{id})
 	require.NoError(f.t, err)
@@ -83,12 +74,11 @@ func (f *retentionFixture) openEverywhere(id uuid.UUID) []int {
 	coverage, err := hosts.HostCoverage(f.ctx, nil)
 	require.NoError(f.t, err)
 	assert.Equal(f.t, live > 0, coverage.WithOpenPorts == 1, "coverage")
-	return open
+	return detail
 }
 
-// The inventory lists the ports that are open now (current_ports), in whatever order
-// the results were stored, and also when their scans are gone.
-func TestServiceInventoryAgreesWithTheCurrentState(t *testing.T) {
+// The host views show the same port state regardless of scan order or retention.
+func TestHostViewsAgreeWithCurrentPortState(t *testing.T) {
 	now := time.Now().Truncate(time.Microsecond)
 	at := func(minutes int) time.Time { return now.Add(time.Duration(minutes-600) * time.Minute) }
 	type report struct {
@@ -187,7 +177,7 @@ func TestDeletedScanLeavesTheCurrentState(t *testing.T) {
 	f.store(id, ip, f.read(now.Add(-time.Hour)), PortScan{Port: 80, State: "closed"}, product(443, "New"))
 	require.Equal(t, []string{"443/tcp http New"}, f.services())
 	f.exec(`DELETE FROM scan_jobs WHERE id = (SELECT job_id FROM port_scans WHERE port = 443)`)
-	assert.Equal(t, []string{"443/tcp unknown "}, f.services())
+	assert.Empty(t, f.services())
 	assert.Equal(t, []int{443}, f.openEverywhere(id))
 
 	// The record that is left can be of an earlier period of the address.
@@ -195,7 +185,7 @@ func TestDeletedScanLeavesTheCurrentState(t *testing.T) {
 	f.store(id, ip, f.read(time.Now()), PortScan{Port: 80, State: "open"})
 	f.exec(`DELETE FROM scan_jobs WHERE id = (SELECT job_id FROM port_scans ORDER BY scanned_at DESC LIMIT 1)`)
 	require.Equal(t, 1, f.count(`SELECT count(*) FROM port_scans WHERE port = 80 AND service_product = 'Old'`))
-	assert.Equal(t, []string{"80/tcp unknown "}, f.services())
+	assert.Empty(t, f.services())
 }
 
 // assertServiceViews keeps the historical inventory behavior and live
@@ -204,11 +194,11 @@ func (f *retentionFixture) assertServiceViews(id uuid.UUID, inventoryKnown, live
 	f.t.Helper()
 	hosts := NewHostRepository(f.db)
 	services := f.services()
-	require.Len(f.t, services, 1, "the port stays listed in the service inventory")
 	if inventoryKnown {
+		require.Len(f.t, services, 1)
 		assert.Equal(f.t, "8080/tcp http Example", services[0])
 	} else {
-		assert.Equal(f.t, "8080/tcp unknown ", services[0])
+		assert.Empty(f.t, services)
 	}
 	details, err := hosts.HostCoverageDetails(f.ctx, []uuid.UUID{id})
 	require.NoError(f.t, err)
@@ -311,9 +301,19 @@ func TestSNMPAnswerIdentifiesItsPort(t *testing.T) {
 	f.snmp(id, ip, now.Add(-time.Minute))
 	assert.Equal(t, 1, identified(1))
 	assert.Equal(t, []string{"161/udp snmp "}, f.services())
+	hosts := NewHostRepository(f.db)
+	host, err := hosts.GetHost(f.ctx, id)
+	require.NoError(t, err)
+	require.Len(t, host.Ports, 1)
+	assert.Equal(t, "snmp", host.Ports[0].Service)
+	_, total, err := hosts.ListHosts(f.ctx, &HostFilters{
+		Expr: &FilterExpr{Field: "service", Cmp: "is", Value: "snmp"},
+	}, 0, 10)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, total)
 	f.reclaim(id)
 	assert.Zero(t, identified(0))
-	assert.Equal(t, []string{"161/udp unknown "}, f.services())
+	assert.Empty(t, f.services())
 }
 
 // A closure that a scan only summarized has to be stored for a port that nothing but
