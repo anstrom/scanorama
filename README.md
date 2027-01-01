@@ -167,8 +167,9 @@ Served directly by the binary at `http://127.0.0.1:8080`:
   what needs a decision (expiring TLS certificates, failed scans, hosts due for a deeper scan), recent
   scans, and device-type, OS and port breakdowns
 - **Hosts** — search and filter the inventory, inspect ports, banners and certificates, and
-  review scan history. Open **Products** on a host to inspect evidence, record a choice,
-  reject a suggestion or undo a decision. Select multiple rows and choose **Join** to
+  review scan history. Open **Products** on a host to review software by version and port,
+  inspect evidence, and review or change the device and OS answers. Open **Decision history**
+  to undo a saved decision. Select multiple rows and choose **Join** to
   [show several addresses as one device](docs/PRODUCT_INVENTORY.md#one-device-with-several-addresses).
   **Separate** restores the individual rows.
 - **Products** — search the [catalog](docs/PRODUCTS.md) for hardware, operating systems

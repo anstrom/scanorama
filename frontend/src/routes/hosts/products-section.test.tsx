@@ -107,19 +107,61 @@ it("explains a joined device's OS separately from the selected address", async (
   expect(screen.getByText("We don’t know yet.")).toBeVisible();
 });
 
-it("shows the Roon discovery source and rejects that software at its endpoint", async () => {
-  const base = identityCase("observation-contradicts-a-stated-version").software[0];
+it("lists software and its evidence without decision controls for an admin", async () => {
+  const plex = identityCase("observation-contradicts-a-stated-version").software[0];
   const product = { product_id: "roon-server", label: "Roon Server" };
   const scope = { type: "endpoint", address: "192.0.2.10", transport: "udp", port: 9003 } as const;
-  identity = { ...identity, software: [{
-    ...base, ...product, scope, source: "observed", decision_ids: [], version: "2.0", build: "1234",
-    shown: { label: "Roon Server", state: "accepted", source: "roon.discovery", target: product },
-  }] };
+  const suggestion = {
+    ...product, source: "observed", refines: false,
+    evidence: { source: "roon.discovery", state: "fresh", observed_at: "2026-01-01T00:00:00Z" },
+  } as const;
+  identity = { ...identity, software: [
+    plex,
+    {
+      ...plex, ...product, scope, source: "observed", decision_ids: [], version: "2.0", build: "1234",
+      shown: { label: "Roon Server", state: "suggested", source: "roon.discovery", target: product },
+      suggestions: [suggestion], suggestion_state: "available",
+    },
+    {
+      ...plex, label: "Nginx", product_id: "nginx", source: "observed", decision_ids: [], version: "1.28",
+      scope: { ...scope, port: 443, transport: "tcp" },
+      shown: { label: "Nginx", state: "accepted", source: "banner-grab", target: { product_id: "nginx", label: "Nginx" } },
+    },
+  ] };
   await open(softwareRow);
-  expect(screen.getByText("Roon Server · 2.0 · build 1234 · 192.0.2.10 · 9003/udp")).toBeVisible();
-  expect(screen.getByText(/The server answered through Roon discovery/)).toBeVisible();
-  await click("Wrong");
-  expect(posted()).toEqual({ action: "reject", kind: "software", product_id: "roon-server", scope, supersedes: [] });
+  expect(screen.getByText("Plex Media Server · 1.40 · 32400/tcp")).toBeVisible();
+  expect(screen.getByText("Roon Server · 2.0 · build 1234 · 9003/udp")).toBeVisible();
+  expect(screen.getByText("The server answered through Roon discovery.")).toBeVisible();
+  expect(screen.getByText("Nginx · 1.28 · 443/tcp")).toBeVisible();
+  const rowControls = screen.queryAllByRole("button", { name: /^(Correct|Wrong|Choose another|Add software)$/ });
+  await click(technical);
+  expect(screen.getByRole("heading", { name: "Software · 192.0.2.10 · 9003/udp" })).toBeVisible();
+  expect(screen.getByText(/Roon discovery ·/)).toBeVisible();
+  const suggestionControls = screen.queryAllByRole("button", { name: /^(Accept|Reject).*software/i });
+  expect({ rowControls, suggestionControls }).toEqual({ rowControls: [], suggestionControls: [] });
+  expect(screen.queryByText(/Our best guess/)).toBeNull();
+});
+
+it("shows a saved software decision and undoes it from history", async () => {
+  const chosen = identityCase("observation-contradicts-a-stated-version").software[0];
+  identity = { ...identity, software: [chosen] };
+  history = { data: [{
+    id: "d1", kind: "software", scope: chosen.scope, action: "select", label: chosen.label,
+    product_id: chosen.product_id, version: chosen.version, state: "live", decided_at: "2026-02-01T00:00:00Z",
+  }] };
+  post.mockImplementationOnce(async () => {
+    identity = { ...identity, software: [] };
+    return ok({});
+  });
+  await open(softwareRow, technical);
+  expect(screen.getByText("Plex Media Server · 1.40 · 32400/tcp")).toBeVisible();
+  expect(screen.getByText("You chose this.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Undo .*software/i })).toBeNull();
+  await click("Decision history");
+  const region = within(screen.getByRole("region", { name: "Decision history" }));
+  await user.click(await region.findByRole("button", { name: /^Undo software · Selected · Plex Media Server/ }));
+  expect(posted()).toEqual({ action: "revoke", supersedes: ["d1"] });
+  expect(await screen.findByText("No software detected yet.")).toBeVisible();
 });
 
 it("keeps the raw nmap match separate from the OS answer", async () => {
@@ -240,32 +282,6 @@ it.each([["banner-grab", "Service banner"], ["nmap-script", "Nmap script banner"
     expect(screen.getByText(new RegExp(label))).toBeVisible();
   },
 );
-
-it("corrects a stated release at exactly the supplied endpoint", async () => {
-  identity = identityCase("observation-contradicts-a-stated-version");
-  await open(softwareRow);
-  await click("Choose another");
-  const version = screen.getByLabelText(/Version/);
-  expect(version).toHaveValue("1.40");
-  await user.clear(version);
-  await user.type(version, "1.41");
-  await click("Save software");
-  expect(posted()).toEqual(request("correct-software-version").body);
-});
-
-it("does not supersede the same product on another virtual host", async () => {
-  identity = identityCase("different-virtual-hosts-are-independent");
-  await open(softwareRow);
-  await click("Add software");
-  await user.type(screen.getByLabelText("Port"), "443");
-  await user.type(screen.getByLabelText(/Virtual host/), "other.example.test");
-  await user.selectOptions(await screen.findByLabelText("Catalog product"), "nginx");
-  await click("Save software");
-  expect(posted()).toMatchObject({
-    kind: "software", scope: { address: "192.0.2.10", port: 443, transport: "tcp", virtual_host: "other.example.test" },
-    supersedes: [],
-  });
-});
 
 it("keeps an unlisted draft after 409 and waits for a deliberate new decision", async () => {
   identity = identityCase("operator-choice-over-fresh-hint");
@@ -484,21 +500,6 @@ it("uses the OS product ID and its rejection when DSM is typed", async () => {
     product_id: "synology-dsm", supersedes: ["rejected"] });
 });
 
-it.each([["32400", ["d1"]], ["32401", []]] as const)(
-  "matches a software alias only at port %s", async (port, supersedes) => {
-    identity = identityCase("observation-contradicts-a-stated-version");
-    await open(softwareRow);
-    get.mockResolvedValueOnce(ok({ products: products.map((p) =>
-      p.id === "plex" ? { ...p, aliases: ["Plex Server"] } : p) }));
-    await click("Add software");
-    await user.type(screen.getByLabelText("Port"), port);
-    await typeName(" plex SERVER ");
-    await click("Save software");
-    expect(posted()).toMatchObject({ product_id: "plex", supersedes, scope: { port: Number(port) } });
-    expect(posted()).not.toHaveProperty("label");
-  },
-);
-
 it("requires a choice for an ambiguous alias and keeps partial matches unlisted", async () => {
   await open(device);
   get.mockResolvedValueOnce(ok({ products: products.map((p) =>
@@ -512,53 +513,6 @@ it("requires a choice for an ambiguous alias and keeps partial matches unlisted"
   await user.selectOptions(screen.getByLabelText("Catalog product"), "apple-iphone-15");
   await click("Save hardware");
   expect(posted()).toEqual(request("select-suggested-product").body);
-});
-
-it("requires explicit undo before replacing an unlisted software choice at this endpoint", async () => {
-  const software = identityCase("observation-contradicts-a-stated-version").software[0];
-  identity = { ...identity, software: [{ ...software, product_id: null, support: "not-assessed" }] };
-  history = { data: [{ id: "d1", kind: "software", scope: software.scope, action: "select",
-    label: software.label, product_id: null, state: "live", decided_at: "2026-02-01T00:00:00Z" }] };
-  await open(softwareRow, technical);
-  await click("Decision history");
-  const region = within(screen.getByRole("region", { name: "Decision history" }));
-  expect(await region.findByText(/Plex Media Server · Not in catalog/)).toBeVisible();
-  await click("Add software");
-  await user.type(screen.getByLabelText("Port"), "32400");
-  await user.selectOptions(screen.getByLabelText("Catalog product"), "plex");
-  const save = screen.getByRole("button", { name: "Save software" });
-  expect(save).toBeDisabled();
-  expect(post).not.toHaveBeenCalled();
-  post.mockImplementationOnce(async () => {
-    identity = { ...identity, software: [] };
-    return ok({});
-  });
-  await click("Undo Plex Media Server · 192.0.2.10 · 32400/tcp");
-  await waitFor(() => expect(save).toBeEnabled());
-  expect(post).toHaveBeenCalledTimes(1);
-  expect(posted()).toEqual({ action: "revoke", supersedes: ["d1"] });
-  await user.click(save);
-  expect(posted()).toMatchObject({ product_id: "plex", supersedes: [] });
-});
-
-it("keeps release fields while searching and clears them when the product changes", async () => {
-  identity = identityCase("observation-contradicts-a-stated-version");
-  await open(softwareRow);
-  await click("Choose another");
-  const version = screen.getByLabelText(/Version/);
-  const edition = screen.getByLabelText("Edition");
-  const build = screen.getByLabelText("Build");
-  await user.type(edition, "Plus");
-  await user.type(build, "3");
-  const search = screen.getByRole("searchbox");
-  await user.type(search, "nginx");
-  await user.clear(search);
-  await user.selectOptions(screen.getByLabelText("Catalog product"), "plex");
-  expect(version).toHaveValue("1.40");
-  expect(edition).toHaveValue("Plus");
-  expect(build).toHaveValue("3");
-  await user.selectOptions(screen.getByLabelText("Catalog product"), "nginx");
-  for (const field of [version, edition, build]) expect(field).toHaveValue("");
 });
 
 it.each([

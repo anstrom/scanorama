@@ -617,10 +617,10 @@ Editing the displayed vendor cannot confirm a name or rule out a model.
 Local and imported discoveries use the sweep start time. An older report
 cannot replace newer evidence or clear a newer MAC conflict.
 
-**OS** shows the operating system and **Software** lists accepted products first,
-then other visible candidates, grouped by endpoint within each set. For example, DSM belongs under **OS** and
-Plex Media Server on TCP port 32400 belongs under **Software**. Select the
-count in **Software** to see the other entries.
+**OS** shows the operating system. Open **Software** to see each product with its
+version and port when known. Accepted products appear first, followed by
+other visible candidates. For example, DSM belongs under **OS** and Plex Media
+Server on TCP port 32400 belongs under **Software**.
 
 The dashboard, OS filter and sort group hosts by family or, for an OS
 without a family, by catalog platform name. An accepted OS outside the
@@ -644,33 +644,32 @@ though the evidence needs review.
 
 ## Choose a device model
 
-Open **Products** in the host details and select **Set hardware** or **Change
-hardware**. Search the catalog or select a **Product family** to narrow the
+Open **Device** under **Products** in the host details and select **Choose
+another**. Search the catalog or select a **Product family** to narrow the
 list. Select the family itself or a model in **Catalog product** and save.
 Accepting a suggestion for the same product records the same choice.
 
 With **Enter an unlisted name**, an exact name or alias of a product of the
 same kind selects that catalog entry. Case and outer spaces do not matter.
 If several entries match, choose one. Otherwise an unmatched name is saved
-as a label marked **Not in catalog**. If software was already saved under
-such a label on this endpoint, undo that choice before saving the matching
-catalog entry. Undo and save are separate actions.
+as a label marked **Not in catalog**.
 
 **Unknown** hides hardware suggestions until you change or undo the decision.
 
 ## Review a product
 
-- Select **Reject** to dismiss just that product in its scope.
-- Select **Set OS** or **Change OS** and choose firmware or an OS family. A product or
-  unlisted name and a version are optional. **Confirm OS** keeps the displayed
-  detection. **Automatic** hands the choice back to detection.
-- Select **Add software** and enter the port, transport and optional virtual
-  host. Use **Change software** to correct a release. Only details a person
-  supplied are prefilled. Selecting a different product adds another entry.
+- Select **Wrong** to dismiss the displayed device or OS answer, or **Reject**
+  on a device or OS suggestion in technical details.
+- Open **OS** and select **Choose another** (or select **Set OS** if the row is hidden)
+  to choose firmware or an OS family. A product or unlisted name and a version
+  are optional. **Correct** confirms the displayed detection. **Automatic** hands
+  the choice back to detection.
+- Software is filled in by scans and existing software decisions. Correct a
+  recognition error in its rule so the fix applies to every host.
 - Open **Decision history** to review earlier decisions or undo a live or
-  inactive one. Undo leaves any superseded decision in history. If someone
-  else changed the answer while you were editing, review the refreshed
-  answer before saving again. Your draft stays open.
+  inactive one, including a saved software decision. Undo leaves any superseded
+  decision in history. If someone else changed the answer while you were editing,
+  review the refreshed answer before saving again. Your draft stays open.
 
 Administrators may decide. Operator and readonly sessions can read decisions.
 When authentication is off, the catalog offers bundled products only. Reasons

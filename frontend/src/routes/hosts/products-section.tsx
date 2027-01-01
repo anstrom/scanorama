@@ -9,7 +9,7 @@ import { useCan } from "../../lib/permissions";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { HostSection } from "./host-section";
 import { AnswerSummary } from "./answer-summary";
-import { decisionFor, kindName, requestKey, targetFields, unlistedSoftware, type Kind } from "./decision";
+import { decisionFor, kindName, requestKey, targetFields, type EditableKind } from "./decision";
 import { DecisionForm, type Edit } from "./decision-form";
 import { DecisionHistory } from "./decision-history";
 import { HostType } from "./host-type";
@@ -20,7 +20,7 @@ interface Conflict {
   key?: string;
   ids?: string[];
   subject: string;
-  kind?: Kind;
+  kind?: DecisionRequest["kind"];
 }
 
 export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, children, technicalDetails, showCertificate }: {
@@ -40,7 +40,7 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
   const setOS = useSetHostOS();
   const saving = useRef(false);
   const pending = decision.isPending || setOS.isPending;
-  const [active, setActive] = useState<Kind | "type">();
+  const [active, setActive] = useState<EditableKind | "software" | "type">();
   const [history, setHistory] = useState(false);
   const [edit, setEdit] = useState<Edit>();
   const [conflict, setConflict] = useState<Conflict>();
@@ -58,7 +58,7 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
     ? undefined : raw;
   const current = conflict?.kind === "hardware" ? hardware : conflict?.kind === "os" ? os : undefined;
 
-  function start(kind: Kind, answer?: Answer, suggestion?: Target) {
+  function start(kind: EditableKind, answer: Answer, suggestion?: Target) {
     opener.current = document.activeElement as HTMLElement;
     setActive(kind);
     setEdit({ kind, answer, suggestion, identity });
@@ -87,11 +87,7 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
       } else {
         await setOS.mutateAsync({ hostId, os: change });
       }
-      if (edit && request?.action === "revoke") {
-        setConflict(undefined);
-      } else {
-        close();
-      }
+      close();
     } catch (err) {
       if (isConflict(err)) {
         const body = err instanceof ApiError ? err.body as { current_decision_ids?: string[] } : null;
@@ -123,9 +119,8 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
     return guess ? [guess.label] : [];
   }))];
   const editor = edit && canDecide && (
-    <DecisionForm edit={edit} softwareRows={identity.software}
-      onUndo={(supersedes) => void save({ action: "revoke", supersedes })}
-      signedIn={signedIn} address={host.ip_address} pending={pending} blocked={!!retry}
+    <DecisionForm edit={edit}
+      signedIn={signedIn} pending={pending} blocked={!!retry}
       onSave={(request) => void save(request)}
       onCancel={() => {
         close();
@@ -133,7 +128,7 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
       }} />
   );
 
-  function row(key: Kind | "type", label: string, value: string | undefined, content: ReactNode, muted = false) {
+  function row(key: EditableKind | "software" | "type", label: string, value: string | undefined, content: ReactNode, muted = false) {
     const open = active === key;
     const Chevron = open ? ChevronDown : ChevronRight;
     const fullValue = key === "software" ? names.join(", ") : value;
@@ -177,7 +172,7 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
       </p>}
       {edit && active !== edit.kind && (
         <p role="status" className="py-1 text-text-muted">
-          Open {edit.kind === "hardware" ? "Device" : edit.kind === "os" ? "OS" : "Software"} to finish your draft.
+          Open {edit.kind === "hardware" ? "Device" : "OS"} to finish your draft.
         </p>
       )}
       {!address && row("hardware", "Device", device?.label,
@@ -188,16 +183,23 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
       ) : row("os", "OS", osGuess?.label, <AnswerRow kind="os" answer={os} {...controls} />))}
       {row("software", "Software", names.slice(0, 2).join(", "), <>
         {!software.length && <p>No software detected yet.</p>}
-        {software.map((answer, index) => (
-          <div key={index} className="space-y-1">
-            <p className="font-medium">
-              {[answer.shown?.label ?? "—", releaseLabel(answer), scopeLabel(answer.scope)].filter(Boolean).join(" · ")}
-            </p>
-            <AnswerRow kind="software" answer={answer} {...controls} />
-          </div>
-        ))}
-        {canDecide && host.ip_address && !host.ip_vacated && (
-          <Button variant="secondary" disabled={disabled} onClick={() => start("software")}>Add software</Button>
+        {!!software.length && (
+          <ul className="space-y-2">
+            {software.map((answer, index) => {
+              const { scope, shown } = answer;
+              const port = scope.type === "endpoint" ? `${scope.port}/${scope.transport}` : undefined;
+              return (
+                <li key={index}>
+                  <p className="font-medium">
+                    {[shown?.label ?? "—", releaseLabel(answer), port].filter(Boolean).join(" · ")}
+                  </p>
+                  {shown?.source === "operator" && <p>You chose this.</p>}
+                  {shown?.source === "roon.discovery" && <p>The server answered through Roon discovery.</p>}
+                  {answer.state === "accepted" && answer.support === "ended" && <p className="text-warning">Support ended</p>}
+                </li>
+              );
+            })}
+          </ul>
         )}
       </>)}
       <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-2 border-t border-border py-2.5">
@@ -228,7 +230,7 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
         {software.map((answer, index) => (
           <section key={index}>
             <h4 className="font-medium">Software · {scopeLabel(answer.scope)}</h4>
-            <AnswerRow kind="software" answer={answer} detailed {...controls} />
+            <AnswerSummary answer={answer} detailed />
           </section>
         ))}
         <div>
@@ -242,11 +244,10 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
   );
 }
 
-function explanation(answer: Answer, guess: Answer["shown"], kind: Kind) {
+function explanation(answer: Answer, guess: Answer["shown"], kind: EditableKind) {
   if (answer.state === "unknown") return "You marked this as unknown.";
   if (!guess) return "We don’t know yet.";
   if (guess.source === "operator") return "You chose this.";
-  if (guess.source === "roon.discovery") return "The server answered through Roon discovery.";
   if (kind === "os" && answer.source === "catalog") {
     return "The catalog lists this operating system for the identified hardware.";
   }
@@ -277,13 +278,13 @@ function explanation(answer: Answer, guess: Answer["shown"], kind: Kind) {
 
 function AnswerRow({ kind, answer, identity, disabled, canDecide, canSetOS, start, save, undo, detailed = false }: {
   detailed?: boolean;
-  kind: Kind;
+  kind: EditableKind;
   answer: Answer;
   identity: Identity;
   disabled: boolean;
   canDecide: boolean;
   canSetOS: boolean;
-  start: (kind: Kind, answer: Answer, suggestion?: Target) => void;
+  start: (kind: EditableKind, answer: Answer, suggestion?: Target) => void;
   save: (request: DecisionRequest | HostOSChange) => void;
   undo: (id: string) => void;
 }) {
@@ -296,8 +297,7 @@ function AnswerRow({ kind, answer, identity, disabled, canDecide, canSetOS, star
   }
 
   const choose = (action: "select" | "reject", target: Target) => {
-    if (action === "select" && (kind === "os" ||
-      (kind === "software" && unlistedSoftware(identity.software, scope).length))) {
+    if (action === "select" && kind === "os") {
       start(kind, answer, target);
     } else void save(decisionFor(identity, { kind, scope, action, ...targetFields(target) }));
   };
