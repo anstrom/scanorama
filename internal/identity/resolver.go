@@ -157,6 +157,13 @@ type Report struct {
 	ReportedCodeFamily bool
 	// AdvertisedCodeProduct maps an endpoint-only label for comparisons and version decoding.
 	AdvertisedCodeProduct string
+	// ModelCodeMapped marks an explicit mapping, including a family shared
+	// by several models.
+	ModelCodeMapped bool
+	// ModelCodeFallback marks a bundled table that did not recognize the code.
+	ModelCodeFallback bool
+	// LocalModelTable marks a private suggestion that maps a code to a product.
+	LocalModelTable bool
 	// Apple is version evidence from the same advertisement as this model.
 	Apple *AppleAdvertisement
 	// ListenerOS describes the system behind one listener. It can supply an

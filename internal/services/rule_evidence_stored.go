@@ -13,6 +13,7 @@ import (
 	"github.com/anstrom/scanorama/internal/evidencerules"
 	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/osfamily"
+	"github.com/anstrom/scanorama/internal/oui"
 	"github.com/anstrom/scanorama/internal/structured"
 )
 
@@ -20,6 +21,7 @@ const (
 	// ruleEvidenceScope is the one inventory that all stored hosts belong to.
 	ruleEvidenceScope = "local"
 
+	mdnsDeviceSource  = "mdns.device"
 	mdnsServiceSource = "mdns.service"
 	mdnsServiceType   = "type"
 )
@@ -135,10 +137,11 @@ func addHostReads(host *db.HostEvidence, add func(*db.EvidenceEndpoint, evidence
 		signals.AddText(evidencerules.SignalOSClass, os.Class)
 		emit("host-os", os.ObservedAt, signals)
 	}
-	if !host.Adapter.ObservedAt.IsZero() && host.Adapter.Vendor != "" {
+	if !host.Adapter.ObservedAt.IsZero() && host.Adapter.Vendor != "" && host.Address != "" {
 		signals := make(evidencerules.Signals)
 		signals.AddText(evidencerules.SignalMACVendor, host.Adapter.Vendor)
-		emit(db.SourceAdapter, host.Adapter.ObservedAt, signals)
+		add(&db.EvidenceEndpoint{Source: db.SourceAdapter, Address: host.Address, ObservedAt: host.Adapter.ObservedAt},
+			evidencerules.Observation{Signals: signals, PrivateAdapter: oui.IsLocallyAdministered(host.Adapter.MAC)})
 	}
 	if !host.SNMPObservedAt.IsZero() {
 		signals := make(evidencerules.Signals)
@@ -183,15 +186,21 @@ func readObservation(read db.PortRead) evidencerules.Observation {
 	return observed
 }
 
-// replySignals has the service type that a host announced. An announcement is
-// about the host: it does not show that a port is open. Rules have no signal for
-// the fields of other replies, which internal/identity recognizes.
+// replySignals exposes the service type or model announced over mDNS.
+// An announcement describes the host without proving that a port is open.
 func replySignals(reply *probe.Observation) evidencerules.Signals {
 	fields, ok := structured.FromFacts(reply.Source, reply.Facts)
-	if !ok || fields.Source != mdnsServiceSource {
+	if !ok {
 		return nil
 	}
-	return evidencerules.Signals{evidencerules.SignalMDNSService: {fields.Fields[mdnsServiceType]}}
+	signals := make(evidencerules.Signals)
+	switch fields.Source {
+	case mdnsServiceSource:
+		signals.AddText(evidencerules.SignalMDNSService, fields.Fields[mdnsServiceType])
+	case mdnsDeviceSource:
+		signals.AddText(evidencerules.SignalMDNSModel, devicetype.MDNSModelName(fields.Fields["model"]))
+	}
+	return signals
 }
 
 func storedHostNames(host *db.Host) []string {

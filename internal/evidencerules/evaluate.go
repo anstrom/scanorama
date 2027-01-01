@@ -45,8 +45,9 @@ type Match struct {
 	RuleID    string              `json:"rule_id" validate:"required"` // local entry or bundled product
 	// Subject is the host for hardware and an OS, and the observed endpoint for
 	// software.
-	Subject  identity.Subject `json:"subject" validate:"required"`
-	Evidence []Evidence       `json:"evidence" validate:"required"`
+	Subject    identity.Subject `json:"subject" validate:"required"`
+	ModelTable bool             `json:"-"`
+	Evidence   []Evidence       `json:"evidence" validate:"required"`
 }
 
 func (m *Match) identified() bool {
@@ -85,10 +86,11 @@ type Result struct {
 // observedValue is one value of an observation.
 type observedValue struct {
 	Evidence
-	subject  identity.Subject // in the form for comparisons
-	raw      string           // see Observation.RawBanner
-	cut      bool             // see Observation.Cut
-	sharedBy Source           // the highest owner of a platform or generic rule that matches it
+	subject        identity.Subject // in the form for comparisons
+	raw            string           // see Observation.RawBanner
+	cut            bool             // see Observation.Cut
+	privateAdapter bool
+	sharedBy       Source // the highest owner of a platform or generic rule that matches it
 }
 
 // Evaluate matches each observation on its own. All of them must belong to one
@@ -120,11 +122,17 @@ func (c *Catalog) EvaluateContext(ctx context.Context, observations []Observatio
 		}
 	}
 	for i := range c.definitions {
-		if def := &c.definitions[i]; def.productID != "" {
+		def := &c.definitions[i]
+		var err error
+		switch {
+		case def.table != nil:
+			err = c.addTableMatches(ctx, &result, def, values)
+		case def.productID != "":
 			product := c.products[def.productID].Product
-			if err := result.addProduct(ctx, def, &product, values); err != nil {
-				return Result{}, err
-			}
+			err = result.addProduct(ctx, def, &product, values)
+		}
+		if err != nil {
+			return Result{}, err
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -151,6 +159,7 @@ func (o *Observation) appendValues(values []observedValue) []observedValue {
 			ObservationID: o.ID, Subject: o.Subject, ObservedAt: o.ObservedAt, ReportedBy: o.Source,
 			Signal: signal, Supporting: signalPolicies[signal].supporting, Value: value,
 		}}
+		observed.privateAdapter = o.PrivateAdapter
 		if signal == SignalServiceBanner {
 			observed.raw = normalizedValue(signal, o.RawBanner)
 		}

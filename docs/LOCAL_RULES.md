@@ -69,7 +69,7 @@ Both hold entries in the same format. The administrator file needs `format` and 
 
 ```json
 {
-  "format": 2,
+  "format": 3,
   "rules": [
     {
       "id": "local-lab-sensor",
@@ -100,8 +100,9 @@ is lost. After an earlier edit, the save fails and the edit stays.
 ## Entries
 
 The ID of an entry starts with `local-`. No bundled product has such an ID, so a local product cannot pick up bundled
-metadata, a lifecycle or a rule weight by accident. The YAML has `rules` and exactly one of `product`, `target`,
-`platform` and `generic`. An entry can have 16 KiB, with its ID and override, and 10 rules.
+metadata, a lifecycle or a rule weight by accident. An entry has either `yaml` or `model_table`. The YAML has `rules`
+and exactly one of `product`, `target`, `platform` and `generic`. A YAML entry can have 16 KiB, with its ID and
+override, and 10 rules.
 
 ### A product of your own
 
@@ -143,6 +144,59 @@ rules:
 The models are choices for an operator who selects this hardware. The selected one is a label of the local product, not
 a model of the bundled catalog. While a host shows only a platform, and no hardware is suggested, the products that use
 the platform are listed as possible ones.
+
+### Match a family of models by code
+
+This made-up example recognizes Aster Works readers. Add it to `rules` in an administrator file, or send it as
+`rule` in an upsert preview. In the Products editor, enter `local-aster` in **Rule ID** and paste the JSON in
+the text box.
+
+```json
+{
+  "id": "local-aster",
+  "model_table": {
+    "vendor": "Aster Works",
+    "family": "Aster readers",
+    "input": "network_name",
+    "adapter_brand": "Aster Works",
+    "pattern": "^aster-(?P<code>[a-z0-9]+)$",
+    "rows": [
+      {"code": "r1", "model": "Aster R1"},
+      {"code": "r2", "model": "Aster R2"},
+      {"code": "r2b", "model": "Aster R2"}
+    ]
+  }
+}
+```
+
+With a current sighting of an Aster Works adapter, `aster-r2b.example` suggests **Aster R2**, and
+`aster-r9.example` suggests **Aster readers**. The `network_name` input uses the first DNS label.
+Use `mdns.device` to read a model announced over mDNS.
+
+Both inputs accept an optional `adapter_brand`. This can be any adapter maker. Set it when a pattern
+could also match names used by other makers. If set, a current adapter sighting must agree with the
+full registered name or a whole brand word within it. An adapter with a private (locally administered)
+MAC address supplies no maker for this check.
+
+The pattern must start with `^` and end with `$`, with one named capture called `code`. Matching ignores
+case. Codes start with an ASCII letter or digit and can also contain commas, hyphens and underscores.
+Each code appears once, ignoring case. Several codes can name the same model. You can optionally include
+an HTTPS `source` URL and a `license`.
+
+A table takes up to 500 rows and 256 KiB as JSON. The entry ID can have 96 bytes, the pattern 256 bytes
+(without large repetitions), a code 64 bytes, and a source URL 2,048 bytes. A vendor, family, model,
+adapter maker or license can have 120 characters. Each table uses one of the file's 1,000 regular expressions.
+List and preview return the structured entry. An invalid table returns HTTP 400. Its `rule_error` gives
+`field` and `message`, and includes `row` for a problem in a row, starting at 1.
+
+To extend a bundled hardware family, give `family_id` instead of `family` and `vendor`. Its local models use
+the bundled family as their parent. A known local code can refine a bundled fallback for an unknown code.
+If a later version maps that code to a bundled model or explicitly maps it to the family, the bundled mapping
+wins for automatic recognition. A saved choice of the local model still refers to its local ID.
+
+Model IDs come from the entry ID and model name. Adding or reordering rows keeps those IDs. A saved choice
+whose last row is removed keeps its ID and shows the product as missing. Adding the model back restores the
+product. Disabling and rolling back use the same preview and confirmation as other entries.
 
 ### More evidence for a known product
 
@@ -201,6 +255,7 @@ and accepted identities are not affected.
 | `os_text` | host | The detected OS name from a scan |
 | `snmp_text`, `snmp_oid` | host | SNMP system description and object ID |
 | `mdns_service` | host | An announced service type whose port has not since been found closed |
+| `mdns_model` | host | The model announced by the device over mDNS |
 | `http_title` | endpoint | A page title |
 | `service_banner` | endpoint | A service banner |
 | `http_server` | endpoint | Only `wiim-pro`, `linkplay` or `esp-idf` |
@@ -258,7 +313,11 @@ change does not affect make no difference, and neither does it matter which host
 
 ## Files of the previous format
 
-The previous format is not converted. Scanorama reports such a file, leaves it unchanged and uses none of its rules:
+Formats 1 and 2 are not converted. Scanorama reports an older file, leaves it unchanged and uses none of its rules.
+To reuse format 2 entries, save a copy of the file, move the old file away and recreate the entries in a format 3
+administrator file or through preview and confirmation. The YAML entries keep the same shape.
+
+For format 1 files:
 
 - Move any `catalog.json` outside the administrator or private `products.d` directory for safekeeping.
   Scanorama checks only for the file's presence. It never reads or converts it. Recreate the rules you need

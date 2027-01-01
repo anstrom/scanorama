@@ -718,12 +718,13 @@ func (h *resolverHost) addNameCode(
 	if adapter.ObservedAt.IsZero() || !h.Host.PhysicalCandidate() {
 		return ""
 	}
-	product, fallback := devices.NameCodeProduct(role, name, adapter.Vendor)
+	product, fallback, mapped := devices.NameCodeProduct(role, name, adapter.Vendor)
 	if product == "" {
 		return ""
 	}
 	report := hardwareAt(at, identity.Target{ProductID: product}, identity.StrengthAdapterName)
 	report.AdapterSeen = adapter.ObservedAt.UTC()
+	report.ModelCodeMapped = mapped
 	if at.Source == reverseNameSource {
 		report.Service = product
 	}
@@ -834,14 +835,25 @@ func (h *resolverHost) addReply(o *probe.Observation, adapter AdapterSighting, r
 		report.ReportedCodeFamily = o.Source == mdnsDeviceSource &&
 			rules.Devices.ReportedCodeFamily(report.ReportedFamily) != ""
 	}
+	classifyReportedCode(report, reply.Fields["model"], rules.Devices)
 	h.addReplySystem(report, at, reply, vendor, rules)
 	h.add(report)
 	h.addMDNSCode(at, report, reply.Fields["model"], adapter, rules.Devices)
 	if id := report.ReportedFamily; id != "" {
 		hint := hardwareAt(at, identity.Target{ProductID: id}, identity.StrengthHint)
 		hint.Service = service
+		hint.ModelCodeMapped, hint.ModelCodeFallback = report.ModelCodeMapped, report.ModelCodeFallback
 		h.add(hint)
 	}
+}
+
+func classifyReportedCode(report *identity.Report, model string, devices *identity.DeviceRecognition) {
+	if report.Source != mdnsDeviceSource {
+		return
+	}
+	family := devices.ReportedCodeFamily(cmp.Or(report.Target.ProductID, report.ReportedFamily))
+	matched, mapped := devices.ReportedCodeMapping(family, model)
+	report.ModelCodeMapped, report.ModelCodeFallback = mapped, matched && !mapped
 }
 
 // A service can advertise the model it imitates. Keep a service-only code
@@ -869,7 +881,7 @@ func (h *resolverHost) addMDNSCode(
 		return
 	}
 	model = devicetype.MDNSModelName(model)
-	product, family := devices.MDNSCodeProduct(model, adapter.Vendor)
+	product, family, mapped := devices.MDNSCodeProduct(model, adapter.Vendor)
 	if product == "" {
 		return
 	}
@@ -880,6 +892,7 @@ func (h *resolverHost) addMDNSCode(
 	report := hardwareAt(at, identity.Target{ProductID: product}, strength)
 	report.Service, report.ReportedModel = original.Service, model
 	report.AdapterSeen, report.AdapterRequired = adapter.ObservedAt.UTC(), true
+	report.ModelCodeMapped, report.ModelCodeFallback = mapped, !mapped
 	h.add(report)
 }
 

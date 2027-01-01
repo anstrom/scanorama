@@ -202,7 +202,7 @@ func TestOldFormatFilesAreRefusedAndKept(t *testing.T) {
 	t.Run("newer file", func(t *testing.T) {
 		work := t.TempDir()
 		openTestStore(t, work, "")
-		content := `{"format":3,"generation":1,"rules":[],"added_later":true}`
+		content := `{"format":4,"generation":1,"rules":[],"added_later":true}`
 		require.NoError(t, os.WriteFile(statePath(work), []byte(content), 0o600))
 		view := openTestStore(t, work, "").Snapshot()
 		require.Len(t, view.Diagnostics, 1)
@@ -266,15 +266,15 @@ func TestFailedReloadKeepsTheLastValidCatalog(t *testing.T) {
 	private, administrator := statePath(work), filepath.Join(admin, stateName)
 	for _, tc := range []struct{ name, path, data, want string }{
 		{"private syntax", private, "{broken", "private rules rejected"},
-		{"private without rules", private, `{"format":2,"generation":1}`, "rules array"},
-		{"private null rules", private, `{"format":2,"generation":1,"rules":null}`, "rules array"},
-		{"private without generation", private, `{"format":2,"rules":[]}`, "generation"},
-		{"private unknown field", private, `{"format":2,"generation":1,"rules":[],"x":1}`, "unknown field"},
-		{"private two documents", private, `{"format":2,"generation":1,"rules":[]} {}`, "rejected"},
+		{"private without rules", private, `{"format":3,"generation":1}`, "rules array"},
+		{"private null rules", private, `{"format":3,"generation":1,"rules":null}`, "rules array"},
+		{"private without generation", private, `{"format":3,"rules":[]}`, "generation"},
+		{"private unknown field", private, `{"format":3,"generation":1,"rules":[],"x":1}`, "unknown field"},
+		{"private two documents", private, `{"format":3,"generation":1,"rules":[]} {}`, "rejected"},
 		{"private null", private, `null`, "JSON object"},
 		{"administrator syntax", administrator, "{broken", "administrator rules rejected"},
-		{"administrator without rules", administrator, `{"format":2}`, "rules array"},
-		{"administrator entry", administrator, `{"format":2,"rules":[{"id":"local-site","yaml":"rules: []"}]}`,
+		{"administrator without rules", administrator, `{"format":3}`, "rules array"},
+		{"administrator entry", administrator, `{"format":3,"rules":[{"id":"local-site","yaml":"rules: []"}]}`,
 			"exactly one of"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -704,4 +704,19 @@ func TestOpenStoreUsesTheBundledRules(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, bundled.RulesHash(), store.Snapshot().Catalog.RulesHash())
 	assert.Equal(t, bundled.Products(), store.Snapshot().Catalog.Products())
+}
+
+func TestFormatTwoRemainsUnchanged(t *testing.T) {
+	work := t.TempDir()
+	openTestStore(t, work, "")
+	path := filepath.Join(work, localDirName, stateName)
+	old := []byte(`{"format":2,"generation":1,"rules":[]}`)
+	require.NoError(t, os.WriteFile(path, old, 0o600))
+	store := openTestStore(t, work, "")
+	view := store.Snapshot()
+	require.Len(t, view.Diagnostics, 1)
+	assert.Contains(t, view.Diagnostics[0].SafeMessage(), "previous private rule format")
+	_, err := store.Preview(view.Revision, []LocalRule{localProduct("local-new", "New")})
+	require.ErrorIs(t, err, errOldFile)
+	assert.Equal(t, old, readFile(t, path))
 }

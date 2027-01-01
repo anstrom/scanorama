@@ -228,3 +228,22 @@ func TestCatalogHTTPContributionSample(t *testing.T) {
 	patch["base_rules_hash"], patch["candidate_rules_hash"] = "sample-base-hash", "sample-candidate-hash"
 	compareCatalogSample(t, "contribution.json", report)
 }
+
+func TestLocalModelTableHTTPPreviewSample(t *testing.T) {
+	var inventory catalogInventory
+	call := sampleCatalogRoutes(t, &inventory)
+	list := call("/local-rules", nil)
+	var expected struct {
+		Changes []struct{ After map[string]any }
+	}
+	require.NoError(t, json.Unmarshal(catalogSample(t, "model-table-preview.json"), &expected))
+	preview := call("/local-rules/preview", map[string]any{
+		"revision": list["revision"], "action": "upsert",
+		"target_host": inventory.Hosts[6].ID, "rule": expected.Changes[0].After,
+	})
+	assert.Equal(t, list["revision"], preview["revision"])
+	assert.NotEmpty(t, preview["handle"])
+	preview["revision"], preview["handle"] = "sample-revision", "sample-handle"
+	preview["expires_at"] = "2026-01-02T12:35:00Z"
+	compareCatalogSample(t, "model-table-preview.json", preview)
+}

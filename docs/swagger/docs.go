@@ -15114,11 +15114,54 @@ const docTemplate = `{
                 }
             }
         },
+        "evidencerules.LocalModelTable": {
+            "type": "object",
+            "required": [
+                "input",
+                "pattern",
+                "rows"
+            ],
+            "properties": {
+                "adapter_brand": {
+                    "type": "string"
+                },
+                "family": {
+                    "type": "string"
+                },
+                "family_id": {
+                    "type": "string"
+                },
+                "input": {
+                    "type": "string",
+                    "enum": [
+                        "network_name",
+                        "mdns.device"
+                    ]
+                },
+                "license": {
+                    "type": "string"
+                },
+                "pattern": {
+                    "type": "string"
+                },
+                "rows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/evidencerules.ModelCodeRow"
+                    }
+                },
+                "source": {
+                    "type": "string"
+                },
+                "vendor": {
+                    "type": "string"
+                }
+            }
+        },
         "evidencerules.LocalRule": {
             "type": "object",
             "required": [
-                "id",
-                "yaml"
+                "id"
             ],
             "properties": {
                 "disabled": {
@@ -15126,6 +15169,9 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "string"
+                },
+                "model_table": {
+                    "$ref": "#/definitions/evidencerules.LocalModelTable"
                 },
                 "override": {
                     "$ref": "#/definitions/evidencerules.Override"
@@ -15176,6 +15222,21 @@ const docTemplate = `{
                             "$ref": "#/definitions/identity.Subject"
                         }
                     ]
+                }
+            }
+        },
+        "evidencerules.ModelCodeRow": {
+            "type": "object",
+            "required": [
+                "code",
+                "model"
+            ],
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "model": {
+                    "type": "string"
                 }
             }
         },
@@ -15280,6 +15341,24 @@ const docTemplate = `{
                 },
                 "signal": {
                     "type": "string"
+                }
+            }
+        },
+        "evidencerules.RuleValidation": {
+            "type": "object",
+            "required": [
+                "field",
+                "message"
+            ],
+            "properties": {
+                "field": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "row": {
+                    "type": "integer"
                 }
             }
         },
@@ -16086,6 +16165,9 @@ const docTemplate = `{
                 "request_id": {
                     "type": "string"
                 },
+                "rule_error": {
+                    "$ref": "#/definitions/evidencerules.RuleValidation"
+                },
                 "timestamp": {
                     "type": "string"
                 }
@@ -16359,6 +16441,9 @@ const docTemplate = `{
                 "request_id": {
                     "type": "string"
                 },
+                "rule_error": {
+                    "$ref": "#/definitions/evidencerules.RuleValidation"
+                },
                 "timestamp": {
                     "type": "string"
                 }
@@ -16552,6 +16637,9 @@ const docTemplate = `{
                 },
                 "request_id": {
                     "type": "string"
+                },
+                "rule_error": {
+                    "$ref": "#/definitions/evidencerules.RuleValidation"
                 },
                 "timestamp": {
                     "type": "string"
@@ -18569,6 +18657,9 @@ const docTemplate = `{
                 "request_id": {
                     "type": "string"
                 },
+                "rule_error": {
+                    "$ref": "#/definitions/evidencerules.RuleValidation"
+                },
                 "run_id": {
                     "description": "RunID is the active run for run_active, and the newer run for run_replaced.",
                     "type": "string"
@@ -19423,6 +19514,9 @@ const docTemplate = `{
                 },
                 "request_id": {
                     "type": "string"
+                },
+                "rule_error": {
+                    "$ref": "#/definitions/evidencerules.RuleValidation"
                 },
                 "status_code": {
                     "type": "integer"

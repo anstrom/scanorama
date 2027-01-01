@@ -2,6 +2,7 @@ import type { LocalRule, Proposal, RuleList, RuleLookup } from "../../api/hooks/
 import type { ServicesLocalRuleOutcome, ServicesRuleProduct } from "../../api/generated";
 import { AnswerSummary } from "../hosts/answer-summary";
 import { scopeLabel, type Identity } from "../hosts/identity";
+import { ruleText } from "./rule-draft";
 
 export function Diagnostics({ items }: { items: RuleList["diagnostics"] }) {
   if (!items.length) return null;
@@ -25,7 +26,7 @@ export function RuleText({ rule }: { rule: LocalRule }) {
       {rule.override && (
         <p>Overrides {rule.override.target_id} · Version <code>{rule.override.target_version}</code></p>
       )}
-      <pre className="whitespace-pre-wrap rounded bg-surface-raised p-2">{rule.yaml}</pre>
+      <pre className="whitespace-pre-wrap rounded bg-surface-raised p-2">{ruleText(rule)}</pre>
     </div>
   );
 }

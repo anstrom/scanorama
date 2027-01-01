@@ -117,6 +117,7 @@ func matchReports(match *evidencerules.Match, period int64) []identity.Report {
 				Port: e.Subject.Port, VirtualHost: e.Subject.VirtualHost},
 			Target: identity.Target{ProductID: match.ProductID},
 			Source: e.ReportedBy, Service: service, Strength: strength, ObservedAt: e.ObservedAt,
+			LocalModelTable: match.ModelTable,
 		})
 	}
 	return slices.Compact(reports) // two values of one observation

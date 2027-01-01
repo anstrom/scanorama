@@ -10,6 +10,7 @@ import { controlStyles } from "../../lib/table-styles";
 import { cn } from "../../lib/utils";
 import { ruleError } from "./rule-errors";
 import { RuleResults, RuleText } from "./rule-results";
+import { parseRuleDraft, ruleText } from "./rule-draft";
 
 export type Change = Pick<RuleRequest, "action" | "rule" | "rule_id">;
 
@@ -38,14 +39,15 @@ function RuleFields({ rule, setRule, editing, list }: {
           onChange={(e) => setRule({ ...rule, id: e.target.value })} />
       </label>
       <label className="block space-y-1">
-        <span>Rule YAML</span>
+        <span>Rule YAML or model table JSON</span>
         <textarea className={cn(controlStyles.field, "block h-60 w-full p-2 font-mono")}
-          spellCheck={false} required value={rule.yaml}
+          spellCheck={false} required value={rule.yaml ?? ""}
           placeholder={"product:\n  kind: hardware\n  id: local-lab-sensor\n  name: Lab sensor\n  vendor: Example Labs\nrules:\n  - {signal: http_title, operator: exact, pattern: Lab sensor}"}
           onChange={(e) => setRule({ ...rule, yaml: e.target.value })} />
       </label>
       <p>Start the ID with <code>local-</code>. Use the same ID in a new product, platform or generic entry.
-        To add a rule to an existing product, use <code>target</code> with its product ID.</p>
+        To add a rule to an existing product, use <code>target</code> with its product ID.
+        For model codes, paste a JSON object with a <code>model_table</code> field.</p>
       <label className="block space-y-1">
         <span>Override bundled suggestions (optional)</span>
         <select className={cn(controlStyles.field, "block w-full")} value={rule.override?.target_id ?? ""}
@@ -129,7 +131,7 @@ export function RuleDialog({ change, list, hostId, saveNotice, reload, onClose, 
   const title = original ? "Edit local rule" : titles[action];
   // A disabled rule stays disabled on the server. Upsert rejects a disabled flag.
   const [rule, setRule] = useState<LocalRule>({
-    id: original?.id ?? "", yaml: original?.yaml ?? "", override: original?.override,
+    id: original?.id ?? "", yaml: original ? ruleText(original) : "", override: original?.override,
   });
   const [proposal, setProposal] = useState<TimedProposal>();
   const [failure, setFailure] = useState("");
@@ -167,7 +169,14 @@ export function RuleDialog({ change, list, hostId, saveNotice, reload, onClose, 
       } else {
         const request: RuleRequest = { revision: list.revision, action };
         if (hostId) request.target_host = hostId;
-        if (action === "upsert") request.rule = rule;
+        if (action === "upsert") {
+          try {
+            request.rule = parseRuleDraft(rule);
+          } catch {
+            setFailure("Check the model table JSON and try again.");
+            return;
+          }
+        }
         if (rule_id) request.rule_id = rule_id;
         setProposal(await preview.mutateAsync(request));
       }

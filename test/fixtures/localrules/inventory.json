@@ -264,10 +264,41 @@
       ]
     },
     {
-      "note": "No evidence",
+      "note": "A name and adapter for the model table preview",
       "id": "00000000-0000-4000-8000-000000000007",
       "user_decided": false,
-      "observations": []
+      "observations": [
+        {
+          "id": "aster-1",
+          "subject": {
+            "scope": "local",
+            "host_id": "00000000-0000-4000-8000-000000000007",
+            "address": "192.0.2.7"
+          },
+          "observed_at": "2026-01-02T12:00:00Z",
+          "source": "dns.reverse",
+          "signals": {
+            "hostname": [
+              "aster-r2b.example"
+            ]
+          }
+        },
+        {
+          "id": "aster-2",
+          "subject": {
+            "scope": "local",
+            "host_id": "00000000-0000-4000-8000-000000000007",
+            "address": "192.0.2.7"
+          },
+          "observed_at": "2026-01-02T12:00:00Z",
+          "source": "adapter",
+          "signals": {
+            "mac_vendor": [
+              "Aster Works"
+            ]
+          }
+        }
+      ]
     }
   ]
 }
