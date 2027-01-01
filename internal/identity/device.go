@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
 // Date only choices that survived visibility, supersession and resolution.
@@ -141,6 +142,40 @@ func independentDeviceType(members []DeviceMember, shown int) devicetype.Type {
 	return role
 }
 
+// refined moves from a product family to the best member that shows a model of
+// it at the same rank, however old. Between two user choices only the time counts.
+func (r *Resolver) refined(members []DeviceMember, shown int) int {
+	family := members[shown].answer(false)
+	if family.rank == operatorRank || r.Products == nil {
+		return shown
+	}
+	best := shown
+	for i, m := range members {
+		if m.Result == nil || !r.refines(m, members[shown]) {
+			continue
+		}
+		if p := m.answer(false); p.rank == family.rank && (best == shown || p.beats(members[best].answer(false))) {
+			best = i
+		}
+	}
+	if best == shown {
+		return shown
+	}
+	return r.refined(members, best)
+}
+
+func (r *Resolver) refines(model, family DeviceMember) bool {
+	return (&view{Resolver: r}).inFamily(productcatalog.Hardware, model.hardware(), family.hardware())
+}
+
+func (m DeviceMember) hardware() Target {
+	shown := m.Result.Identity.Hardware.Shown
+	if shown == nil || shown.Target == nil || shown.Target.ProductID == nil {
+		return Target{}
+	}
+	return Target{ProductID: *shown.Target.ProductID}
+}
+
 // Device selects one complete answer per subject. Newest operator choice,
 // then accepted, then reported. Prefer the higher confidence for inferred
 // roles. The lowest host ID breaks ties. Never vote, combine support,
@@ -162,6 +197,7 @@ func (r *Resolver) Device(members []DeviceMember) DeviceView {
 		}
 	}
 	if len(members) > 0 && members[out.Hardware].Result != nil {
+		out.Hardware = r.refined(members, out.Hardware)
 		// A catalog answer belongs to the displayed hardware. A different
 		// member may have a stale model or a superseded hardware decision.
 		if src := members[out.OS].Result.Identity.OS.Source; src != nil && *src == SourceCatalog {

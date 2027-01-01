@@ -66,6 +66,48 @@ func TestDeviceIndependentConfidence(t *testing.T) {
 	}
 }
 
+func TestDevicePrefersModelOverItsFamily(t *testing.T) {
+	r, _ := testResolver(t)
+	member := func(id, product string, strength Strength, age time.Duration) DeviceMember {
+		report := hardwareReport(product, "device", strength)
+		report.ObservedAt = resolvedAt.Add(-age)
+		result := r.Resolve(testInput(report), resolvedAt)
+		return DeviceMember{ID: id, Result: &result}
+	}
+	family := member("a", "ubiquiti", StrengthHint, time.Hour)
+	model := member("b", "ubiquiti-udr7", StrengthHint, 48*time.Hour)
+	unrelated := member("c", "synology-ds923-plus", StrengthHint, 24*time.Hour)
+	confirmedFamily := member("d", "ubiquiti", StrengthObserved, time.Hour)
+	confirmedModel := member("e", "ubiquiti-udr7", StrengthObserved, 48*time.Hour)
+	for _, tc := range []struct {
+		name    string
+		members []DeviceMember
+		want    string
+	}{
+		{"older model", []DeviceMember{family, model}, "b"},
+		{"unrelated products use the time", []DeviceMember{model, unrelated}, "c"},
+		// The newest evidence says Ubiquiti. Its model must not lose to another brand.
+		{"model keeps the time of its brand", []DeviceMember{family, model, unrelated}, "b"},
+		{"confirmed model", []DeviceMember{confirmedFamily, confirmedModel}, "e"},
+		{"confirmed brand outranks a guessed model", []DeviceMember{model, confirmedFamily}, "d"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for range len(tc.members) {
+				require.Equal(t, tc.want, tc.members[r.Device(tc.members).Hardware].ID)
+				tc.members = append(tc.members[1:], tc.members[0])
+			}
+		})
+	}
+	chosen := func(m DeviceMember, at time.Time) DeviceMember {
+		m.Result = new(*m.Result)
+		m.Result.Identity.Hardware.Source, m.Result.hardwareAt = new(SourceOperator), at
+		return m
+	}
+	brand := chosen(family, resolvedAt)
+	require.Equal(t, 1, r.Device([]DeviceMember{model, brand}).Hardware)
+	require.Equal(t, 1, r.Device([]DeviceMember{chosen(model, resolvedAt.Add(-time.Hour)), brand}).Hardware)
+}
+
 func TestDeviceAnswers(t *testing.T) {
 	now := time.Now()
 	choice := func(at time.Time) *Resolution {
