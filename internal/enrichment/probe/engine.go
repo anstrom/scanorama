@@ -84,10 +84,13 @@ type Evidence struct {
 	State             State
 	Role, Vendor      string
 	ModelAnswered     bool
+	ModelUserDecided  bool
 	IgnoreReplyWait   bool
 	Ports             []Endpoint
 	Services, Banners []string
 	Names             []string
+	ServiceNames      map[Endpoint][]string    // probed service names, products and server headers
+	DeclinedAge       map[string]time.Duration // last refusal during this address period
 	ReplyAge          map[string]time.Duration // last reply per source during this address period
 	SoftwareDecisions map[Endpoint][]SoftwareDecision
 }
@@ -115,6 +118,7 @@ type Plugin struct {
 	// Exactly one transport. Only UDP accepts a request builder. IPP always
 	// uses the engine-defined Get-Printer-Attributes operation.
 	UDPPort, IPPPort  uint16
+	HTTP              HTTPRequest
 	AllowOpenFiltered bool
 	HintTCPPorts      []uint16 // open TCP ports that can suggest this check during planning
 	Capabilities      []string
@@ -136,6 +140,7 @@ type Observation struct {
 	Source     string
 	ObservedAt time.Time
 	Facts      []capability.StoredFact
+	Declined   bool // HTTP refusal; an attempt with no identity evidence
 }
 
 // Writer must guard address ownership and MAC conflicts at write time. A
@@ -202,9 +207,7 @@ func New(limits Limits, writer Writer, plugins ...Plugin) (*Engine, error) {
 }
 
 func register(p *Plugin) (registered, error) {
-	udp := p.UDPPort != 0 && p.IPPPort == 0 && p.Request != nil
-	ipp := p.IPPPort != 0 && p.UDPPort == 0 && p.Request == nil && !p.AllowOpenFiltered
-	if !pluginID.MatchString(p.ID) || (!udp && !ipp) ||
+	if !pluginID.MatchString(p.ID) || !p.validTransport() ||
 		p.Trigger == nil || p.Decode == nil || len(p.Capabilities) == 0 {
 		return registered{}, fmt.Errorf("invalid probe plugin %q", p.ID)
 	}
@@ -212,6 +215,17 @@ func register(p *Plugin) (registered, error) {
 		return registered{}, fmt.Errorf("probe plugin %q needs a name and description", p.ID)
 	}
 	return registerOutputs(p)
+}
+
+func (p *Plugin) validTransport() bool {
+	switch {
+	case p.UDPPort != 0:
+		return p.IPPPort == 0 && p.HTTP == (HTTPRequest{}) && p.Request != nil
+	case p.IPPPort != 0:
+		return p.HTTP == (HTTPRequest{}) && p.Request == nil && !p.AllowOpenFiltered
+	default:
+		return p.HTTP.valid() && p.Request == nil && !p.AllowOpenFiltered
+	}
 }
 
 func registerOutputs(p *Plugin) (registered, error) {
@@ -376,7 +390,9 @@ func (e *Engine) attempt(ctx context.Context, id uuid.UUID, j *job) bool {
 	return changed
 }
 
-func (e *Engine) collect(ctx context.Context, id uuid.UUID, p *job) (Observation, bool) {
+type exchangeFunc func(context.Context, netip.AddrPort) ([]byte, error)
+
+func (e *Engine) prepare(ctx context.Context, p *job) (exchangeFunc, time.Duration) {
 	timeout := e.limits.ProbeTimeout
 	t := p.target
 	exchange := exchangeIPP
@@ -385,14 +401,27 @@ func (e *Engine) collect(ctx context.Context, id uuid.UUID, p *job) (Observation
 		defer cancelBuild()
 		request, err := p.Request(build, t)
 		if err != nil || build.Err() != nil {
-			return Observation{}, false
+			return nil, 0
 		}
 		exchange = func(ctx context.Context, endpoint netip.AddrPort) ([]byte, error) {
 			return exchangeUDP(ctx, endpoint, request)
 		}
+	} else if p.HTTP.Port != 0 {
+		exchange = func(ctx context.Context, endpoint netip.AddrPort) ([]byte, error) {
+			return exchangeHTTP(ctx, endpoint, p.HTTP)
+		}
 	} else if e.limits.IPPTimeout > 0 {
 		timeout = e.limits.IPPTimeout
 	}
+	return exchange, timeout
+}
+
+func (e *Engine) collect(ctx context.Context, id uuid.UUID, p *job) (Observation, bool) {
+	exchange, timeout := e.prepare(ctx, p)
+	if exchange == nil {
+		return Observation{}, false
+	}
+	t := p.target
 	snapshot, err := p.canProbe(ctx, id, t.Endpoint.Addr().String(), t.MAC)
 	if err != nil {
 		slog.WarnContext(ctx, "identification policy unavailable", "host_id", id, "error", err)
@@ -405,17 +434,20 @@ func (e *Engine) collect(ctx context.Context, id uuid.UUID, p *job) (Observation
 	defer cancel()
 	reply, err := exchange(ctx, t.Endpoint)
 	p.reportExchange(err)
+	o := Observation{
+		HostID: id, Target: t, Source: p.ID, ObservedAt: time.Now().UTC(),
+		NetworkID: p.networkID, Snapshot: snapshot,
+	}
+	if errors.Is(err, errHTTPForbidden) {
+		o.Declined = true
+		return o, true
+	}
 	if err != nil {
 		return Observation{}, false
 	}
-	received := time.Now().UTC()
 	values, err := p.Decode(ctx, t, reply)
 	if err != nil || len(values) == 0 || ctx.Err() != nil {
 		return Observation{}, false
-	}
-	o := Observation{
-		HostID: id, Target: t, Source: p.ID, ObservedAt: received,
-		NetworkID: p.networkID, Snapshot: snapshot,
 	}
 	for _, v := range values {
 		output, ok := p.outputs[v.Capability]
@@ -460,20 +492,23 @@ func (p *job) reportExchange(err error) {
 // A zero port denotes a host assertion with no listener state.
 func (o Observation) Valid() bool {
 	if o.HostID == uuid.Nil || !pluginID.MatchString(o.Source) || o.ObservedAt.IsZero() ||
-		!o.Target.Endpoint.Addr().Is4() || len(o.Facts) == 0 {
+		!o.Target.Endpoint.Addr().Is4() {
 		return false
 	}
 	if !o.Target.validState() {
 		return false
 	}
-	return o.validFacts()
+	if o.Declined {
+		return o.Target.Protocol == tcpProtocol && len(o.Facts) == 0
+	}
+	return len(o.Facts) != 0 && o.validFacts()
 }
 
 func (t Target) validState() bool {
 	if t.Endpoint.Port() == 0 {
 		return t.State == Ineligible && t.Protocol == ""
 	}
-	return t.Protocol == "tcp" && t.State == Open ||
+	return t.Protocol == tcpProtocol && t.State == Open ||
 		t.Protocol == "udp" && (t.State == Open || t.State == OpenOrFiltered)
 }
 
