@@ -281,7 +281,7 @@ func TestIntegration_DumpStatus_DBConnected(t *testing.T) {
 	d := silentIntegrationDaemon(t)
 	d.database = database
 
-	assert.NotPanics(t, func() { d.dumpStatus() })
+	assert.Contains(t, statusDump(d), "Database Status: CONNECTED\n")
 }
 
 // TestIntegration_DumpStatus_DBDisconnected covers the d.database != nil →
@@ -295,7 +295,7 @@ func TestIntegration_DumpStatus_DBDisconnected(t *testing.T) {
 	// Cancel context so PingContext returns immediately with an error.
 	d.cancel()
 
-	assert.NotPanics(t, func() { d.dumpStatus() })
+	assert.Contains(t, statusDump(d), "Database Status: DISCONNECTED (")
 }
 
 // -----------------------------------------------------------------------------

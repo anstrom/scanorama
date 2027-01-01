@@ -184,36 +184,6 @@ func TestWorkingDirectoryChange(t *testing.T) {
 	assert.Equal(t, resolvedTempDir, resolvedCwd)
 }
 
-func TestSignalHandlerMethods(t *testing.T) {
-	// Test that all signal handler methods exist and don't panic
-	d := New(&config.Config{
-		Daemon: config.DaemonConfig{WorkDir: "/tmp"},
-	})
-
-	// Suppress log output during testing
-	oldOutput := log.Default().Writer()
-	defer log.SetOutput(oldOutput)
-	log.SetOutput(io.Discard)
-
-	t.Run("status dump method exists", func(t *testing.T) {
-		// Should not panic
-		d.dumpStatus()
-	})
-
-	t.Run("debug toggle method exists", func(t *testing.T) {
-		initialState := debugModeEnabled(d)
-		d.toggleDebugMode()
-		if debugModeEnabled(d) == initialState {
-			t.Error("Debug mode should have toggled")
-		}
-	})
-
-	t.Run("config reload method exists", func(t *testing.T) {
-		// Should not panic, may return error due to missing config file
-		_ = d.reloadConfiguration()
-	})
-}
-
 // =============================================================================
 // Configuration Management Tests
 // =============================================================================
@@ -252,35 +222,6 @@ func TestToggleDebugMode(t *testing.T) {
 	if debugModeEnabled(d) {
 		t.Error("Debug mode should be false after second toggle")
 	}
-}
-
-func TestDumpStatus(t *testing.T) {
-	// Capture log output
-	oldOutput := log.Default().Writer()
-	defer log.SetOutput(oldOutput)
-
-	// Use a discard writer to avoid cluttering test output
-	log.SetOutput(io.Discard)
-
-	cfg := &config.Config{
-		Daemon: config.DaemonConfig{
-			WorkDir: "/tmp",
-		},
-		API: config.APIConfig{
-			Enabled: true,
-			Host:    "localhost",
-			Port:    8080,
-		},
-	}
-
-	d := New(cfg)
-
-	// Test that dumpStatus doesn't panic
-	d.dumpStatus()
-
-	// Test with debug mode enabled
-	d.toggleDebugMode()
-	d.dumpStatus()
 }
 
 // =============================================================================
@@ -353,24 +294,6 @@ func TestDebugModeConcurrency(t *testing.T) {
 
 	wg.Wait()
 	// Test passes if no race condition occurs
-}
-
-func TestMemoryAndPerformance(t *testing.T) {
-	d := New(&config.Config{
-		Daemon: config.DaemonConfig{WorkDir: "/tmp"},
-	})
-
-	// Suppress log output
-	oldOutput := log.Default().Writer()
-	defer log.SetOutput(oldOutput)
-	log.SetOutput(io.Discard)
-
-	// Test repeated operations don't cause memory leaks
-	for i := 0; i < 10; i++ {
-		d.toggleDebugMode()
-		d.dumpStatus()
-		_ = debugModeEnabled(d)
-	}
 }
 
 // =============================================================================
