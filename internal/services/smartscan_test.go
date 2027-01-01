@@ -1419,3 +1419,36 @@ func TestCreateConnectScanRejectsUDPOnlyPorts(t *testing.T) {
 	input.ScanType, input.Ports = scanTypeConnect, "U:161,162"
 	assert.ErrorContains(t, validateScanInput(input), "connect scan requires at least one TCP port")
 }
+
+func TestSmartScanIncludesDiscoveryHints(t *testing.T) {
+	svc := newTestService(false, false)
+	host := hostUp("192.0.2.5")
+	stage := svc.stageWithProfile(t.Context(), host, stagePortExpansion)
+	assert.Equal(t, "1-1024,9330", stage.Ports)
+	assert.Equal(t, "T:80,U:53,T:9330", includeDiscoveryHints("T:80,U:53"))
+	assert.Equal(t, "9300-9350", includeDiscoveryHints("9300-9350"))
+}
+
+func TestSmartScanDiscoveryHintsByProfile(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		builtIn bool
+		want    string
+	}{
+		{"built-in", true, "T:22,U:53,T:9330"},
+		{"custom", false, "T:22,U:53"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			database, mock := newSmartScanMockDB(t)
+			mock.ExpectQuery("FROM scan_profiles").
+				WillReturnRows(sqlmock.NewRows(profileCols).AddRow("generic", "Generic", "", "{}", "{}",
+					"T:22,U:53", "syn", "normal", "{}", []byte("{}"), 10, tt.builtIn, time.Now(), time.Now()))
+			svc := newTestService(false, false)
+			svc.profileManager = profiles.NewManager(database)
+			stage := svc.stageWithProfile(t.Context(), hostUp("192.0.2.31"), stagePortExpansion)
+			require.Equal(t, new("generic"), stage.ProfileID)
+			assert.Equal(t, tt.want, stage.Ports)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
