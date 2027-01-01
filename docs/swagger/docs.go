@@ -11894,7 +11894,7 @@ const docTemplate = `{
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/handlers.ErrorResponse"
+                            "$ref": "#/definitions/handlers.SmartRunConflict"
                         }
                     },
                     "500": {
@@ -11911,6 +11911,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
+                "description": "Answers 409 and stops nothing when another run has taken the place of the given one.",
                 "produces": [
                     "application/json"
                 ],
@@ -11926,6 +11927,14 @@ const docTemplate = `{
                         "description": "Host UUID",
                         "name": "id",
                         "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "UUID of the run to stop",
+                        "name": "run_id",
+                        "in": "query",
                         "required": true
                     }
                 ],
@@ -11952,6 +11961,12 @@ const docTemplate = `{
                         "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.SmartRunConflict"
                         }
                     },
                     "500": {
@@ -18487,6 +18502,39 @@ const docTemplate = `{
                         "operator",
                         "readonly"
                     ]
+                }
+            }
+        },
+        "handlers.SmartRunConflict": {
+            "type": "object",
+            "required": [
+                "reason"
+            ],
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string",
+                    "enum": [
+                        "run_active",
+                        "run_limit",
+                        "host_unavailable",
+                        "run_replaced"
+                    ]
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "run_id": {
+                    "description": "RunID is the active run for run_active, and the newer run for run_replaced.",
+                    "type": "string"
+                },
+                "timestamp": {
+                    "type": "string"
                 }
             }
         },

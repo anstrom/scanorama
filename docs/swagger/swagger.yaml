@@ -4159,6 +4159,30 @@ definitions:
         - readonly
         type: string
     type: object
+  handlers.SmartRunConflict:
+    properties:
+      error:
+        type: string
+      message:
+        type: string
+      reason:
+        enum:
+        - run_active
+        - run_limit
+        - host_unavailable
+        - run_replaced
+        type: string
+      request_id:
+        type: string
+      run_id:
+        description: RunID is the active run for run_active, and the newer run for
+          run_replaced.
+        type: string
+      timestamp:
+        type: string
+    required:
+    - reason
+    type: object
   handlers.SmartScanScheduleRequest:
     properties:
       cron_expr:
@@ -14592,12 +14616,20 @@ paths:
       - Smart Scan
   /smart-scan/hosts/{id}/run:
     delete:
+      description: Answers 409 and stops nothing when another run has taken the place
+        of the given one.
       operationId: stopSmartScanRun
       parameters:
       - description: Host UUID
         format: uuid
         in: path
         name: id
+        required: true
+        type: string
+      - description: UUID of the run to stop
+        format: uuid
+        in: query
+        name: run_id
         required: true
         type: string
       produces:
@@ -14619,6 +14651,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.SmartRunConflict'
         "500":
           description: Internal Server Error
           schema:
@@ -14696,7 +14732,7 @@ paths:
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/handlers.ErrorResponse'
+            $ref: '#/definitions/handlers.SmartRunConflict'
         "500":
           description: Internal Server Error
           schema:

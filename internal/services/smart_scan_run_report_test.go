@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
+	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/scanning"
 	"github.com/google/uuid"
@@ -298,6 +300,61 @@ func TestSmartRunUsesBestServiceAnswerAndSanitizedClues(t *testing.T) {
 	}}}
 	facts := snapshotRunFacts(host, answer, db.HostName{})
 	assert.NotContains(t, facts.roleEvidence, "92%")
+}
+
+type idleEnqueuer struct{}
+
+func (idleEnqueuer) Enqueue(context.Context, uuid.UUID) (*db.Scan, error) { return nil, nil }
+
+func TestSmartRunRefusalsNameTheirReason(t *testing.T) {
+	svc := &SmartRunService{smart: &SmartScanService{dispatcher: idleEnqueuer{}}, server: t.Context(),
+		active: make(map[uuid.UUID]*activeSmartRun)}
+	host, run := uuid.New(), uuid.New()
+	_, _, err := svc.reserve(host, run)
+	require.NoError(t, err)
+	var conflict *SmartRunConflictError
+	_, _, err = svc.reserve(host, uuid.New())
+	require.ErrorAs(t, err, &conflict)
+	assert.True(t, apierrors.IsConflict(err))
+	assert.Equal(t, SmartRunActive, conflict.Reason)
+	assert.Equal(t, run, conflict.RunID)
+	for range smartRunLimit - 1 {
+		_, _, err = svc.reserve(uuid.New(), uuid.New())
+		require.NoError(t, err)
+	}
+	_, _, err = svc.reserve(uuid.New(), uuid.New())
+	require.ErrorAs(t, err, &conflict)
+	assert.Equal(t, SmartRunLimit, conflict.Reason)
+	assert.Equal(t, uuid.Nil, conflict.RunID)
+}
+
+// A stop of one run races with that run ending and the next one starting.
+func TestSmartRunStopNeverCancelsTheNextRun(t *testing.T) {
+	svc := &SmartRunService{smart: &SmartScanService{dispatcher: idleEnqueuer{}}, server: t.Context(),
+		active: make(map[uuid.UUID]*activeSmartRun)}
+	host := uuid.New()
+	for range 2000 {
+		shown, next := uuid.New(), uuid.New()
+		_, first, err := svc.reserve(host, shown)
+		require.NoError(t, err)
+		var nextCtx context.Context
+		var second *activeSmartRun
+		var work sync.WaitGroup
+		work.Go(func() {
+			svc.release(host, first)
+			nextCtx, second, err = svc.reserve(host, next)
+		})
+		_, stopErr := svc.cancelRun(host, shown)
+		work.Wait()
+		require.NoError(t, err)
+		require.NoError(t, nextCtx.Err(), "the stop cancelled the run that followed")
+		var conflict *SmartRunConflictError
+		if stopErr != nil {
+			require.ErrorAs(t, stopErr, &conflict)
+			require.Equal(t, next, conflict.RunID)
+		}
+		svc.release(host, second)
+	}
 }
 
 type runRecoveryStore struct {

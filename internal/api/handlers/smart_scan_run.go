@@ -2,8 +2,10 @@ package handlers
 
 import (
 	"context"
+	stderrors "errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -14,7 +16,15 @@ import (
 type smartRunServicer interface {
 	Start(context.Context, uuid.UUID) (services.SmartRunResponse, error)
 	Latest(context.Context, uuid.UUID) (services.SmartRunResponse, error)
-	Stop(context.Context, uuid.UUID) (services.SmartRunResponse, error)
+	Stop(ctx context.Context, host, run uuid.UUID) (services.SmartRunResponse, error)
+}
+
+// SmartRunConflict says why a run was not started or stopped.
+type SmartRunConflict struct {
+	ErrorResponse
+	Reason string `json:"reason" validate:"required" enums:"run_active,run_limit,host_unavailable,run_replaced"`
+	// RunID is the active run for run_active, and the newer run for run_replaced.
+	RunID *uuid.UUID `json:"run_id,omitempty"`
 }
 
 type SmartRunHandler struct {
@@ -36,7 +46,7 @@ func NewSmartRunHandler(service smartRunServicer, logger *slog.Logger) *SmartRun
 // @Failure 400 {object} ErrorResponse
 // @Failure 401 {object} ErrorResponse
 // @Failure 404 {object} ErrorResponse
-// @Failure 409 {object} ErrorResponse
+// @Failure 409 {object} SmartRunConflict
 // @Failure 500 {object} ErrorResponse
 // @Security ApiKeyAuth
 // @Router /smart-scan/hosts/{id}/run [post]
@@ -63,22 +73,31 @@ func (h *SmartRunHandler) Latest(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusOK, h.service.Latest)
 }
 
-// Stop stops the active run of one host and returns its latest report.
+// Stop stops the given run of one host and returns its report.
 //
 // @Summary Stop a Smart Scan run
+// @Description Answers 409 and stops nothing when another run has taken the place of the given one.
 // @Tags Smart Scan
 // @Produce json
 // @Param id path string true "Host UUID" format(uuid)
+// @Param run_id query string true "UUID of the run to stop" format(uuid)
 // @Success 200 {object} services.SmartRunResponse
 // @Failure 400 {object} ErrorResponse
 // @Failure 401 {object} ErrorResponse
 // @Failure 404 {object} ErrorResponse
+// @Failure 409 {object} SmartRunConflict
 // @Failure 500 {object} ErrorResponse
 // @Security ApiKeyAuth
 // @Router /smart-scan/hosts/{id}/run [delete]
 // @ID stopSmartScanRun
 func (h *SmartRunHandler) Stop(w http.ResponseWriter, r *http.Request) {
-	h.respond(w, r, http.StatusOK, h.service.Stop)
+	h.respond(w, r, http.StatusOK, func(ctx context.Context, host uuid.UUID) (services.SmartRunResponse, error) {
+		run, err := uuid.Parse(r.URL.Query().Get("run_id"))
+		if err != nil {
+			return services.SmartRunResponse{}, errors.NewScanError(errors.CodeValidation, "run_id must be a UUID")
+		}
+		return h.service.Stop(ctx, host, run)
+	})
 }
 
 func (h *SmartRunHandler) respond(w http.ResponseWriter, r *http.Request, status int,
@@ -90,6 +109,7 @@ func (h *SmartRunHandler) respond(w http.ResponseWriter, r *http.Request, status
 		return
 	}
 	run, err := call(r.Context(), id)
+	var conflict *services.SmartRunConflictError
 	switch {
 	case err == nil:
 		w.Header().Set("Cache-Control", "no-store")
@@ -98,6 +118,18 @@ func (h *SmartRunHandler) respond(w http.ResponseWriter, r *http.Request, status
 		writeError(w, r, http.StatusBadRequest, err)
 	case errors.IsNotFound(err):
 		writeError(w, r, http.StatusNotFound, err)
+	case stderrors.As(err, &conflict):
+		body := SmartRunConflict{
+			ErrorResponse: ErrorResponse{
+				Error: http.StatusText(http.StatusConflict), Message: conflict.Message,
+				Timestamp: time.Now().UTC(), RequestID: getRequestIDFromContext(r.Context()),
+			},
+			Reason: conflict.Reason,
+		}
+		if conflict.RunID != uuid.Nil {
+			body.RunID = &conflict.RunID
+		}
+		writeJSON(w, r, http.StatusConflict, body)
 	case errors.IsConflict(err):
 		writeError(w, r, http.StatusConflict, err)
 	default:
