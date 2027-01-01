@@ -21663,6 +21663,10 @@ const docTemplate = `{
         "services.SmartRunResponse": {
             "type": "object",
             "properties": {
+                "address": {
+                    "description": "Address is the one the run scanned. The host may hold another by now.",
+                    "type": "string"
+                },
                 "best_answer": {
                     "type": "string"
                 },

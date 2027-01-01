@@ -6420,6 +6420,10 @@ definitions:
     type: object
   services.SmartRunResponse:
     properties:
+      address:
+        description: Address is the one the run scanned. The host may hold another
+          by now.
+        type: string
       best_answer:
         type: string
       changes:

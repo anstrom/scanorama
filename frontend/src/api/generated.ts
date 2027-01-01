@@ -3673,6 +3673,8 @@ export interface ServicesSmartRunStage {
 }
 
 export interface ServicesSmartRunResponse {
+  /** Address is the one the run scanned. The host may hold another by now. */
+  address?: string;
   best_answer?: string;
   changes?: ServicesSmartRunChange[];
   end_reason?: string;
