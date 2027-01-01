@@ -218,8 +218,7 @@ func TestPlatformPortsHaveTheWindow(t *testing.T) {
 	assert.Equal(t, []string{"22/tcp"}, keys(f.db.WithObservationMaxAge(day)), "the configured age applies")
 }
 
-// A port stays in the service inventory when its record ended, but the record does
-// not say what runs there now.
+// A service record that ended cannot name a current listener.
 func TestServiceInventoryOfAnEndedRecord(t *testing.T) {
 	now := time.Now().Truncate(time.Microsecond)
 	service, product, version := "http", "Example Server", "1.2"
@@ -259,11 +258,14 @@ func TestServiceInventoryOfAnEndedRecord(t *testing.T) {
 			inventory := NewServiceInventoryRepository(f.db)
 			groups, total, err := inventory.ListServices(f.ctx, &ServiceListFilters{}, 0, 10)
 			require.NoError(t, err)
-			require.EqualValues(t, 1, total, "the port stays listed")
-			want := []string{"unknown", "", ""}
-			if tc.known {
-				want = []string{service, product, version}
+			if !tc.known {
+				assert.Zero(t, total)
+				assert.Empty(t, groups)
+				return
 			}
+			require.Len(t, groups, 1)
+			require.EqualValues(t, 1, total)
+			want := []string{service, product, version}
 			assert.Equal(t, want, []string{groups[0].Service, groups[0].Product, groups[0].Version})
 			assert.Equal(t, []string{"8080/tcp"}, groups[0].Ports)
 			rows, _, err := inventory.ListServiceHosts(f.ctx, &ServiceHostFilters{Service: want[0]}, 0, 10)

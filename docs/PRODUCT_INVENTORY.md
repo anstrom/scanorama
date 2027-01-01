@@ -469,22 +469,23 @@ platform hints use only these states. A state has no age limit, but both use it
 only within the observation window, like other evidence. Deleting a scan changes the
 history, not the state it found.
 
-Host lists, host details, port filters and the service inventory show the
-same ports, with this state. A port that has none in the current period, or whose host
-has a pending MAC conflict, keeps the last state in the scan history.
+Host lists, host details and port filters show the latest state of each
+port. A port with no state in the current address period, or whose host has
+a pending MAC conflict, keeps the last state in the scan history.
 
-What a scan found to run on a port has no age limit in the service
-inventory. It counts as long as the period lasts, the host has the same MAC
-and no conflict is pending, and the port was not found closed since. After
-that the port stays listed, with the service `unknown`. Banners and SNMP
-answers count there by the rules above. The Services list uses the same
-catalog product and version shown for an endpoint in the service reports.
-Scan results that combine a product and version in one token, such as
-`nginx/1.26.3`, count with results that report the same product and version
-separately.
+An open port keeps its last recognized service when a later sweep identifies
+nothing. A scan recognizes a service when probing names it or reports a
+product. A banner that identifies the service also counts. A port number
+alone supplies no service name. A closure or change of address owner ends
+the service. A later reply that only names the same service keeps the
+product, version and time from the earlier reply. HTTP and HTTPS count as
+the same service for this comparison. A later banner that reports a
+different product or version replaces the scan's details. A compatible
+banner leaves those details with the scan. Scan results keep the names
+and times each scan recorded.
 
 Coverage and the missing-service filter count only live listeners of the
-current owner. A version scan, banner or SNMP answer must also be within
+current owner. A recognized scan reply, banner or SNMP answer must also be within
 the evidence window to identify a service for coverage and the knowledge
 score.
 

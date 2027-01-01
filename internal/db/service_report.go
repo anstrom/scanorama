@@ -277,7 +277,7 @@ func (rows reportRows) endpoint(kind string, host, id uuid.UUID, reads []PortRea
 		}
 	}
 	key, name, version := shownServiceProduct(
-		identity.Endpoint{Address: r.Address, Port: r.Port, Transport: r.Transport}, answers,
+		identity.Endpoint{Address: r.Address, Port: r.Port, Transport: r.Transport}, answers, nil,
 	)
 	ep.Version = reportText(version)
 	rows.add(ReportGroup{Key: key, Name: reportText(name)}, id, ep)
@@ -311,12 +311,14 @@ func reportRedirect(r *PortRead) string {
 	return reportText(u.String())
 }
 
-// Use the first display answer for the exact endpoint, in resolver order.
-func shownServiceProduct(endpoint identity.Endpoint, answers []identity.SoftwareAnswer) (key, name, version string) {
+// Use the first eligible display answer for the exact endpoint, in resolver order.
+func shownServiceProduct(
+	endpoint identity.Endpoint, answers []identity.SoftwareAnswer, accept func(*identity.Shown) bool,
+) (key, name, version string) {
 	scope := identity.EndpointScope(endpoint)
 	for i := range answers {
 		a := &answers[i]
-		if a.Scope != scope || a.Shown == nil {
+		if a.Scope != scope || a.Shown == nil || accept != nil && !accept(a.Shown) {
 			continue
 		}
 		name = a.Shown.Label

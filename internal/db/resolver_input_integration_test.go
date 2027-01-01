@@ -223,13 +223,14 @@ func TestResolverInputObservations(t *testing.T) {
 		store func(g *retentionFixture, id uuid.UUID, ip string)
 		want  []string
 	}{
-		{"software, the newest of each product", func(g *retentionFixture, id uuid.UUID, ip string) {
+		{"software, the newest recognized reply on the port", func(g *retentionFixture, id uuid.UUID, ip string) {
 			g.product(id, ip, ago(3), 443, "nginx", "1.24")
 			g.product(id, ip, ago(1), 443, "nginx", "1.26")
 			g.product(id, ip, ago(2), 443, "nginx", "1.25")
 			g.product(id, ip, ago(4), 443, "Apache httpd", "2.4")
-			g.product(id, ip, ago(1), 443, "Example Server", "1")
-		}, []string{"port-scan|observed|443/tcp|apache-http-server|2.4", "port-scan|observed|443/tcp|nginx|1.26"}},
+			g.product(id, ip, ago(5), 443, "Example Server", "1")
+			g.exec(`UPDATE port_scans SET service_name = 'https' WHERE host_id = $1 AND port = 443`, id)
+		}, []string{"port-scan|observed|443/tcp|nginx|1.26"}},
 		{"outside the window", func(g *retentionFixture, id uuid.UUID, ip string) {
 			g.product(id, ip, ago(31*day), 443, "nginx", "1.24")
 			g.product(id, ip, now.Add(time.Hour), 80, "nginx", "1.24")

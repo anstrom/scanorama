@@ -87,3 +87,32 @@ func TestConnectScanCoverageExcludesUDPPorts(t *testing.T) {
 		FROM hosts WHERE ip_address=$1`, address).Scan(&recorded))
 	assert.False(t, recorded)
 }
+
+func TestStoreHostResultsKeepsServiceDetectionDetails(t *testing.T) {
+	database := setupTestDB(t)
+	const address = "192.0.2.234"
+	ctx := t.Context()
+	job := uuid.New()
+	createScanJobForTest(t, ctx, database, job, address+"/32")
+	report, err := nmapexec.Parse([]byte(`<nmaprun><host><status state="up"/>
+		<address addr="192.0.2.234" addrtype="ipv4"/><ports>
+		<port protocol="tcp" portid="443"><state state="open"/>
+		<service name="http" method="probed" tunnel="ssl" conf="10"/></port>
+		</ports></host></nmaprun>`))
+	require.NoError(t, err)
+	result := &ScanResult{}
+	convertNmapResults(report, result)
+	require.Len(t, result.Hosts, 1)
+	result.Hosts[0].answeredAt = time.Now()
+	_, _, err = storeHostResults(ctx, database, job, result.Hosts)
+	require.NoError(t, err)
+
+	var name, method string
+	var tls bool
+	require.NoError(t, database.QueryRowContext(ctx,
+		`SELECT service_name, service_method, service_tls FROM port_scans WHERE job_id = $1`, job,
+	).Scan(&name, &method, &tls))
+	assert.Equal(t, "http", name)
+	assert.Equal(t, "probed", method)
+	assert.True(t, tls)
+}

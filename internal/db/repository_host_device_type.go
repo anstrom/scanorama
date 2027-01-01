@@ -103,14 +103,6 @@ var classifiedListener = kubernetesService("cp", "cp.transport", "cp.port", "''"
 // os_details.open_and_closed_tcp, a stored closed TCP port is also the
 // fallback evidence that nmap could fingerprint the OS reliably.
 //
-// The service is the latest scan's service name unless nmap left it empty
-// or "unknown", else the banner enrichment's service unless that is only a
-// port catalog guess (service_guessed) or its banner is no longer eligible. The scan's name is not always an
-// identification either: without version detection, or when it fails, nmap
-// names an open port after its own port table (7000/tcp is
-// "afs3-fileserver"), and port_scans does not keep nmap's method that would
-// tell the two apart (#1435).
-//
 // OFFSET 0 keeps the port lookup correlated with each selected address.
 // Before ANALYZE, PostgreSQL can otherwise expect one matching port and
 // compare every port with the entire host list.
@@ -122,11 +114,11 @@ var deviceTypePortsQuery = `
 	), current_ports AS (
 		SELECT h.id AS host_id, h.ip_address, h.mac_address, h.is_vip,
 		       h.kubernetes_role, h.kubernetes_platform, held.period,
-		       p.port, p.transport, p.state, p.service, p.observed_at, p.closed_at
+		       p.port, p.transport, p.transport AS protocol, p.state, p.observed_at, p.closed_at
 		FROM selected h
 		JOIN address_periods held ON held.ip_address = h.ip_address
 		JOIN LATERAL (
-			SELECT port, transport, state, service, observed_at, closed_at
+			SELECT port, transport, state, observed_at, closed_at
 			FROM address_ports
 			WHERE ip_address = h.ip_address AND period = held.period
 			  AND state IN ('open', 'closed') AND observed_at > $2 AND observed_at <= $3
@@ -136,19 +128,12 @@ var deviceTypePortsQuery = `
 	SELECT cp.host_id, cp.port, cp.transport, cp.state,
 	       CASE WHEN ` + classifiedListener + ` IS NOT NULL
 	            THEN 'container' ELSE COALESCE(pd.category, '') END,
-	       COALESCE(
-	           ` + classifiedListener + `,
-	           NULLIF(NULLIF(LOWER(BTRIM(cp.service)), 'unknown'), ''),
-	           CASE WHEN NOT COALESCE(pb.service_guessed, false) THEN NULLIF(BTRIM(pb.service), '') END,
-	           ''),
+	       COALESCE(` + classifiedListener + `, confirmed.service, ''),
 	       host(cp.ip_address), cp.observed_at
 	FROM current_ports cp
 	LEFT JOIN port_definitions pd
 		ON pd.port = cp.port AND pd.protocol = cp.transport
-	LEFT JOIN port_banners pb
-		ON pb.host_id = cp.host_id AND pb.port = cp.port AND pb.protocol = cp.transport
-		AND ` + originAt("pb.origin", "pb.protocol", "pb.port").
-	eligibleForJoinedPort("$2", "$3", "cp", "cp.period", "cp.closed_at") + `
+	` + confirmedServiceJoin("cp", "SELECT unnest($1::uuid[])", "$2", "$3", false) + `
 	ORDER BY cp.host_id, cp.port, cp.transport`
 
 // LoadDeviceTypeSignals gathers the classifier inputs stored for a host and

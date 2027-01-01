@@ -1243,15 +1243,15 @@ func (r *HostRepository) insertHost(
 // host.ObservedPorts.
 func (r *HostRepository) fetchHostPorts(ctx context.Context, hostID uuid.UUID, host *Host) error {
 	portsQuery := `
-		SELECT port, protocol, state, COALESCE(
-			CASE WHEN state = 'open' THEN ` +
-		kubernetesService("hosts", "protocol", "port", recognizedService("hosts", "cps")) + ` END,
-			CASE WHEN identifies THEN service_name END, ''), cps.last_seen
-		FROM ` + hostPortsSQL("service_name", "service_product") + ` cps JOIN hosts ON hosts.id = cps.host_id
-		WHERE host_id = $1
-		ORDER BY port, protocol`
+		SELECT cps.port, cps.protocol, cps.state,
+			COALESCE(CASE WHEN cps.state = 'open' THEN ` + displayServiceSQL("hosts", "cps") + ` END, ''), cps.last_seen
+		FROM ` + selectedPortsSQL("$1::uuid") + ` cps JOIN hosts ON hosts.id = cps.host_id
+		` + confirmedServiceJoin("cps", "$1::uuid", "$2", "$3", true) + `
+		WHERE cps.host_id = $1
+		ORDER BY cps.port, cps.protocol`
 
-	portRows, err := r.db.QueryContext(ctx, portsQuery, hostID)
+	window := r.db.evidenceWindow(InventoryTime(ctx))
+	portRows, err := r.db.QueryContext(ctx, portsQuery, hostID, window.since, window.until)
 	if err != nil {
 		return sanitizeDBError("query host ports", err)
 	}

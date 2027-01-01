@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/identity"
 )
 
 // FilterExpr is a discriminated union representing a structured filter expression.
@@ -479,14 +480,21 @@ func translateServiceExpr(expr *FilterExpr, n int) (condition string, args []any
 	if expr.Cmp == filterCmpContains {
 		op, val = "ILIKE", containsPattern(val)
 	}
-	condition = `EXISTS (SELECT 1 FROM ` + hostPortsSQL("service_name", "service_product") + ` p
- WHERE p.host_id=h.id AND p.state='open' AND COALESCE(` +
-		kubernetesService("h", "p.protocol", "p.port", recognizedService("h", "p")) + `,
- CASE WHEN p.identifies THEN p.service_name END) ` + op + " $" + strconv.Itoa(n) + ")"
+	window := expr.window
+	if window == nil {
+		fallback := newEvidenceWindow(time.Now(), identity.Policy{})
+		window = &fallback
+	}
+	since, until := "$"+strconv.Itoa(n+1), "$"+strconv.Itoa(n+2)
+	args = []any{val, window.since, window.until}
+	condition = `h.id IN (SELECT p.host_id FROM ` + openPortStates + ` p
+	JOIN hosts service_host ON service_host.id = p.host_id
+	` + confirmedServiceJoin("p", expr.among, since, until, true) + `
+	WHERE ` + displayServiceSQL("service_host", "p") + " " + op + " $" + strconv.Itoa(n) + ")"
 	if expr.Cmp == filterCmpIsNot {
 		condition = "NOT " + condition
 	}
-	return condition, []any{val}, nil
+	return condition, args, nil
 }
 
 // translateOpenPortExpr handles the open_port aggregate field via a correlated EXISTS subquery.

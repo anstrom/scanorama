@@ -29,7 +29,7 @@ func TestSmartRunEndsAfterSilentPortSweep(t *testing.T) {
 	inv.port(host, db.PortStateOpen, time.Now())
 	inv.exec(`UPDATE hosts SET custom_name='fixture', device_type='server', device_type_source='manual',
 		os_name='Linux', os_source='manual' WHERE id=$1`, host)
-	inv.exec("UPDATE port_scans SET service_name='ssh' WHERE host_id=$1", host)
+	inv.exec("UPDATE port_scans SET service_name='ssh', service_method='probed' WHERE host_id=$1", host)
 	dispatch := refreshDispatcher{db.NewScanRepository(inv.db), make(chan uuid.UUID, 1)}
 	smart := NewSmartScanService(inv.db, nil, dispatch, discardLogger())
 	svc := NewSmartRunService(inv.db, smart, dispatch.repo.StopScan)

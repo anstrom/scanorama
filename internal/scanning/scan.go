@@ -1529,6 +1529,8 @@ func hostPortScans(ctx context.Context, database *db.DB, dbHost *db.Host, host *
 			Protocol:       port.Protocol,
 			State:          port.State,
 			ServiceName:    portServiceText(port.Service, portServiceNameLimit),
+			ServiceMethod:  port.serviceMethod,
+			ServiceTLS:     port.serviceTLS,
 			ServiceVersion: portServiceText(port.Version, portServiceDetailLimit),
 			ServiceProduct: portServiceText(port.ServiceInfo, portServiceDetailLimit),
 			ScanDurationMs: host.ScanDurationMs,
