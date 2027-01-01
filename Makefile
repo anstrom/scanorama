@@ -409,20 +409,27 @@ oui: ## Refresh the embedded OUI snapshot: make oui IEEE_DATA_DIR=<dir> IEEE_DAT
 	@test -n "$(IEEE_DATA_VERSION)" || { echo "set IEEE_DATA_VERSION (the ieee-data package version)"; exit 1; }
 	@$(GO) run ./cmd/ouigen -dir "$(IEEE_DATA_DIR)" -source "ieee-data $(IEEE_DATA_VERSION)"
 
-# ─── Roborock catalog ───────────────────────────────────────────────────────
+# ─── Model catalog generators ───────────────────────────────────────────────
 
-export ROBOROCK_COMMIT
+export ROBOROCK_COMMIT APPLEDB_COMMIT MODEL_COMMIT
 
-.PHONY: roborock-generate roborock-refresh roborock-check
-roborock-generate: ## Generate the Roborock products and rules from the committed snapshot
-	@python3 -B scripts/roborock/generate.py generate
+MODEL_SOURCES := roborock appledb
+MODEL_GENERATE := $(addsuffix -generate,$(MODEL_SOURCES))
+MODEL_REFRESH := $(addsuffix -refresh,$(MODEL_SOURCES))
+MODEL_CHECK := $(addsuffix -check,$(MODEL_SOURCES))
 
-roborock-refresh: ## Fetch and compare ROBOROCK_COMMIT, then update the Roborock snapshot
-	@scripts/roborock/refresh.sh "$${ROBOROCK_COMMIT}"
+.PHONY: $(MODEL_GENERATE) $(MODEL_REFRESH) $(MODEL_CHECK) model-codes-check
+$(MODEL_GENERATE): %-generate:
+	@python3 -B scripts/$*/generate.py generate
 
-roborock-check: ## Test the Roborock generator and check for generated file drift
-	@python3 -B scripts/roborock/generate.py check
-	@python3 -B -m unittest discover -s scripts/roborock
+$(MODEL_REFRESH): %-refresh:
+	@scripts/$*/refresh.sh "$${MODEL_COMMIT:-$${$(if $(filter roborock,$*),ROBOROCK_COMMIT,APPLEDB_COMMIT)}}"
+
+$(MODEL_CHECK): %-check:
+	@python3 -B scripts/$*/generate.py check
+	@python3 -B -m unittest discover -s scripts/$*
+
+model-codes-check: $(MODEL_CHECK) ## Test model code generators and check generated files
 
 # ─── Docs ────────────────────────────────────────────────────────────────────
 
@@ -451,7 +458,7 @@ docs-generate:
 # DB and are not included; run `make test` for those.
 # The checks run one after another even under -j: docs-check rewrites
 # docs/swagger/docs.go and generated.ts, which the Go and frontend checks read.
-CI_CHECKS := fmt-check vet lint tidy-check test-unit frontend-check roborock-check docs-check
+CI_CHECKS := fmt-check vet lint tidy-check test-unit frontend-check model-codes-check docs-check
 
 .PHONY: ci
 ci: ## Read-only mirror of main.yml: fmt, vet, lint, tidy, unit tests, frontend, Roborock and swagger drift

@@ -39,6 +39,8 @@ archives:
         dst: LICENSE.home-assistant
       - src: internal/productrules/LICENSE.python-roborock
         dst: LICENSE.python-roborock
+      - src: internal/productrules/LICENSE.appledb
+        dst: LICENSE.appledb
       # Everything deploy/install.sh needs, so an extracted tarball installs with
       # `sudo ./deploy/install.sh ./scanorama`.
       - deploy/install.sh
@@ -99,6 +101,12 @@ nfpms:
       - src: internal/productrules/LICENSE.python-roborock
         dst: /usr/share/licenses/scanorama/LICENSE.python-roborock
         packager: rpm
+      - src: internal/productrules/LICENSE.appledb
+        dst: /usr/share/doc/scanorama/LICENSE.appledb
+        packager: deb
+      - src: internal/productrules/LICENSE.appledb
+        dst: /usr/share/licenses/scanorama/LICENSE.appledb
+        packager: rpm
       - src: deploy/ensure-secret-key.sh
         dst: /usr/lib/scanorama/ensure-secret-key.sh
       - src: deploy/set-nmap-capabilities.sh
@@ -133,6 +141,7 @@ dockers:
     extra_files:
       - internal/productrules/LICENSE.home-assistant
       - internal/productrules/LICENSE.python-roborock
+      - internal/productrules/LICENSE.appledb
     goos: linux
     goarch: amd64
     use: buildx
@@ -149,6 +158,7 @@ dockers:
     extra_files:
       - internal/productrules/LICENSE.home-assistant
       - internal/productrules/LICENSE.python-roborock
+      - internal/productrules/LICENSE.appledb
     goos: linux
     goarch: arm64
     use: buildx

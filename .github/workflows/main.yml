@@ -101,13 +101,14 @@ jobs:
               - '.goreleaser.yml'
               - 'Dockerfile.goreleaser'
               - 'internal/productrules/LICENSE.python-roborock'
+              - 'internal/productrules/LICENSE.appledb'
               - 'deploy/**'
               - 'Makefile' # GoReleaser runs make ui
               - '.nvmrc'
               - 'scripts/check-release-permissions.sh'
               - '.github/workflows/**'
               - '.github/actions/**'
-            # Everything that can change the Swagger or Roborock generated files.
+            # Everything that can change the Swagger or model code generated files.
             docs:
               - '**/*.go'
               - 'go.mod'
@@ -123,6 +124,11 @@ jobs:
               - 'frontend/src/api/generated*'
               - 'scripts/docs-drift.sh'
               - 'scripts/roborock/**'
+              - 'scripts/appledb/**'
+              - 'scripts/modelcodes.py'
+              - 'internal/productrules/LICENSE.appledb'
+              - 'internal/identity/assets/model-codes-appledb.yaml'
+              - 'internal/identity/assets/catalog/hardware/apple-*.yaml'
               - 'internal/identity/assets/model-codes-roborock.yaml'
               - 'internal/identity/assets/catalog/hardware/roborock.yaml'
               - 'internal/identity/assets/catalog/hardware/roborock-*.yaml'
@@ -262,7 +268,7 @@ jobs:
           "$SEMGREP_IMAGE"
           semgrep scan --config /rules --metrics=off --error --disable-version-check
 
-  # Checks the generated API documentation, frontend client and Roborock catalog.
+  # Checks the generated API documentation, frontend client and generated model catalogs.
   # Lives here so CI OK can require it.
   swagger-drift:
     name: Generated File Drift
@@ -274,8 +280,8 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Check for Roborock catalog drift
-        run: make roborock-check
+      - name: Check for model catalog drift
+        run: make model-codes-check
 
       - name: Set up Go
         uses: actions/setup-go@v7
