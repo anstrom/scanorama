@@ -22,6 +22,7 @@ import (
 	internaldns "github.com/anstrom/scanorama/internal/dns"
 	"github.com/anstrom/scanorama/internal/enrichment"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/localiface"
 	"github.com/anstrom/scanorama/internal/logging"
 	"github.com/anstrom/scanorama/internal/metrics"
@@ -923,7 +924,9 @@ func PrintResults(result *ScanResult) {
 
 		for _, port := range host.Ports {
 			version := port.Version
-			if port.ServiceInfo != "" {
+			if identity.IgnoreNmapProduct(port.ServiceInfo) {
+				version = ""
+			} else if port.ServiceInfo != "" {
 				if version != "" {
 					version += " "
 				}

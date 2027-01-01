@@ -135,14 +135,15 @@ func (r *SmartRunRepository) CheckOutcomes(ctx context.Context, scan uuid.UUID) 
 }
 
 var confirmedServicesOfHost = "SELECT port, protocol, service, service_seen FROM " +
-	confirmedServicesSQL("$1::uuid", "$2", "$3", true) +
+	confirmedServicesSQL("$1::uuid", "$2", "$3", true, "$4") +
 	" confirmed WHERE service IS NOT NULL ORDER BY port, protocol"
 
 // ConfirmedServices lists the last service a reply confirmed on each port of a host,
 // while the evidence still belongs to the host. Banners use the evidence window.
 func (r *SmartRunRepository) ConfirmedServices(ctx context.Context, host uuid.UUID) ([]PortInfo, error) {
 	window := r.db.evidenceWindow(InventoryTime(ctx))
-	rows, err := r.db.QueryContext(ctx, confirmedServicesOfHost, host, window.since, window.until)
+	rows, err := r.db.QueryContext(ctx, confirmedServicesOfHost, host, window.since, window.until,
+		ignoredNmapProductArg)
 	if err != nil {
 		return nil, sanitizeDBError("read confirmed services", err)
 	}

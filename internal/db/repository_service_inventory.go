@@ -391,7 +391,7 @@ func serviceObsQuery(scope ServiceScope, window evidenceWindow) (string, *sqlArg
 	}
 	return fmt.Sprintf(serviceObsCTE,
 		openPortStates,
-		confirmedServiceJoin("r", "", since, until, true),
+		confirmedServiceJoin("r", "", since, until, true, args.add(ignoredNmapProductArg)),
 		portBannersSQL("sb", "script_origin", "r", since, until),
 		strings.Join(conds, " ")), args
 }

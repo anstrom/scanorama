@@ -12,6 +12,7 @@ import (
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/enrichment"
 	"github.com/anstrom/scanorama/internal/errors"
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/logging"
 )
 
@@ -221,7 +222,7 @@ func (t *RunPortTally) add(protocol, state string, openOrFiltered bool, first, l
 }
 
 func runServiceLabel(p Port) string {
-	if p.ServiceInfo == "" {
+	if p.ServiceInfo == "" || identity.IgnoreNmapProduct(p.ServiceInfo) {
 		return p.Service
 	}
 	return strings.TrimSpace(p.ServiceInfo + " " + p.Version)

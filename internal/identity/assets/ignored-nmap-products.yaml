@@ -1,0 +1,7 @@
+# Exact product names from https://github.com/nmap/nmap/blob/master/nmap-service-probes
+EMC Navisphere CIM Object Manager httpd: >-
+  Seen on Roon Server web ports. The probe matches an HTTP 505 response
+  with an empty body and no header that identifies EMC.
+TomTom httpd: >-
+  Seen on a media player's web interface. The probe matches a plain-text
+  HTTP 400 response that says it cannot parse OPTIONS without identifying TomTom.

@@ -489,7 +489,7 @@ func translateServiceExpr(expr *FilterExpr, n int) (condition string, args []any
 	args = []any{val, window.since, window.until}
 	condition = `h.id IN (SELECT p.host_id FROM ` + openPortStates + ` p
 	JOIN hosts service_host ON service_host.id = p.host_id
-	` + confirmedServiceJoin("p", expr.among, since, until, true) + `
+	` + confirmedServiceJoin("p", expr.among, since, until, true, "") + `
 	WHERE ` + displayServiceSQL("service_host", "p") + " " + op + " $" + strconv.Itoa(n) + ")"
 	if expr.Cmp == filterCmpIsNot {
 		condition = "NOT " + condition
