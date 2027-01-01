@@ -5235,6 +5235,10 @@ definitions:
         items:
           $ref: '#/definitions/identity.RecognitionCondition'
         type: array
+      model_table:
+        allOf:
+        - $ref: '#/definitions/identity.RecognitionTable'
+        description: ModelTable describes the list behind a model_code condition.
       scope:
         type: string
       signal:
@@ -5247,6 +5251,27 @@ definitions:
     - conditions
     - source
     - suggestion_only
+    type: object
+  identity.RecognitionTable:
+    properties:
+      example:
+        description: |-
+          Example carries the first code of this path. It is absent when the
+          pattern does not say what such a value looks like.
+        type: string
+      fallback:
+        description: Fallback is the product family for a code that is not in the
+          list.
+        type: string
+      license:
+        type: string
+      source:
+        format: uri
+        type: string
+    required:
+    - fallback
+    - license
+    - source
     type: object
   identity.Rejection:
     properties:
@@ -5816,6 +5841,14 @@ definitions:
         type: string
       lifecycle:
         $ref: '#/definitions/lifecycle.Mapping'
+      model:
+        description: Model is set when the entry is one exact model instead of a family.
+        type: string
+      model_codes:
+        description: ModelCodes are the codes by which devices report this entry.
+        items:
+          type: string
+        type: array
       models:
         items:
           type: string

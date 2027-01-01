@@ -47,6 +47,7 @@ func TestCatalogRequiredFields(t *testing.T) {
 		"evidencerules.ContributionFile":  evidencerules.ContributionFile{},
 		"identity.RecognitionPath":        identity.RecognitionPath{},
 		"identity.RecognitionCondition":   identity.RecognitionCondition{},
+		"identity.RecognitionTable":       identity.RecognitionTable{},
 		"identity.ProductRule":            identity.ProductRule{},
 		"services.LocalRuleList":          services.LocalRuleList{},
 	} {

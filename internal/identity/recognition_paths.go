@@ -19,6 +19,20 @@ type RecognitionPath struct {
 	Scope          string                 `json:"scope,omitempty"`
 	Conditions     []RecognitionCondition `json:"conditions" validate:"required"`
 	SuggestionOnly bool                   `json:"suggestion_only" validate:"required"`
+	// ModelTable describes the list behind a model_code condition.
+	ModelTable *RecognitionTable `json:"model_table,omitempty"`
+}
+
+// RecognitionTable says where a list of model codes comes from and what a code
+// outside it gives.
+type RecognitionTable struct {
+	// Fallback is the product family for a code that is not in the list.
+	Fallback string `json:"fallback" validate:"required"`
+	Source   string `json:"source" validate:"required" format:"uri"`
+	License  string `json:"license" validate:"required"`
+	// Example carries the first code of this path. It is absent when the
+	// pattern does not say what such a value looks like.
+	Example string `json:"example,omitempty"`
 }
 
 // RecognitionCondition accepts any one of its values.
@@ -96,6 +110,23 @@ func (c *Catalog) RecognitionPaths(id string, rules []ProductRule) []Recognition
 		}
 	}
 	return paths
+}
+
+// ModelCodes lists the reviewed codes that stand for exactly this product.
+func (r *DeviceRecognition) ModelCodes(id string) []string {
+	var codes []string
+	for i := range r.families {
+		for _, model := range r.families[i].models {
+			if r.HardwareID(model.ModelMatch) == id {
+				codes = append(codes, model.code)
+			}
+		}
+	}
+	for i := range r.modelCodes {
+		codes = append(codes, r.modelCodes[i].codes(id)...)
+	}
+	slices.Sort(codes)
+	return slices.Compact(codes)
 }
 
 // RecognitionPaths reads the actual hint indexes. Picker choices include

@@ -120,26 +120,36 @@ func (r *DeviceRecognition) codeProduct(input, role, value, vendor string) (prod
 	return product, fallback
 }
 
+// codes lists the table's codes for one product in order.
+func (r *modelCodeRule) codes(id string) []string {
+	codes := slices.Sorted(maps.Keys(r.Table.Codes))
+	return slices.DeleteFunc(codes, func(code string) bool { return r.Table.Codes[code] != id })
+}
+
 func (r *modelCodeRule) paths(id string) []RecognitionPath {
 	var paths []RecognitionPath
-	codes := slices.Sorted(maps.Keys(r.Table.Codes))
 	if id == r.Table.Fallback {
-		paths = append(paths, r.path(condition("model_code", "unmapped", codes...), true))
+		all := slices.Sorted(maps.Keys(r.Table.Codes))
+		paths = append(paths, r.path(condition("model_code", "unmapped", all...), true))
 	}
-	codes = slices.DeleteFunc(codes, func(code string) bool { return r.Table.Codes[code] != id })
-	if len(codes) > 0 {
-		paths = append(paths, r.path(condition("model_code", exactMatch, codes...), id == r.Table.Fallback))
+	if codes := r.codes(id); len(codes) > 0 {
+		mapped := r.path(condition("model_code", exactMatch, codes...), id == r.Table.Fallback)
+		mapped.ModelTable.Example = r.Table.Example(codes[0])
+		paths = append(paths, mapped)
 	}
 	return paths
 }
 
 func (r *modelCodeRule) path(code RecognitionCondition, family bool) RecognitionPath {
 	maker := condition(adapterMaker, "brand", r.Table.AdapterBrand)
+	var p RecognitionPath
 	if r.Input == mdnsDeviceSource {
-		p := path(reportedModel, family, condition(modelField, "regex", r.Table.Pattern), code, maker)
+		p = path(reportedModel, family, condition(modelField, "regex", r.Table.Pattern), code, maker)
 		p.Signal = r.Input
-		return p
+	} else {
+		p = path("name", false, condition(networkName, "regex", r.Table.Pattern), code,
+			condition(deviceRole, exactMatch, r.DeviceType), maker)
 	}
-	return path("name", false, condition(networkName, "regex", r.Table.Pattern), code,
-		condition(deviceRole, exactMatch, r.DeviceType), maker)
+	p.ModelTable = &RecognitionTable{Fallback: r.Table.Fallback, Source: r.Table.Source, License: r.Table.License}
+	return p
 }
