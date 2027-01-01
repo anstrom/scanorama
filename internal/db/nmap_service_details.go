@@ -35,7 +35,8 @@ var nmapServiceDetailsSQL = `
 			'version',COALESCE(scan_name.parts[2],s.service_version,''))
 	FROM latest s
 	` + splitScanProductSQL("s.service_product", "s.service_version") + `
-	WHERE s.service_os IS NOT NULL OR s.service_cpes IS NOT NULL)`
+	WHERE (s.service_os IS NOT NULL OR s.service_cpes IS NOT NULL)
+		AND ` + nmapProductAllowedSQL("s.service_product", "$4") + `)`
 
 type nmapServiceDetails struct {
 	EvidenceEndpoint

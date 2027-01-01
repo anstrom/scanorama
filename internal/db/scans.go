@@ -378,13 +378,14 @@ func (r *PortScanRepository) KnownPorts(ctx context.Context, hostID uuid.UUID) (
 func (r *PortScanRepository) GetByHost(ctx context.Context, hostID uuid.UUID) ([]*PortScan, error) {
 	var scans []*PortScan
 	query := `
-		SELECT id, job_id, host_id, port, protocol, state, service_name, service_version, service_product,
+		SELECT id, job_id, host_id, port, protocol, state, service_name,
+		       ` + nmapProductFieldsSQL("$2") + `,
 		       banner, scanned_at, scan_duration_ms
 		FROM port_scans
 		WHERE host_id = $1
 		ORDER BY port`
 
-	if err := r.db.SelectContext(ctx, &scans, query, hostID); err != nil {
+	if err := r.db.SelectContext(ctx, &scans, query, hostID, ignoredNmapProductArg); err != nil {
 		return nil, sanitizeDBError("get port scans", err)
 	}
 

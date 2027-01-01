@@ -524,7 +524,7 @@ var observedSQL = `
 		SELECT latest.*, confirmed.service AS confirmed_service, confirmed.service_seen,
 			confirmed.scan_id, confirmed.service_product, confirmed.service_version
 		FROM latest_reports latest
-		FULL JOIN ` + confirmedServicesSQL("SELECT host_id FROM scan_hosts", "$2", "$3", false) + ` confirmed
+		FULL JOIN ` + confirmedServicesSQL("SELECT host_id FROM scan_hosts", "$2", "$3", false, "$4") + ` confirmed
 			ON latest.source = 'port-scan' AND confirmed.host_id = latest.host_id
 			AND confirmed.port = latest.port AND confirmed.protocol = latest.transport
 	)
@@ -544,6 +544,8 @@ var observedSQL = `
 	` + splitScanProductSQL("CASE WHEN latest.source = 'port-scan' AND latest.evidence->0->>'signal' = 'service' "+
 	"THEN latest.evidence->0->>'name' END", "latest.evidence->0->>'version'") + `
 	WHERE latest.host_id IS NOT NULL
+		AND (latest.source <> 'port-scan' OR ` +
+	nmapProductAllowedSQL("latest.evidence->0->>'name'", "$4") + `)
 		AND (latest.source <> 'port-scan' OR latest.virtual_host <> '' OR latest.confirmed_service IS NULL
 			OR latest.observed_at > latest.service_seen
 			OR (latest.scan_id IS NOT NULL AND latest.service_seen = latest.observed_at
@@ -554,7 +556,8 @@ func (hosts resolverHosts) readObserved(
 	ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow, catalog *identity.Catalog,
 	serviceProducts map[uuid.UUID]map[probe.Endpoint]scanProbeProduct,
 ) error {
-	rows, err := q.QueryContext(ctx, observedSQL+nmapServiceDetailsSQL, pq.Array(ids), window.since, window.until)
+	rows, err := q.QueryContext(ctx, observedSQL+nmapServiceDetailsSQL, pq.Array(ids), window.since, window.until,
+		ignoredNmapProductArg)
 	if err != nil {
 		return sanitizeDBError("read observations", err)
 	}

@@ -51,8 +51,12 @@ var builtIn = sync.OnceValues(func() (*Catalog, error) {
 	}
 	hash := sha256.New()
 	_, _ = io.WriteString(hash, catalog.revision)
-	if err := json.NewEncoder(hash).Encode(catalog.ubuntuSSH); err != nil {
+	encoder := json.NewEncoder(hash)
+	if err := encoder.Encode(catalog.ubuntuSSH); err != nil {
 		return nil, fmt.Errorf("hash Ubuntu SSH packages: %w", err)
+	}
+	if err := encoder.Encode(ignoredNmapProducts()); err != nil {
+		return nil, fmt.Errorf("hash ignored nmap products: %w", err)
 	}
 	catalog.revision = hex.EncodeToString(hash.Sum(nil))
 	return catalog, nil

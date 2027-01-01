@@ -56,6 +56,11 @@ the responding listener and can supply the same kind of OS evidence as an
 SSH greeting. A software identifier can supply a version when the scan
 leaves its service version empty.
 
+For a small set of reviewed Nmap matches, Scanorama keeps the service name
+and ignores the product, version and any OS or software identifiers from that
+reply. This also applies to stored scans. Independent replies can still
+identify the product on the same port.
+
 ## Certificate subjects
 
 The certificate details on the host page show the organizations and units

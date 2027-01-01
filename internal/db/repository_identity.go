@@ -274,6 +274,11 @@ func (v *IdentityReport) loadHistory(ctx context.Context, tx *sql.Tx, id uuid.UU
 		if err := json.Unmarshal(evidence, &o.Evidence); err != nil {
 			return err
 		}
+		if o.Source == SourcePortScan {
+			o.Evidence = slices.DeleteFunc(o.Evidence, func(item identity.Evidence) bool {
+				return item.Signal == serviceSignal && identity.IgnoreNmapProduct(item.Name)
+			})
+		}
 		if o.Evidence == nil {
 			o.Evidence = []identity.Evidence{}
 		}

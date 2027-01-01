@@ -133,7 +133,7 @@ var deviceTypePortsQuery = `
 	FROM current_ports cp
 	LEFT JOIN port_definitions pd
 		ON pd.port = cp.port AND pd.protocol = cp.transport
-	` + confirmedServiceJoin("cp", "SELECT unnest($1::uuid[])", "$2", "$3", false) + `
+	` + confirmedServiceJoin("cp", "SELECT unnest($1::uuid[])", "$2", "$3", false, "") + `
 	ORDER BY cp.host_id, cp.port, cp.transport`
 
 // LoadDeviceTypeSignals gathers the classifier inputs stored for a host and

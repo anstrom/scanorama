@@ -87,3 +87,10 @@ func TestSmartRunProbeIgnoresPreviousReplyWait(t *testing.T) {
 	assert.True(t, host.Evidence.IgnoreReplyWait)
 	assert.Equal(t, "test.plugin", host.OnlyPlugin)
 }
+
+func TestSmartRunLabelsOnlyTheServiceForAnIgnoredNmapProduct(t *testing.T) {
+	const product = "TomTom httpd"
+	assert.Equal(t, "http", runServiceLabel(Port{Service: "http", ServiceInfo: product, Version: "1.2"}))
+	assert.Equal(t, product+" extended 1.2",
+		runServiceLabel(Port{Service: "http", ServiceInfo: product + " extended", Version: "1.2"}))
+}

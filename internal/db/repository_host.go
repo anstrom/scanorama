@@ -1246,7 +1246,7 @@ func (r *HostRepository) fetchHostPorts(ctx context.Context, hostID uuid.UUID, h
 		SELECT cps.port, cps.protocol, cps.state,
 			COALESCE(CASE WHEN cps.state = 'open' THEN ` + displayServiceSQL("hosts", "cps") + ` END, ''), cps.last_seen
 		FROM ` + selectedPortsSQL("$1::uuid") + ` cps JOIN hosts ON hosts.id = cps.host_id
-		` + confirmedServiceJoin("cps", "$1::uuid", "$2", "$3", true) + `
+		` + confirmedServiceJoin("cps", "$1::uuid", "$2", "$3", true, "") + `
 		WHERE cps.host_id = $1
 		ORDER BY cps.port, cps.protocol`
 

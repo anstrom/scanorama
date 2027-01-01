@@ -119,7 +119,7 @@ func scannedServiceFieldsSQL(selected, fields string) string {
 // Inventory can display a scan's service for as long as the listener remains
 // open. Recognition and coverage always use a dated reply. A dedicated SNMP
 // read names the listener when there is no recognized scan or banner.
-func confirmedServicesSQL(hosts, since, until string, keepScans bool) string {
+func confirmedServicesSQL(hosts, since, until string, keepScans bool, ignoredProducts string) string {
 	replySince := since
 	if keepScans {
 		replySince = "(CASE WHEN reply.scan_id IS NULL THEN " + since + "::timestamptz ELSE '-infinity' END)"
@@ -130,11 +130,11 @@ func confirmedServicesSQL(hosts, since, until string, keepScans bool) string {
 	}
 	// Do the comparison once for the request. A parent nested loop can then
 	// reuse the result without rerunning the comparison for each outer row.
-	return "(WITH confirmed_rows AS MATERIALIZED " + currentServiceRepliesSQL(selected, replySince, until) +
-		" SELECT * FROM confirmed_rows)"
+	replies := currentServiceRepliesSQL(selected, replySince, until, ignoredProducts)
+	return "(WITH confirmed_rows AS MATERIALIZED " + replies + " SELECT * FROM confirmed_rows)"
 }
 
-func currentServiceRepliesSQL(selected, since, until string) string {
+func currentServiceRepliesSQL(selected, since, until, ignoredProducts string) string {
 	const recentFirst = "(reply.origin).observed_at DESC, reply.scan_id DESC NULLS FIRST"
 	const replyOrder = "reply.snmp, " + recentFirst
 	// Select the scoped replies once. Small estimates on a fresh inventory
@@ -153,7 +153,7 @@ func currentServiceRepliesSQL(selected, since, until string) string {
 		SELECT host_id, port, protocol,
 			CASE WHEN service_tls AND LOWER(BTRIM(service_name)) = 'http' THEN 'https'
 				ELSE NULLIF(LOWER(BTRIM(service_name)), '') END AS service,
-			service_product, service_version, banner, NULL::text AS banner_service,
+			` + nmapProductFieldsSQL(ignoredProducts) + `, banner, NULL::text AS banner_service,
 			NULL::text AS banner_version, id AS scan_id, false AS snmp,
 			service_tls IS NULL AND LOWER(BTRIM(service_name)) = 'http' AS legacy_http, origin
 		FROM (` + scannedServicesSQL(selected) + `) scans
@@ -245,9 +245,10 @@ func currentServiceRepliesSQL(selected, since, until string) string {
 )`
 }
 
-func confirmedServiceJoin(ports, hosts, since, until string, keepScans bool) string {
-	return "LEFT JOIN " + confirmedServicesSQL(hosts, since, until, keepScans) + " confirmed ON confirmed.host_id = " +
-		ports + ".host_id AND confirmed.port = " + ports + ".port AND confirmed.protocol = " + ports + ".protocol"
+func confirmedServiceJoin(ports, hosts, since, until string, keepScans bool, ignoredProducts string) string {
+	replies := confirmedServicesSQL(hosts, since, until, keepScans, ignoredProducts)
+	return "LEFT JOIN " + replies + " confirmed ON confirmed.host_id = " + ports + ".host_id AND confirmed.port = " +
+		ports + ".port AND confirmed.protocol = " + ports + ".protocol"
 }
 
 // displayServiceSQL includes the cluster listener names derived from cluster
