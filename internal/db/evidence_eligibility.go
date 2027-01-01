@@ -216,7 +216,8 @@ func readCurrentCertificates(ctx context.Context, q rowsQueryer, ids []uuid.UUID
 // HostEvidence is the eligible evidence of one host.
 type HostEvidence struct {
 	HostSignals
-	Certificates []*CurrentCertificate
+	Certificates        []*CurrentCertificate
+	ScanServiceProducts map[probe.Endpoint]scanProbeProduct
 }
 
 // HostEvidence reads all evidence that may identify the hosts at the given time

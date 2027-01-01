@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 
+	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
 	"github.com/anstrom/scanorama/internal/structured"
 )
@@ -24,7 +25,13 @@ func (r *IdentityRepository) WriteObservation(ctx context.Context, o probe.Obser
 	if !o.Valid() || o.Snapshot == "" || o.ObservedAt.After(time.Now()) {
 		return false, ErrInvalidIdentity
 	}
-	data, err := json.Marshal(o.Facts)
+	facts := o.Facts
+	if o.Declined {
+		// An empty collected exchange records the refusal without changing the
+		// listener's open/closed history or replacing a previous answer.
+		facts = []capability.StoredFact{}
+	}
+	data, err := json.Marshal(facts)
 	if err != nil {
 		return false, ErrInvalidIdentity
 	}
@@ -62,8 +69,8 @@ func (r *IdentityRepository) WriteObservation(ctx context.Context, o probe.Obser
 	if err != nil {
 		return false, sanitizeDBError("save plugin observation", err)
 	}
-	window := newEvidenceWindow(time.Now(), r.Policy)
 	var changed bool
+	window := newEvidenceWindow(time.Now(), r.Policy)
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM (`+currentPluginSQL+`) current WHERE id=$4)`,
 		pq.Array([]uuid.UUID{owner}), window.since, window.until, observation).Scan(&changed)
 	if err != nil {
@@ -99,7 +106,8 @@ SELECT latest.* FROM (
 			ELSE o.port END AS evidence_port
 	FROM identity_observations o
 	WHERE ` + scope + ` AND o.observed_at > $2 AND o.observed_at <= $3
-		AND (o.state='collected' OR (o.state='listed' AND o.source='mdns.types'))
+		AND ((o.state='collected' AND (o.port=0 OR o.evidence <> '[]'::jsonb))
+			OR (o.state='listed' AND o.source='mdns.types'))
 ) latest JOIN hosts ON hosts.id=latest.host_id
 JOIN address_periods held ON held.ip_address=hosts.ip_address
 WHERE latest.freshness=1 AND ` + latestObservation("latest.evidence_transport", "latest.evidence_port").
@@ -120,22 +128,22 @@ func (r *IdentityRepository) CurrentPluginObservations(ctx context.Context, ids 
 func currentPluginObservations(ctx context.Context, q rowsQueryer,
 	ids []uuid.UUID, window evidenceWindow,
 ) (map[uuid.UUID][]probe.Observation, error) {
-	return readObservations(ctx, q, ids, window, nil)
+	if len(ids) == 0 {
+		return make(map[uuid.UUID][]probe.Observation), nil
+	}
+	return readObservations(ctx, q, pq.Array(ids), window, currentPluginSQL, nil)
 }
 
 // Only the host display consumes the DNS-SD listing. Read it in the same
 // snapshot, subject to the same ownership and age checks as other replies.
-func readObservations(ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow,
+func readObservations(ctx context.Context, q rowsQueryer, ids any, window evidenceWindow, query string,
 	display map[uuid.UUID]HostPlatform,
 ) (map[uuid.UUID][]probe.Observation, error) {
 	out := make(map[uuid.UUID][]probe.Observation)
-	if len(ids) == 0 {
-		return out, nil
-	}
 	rows, err := q.QueryContext(ctx, `SELECT host_id,host(address),port,transport,source,network_scope,
-		observed_at,evidence,coalesce(observed_mac::text,''),probe_state FROM (`+currentPluginSQL+`) current
+		observed_at,evidence,coalesce(observed_mac::text,''),probe_state FROM (`+query+`) current
 		ORDER BY host_id,source,network_scope,transport,port`,
-		pq.Array(ids), window.since, window.until)
+		ids, window.since, window.until)
 	if err != nil {
 		return nil, sanitizeDBError("read plugin observations", err)
 	}

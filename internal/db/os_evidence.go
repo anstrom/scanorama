@@ -167,7 +167,7 @@ func (db *DB) resolveDetections(ctx context.Context, tx rowsQueryer, catalog *id
 	}
 	if opts.evidence == nil {
 		err = hosts.readReports(ctx, tx, ids, window, active.Rules)
-	} else if err = hosts.readObserved(ctx, tx, ids, window, active.Rules.Catalog); err == nil {
+	} else if err = hosts.readObserved(ctx, tx, ids, window, active.Rules.Catalog, nil); err == nil {
 		err = hosts.addEvidence(opts.evidence, active.Rules, opts.classifying)
 	}
 	if err != nil {

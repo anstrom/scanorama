@@ -47,7 +47,26 @@ const portField = "port"
 const mdnsDeviceV1 = "mdns.device.v1"
 const mdnsServiceV1 = "mdns.service.v1"
 
+const (
+	CastInfo    = "cast.info"
+	AirPlayInfo = "airplay.info"
+)
+
+// ReportsDeviceInformation identifies the direct receiver information sources.
+func ReportsDeviceInformation(id string) bool {
+	return id == CastInfo || id == AirPlayInfo
+}
+
+func deviceInformation(parser string) source {
+	return source{hardware: true, fields: map[string]Output{
+		"name": {ParserRef: parser}, "manufacturer": {ParserRef: parser},
+		modelField: {ParserRef: parser}, "firmware": {ParserRef: parser},
+	}}
+}
+
 var sources = map[string]source{
+	CastInfo:    deviceInformation("cast.info.http.v1"),
+	AirPlayInfo: deviceInformation("airplay.info.http.v1"),
 	"hp.printer": {
 		hardware: true,
 		fields: map[string]Output{

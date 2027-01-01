@@ -13,12 +13,13 @@ import (
 // answered is an answer with the release details of its subject.
 type answered struct {
 	Answer
-	portName     *nameHint
-	release      Release
-	stated       []string
-	assessment   lifecycle.Result
-	supportInput *lifecycle.Input
-	outdated     bool
+	portName             *nameHint
+	reportedManufacturer string
+	release              Release
+	stated               []string
+	assessment           lifecycle.Result
+	supportInput         *lifecycle.Input
+	outdated             bool
 }
 
 func (a *answered) os() OSAnswer {
@@ -302,6 +303,7 @@ func (v *view) addObserved(a *answered, k *knowledge, rejected []Target) {
 		}
 		if a.canAccept(strength) {
 			a.portName = newest.portName
+			a.reportedManufacturer = newest.ReportedManufacturer
 			v.accept(a, newest.Kind, newest.Target, SourceObserved, newestRelease(found), newest.evidence())
 			chosen = append(chosen, newest.Target)
 			continue
@@ -337,6 +339,7 @@ func (a *answered) addReported(r *Report) {
 	evidence := r.evidence()
 	evidence.State = EvidenceFresh
 	a.State, a.Label, a.Evidence = AnswerReported, nullable(r.Target.Label), &evidence
+	a.reportedManufacturer = r.ReportedManufacturer
 }
 
 func (r *Report) evidence() AnswerEvidence {

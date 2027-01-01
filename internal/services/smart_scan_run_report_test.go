@@ -527,3 +527,17 @@ func TestSmartRunDoesNotPromoteClueWhenStrongestWasHidden(t *testing.T) {
 	report.skip(decision, runFacts{osSetByUser: true}, probe.Evidence{})
 	assert.Equal(t, "You set the operating system.", report.stage(db.ScanDecision{Stage: db.StageOS}).Reason)
 }
+
+func TestSmartRunShowsReceiverChecks(t *testing.T) {
+	report := newSmartRunReport(runFacts{})
+	for _, check := range report.stage(db.ScanDecision{Stage: runPluginStage}).Checks {
+		switch check.ID {
+		case "airplay.info":
+			assert.Contains(t, check.Description, "Asks TCP port 7000")
+		case "cast.info":
+			assert.Contains(t, check.Description, "Asks TCP port 8443 over HTTPS")
+		}
+	}
+	require.NotNil(t, report.plugin("airplay.info"))
+	require.NotNil(t, report.plugin("cast.info"))
+}

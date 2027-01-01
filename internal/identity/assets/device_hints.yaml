@@ -138,6 +138,9 @@ devices:
       - devialet-mania
       - devialet-phantom-108-db
     structured_hints:
+      - id: phantom-108-db-info
+        product: devialet-phantom-108-db
+        match: {source: airplay.info, fields: {model: Phantom 108 dB}}
       - id: phantom-108-db-airplay
         product: devialet-phantom-108-db
         match: {source: mdns.service, fields: {type: _airplay._tcp, model: Phantom 108 dB}}
@@ -180,6 +183,9 @@ devices:
     brand_id: wiim
     brand: WiiM
     structured_hints:
+      - id: wiim-pro-plus-info
+        product: wiim-pro-plus
+        match: {source: airplay.info, fields: {model: WiiM Pro Plus Receiver}}
       - id: wiim-pro-plus-airplay
         product: wiim-pro-plus
         match: {source: mdns.service, fields: {type: _airplay._tcp, model: WiiM Pro Plus Receiver}}
@@ -190,6 +196,10 @@ devices:
     brand: WiiM
     brand_hints:
       - {product: wiim, source: cert_issuer, device_type: tv_media, pattern: 'WiiM(?: Pro)?'}
+    structured_hints:
+      - id: wiim-pro-receiver-cast-info
+        product: wiim
+        match: {source: cast.info, fields: {manufacturer: Linkplay Technology Inc, model: WiiM Pro Receiver}}
   - device_id: denon
     brand: Denon
     model_hints:
@@ -197,6 +207,9 @@ devices:
     brand_hints:
       - {product: denon, device_type: tv_media, pattern: 'Denon[-_](?:AVC|AVR)[-_][a-z0-9]+'}
     structured_hints:
+      - id: denon-avc-x4800h-info
+        product: denon-avc-x4800h
+        match: {source: airplay.info, fields: {model: Denon AVC-X4800H}}
       - id: denon-avc-x4800h-airplay
         product: denon-avc-x4800h
         match: {source: mdns.service, fields: {type: _airplay._tcp, model: Denon AVC-X4800H}}
@@ -375,6 +388,9 @@ devices:
       - id: google-chromecast-cast
         product: google-chromecast
         match: {source: mdns.service, fields: {type: _googlecast._tcp, model: Chromecast}}
+      - id: google-chromecast-info
+        product: google-chromecast
+        match: {source: cast.info, fields: {model: Chromecast}}
       - id: google-chromecast-cast-audio
         product: google-chromecast
         match: {source: mdns.service, fields: {type: _googlecast._tcp, model: Chromecast Audio}}
@@ -390,6 +406,9 @@ devices:
       - id: google-home-cast
         product: google-home
         match: {source: mdns.service, fields: {type: _googlecast._tcp, model: Google Home}}
+      - id: google-home-info
+        product: google-home
+        match: {source: cast.info, fields: {model: Google Home}}
       - id: google-home-cast-mini
         product: google-home
         match: {source: mdns.service, fields: {type: _googlecast._tcp, model: Google Home Mini}}
@@ -417,6 +436,9 @@ devices:
   - device_id: google-nest-audio
     brand: Google
     structured_hints:
+      - id: nest-audio-info
+        product: google-nest-audio
+        match: {source: cast.info, fields: {model: Nest Audio}}
       - id: nest-audio-cast
         product: google-nest-audio
         match: {source: mdns.service, fields: {type: _googlecast._tcp, model: Nest Audio}}

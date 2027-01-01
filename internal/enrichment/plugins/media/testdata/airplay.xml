@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Unicode</key>
+	<string>Æøå</string>
+	<key>deviceID</key>
+	<string>02:00:5e:00:53:02</string>
+	<key>firmwareBuildDate</key>
+	<string>example-build-date</string>
+	<key>firmwareRevision</key>
+	<string>1.2.3456</string>
+	<key>hardwareRevision</key>
+	<string>example-hardware-revision</string>
+	<key>language</key>
+	<string>example-private-language</string>
+	<key>location</key>
+	<string>example-private-location</string>
+	<key>manufacturer</key>
+	<string>Linkplay Technology Inc.</string>
+	<key>model</key>
+	<string>WiiM Pro Plus Receiver</string>
+	<key>name</key>
+	<string>Example Listening Room</string>
+	<key>nested</key>
+	<dict>
+		<key>name</key>
+		<string>example-nested-name</string>
+	</dict>
+	<key>serial</key>
+	<string>example-private-serial</string>
+	<key>ssid</key>
+	<string>example-private-wifi</string>
+	<key>timezone</key>
+	<string>example-private-time-zone</string>
+</dict>
+</plist>

@@ -89,3 +89,22 @@ func TestFullRunSkipsDecidedChecksAndOS(t *testing.T) {
 	d := DecideScan(request, host, ScanKnowledge{}, inFlight, false)
 	assert.Equal(t, ReasonInFlight, d.Reason)
 }
+
+func TestFullRunAsksBothReceiverChecksOnce(t *testing.T) {
+	host := &Host{Status: HostStatusUp, HostnameSource: new(HostnameSourceManual), DeviceTypeSource: new("manual")}
+	request := ScanRequest{Intent: IntentRun, RunAttempts: []ScanDecision{{Stage: StagePorts}, {Stage: StageServices}}}
+	air := probe.Endpoint{Protocol: "tcp", Port: 7000}
+	knowledge := ScanKnowledge{Evidence: probe.Evidence{
+		Ports: []probe.Endpoint{air, {Protocol: "tcp", Port: 8008},
+			{Protocol: "tcp", Port: 8009}, {Protocol: "tcp", Port: 8443}},
+		ServiceNames: map[probe.Endpoint][]string{air: {"AirTunes/1.2"}},
+	}}
+	d := DecideScan(request, host, knowledge, nil, false)
+	require.Equal(t, "cast.info", d.Variant)
+	request.RunAttempts = append(request.RunAttempts, d)
+	knowledge.Evidence.ModelAnswered = true
+	d = DecideScan(request, host, knowledge, nil, false)
+	require.Equal(t, "airplay.info", d.Variant)
+	request.RunAttempts = append(request.RunAttempts, d)
+	require.Equal(t, StageSkip, DecideScan(request, host, knowledge, nil, false).Stage)
+}

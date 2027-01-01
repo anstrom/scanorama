@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/oui"
 	"github.com/anstrom/scanorama/internal/structured"
@@ -30,7 +31,8 @@ func (r *DeviceRecognition) ReplyTarget(reply structured.Reply, vendor string) T
 	switch {
 	case !consistent || !r.AcceptsVendor(match.DeviceID, vendor):
 		return Target{}
-	case match.Model != "" || match.DeviceID != "" && reply.Source == mdnsServiceSource:
+	case match.Model != "" || match.DeviceID != "" &&
+		(reply.Source == mdnsServiceSource || capability.ReportsDeviceInformation(reply.Source)):
 		return Target{ProductID: r.HardwareID(match)}
 	case !reply.ReportsHardware() &&
 		(reply.Source != mdnsServiceSource || !devicetype.MDNSHardwareService(reply.Fields["type"])):

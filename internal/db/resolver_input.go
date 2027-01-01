@@ -270,7 +270,11 @@ func (hosts resolverHosts) readReportsWithFacts(
 	ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow, rules ResolverRules,
 	visit func(uuid.UUID, *HostEvidence),
 ) error {
-	if err := hosts.readObserved(ctx, q, ids, window, rules.Catalog); err != nil {
+	var serviceProducts map[uuid.UUID]map[probe.Endpoint]scanProbeProduct
+	if visit != nil {
+		serviceProducts = make(map[uuid.UUID]map[probe.Endpoint]scanProbeProduct)
+	}
+	if err := hosts.readObserved(ctx, q, ids, window, rules.Catalog, serviceProducts); err != nil {
 		return err
 	}
 	evidence, err := readHostEvidence(ctx, q, ids, window)
@@ -279,6 +283,7 @@ func (hosts resolverHosts) readReportsWithFacts(
 	}
 	if visit != nil {
 		for id, e := range evidence {
+			e.ScanServiceProducts = serviceProducts[id]
 			visit(id, e)
 		}
 	}
@@ -495,6 +500,7 @@ var observedSQL = `
 
 func (hosts resolverHosts) readObserved(
 	ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow, catalog *identity.Catalog,
+	serviceProducts map[uuid.UUID]map[probe.Endpoint]scanProbeProduct,
 ) error {
 	rows, err := q.QueryContext(ctx, observedSQL, pq.Array(ids), window.since, window.until)
 	if err != nil {
@@ -518,6 +524,7 @@ func (hosts resolverHosts) readObserved(
 			continue
 		}
 		o.Subject.HostID = id.String()
+		recordScanService(serviceProducts, id, &o, items)
 		reports := catalog.ObservedReports(&o, items)
 		for i := range reports {
 			host.add(&reports[i])
@@ -679,7 +686,7 @@ func (h *resolverHost) addSNMP(e *HostEvidence, rules ResolverRules) {
 
 func (h *resolverHost) addSystem(at *EvidenceEndpoint, target identity.Target, release identity.Release,
 	service string) {
-	if target.ProductID == "" || h.Host.Floating {
+	if target == (identity.Target{}) || h.Host.Floating {
 		return
 	}
 	h.add(&identity.Report{
@@ -700,6 +707,7 @@ func (h *resolverHost) addReply(o *probe.Observation, vendor string, rules Resol
 	// An unrecognized reply still replaces the previous one from this service.
 	report := hardwareAt(at, target, identity.StrengthHint)
 	report.Service = service
+	report.ReportedManufacturer = reply.Fields["manufacturer"]
 	switch {
 	case target.ProductID != "":
 		report.Strength = identity.StrengthDevice
@@ -729,17 +737,25 @@ func (h *resolverHost) addReply(o *probe.Observation, vendor string, rules Resol
 	if report.Strength == identity.StrengthReported {
 		report.ReportedFamily = rules.Devices.ReportedFamily(reply, vendor)
 	}
-	if reply.Source == mdnsDeviceSource {
-		report.Apple = rules.Devices.AppleAdvertisement(reply, vendor)
-	} else {
-		system, release := rules.Catalog.ReplyOS(reply)
-		h.addSystem(at, system, release, service)
-	}
+	h.addReplySystem(report, at, reply, vendor, rules)
 	h.add(report)
 	if id := report.ReportedFamily; id != "" {
 		hint := hardwareAt(at, identity.Target{ProductID: id}, identity.StrengthHint)
 		hint.Service = service
 		h.add(hint)
+	}
+}
+
+func (h *resolverHost) addReplySystem(
+	report *identity.Report, at *EvidenceEndpoint, reply structured.Reply, vendor string, rules ResolverRules,
+) {
+	if reply.Source == mdnsDeviceSource {
+		report.Apple = rules.Devices.AppleAdvertisement(reply, vendor)
+	} else if capability.ReportsDeviceInformation(reply.Source) {
+		report.ReportedFirmware = reply.Fields["firmware"]
+	} else {
+		system, release := rules.Catalog.ReplyOS(reply)
+		h.addSystem(at, system, release, report.Service)
 	}
 }
 
@@ -773,7 +789,11 @@ func (h *resolverHost) addHints(e *HostEvidence, rules ResolverRules) {
 	role := string(e.Type)
 	h.addSNMP(e, rules)
 	for i := range e.Replies {
-		h.addReply(&e.Replies[i], e.Adapter.Vendor, rules)
+		o := &e.Replies[i]
+		if h.Host.Floating && capability.ReportsDeviceInformation(o.Source) {
+			continue
+		}
+		h.addReply(o, e.Adapter.Vendor, rules)
 	}
 	for _, cert := range e.Certificates {
 		for _, product := range devices.CertificateProducts(role, h.issuer(cert), cert.DNSNames, e.Adapter.Vendor) {

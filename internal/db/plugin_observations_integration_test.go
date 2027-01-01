@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/capability"
+	"github.com/anstrom/scanorama/internal/enrichment/plugins/media"
 	"github.com/anstrom/scanorama/internal/enrichment/plugins/ubiquiti"
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
 	"github.com/anstrom/scanorama/internal/identity"
@@ -323,4 +324,37 @@ func TestUniFiRefreshHistory(t *testing.T) {
 	f.exec(`UPDATE hosts SET ip_address='192.0.2.40' WHERE id=$1`, id)
 	f.exec(`UPDATE hosts SET ip_address=$2 WHERE id=$1`, id, ip)
 	assert.False(t, trigger(), "previous address period")
+}
+
+func TestAirPlayProbeUsesCurrentScanProduct(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.70"
+	id := f.host(ip)
+	port := func(service, product, state string, age int) {
+		f.t.Helper()
+		f.exec(`INSERT INTO port_scans(job_id,host_id,port,protocol,state,scanned_at,service_name,service_product)
+			SELECT id,$2,7000,'tcp',$3,started_at,$4,$5 FROM scan_jobs WHERE id=$1`,
+			f.job("completed", age, ""), id, state, service, product)
+		f.originOfPorts()
+	}
+	matches := func() bool {
+		f.t.Helper()
+		facts, err := NewHostRepository(f.db).ProbeEvidence(f.ctx, []uuid.UUID{id})
+		require.NoError(f.t, err)
+		p := media.AirPlay()
+		return p.Matches(facts[id])
+	}
+	port("afs3-fileserver", "", "open", 4)
+	assert.False(t, matches())
+	port("rtsp", "Apple AirTunes rtspd", "open", 3)
+	assert.True(t, matches())
+	port("afs3-fileserver", "", "open", 2)
+	assert.True(t, matches(), "the port confirmation before the GET does not repeat service detection")
+	port("", "", "closed", 1)
+	port("afs3-fileserver", "", "open", 0)
+	assert.False(t, matches(), "a closure ends the old service evidence")
+	grab := webGrab(id, f.read(time.Now()), "Example service", "AirTunes/1.2")
+	grab.Port = 7000
+	requireHeld(t)(NewBannerRepository(f.db).UpsertPortBanner(f.ctx, ip, grab))
+	assert.True(t, matches(), "the stored HTTP Server header identifies AirPlay without mDNS")
 }

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/devicetype"
 	"github.com/anstrom/scanorama/internal/lifecycle"
 	"github.com/anstrom/scanorama/internal/productcatalog"
@@ -140,7 +141,10 @@ type Report struct {
 	Target  Target // empty for an observation of just an OS family
 	Release Release
 	// ReportedModel is the original model behind a reviewed product, for comparing claims only.
-	ReportedModel string
+	ReportedModel        string
+	ReportedManufacturer string
+	// ReportedFirmware belongs to the hardware model in this receiver reply.
+	ReportedFirmware string
 	// IssuerBrand names only the brand associated with a certificate issuer.
 	// It can fill an empty display, never corroborate a decision.
 	IssuerBrand string
@@ -241,7 +245,8 @@ type view struct {
 func (v *view) result(software []SoftwareAnswer) Resolution {
 	os := v.system()
 	facts := Established{Role: v.role, OS: os.establishedOS(),
-		ModelAnswered: v.Products.modelAnswered(&v.hardware.Answer), HardwareManufacturer: v.maker != ""}
+		ModelAnswered:    v.Products.modelAnswered(&v.hardware.Answer),
+		ModelUserDecided: v.hardware.userDecided(), HardwareManufacturer: v.maker != ""}
 	facts.SoftwareDecisions = v.softwareDecisions()
 	host := HostIdentity{Form: v.form, Hardware: v.hardware.Answer, OS: os, Software: software}
 	host.Hardware.show(nil, nil, v.maker)
@@ -364,10 +369,15 @@ func (v *view) resolveHardware(in *ResolverInput) {
 		}
 		return !v.weigh(r)
 	})
+	if !v.receiverCanDescribeHardware(k) {
+		k.reports = slices.DeleteFunc(k.reports, func(r *Report) bool {
+			return capability.ReportsDeviceInformation(r.Source)
+		})
+	}
 	v.hardware = v.answer(s)
 	v.applicability = v.osApplicability()
 	if !v.host.ClusterAddress && v.host.PhysicalCandidate() {
-		v.maker = strings.TrimSpace(in.HardwareMaker)
+		v.maker = cmp.Or(v.hardware.reportedManufacturer, strings.TrimSpace(in.HardwareMaker))
 	}
 	if !v.host.ClusterAddress && v.hardware.State == AnswerUnidentified && len(v.hardware.Suggestions) == 0 {
 		description := in.HardwareDescription
@@ -376,6 +386,20 @@ func (v *view) resolveHardware(in *ResolverInput) {
 		}
 		v.hardware.Description = nullable(description)
 	}
+}
+
+// A receiver endpoint cannot describe the hardware of a guest or a
+// general-purpose computer known by its role or its own hardware evidence.
+func (v *view) receiverCanDescribeHardware(k *knowledge) bool {
+	if !v.host.PhysicalCandidate() || v.host.DeviceType == devicetype.VirtualMachine ||
+		roleOSApplicability(v.host.DeviceType) == OSGeneral {
+		return false
+	}
+	return !slices.ContainsFunc(k.reports, func(r *Report) bool {
+		return !capability.ReportsDeviceInformation(r.Source) &&
+			(r.Strength == StrengthObserved || r.Strength == strengthPortName) &&
+			r.Target.ProductID != "" && v.eligible(k, r) && v.hardwareOSApplicability(r.Target.ProductID) == OSGeneral
+	})
 }
 
 // E. Only now may a fingerprint compete with a direct answer. Discarded
@@ -397,6 +421,7 @@ func (v *view) finalize(direct *answered, role *devicetype.Signals, productRole 
 	default:
 		v.os = direct
 	}
+	v.resolveReceiverFirmware()
 	v.catalogOS()
 	if role != nil {
 		signals := *role

@@ -203,3 +203,17 @@ func TestDifferentProductsOnOneServiceStayAccepted(t *testing.T) {
 		assert.Empty(t, got[i].Suggestions)
 	}
 }
+
+func TestReceiverRepeatingItsModelCountsOnce(t *testing.T) {
+	var v view
+	device := hardwareReport("wiim-pro-plus", "airplay.info", StrengthDevice)
+	all := []*Report{
+		&device,
+		new(hardwareReport("wiim-pro-plus", "cast.info", StrengthDevice)),
+		new(hardwareReport("wiim-pro-plus", mdnsDeviceSource, StrengthDevice)),
+		new(hardwareReport("wiim-pro-plus", mdnsServiceSource, StrengthDevice)),
+		new(hardwareReport("wiim-pro-plus", "snmp", StrengthDevice)),
+	}
+	assert.Equal(t, 1, v.sourceCount(&device, all[:len(all)-1]))
+	assert.Equal(t, 2, v.sourceCount(&device, all))
+}

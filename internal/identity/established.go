@@ -10,8 +10,9 @@ import (
 // Established contains only the facts available to automatic consumers.
 // There is no route from a suggestion or a displayed choice to these fields.
 type Established struct {
-	Role          *devicetype.Result
-	ModelAnswered bool
+	Role             *devicetype.Result
+	ModelAnswered    bool
+	ModelUserDecided bool
 	// HardwareManufacturer is a known maker for a physical candidate.
 	HardwareManufacturer bool
 	OS                   EstablishedOS
@@ -74,10 +75,13 @@ func (a OSAnswer) establishedOS() EstablishedOS {
 // a fingerprint could add nothing.
 func (a EstablishedOS) Settled() bool { return a.manual || a.hostReported }
 
+func (a *Answer) userDecided() bool {
+	return len(a.DecisionIDs) > 0 || a.Source != nil && *a.Source == SourceOperator
+}
+
 func (find ProductLookup) modelAnswered(a *Answer) bool {
 	// Disputed operator answers retain their IDs even without a single source.
-	if len(a.DecisionIDs) > 0 || a.State == AnswerReported ||
-		a.Source != nil && *a.Source == SourceOperator {
+	if a.userDecided() || a.State == AnswerReported {
 		return true
 	}
 	if a.State != AnswerAccepted || a.ProductID == nil {
