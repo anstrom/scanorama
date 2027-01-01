@@ -1,0 +1,1719 @@
+{
+  "apple-emac-2002-2003": {
+    "model": "eMac (2002–2003)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac4,4"
+    ]
+  },
+  "apple-emac-2004-2005": {
+    "model": "eMac (2004–2005)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac6,4"
+    ]
+  },
+  "apple-homepod-1st-generation": {
+    "model": "HomePod (1st generation)",
+    "family": "apple-homepod",
+    "codes": [
+      "AudioAccessory1,1",
+      "AudioAccessory1,2"
+    ]
+  },
+  "apple-homepod-2nd-generation": {
+    "model": "HomePod (2nd generation)",
+    "family": "apple-homepod",
+    "codes": [
+      "AudioAccessory6,1"
+    ]
+  },
+  "apple-homepod-mini": {
+    "model": "HomePod mini",
+    "family": "apple-homepod",
+    "codes": [
+      "AudioAccessory5,1",
+      "AudioAccessorySingle5,1"
+    ]
+  },
+  "apple-homepod-mini-2": {
+    "model": "HomePod mini 2",
+    "family": "apple-homepod",
+    "codes": [
+      "AudioAccessory11,1"
+    ]
+  },
+  "apple-ibook-14-1-inch": {
+    "model": "iBook (14.1-inch)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook4,2"
+    ]
+  },
+  "apple-ibook-1999-2000": {
+    "model": "iBook (1999–2000)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook2,1"
+    ]
+  },
+  "apple-ibook-2001": {
+    "model": "iBook (2001)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook4,1"
+    ]
+  },
+  "apple-ibook-2002-2003": {
+    "model": "iBook (2002–2003)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook4,3"
+    ]
+  },
+  "apple-ibook-firewire": {
+    "model": "iBook (FireWire)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook2,2"
+    ]
+  },
+  "apple-ibook-g4-2003": {
+    "model": "iBook G4 (2003)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook6,3"
+    ]
+  },
+  "apple-ibook-g4-2004": {
+    "model": "iBook G4 (2004)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook6,5"
+    ]
+  },
+  "apple-ibook-g4-2005": {
+    "model": "iBook G4 (2005)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook6,7"
+    ]
+  },
+  "apple-imac-17-inch": {
+    "model": "iMac (17-inch)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac6,1"
+    ]
+  },
+  "apple-imac-17-inch-flat-panel": {
+    "model": "iMac (17-inch Flat Panel)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac4,5"
+    ]
+  },
+  "apple-imac-17-inch-late-2006-integrated-graphics": {
+    "model": "iMac (17-inch, Late 2006, Integrated Graphics)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac5,2"
+    ]
+  },
+  "apple-imac-17-inch-mid-2006": {
+    "model": "iMac (17-inch, Mid 2006)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac4,2"
+    ]
+  },
+  "apple-imac-2001": {
+    "model": "iMac (2001)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac4,1"
+    ]
+  },
+  "apple-imac-2002-2003": {
+    "model": "iMac (2002–2003)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac4,2"
+    ]
+  },
+  "apple-imac-2003": {
+    "model": "iMac (2003)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac6,3"
+    ]
+  },
+  "apple-imac-2009": {
+    "model": "iMac (2009)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac9,1"
+    ]
+  },
+  "apple-imac-21-5-inch-2011": {
+    "model": "iMac (21.5-inch, 2011)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac12,1"
+    ]
+  },
+  "apple-imac-21-5-inch-2017": {
+    "model": "iMac (21.5-inch, 2017)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac18,1"
+    ]
+  },
+  "apple-imac-21-5-inch-early-2013": {
+    "model": "iMac (21.5-inch, Early 2013)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac13,3"
+    ]
+  },
+  "apple-imac-21-5-inch-late-2012": {
+    "model": "iMac (21.5-inch, Late 2012)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac13,1"
+    ]
+  },
+  "apple-imac-21-5-inch-late-2013-dedicated-graphics": {
+    "model": "iMac (21.5-inch, Late 2013, Dedicated Graphics)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac14,3"
+    ]
+  },
+  "apple-imac-21-5-inch-late-2013-integrated-graphics": {
+    "model": "iMac (21.5-inch, Late 2013, Integrated Graphics)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac14,1"
+    ]
+  },
+  "apple-imac-21-5-inch-late-2015": {
+    "model": "iMac (21.5-inch, Late 2015)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac16,1"
+    ]
+  },
+  "apple-imac-21-5-inch-mid-2010": {
+    "model": "iMac (21.5-inch, Mid 2010)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac11,2"
+    ]
+  },
+  "apple-imac-21-5-inch-mid-2014": {
+    "model": "iMac (21.5-inch, Mid 2014)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac14,4"
+    ]
+  },
+  "apple-imac-24-inch-late-2006": {
+    "model": "iMac (24-inch, Late 2006)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac6,1"
+    ]
+  },
+  "apple-imac-24-inch-m1-2021-four-ports": {
+    "model": "iMac (24-inch, M1, 2021, Four Ports)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac21,1"
+    ]
+  },
+  "apple-imac-24-inch-m1-2021-two-ports": {
+    "model": "iMac (24-inch, M1, 2021, Two Ports)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac21,2"
+    ]
+  },
+  "apple-imac-24-inch-m3-2023-four-ports": {
+    "model": "iMac (24-inch, M3, 2023, Four Ports)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac15,5"
+    ]
+  },
+  "apple-imac-24-inch-m3-2023-two-ports": {
+    "model": "iMac (24-inch, M3, 2023, Two Ports)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac15,4"
+    ]
+  },
+  "apple-imac-24-inch-m4-2024-four-ports": {
+    "model": "iMac (24-inch, M4, 2024, Four Ports)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac16,3"
+    ]
+  },
+  "apple-imac-24-inch-m4-2024-two-ports": {
+    "model": "iMac (24-inch, M4, 2024, Two Ports)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac16,2"
+    ]
+  },
+  "apple-imac-27-inch-late-2009-core-i5-i7": {
+    "model": "iMac (27-inch, Late 2009, Core i5/i7)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac11,1"
+    ]
+  },
+  "apple-imac-27-inch-late-2012": {
+    "model": "iMac (27-inch, Late 2012)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac13,2"
+    ]
+  },
+  "apple-imac-27-inch-late-2013": {
+    "model": "iMac (27-inch, Late 2013)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac14,2"
+    ]
+  },
+  "apple-imac-27-inch-mid-2010": {
+    "model": "iMac (27-inch, Mid 2010)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac11,3"
+    ]
+  },
+  "apple-imac-27-inch-mid-2011": {
+    "model": "iMac (27-inch, Mid 2011)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac12,2"
+    ]
+  },
+  "apple-imac-early-2006": {
+    "model": "iMac (Early 2006)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac4,1"
+    ]
+  },
+  "apple-imac-early-2008": {
+    "model": "iMac (Early 2008)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac8,1"
+    ]
+  },
+  "apple-imac-g5-2004": {
+    "model": "iMac G5 (2004)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac8,1"
+    ]
+  },
+  "apple-imac-g5-als-2005": {
+    "model": "iMac G5 (ALS, 2005)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac8,2"
+    ]
+  },
+  "apple-imac-g5-isight-2005": {
+    "model": "iMac G5 (iSight, 2005)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac12,1"
+    ]
+  },
+  "apple-imac-late-2006": {
+    "model": "iMac (Late 2006)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac5,1"
+    ]
+  },
+  "apple-imac-late-2009": {
+    "model": "iMac (Late 2009)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac10,1"
+    ]
+  },
+  "apple-imac-mid-2007": {
+    "model": "iMac (Mid 2007)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac7,1"
+    ]
+  },
+  "apple-imac-pro-retina-5k-27-inch-late-2017": {
+    "model": "iMac Pro (Retina 5K, 27-inch, Late 2017)",
+    "family": "apple-mac",
+    "codes": [
+      "iMacPro1,1"
+    ]
+  },
+  "apple-imac-retina-4k-21-5-inch-2017": {
+    "model": "iMac (Retina 4K, 21.5-inch, 2017)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac18,2"
+    ]
+  },
+  "apple-imac-retina-4k-21-5-inch-2019": {
+    "model": "iMac (Retina 4K, 21.5-inch, 2019)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac19,2"
+    ]
+  },
+  "apple-imac-retina-4k-21-5-inch-late-2015": {
+    "model": "iMac (Retina 4K, 21.5-inch, Late 2015)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac16,2"
+    ]
+  },
+  "apple-imac-retina-5k-27-inch-2014-2015": {
+    "model": "iMac (Retina 5K, 27-inch, 2014–2015)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac15,1"
+    ]
+  },
+  "apple-imac-retina-5k-27-inch-2017": {
+    "model": "iMac (Retina 5K, 27-inch, 2017)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac18,3"
+    ]
+  },
+  "apple-imac-retina-5k-27-inch-2019": {
+    "model": "iMac (Retina 5K, 27-inch, 2019)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac19,1"
+    ]
+  },
+  "apple-imac-retina-5k-27-inch-2020": {
+    "model": "iMac (Retina 5K, 27-inch, 2020)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac20,1"
+    ]
+  },
+  "apple-imac-retina-5k-27-inch-2020-rx-5700-xt": {
+    "model": "iMac (Retina 5K, 27-inch, 2020, RX 5700/XT)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac20,2"
+    ]
+  },
+  "apple-imac-retina-5k-27-inch-late-2015": {
+    "model": "iMac (Retina 5K, 27-inch, Late 2015)",
+    "family": "apple-mac",
+    "codes": [
+      "iMac17,1"
+    ]
+  },
+  "apple-imac-slot-loading": {
+    "model": "iMac (Slot Loading)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac2,1"
+    ]
+  },
+  "apple-imac-summer-2000": {
+    "model": "iMac (Summer 2000)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac2,2"
+    ]
+  },
+  "apple-mac-mini-2006": {
+    "model": "Mac mini (2006)",
+    "family": "apple-mac",
+    "codes": [
+      "Macmini1,1"
+    ]
+  },
+  "apple-mac-mini-2009": {
+    "model": "Mac mini (2009)",
+    "family": "apple-mac",
+    "codes": [
+      "Macmini3,1"
+    ]
+  },
+  "apple-mac-mini-early-2005": {
+    "model": "Mac mini (Early 2005)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac10,1"
+    ]
+  },
+  "apple-mac-mini-late-2005": {
+    "model": "Mac mini (Late 2005)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac10,2"
+    ]
+  },
+  "apple-mac-mini-late-2012": {
+    "model": "Mac mini (Late 2012)",
+    "family": "apple-mac",
+    "codes": [
+      "Macmini6,2"
+    ]
+  },
+  "apple-mac-mini-late-2012-core-i5": {
+    "model": "Mac mini (Late 2012, Core i5)",
+    "family": "apple-mac",
+    "codes": [
+      "Macmini6,1"
+    ]
+  },
+  "apple-mac-mini-late-2014": {
+    "model": "Mac mini (Late 2014)",
+    "family": "apple-mac",
+    "codes": [
+      "Macmini7,1"
+    ]
+  },
+  "apple-mac-mini-late-2018": {
+    "model": "Mac mini (Late 2018)",
+    "family": "apple-mac",
+    "codes": [
+      "Macmini8,1"
+    ]
+  },
+  "apple-mac-mini-m1-late-2020": {
+    "model": "Mac mini (M1, Late 2020)",
+    "family": "apple-mac",
+    "codes": [
+      "Macmini9,1"
+    ]
+  },
+  "apple-mac-mini-m2-2023": {
+    "model": "Mac mini (M2, 2023)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac14,3"
+    ]
+  },
+  "apple-mac-mini-m2-pro-2023": {
+    "model": "Mac mini (M2 Pro, 2023)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac14,12"
+    ]
+  },
+  "apple-mac-mini-m4-2024": {
+    "model": "Mac mini (M4, 2024)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac16,10"
+    ]
+  },
+  "apple-mac-mini-m4-pro-2024": {
+    "model": "Mac mini (M4 Pro, 2024)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac16,11"
+    ]
+  },
+  "apple-mac-mini-m5-pro": {
+    "model": "Mac mini (M5 Pro)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac17,16"
+    ]
+  },
+  "apple-mac-mini-m6": {
+    "model": "Mac mini (M6)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac18,5"
+    ]
+  },
+  "apple-mac-mini-mid-2007": {
+    "model": "Mac mini (Mid 2007)",
+    "family": "apple-mac",
+    "codes": [
+      "Macmini2,1"
+    ]
+  },
+  "apple-mac-mini-mid-2010": {
+    "model": "Mac mini (Mid 2010)",
+    "family": "apple-mac",
+    "codes": [
+      "Macmini4,1"
+    ]
+  },
+  "apple-mac-mini-mid-2011-dedicated-graphics": {
+    "model": "Mac mini (Mid 2011, Dedicated graphics)",
+    "family": "apple-mac",
+    "codes": [
+      "Macmini5,2"
+    ]
+  },
+  "apple-mac-mini-mid-2011-integrated-graphics": {
+    "model": "Mac mini (Mid 2011, Integrated graphics)",
+    "family": "apple-mac",
+    "codes": [
+      "Macmini5,1"
+    ]
+  },
+  "apple-mac-mini-mid-2011-server": {
+    "model": "Mac mini (Mid 2011, Server)",
+    "family": "apple-mac",
+    "codes": [
+      "Macmini5,3"
+    ]
+  },
+  "apple-mac-pro-2010-2012": {
+    "model": "Mac Pro (2010–2012)",
+    "family": "apple-mac",
+    "codes": [
+      "MacPro5,1"
+    ]
+  },
+  "apple-mac-pro-2019": {
+    "model": "Mac Pro (2019)",
+    "family": "apple-mac",
+    "codes": [
+      "MacPro7,1"
+    ]
+  },
+  "apple-mac-pro-2023": {
+    "model": "Mac Pro (2023)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac14,8"
+    ]
+  },
+  "apple-mac-pro-early-2007": {
+    "model": "Mac Pro (Early 2007)",
+    "family": "apple-mac",
+    "codes": [
+      "MacPro2,1"
+    ]
+  },
+  "apple-mac-pro-early-2008": {
+    "model": "Mac Pro (Early 2008)",
+    "family": "apple-mac",
+    "codes": [
+      "MacPro3,1"
+    ]
+  },
+  "apple-mac-pro-early-2009": {
+    "model": "Mac Pro (Early 2009)",
+    "family": "apple-mac",
+    "codes": [
+      "MacPro4,1"
+    ]
+  },
+  "apple-mac-pro-late-2013": {
+    "model": "Mac Pro (Late 2013)",
+    "family": "apple-mac",
+    "codes": [
+      "MacPro6,1"
+    ]
+  },
+  "apple-mac-pro-mid-2006": {
+    "model": "Mac Pro (Mid 2006)",
+    "family": "apple-mac",
+    "codes": [
+      "MacPro1,1"
+    ]
+  },
+  "apple-mac-studio-m1-max": {
+    "model": "Mac Studio (M1 Max)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac13,1"
+    ]
+  },
+  "apple-mac-studio-m1-ultra": {
+    "model": "Mac Studio (M1 Ultra)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac13,2"
+    ]
+  },
+  "apple-mac-studio-m2-max-2023": {
+    "model": "Mac Studio (M2 Max, 2023)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac14,13"
+    ]
+  },
+  "apple-mac-studio-m2-ultra-2023": {
+    "model": "Mac Studio (M2 Ultra, 2023)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac14,14"
+    ]
+  },
+  "apple-mac-studio-m3-ultra-2025": {
+    "model": "Mac Studio (M3 Ultra, 2025)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac15,14"
+    ]
+  },
+  "apple-mac-studio-m4-max-2025": {
+    "model": "Mac Studio (M4 Max, 2025)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac16,9"
+    ]
+  },
+  "apple-mac-studio-m5-max": {
+    "model": "Mac Studio (M5 Max)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac17,14"
+    ]
+  },
+  "apple-mac-studio-m5-ultra": {
+    "model": "Mac Studio (M5 Ultra)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac17,15"
+    ]
+  },
+  "apple-macbook-13-inch-2006-2007": {
+    "model": "MacBook (13-inch, 2006–2007)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBook2,1"
+    ]
+  },
+  "apple-macbook-13-inch-2008": {
+    "model": "MacBook (13-inch, 2008)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBook4,1"
+    ]
+  },
+  "apple-macbook-13-inch-2009": {
+    "model": "MacBook (13-inch, 2009)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBook5,2"
+    ]
+  },
+  "apple-macbook-13-inch-aluminum-late-2008": {
+    "model": "MacBook (13-inch, Aluminum, Late 2008)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBook5,1"
+    ]
+  },
+  "apple-macbook-13-inch-late-2007": {
+    "model": "MacBook (13-inch, Late 2007)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBook3,1"
+    ]
+  },
+  "apple-macbook-13-inch-late-2009": {
+    "model": "MacBook (13-inch, Late 2009)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBook6,1"
+    ]
+  },
+  "apple-macbook-13-inch-mid-2006": {
+    "model": "MacBook (13-inch, Mid 2006)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBook1,1"
+    ]
+  },
+  "apple-macbook-13-inch-mid-2010": {
+    "model": "MacBook (13-inch, Mid 2010)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBook7,1"
+    ]
+  },
+  "apple-macbook-air-11-inch-2013-2014": {
+    "model": "MacBook Air (11-inch, 2013–2014)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookAir6,1"
+    ]
+  },
+  "apple-macbook-air-11-inch-early-2015": {
+    "model": "MacBook Air (11-inch, Early 2015)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookAir7,1"
+    ]
+  },
+  "apple-macbook-air-11-inch-late-2010": {
+    "model": "MacBook Air (11-inch, Late 2010)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookAir3,1"
+    ]
+  },
+  "apple-macbook-air-11-inch-mid-2011": {
+    "model": "MacBook Air (11-inch, Mid 2011)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookAir4,1"
+    ]
+  },
+  "apple-macbook-air-11-inch-mid-2012": {
+    "model": "MacBook Air (11-inch, Mid 2012)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookAir5,1"
+    ]
+  },
+  "apple-macbook-air-13-inch-2013-2014": {
+    "model": "MacBook Air (13-inch, 2013–2014)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookAir6,2"
+    ]
+  },
+  "apple-macbook-air-13-inch-2015-2017": {
+    "model": "MacBook Air (13-inch, 2015–2017)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookAir7,2"
+    ]
+  },
+  "apple-macbook-air-13-inch-late-2010": {
+    "model": "MacBook Air (13-inch, Late 2010)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookAir3,2"
+    ]
+  },
+  "apple-macbook-air-13-inch-m3-2024": {
+    "model": "MacBook Air (13-inch, M3, 2024)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac15,12"
+    ]
+  },
+  "apple-macbook-air-13-inch-m4-2025": {
+    "model": "MacBook Air (13-inch, M4, 2025)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac16,12"
+    ]
+  },
+  "apple-macbook-air-13-inch-m5": {
+    "model": "MacBook Air (13-inch, M5)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac17,3"
+    ]
+  },
+  "apple-macbook-air-13-inch-mid-2011": {
+    "model": "MacBook Air (13-inch, Mid 2011)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookAir4,2"
+    ]
+  },
+  "apple-macbook-air-13-inch-mid-2012": {
+    "model": "MacBook Air (13-inch, Mid 2012)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookAir5,2"
+    ]
+  },
+  "apple-macbook-air-15-inch-m2-2023": {
+    "model": "MacBook Air (15-inch, M2, 2023)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac14,15"
+    ]
+  },
+  "apple-macbook-air-15-inch-m3-2024": {
+    "model": "MacBook Air (15-inch, M3, 2024)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac15,13"
+    ]
+  },
+  "apple-macbook-air-15-inch-m4-2025": {
+    "model": "MacBook Air (15-inch, M4, 2025)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac16,13"
+    ]
+  },
+  "apple-macbook-air-15-inch-m5": {
+    "model": "MacBook Air (15-inch, M5)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac17,4"
+    ]
+  },
+  "apple-macbook-air-2008-2009": {
+    "model": "MacBook Air (2008–2009)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookAir2,1"
+    ]
+  },
+  "apple-macbook-air-early-2008": {
+    "model": "MacBook Air (Early 2008)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookAir1,1"
+    ]
+  },
+  "apple-macbook-air-m1-2020": {
+    "model": "MacBook Air (M1, 2020)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookAir10,1"
+    ]
+  },
+  "apple-macbook-air-m2-2022": {
+    "model": "MacBook Air (M2, 2022)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac14,2"
+    ]
+  },
+  "apple-macbook-air-retina-13-inch-2018": {
+    "model": "MacBook Air (Retina, 13-inch, 2018)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookAir8,1"
+    ]
+  },
+  "apple-macbook-air-retina-13-inch-2019": {
+    "model": "MacBook Air (Retina, 13-inch, 2019)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookAir8,2"
+    ]
+  },
+  "apple-macbook-air-retina-13-inch-2020": {
+    "model": "MacBook Air (Retina, 13-inch, 2020)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookAir9,1"
+    ]
+  },
+  "apple-macbook-neo": {
+    "model": "MacBook Neo",
+    "family": "apple-mac",
+    "codes": [
+      "Mac17,5"
+    ]
+  },
+  "apple-macbook-pro-13-inch-2011": {
+    "model": "MacBook Pro (13-inch, 2011)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro8,1"
+    ]
+  },
+  "apple-macbook-pro-13-inch-2016-four-thunderbolt-3-ports": {
+    "model": "MacBook Pro (13-inch, 2016, Four Thunderbolt 3 ports)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro13,2"
+    ]
+  },
+  "apple-macbook-pro-13-inch-2016-two-thunderbolt-3-ports": {
+    "model": "MacBook Pro (13-inch, 2016, Two Thunderbolt 3 ports)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro13,1"
+    ]
+  },
+  "apple-macbook-pro-13-inch-2017-four-thunderbolt-3-ports": {
+    "model": "MacBook Pro (13-inch, 2017, Four Thunderbolt 3 ports)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro14,2"
+    ]
+  },
+  "apple-macbook-pro-13-inch-2017-two-thunderbolt-3-ports": {
+    "model": "MacBook Pro (13-inch, 2017, Two Thunderbolt 3 ports)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro14,1"
+    ]
+  },
+  "apple-macbook-pro-13-inch-2018-2019": {
+    "model": "MacBook Pro (13-inch, 2018–2019)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro15,2"
+    ]
+  },
+  "apple-macbook-pro-13-inch-2019-two-thunderbolt-3-ports": {
+    "model": "MacBook Pro (13-inch, 2019, Two Thunderbolt 3 ports)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro15,4"
+    ]
+  },
+  "apple-macbook-pro-13-inch-2020-four-thunderbolt-3-ports": {
+    "model": "MacBook Pro (13-inch, 2020, Four Thunderbolt 3 ports)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro16,2"
+    ]
+  },
+  "apple-macbook-pro-13-inch-2020-two-thunderbolt-3-ports": {
+    "model": "MacBook Pro (13-inch, 2020, Two Thunderbolt 3 ports)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro16,3"
+    ]
+  },
+  "apple-macbook-pro-13-inch-m1-2020": {
+    "model": "MacBook Pro (13-inch, M1, 2020)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro17,1"
+    ]
+  },
+  "apple-macbook-pro-13-inch-m2-2022": {
+    "model": "MacBook Pro (13-inch, M2, 2022)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac14,7"
+    ]
+  },
+  "apple-macbook-pro-13-inch-mid-2009": {
+    "model": "MacBook Pro (13-inch, Mid 2009)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro5,5"
+    ]
+  },
+  "apple-macbook-pro-13-inch-mid-2010": {
+    "model": "MacBook Pro (13-inch, Mid 2010)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro7,1"
+    ]
+  },
+  "apple-macbook-pro-13-inch-mid-2012": {
+    "model": "MacBook Pro (13-inch, Mid 2012)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro9,2"
+    ]
+  },
+  "apple-macbook-pro-14-inch-14-core-m3-max-nov-2023": {
+    "model": "MacBook Pro (14-inch, 14-core M3 Max, Nov 2023)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac15,10"
+    ]
+  },
+  "apple-macbook-pro-14-inch-16-core-m3-max-nov-2023": {
+    "model": "MacBook Pro (14-inch, 16-core M3 Max, Nov 2023)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac15,8"
+    ]
+  },
+  "apple-macbook-pro-14-inch-m1-max-2021": {
+    "model": "MacBook Pro (14-inch, M1 Max, 2021)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro18,4"
+    ]
+  },
+  "apple-macbook-pro-14-inch-m1-pro-2021": {
+    "model": "MacBook Pro (14-inch, M1 Pro, 2021)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro18,3"
+    ]
+  },
+  "apple-macbook-pro-14-inch-m2-max-2023": {
+    "model": "MacBook Pro (14-inch, M2 Max, 2023)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac14,5"
+    ]
+  },
+  "apple-macbook-pro-14-inch-m2-pro-2023": {
+    "model": "MacBook Pro (14-inch, M2 Pro, 2023)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac14,9"
+    ]
+  },
+  "apple-macbook-pro-14-inch-m3-nov-2023": {
+    "model": "MacBook Pro (14-inch, M3, Nov 2023)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac15,3"
+    ]
+  },
+  "apple-macbook-pro-14-inch-m3-pro-nov-2023": {
+    "model": "MacBook Pro (14-inch, M3 Pro, Nov 2023)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac15,6"
+    ]
+  },
+  "apple-macbook-pro-14-inch-m4-max-nov-2024": {
+    "model": "MacBook Pro (14-inch, M4 Max, Nov 2024)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac16,6"
+    ]
+  },
+  "apple-macbook-pro-14-inch-m4-nov-2024": {
+    "model": "MacBook Pro (14-inch, M4, Nov 2024)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac16,1"
+    ]
+  },
+  "apple-macbook-pro-14-inch-m4-pro-nov-2024": {
+    "model": "MacBook Pro (14-inch, M4 Pro, Nov 2024)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac16,8"
+    ]
+  },
+  "apple-macbook-pro-14-inch-m5": {
+    "model": "MacBook Pro (14-inch, M5)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac17,2"
+    ]
+  },
+  "apple-macbook-pro-14-inch-m5-max": {
+    "model": "MacBook Pro (14-inch, M5 Max)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac17,7"
+    ]
+  },
+  "apple-macbook-pro-14-inch-m5-pro": {
+    "model": "MacBook Pro (14-inch, M5 Pro)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac17,9"
+    ]
+  },
+  "apple-macbook-pro-14-inch-m6": {
+    "model": "MacBook Pro (14-inch, M6)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac18,1"
+    ]
+  },
+  "apple-macbook-pro-14-inch-proled-xdr-m5-max": {
+    "model": "MacBook Pro (14-inch PROLED XDR, M5 Max)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac17,11"
+    ]
+  },
+  "apple-macbook-pro-14-inch-proled-xdr-m5-pro": {
+    "model": "MacBook Pro (14-inch PROLED XDR, M5 Pro)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac17,13"
+    ]
+  },
+  "apple-macbook-pro-15-inch-2008-2009": {
+    "model": "MacBook Pro (15-inch, 2008–2009)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro5,1"
+    ]
+  },
+  "apple-macbook-pro-15-inch-2011": {
+    "model": "MacBook Pro (15-inch, 2011)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro8,2"
+    ]
+  },
+  "apple-macbook-pro-15-inch-2016": {
+    "model": "MacBook Pro (15-inch, 2016)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro13,3"
+    ]
+  },
+  "apple-macbook-pro-15-inch-2017": {
+    "model": "MacBook Pro (15-inch, 2017)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro14,3"
+    ]
+  },
+  "apple-macbook-pro-15-inch-2018-2019": {
+    "model": "MacBook Pro (15-inch, 2018–2019)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro15,1"
+    ]
+  },
+  "apple-macbook-pro-15-inch-early-2006": {
+    "model": "MacBook Pro (15-inch, Early 2006)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro1,1"
+    ]
+  },
+  "apple-macbook-pro-15-inch-late-2006": {
+    "model": "MacBook Pro (15-inch, Late 2006)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro2,2"
+    ]
+  },
+  "apple-macbook-pro-15-inch-mid-2009-dedicated-graphics": {
+    "model": "MacBook Pro (15-inch, Mid 2009, Dedicated Graphics)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro5,3"
+    ]
+  },
+  "apple-macbook-pro-15-inch-mid-2009-integrated-graphics": {
+    "model": "MacBook Pro (15-inch, Mid 2009, Integrated Graphics)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro5,4"
+    ]
+  },
+  "apple-macbook-pro-15-inch-mid-2010": {
+    "model": "MacBook Pro (15-inch, Mid 2010)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro6,2"
+    ]
+  },
+  "apple-macbook-pro-15-inch-mid-2012": {
+    "model": "MacBook Pro (15-inch, Mid 2012)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro9,1"
+    ]
+  },
+  "apple-macbook-pro-15-inch-radeon-pro-vega-graphics-2018-2019": {
+    "model": "MacBook Pro (15-inch, Radeon Pro Vega Graphics, 2018–2019)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro15,3"
+    ]
+  },
+  "apple-macbook-pro-16-inch-14-core-m3-max-nov-2023": {
+    "model": "MacBook Pro (16-inch, 14-core M3 Max, Nov 2023)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac15,11"
+    ]
+  },
+  "apple-macbook-pro-16-inch-16-core-m3-max-nov-2023": {
+    "model": "MacBook Pro (16-inch, 16-core M3 Max, Nov 2023)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac15,9"
+    ]
+  },
+  "apple-macbook-pro-16-inch-2019": {
+    "model": "MacBook Pro (16-inch, 2019)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro16,1"
+    ]
+  },
+  "apple-macbook-pro-16-inch-2019-radeon-pro-5600m-graphics": {
+    "model": "MacBook Pro (16-inch, 2019, Radeon Pro 5600M Graphics)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro16,4"
+    ]
+  },
+  "apple-macbook-pro-16-inch-m1-max-2021": {
+    "model": "MacBook Pro (16-inch, M1 Max, 2021)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro18,2"
+    ]
+  },
+  "apple-macbook-pro-16-inch-m1-pro-2021": {
+    "model": "MacBook Pro (16-inch, M1 Pro, 2021)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro18,1"
+    ]
+  },
+  "apple-macbook-pro-16-inch-m2-max-2023": {
+    "model": "MacBook Pro (16-inch, M2 Max, 2023)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac14,6"
+    ]
+  },
+  "apple-macbook-pro-16-inch-m2-pro-2023": {
+    "model": "MacBook Pro (16-inch, M2 Pro, 2023)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac14,10"
+    ]
+  },
+  "apple-macbook-pro-16-inch-m3-pro-nov-2023": {
+    "model": "MacBook Pro (16-inch, M3 Pro, Nov 2023)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac15,7"
+    ]
+  },
+  "apple-macbook-pro-16-inch-m4-max-nov-2024": {
+    "model": "MacBook Pro (16-inch, M4 Max, Nov 2024)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac16,5"
+    ]
+  },
+  "apple-macbook-pro-16-inch-m4-pro-nov-2024": {
+    "model": "MacBook Pro (16-inch, M4 Pro, Nov 2024)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac16,7"
+    ]
+  },
+  "apple-macbook-pro-16-inch-m5-max": {
+    "model": "MacBook Pro (16-inch, M5 Max)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac17,6"
+    ]
+  },
+  "apple-macbook-pro-16-inch-m5-pro": {
+    "model": "MacBook Pro (16-inch, M5 Pro)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac17,8"
+    ]
+  },
+  "apple-macbook-pro-16-inch-proled-xdr-m5-max": {
+    "model": "MacBook Pro (16-inch PROLED XDR, M5 Max)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac17,10"
+    ]
+  },
+  "apple-macbook-pro-16-inch-proled-xdr-m5-pro": {
+    "model": "MacBook Pro (16-inch PROLED XDR, M5 Pro)",
+    "family": "apple-mac",
+    "codes": [
+      "Mac17,12"
+    ]
+  },
+  "apple-macbook-pro-17-inch-2009": {
+    "model": "MacBook Pro (17-inch, 2009)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro5,2"
+    ]
+  },
+  "apple-macbook-pro-17-inch-2011": {
+    "model": "MacBook Pro (17-inch, 2011)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro8,3"
+    ]
+  },
+  "apple-macbook-pro-17-inch-early-2006": {
+    "model": "MacBook Pro (17-inch, Early 2006)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro1,2"
+    ]
+  },
+  "apple-macbook-pro-17-inch-late-2006": {
+    "model": "MacBook Pro (17-inch, Late 2006)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro2,1"
+    ]
+  },
+  "apple-macbook-pro-17-inch-mid-2010": {
+    "model": "MacBook Pro (17-inch, Mid 2010)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro6,1"
+    ]
+  },
+  "apple-macbook-pro-2007": {
+    "model": "MacBook Pro (2007)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro3,1"
+    ]
+  },
+  "apple-macbook-pro-early-2008": {
+    "model": "MacBook Pro (Early 2008)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro4,1"
+    ]
+  },
+  "apple-macbook-pro-retina-13-inch-2012-2013": {
+    "model": "MacBook Pro (Retina, 13-inch, 2012–2013)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro10,2"
+    ]
+  },
+  "apple-macbook-pro-retina-13-inch-2013-2014": {
+    "model": "MacBook Pro (Retina, 13-inch, 2013–2014)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro11,1"
+    ]
+  },
+  "apple-macbook-pro-retina-13-inch-early-2015": {
+    "model": "MacBook Pro (Retina, 13-inch, Early 2015)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro12,1"
+    ]
+  },
+  "apple-macbook-pro-retina-15-inch-2012-2013": {
+    "model": "MacBook Pro (Retina, 15-inch, 2012–2013)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro10,1"
+    ]
+  },
+  "apple-macbook-pro-retina-15-inch-dedicated-graphics-2013-2014": {
+    "model": "MacBook Pro (Retina, 15-inch, Dedicated graphics, 2013–2014)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro11,3"
+    ]
+  },
+  "apple-macbook-pro-retina-15-inch-integrated-graphics-2013-2014": {
+    "model": "MacBook Pro (Retina, 15-inch, Integrated graphics, 2013–2014)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro11,2"
+    ]
+  },
+  "apple-macbook-pro-retina-15-inch-mid-2015-dedicated-graphics": {
+    "model": "MacBook Pro (Retina, 15-inch, Mid 2015, Dedicated graphics)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro11,5"
+    ]
+  },
+  "apple-macbook-pro-retina-15-inch-mid-2015-integrated-graphics": {
+    "model": "MacBook Pro (Retina, 15-inch, Mid 2015, Integrated graphics)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBookPro11,4"
+    ]
+  },
+  "apple-macbook-retina-12-inch-2017": {
+    "model": "MacBook (Retina, 12-inch, 2017)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBook10,1"
+    ]
+  },
+  "apple-macbook-retina-12-inch-early-2015": {
+    "model": "MacBook (Retina, 12-inch, Early 2015)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBook8,1"
+    ]
+  },
+  "apple-macbook-retina-12-inch-early-2016": {
+    "model": "MacBook (Retina, 12-inch, Early 2016)",
+    "family": "apple-mac",
+    "codes": [
+      "MacBook9,1"
+    ]
+  },
+  "apple-power-mac-g4-2001-2002": {
+    "model": "Power Mac G4 (2001–2002)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac3,5"
+    ]
+  },
+  "apple-power-mac-g4-2002-2003": {
+    "model": "Power Mac G4 (2002–2003)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac3,6"
+    ]
+  },
+  "apple-power-mac-g4-agp-graphics": {
+    "model": "Power Mac G4 (AGP Graphics)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac3,1"
+    ]
+  },
+  "apple-power-mac-g4-cube": {
+    "model": "Power Mac G4 Cube",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac5,1"
+    ]
+  },
+  "apple-power-mac-g4-digital-audio": {
+    "model": "Power Mac G4 (Digital Audio)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac3,4"
+    ]
+  },
+  "apple-power-mac-g4-gigabit-internet": {
+    "model": "Power Mac G4 (Gigabit Internet)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac3,3"
+    ]
+  },
+  "apple-power-mac-g4-pci-graphics": {
+    "model": "Power Mac G4 (PCI Graphics)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac1,2"
+    ]
+  },
+  "apple-power-mac-g5-2003-2005": {
+    "model": "Power Mac G5 (2003–2005)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac7,2"
+    ]
+  },
+  "apple-power-mac-g5-2004-2005": {
+    "model": "Power Mac G5 (2004–2005)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac7,3"
+    ]
+  },
+  "apple-power-mac-g5-late-2004": {
+    "model": "Power Mac G5 (Late 2004)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac9,1"
+    ]
+  },
+  "apple-power-mac-g5-late-2005": {
+    "model": "Power Mac G5 (Late 2005)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac11,2"
+    ]
+  },
+  "apple-power-macintosh-g3-blue-white": {
+    "model": "Power Macintosh G3 (Blue & White)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerMac1,1"
+    ]
+  },
+  "apple-powerbook-firewire": {
+    "model": "PowerBook (FireWire)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook3,1"
+    ]
+  },
+  "apple-powerbook-g3-bronze-keyboard": {
+    "model": "PowerBook G3 (Bronze Keyboard)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook1,1"
+    ]
+  },
+  "apple-powerbook-g4-12-inch": {
+    "model": "PowerBook G4 (12-inch)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook6,1"
+    ]
+  },
+  "apple-powerbook-g4-12-inch-1-33ghz": {
+    "model": "PowerBook G4 (12-inch 1.33GHz)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook6,4"
+    ]
+  },
+  "apple-powerbook-g4-12-inch-1-5ghz": {
+    "model": "PowerBook G4 (12-inch 1.5GHz)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook6,8"
+    ]
+  },
+  "apple-powerbook-g4-12-inch-dvi": {
+    "model": "PowerBook G4 (12-inch DVI)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook6,2"
+    ]
+  },
+  "apple-powerbook-g4-15-inch-1-5-1-33-ghz": {
+    "model": "PowerBook G4 (15-inch 1.5/1.33 GHz)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook5,4"
+    ]
+  },
+  "apple-powerbook-g4-15-inch-1-67-1-5-ghz": {
+    "model": "PowerBook G4 (15-inch 1.67/1.5 GHz)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook5,6"
+    ]
+  },
+  "apple-powerbook-g4-15-inch-double-layer-sd": {
+    "model": "PowerBook G4 (15-inch Double Layer SD)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook5,8"
+    ]
+  },
+  "apple-powerbook-g4-15-inch-fw800": {
+    "model": "PowerBook G4 (15-inch FW800)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook5,2"
+    ]
+  },
+  "apple-powerbook-g4-17-inch": {
+    "model": "PowerBook G4 (17-inch)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook5,1"
+    ]
+  },
+  "apple-powerbook-g4-17-inch-1-33ghz": {
+    "model": "PowerBook G4 (17-inch 1.33GHz)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook5,3"
+    ]
+  },
+  "apple-powerbook-g4-17-inch-1-5ghz": {
+    "model": "PowerBook G4 (17-inch 1.5GHz)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook5,5"
+    ]
+  },
+  "apple-powerbook-g4-17-inch-1-67-ghz": {
+    "model": "PowerBook G4 (17-inch 1.67 GHz)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook5,7"
+    ]
+  },
+  "apple-powerbook-g4-17-inch-double-layer-sd": {
+    "model": "PowerBook G4 (17-inch Double Layer SD)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook5,9"
+    ]
+  },
+  "apple-powerbook-g4-1ghz-867mhz": {
+    "model": "PowerBook G4 (1GHz/867MHz)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook3,5"
+    ]
+  },
+  "apple-powerbook-g4-2001": {
+    "model": "PowerBook G4 (2001)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook3,2"
+    ]
+  },
+  "apple-powerbook-g4-2002": {
+    "model": "PowerBook G4 (2002)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook3,4"
+    ]
+  },
+  "apple-powerbook-g4-gigabit-ethernet": {
+    "model": "PowerBook G4 (Gigabit Ethernet)",
+    "family": "apple-mac",
+    "codes": [
+      "PowerBook3,3"
+    ]
+  },
+  "apple-xserve": {
+    "model": "Xserve",
+    "family": "apple-mac",
+    "codes": [
+      "RackMac1,1"
+    ]
+  },
+  "apple-xserve-2003": {
+    "model": "Xserve (2003)",
+    "family": "apple-mac",
+    "codes": [
+      "RackMac1,2"
+    ]
+  },
+  "apple-xserve-early-2008": {
+    "model": "Xserve (Early 2008)",
+    "family": "apple-mac",
+    "codes": [
+      "Xserve2,1"
+    ]
+  },
+  "apple-xserve-early-2009": {
+    "model": "Xserve (Early 2009)",
+    "family": "apple-mac",
+    "codes": [
+      "Xserve3,1"
+    ]
+  },
+  "apple-xserve-g5-2004-2005": {
+    "model": "Xserve G5 (2004–2005)",
+    "family": "apple-mac",
+    "codes": [
+      "RackMac3,1"
+    ]
+  },
+  "apple-xserve-late-2006": {
+    "model": "Xserve (Late 2006)",
+    "family": "apple-mac",
+    "codes": [
+      "Xserve1,1"
+    ]
+  }
+}

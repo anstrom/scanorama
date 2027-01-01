@@ -275,7 +275,8 @@ structure, commit conventions, and testing rules.
 
 ## License
 
-MIT — see [LICENSE](LICENSE) for details.
+MIT — see [LICENSE](LICENSE) for details. Apple model identifiers and names come from AppleDB under its
+[MIT license](internal/productrules/LICENSE.appledb).
 
 The embedded MAC vendor snapshot (`internal/oui/oui.tsv.gz`) is derived from the public OUI
 registries (MA-L, MA-M, MA-S, IAB) published by the IEEE Registration Authority, as packaged by

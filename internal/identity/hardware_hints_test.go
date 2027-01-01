@@ -34,10 +34,11 @@ func TestReplyTarget(t *testing.T) {
 		"another manufacturer":    {mdnsDevice("iPhone15,4"), "Example Networks", Target{}},
 		"model name":              {mdnsDevice("WiiM Pro"), "", Target{ProductID: "wiim-pro"}},
 		"model with a suffix":     {mdnsDevice("WiiM Pro Plus Receiver"), "", Target{ProductID: "wiim-pro-plus"}},
-		"unlisted model":          {mdnsDevice("MacBookPro18,3"), "Apple", Target{Label: "MacBookPro18,3"}},
-		"model with a color":      {mdnsDevice("iMac21,1@ECOLOR=226,226,224"), "", Target{Label: "iMac21,1"}},
-		"comparison only":         {mdnsDevice(strings.Repeat("x", 121)), "", Target{Label: strings.Repeat("x", 121)}},
-		"several fields":          {unifi, "Ubiquiti", Target{ProductID: "ubiquiti-u6-lr"}},
+		"unlisted model":          {mdnsDevice("MacBookPro99,3"), "Apple", Target{Label: "MacBookPro99,3"}},
+		"model with a color": {mdnsDevice("iMac21,1@ECOLOR=226,226,224"), "",
+			Target{ProductID: "apple-imac-24-inch-m1-2021-four-ports"}},
+		"comparison only": {mdnsDevice(strings.Repeat("x", 121)), "", Target{Label: strings.Repeat("x", 121)}},
+		"several fields":  {unifi, "Ubiquiti", Target{ProductID: "ubiquiti-u6-lr"}},
 		"a service": {structured.Reply{Source: "mdns.service", Fields: map[string]string{
 			"type": "_ipp._tcp", "model": "WiiM Pro"}}, "", Target{}},
 	} {

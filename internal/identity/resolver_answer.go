@@ -15,6 +15,7 @@ type answered struct {
 	Answer
 	portName             *nameHint
 	reportedManufacturer string
+	reportedCodeFamily   string
 	release              Release
 	stated               []string
 	assessment           lifecycle.Result
@@ -343,6 +344,9 @@ func (a *answered) addReported(r *Report) {
 	evidence.State = EvidenceFresh
 	a.State, a.Label, a.Evidence = AnswerReported, nullable(r.Target.Label), &evidence
 	a.reportedManufacturer = r.ReportedManufacturer
+	if r.ReportedCodeFamily {
+		a.reportedCodeFamily = r.ReportedFamily
+	}
 }
 
 func (r *Report) evidence() AnswerEvidence {
@@ -373,9 +377,10 @@ func (r *Report) disagrees(other *Report) bool {
 	return nameOf(r.Target, r.Release) != nameOf(other.Target, other.Release)
 }
 
-func (v *view) sameModel(label string, other *Report) bool {
-	return strings.EqualFold(label, other.ReportedModel) ||
-		strings.EqualFold(label, v.Products.product(other.Kind, other.Target).Name)
+func (v *view) sameModel(report, other *Report) bool {
+	return report.AdvertisedCodeProduct == other.Target.ProductID ||
+		strings.EqualFold(report.Target.Label, other.ReportedModel) ||
+		strings.EqualFold(report.Target.Label, v.Products.product(other.Kind, other.Target).Name)
 }
 
 // unsettled returns eligible reports at one strength, both the most specific
@@ -412,7 +417,7 @@ func (v *view) moreSpecific(model, r *Report) bool {
 		return ValidReportedModel(model.Target.Label)
 	}
 	if r.Strength == StrengthReported && model.Target.ProductID != "" {
-		return v.sameModel(r.Target.Label, model)
+		return v.sameModel(r, model)
 	}
 	nameless := r.Kind == productcatalog.OS && r.Target.key() == (Target{}) && model.Target.key() != (Target{})
 	return v.inFamily(r.Kind, model.Target, r.Target) ||

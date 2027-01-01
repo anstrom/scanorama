@@ -126,6 +126,19 @@ func (r *DeviceRecognition) addReportedCodes(rule *modelCodeRule) error {
 	return nil
 }
 
+// ReportedCodeFamily returns the reported-code table's fallback for a
+// catalog product or family. The caller still has to match a reviewed code.
+func (r *DeviceRecognition) ReportedCodeFamily(id string) string {
+	for p := r.byID[id]; p != nil; p = r.byID[p.Relations.Parent] {
+		if slices.ContainsFunc(r.families, func(f identifierFamily) bool {
+			return f.deviceID == p.ID && f.matchCode != nil
+		}) {
+			return p.ID
+		}
+	}
+	return ""
+}
+
 // NameCodeProduct reads the first DNS label and requires the role and adapter
 // maker to agree. The resolver must still check the adapter's eligibility.
 func (r *DeviceRecognition) NameCodeProduct(role, name, vendor string) (product, fallback string) {
@@ -187,7 +200,7 @@ func (r *modelCodeRule) path(code RecognitionCondition, family bool) Recognition
 	if r.Input == mdnsDeviceSource {
 		pattern := r.Table.Pattern
 		if r.Table.AdapterBrand == "" {
-			maker = condition(adapterMaker, "unknown_or_matches", append([]string{r.vendor}, r.VendorAliases...)...)
+			maker = condition(adapterMaker, "if_known_brand", append([]string{r.vendor}, r.VendorAliases...)...)
 			pattern = "(?i)" + pattern
 		}
 		p = path(reportedModel, family, condition(modelField, "regex", pattern), code, maker)

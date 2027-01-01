@@ -7,6 +7,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anstrom/scanorama/internal/devicetype"
+	"github.com/anstrom/scanorama/internal/productrules"
 )
 
 const syntheticCodeHints = `version: 1
@@ -125,4 +128,23 @@ func TestReportedModelCodeWithoutAdapter(t *testing.T) {
 	assert.Equal(t, "acme", r.ReportedFamily(mdnsDevice("unit-A71,1"), ""))
 	id, _ := r.NameCodeProduct("appliance", "unit-A70,1", "Acme")
 	assert.Empty(t, id)
+}
+
+func TestAppleModelCodesAgreeWithKnownRoles(t *testing.T) {
+	r, err := DefaultDeviceRecognition()
+	require.NoError(t, err)
+	for code, role := range productrules.Builtin().MacModels {
+		target := r.ReplyTarget(mdnsDevice(code), "Apple")
+		if target.ProductID == "" {
+			continue // Apple also lists codes that AppleDB does not map.
+		}
+		model := r.byID[target.ProductID]
+		want := devicetype.Workstation
+		if strings.HasPrefix(model.Name, "MacBook") {
+			want = devicetype.Laptop
+		}
+		assert.Equal(t, want, role, code)
+	}
+	assert.Equal(t, devicetype.TVMedia, devicetype.ModelType("AudioAccessory5,1"))
+	assert.Equal(t, Target{}, r.ReplyTarget(mdnsDevice(""), "Apple"))
 }
