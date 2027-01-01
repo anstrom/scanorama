@@ -100,13 +100,14 @@ jobs:
             release:
               - '.goreleaser.yml'
               - 'Dockerfile.goreleaser'
+              - 'internal/productrules/LICENSE.python-roborock'
               - 'deploy/**'
               - 'Makefile' # GoReleaser runs make ui
               - '.nvmrc'
               - 'scripts/check-release-permissions.sh'
               - '.github/workflows/**'
               - '.github/actions/**'
-            # Everything that can change the output of make docs.
+            # Everything that can change the Swagger or Roborock generated files.
             docs:
               - '**/*.go'
               - 'go.mod'
@@ -121,6 +122,10 @@ jobs:
               # Generated: an edit by hand must fail the drift check.
               - 'frontend/src/api/generated*'
               - 'scripts/docs-drift.sh'
+              - 'scripts/roborock/**'
+              - 'internal/identity/assets/model-codes-roborock.yaml'
+              - 'internal/identity/assets/catalog/hardware/roborock.yaml'
+              - 'internal/identity/assets/catalog/hardware/roborock-*.yaml'
               - 'Makefile'
               - '.github/workflows/**'
 
@@ -257,10 +262,10 @@ jobs:
           "$SEMGREP_IMAGE"
           semgrep scan --config /rules --metrics=off --error --disable-version-check
 
-  # Regenerates the OpenAPI spec and frontend API client and fails if the committed
-  # files differ. Lives here rather than in docs.yml so CI OK can require it.
+  # Checks the generated API documentation, frontend client and Roborock catalog.
+  # Lives here so CI OK can require it.
   swagger-drift:
-    name: Swagger Drift
+    name: Generated File Drift
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: [changes]
@@ -268,6 +273,9 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+
+      - name: Check for Roborock catalog drift
+        run: make roborock-check
 
       - name: Set up Go
         uses: actions/setup-go@v7

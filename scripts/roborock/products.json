@@ -1,0 +1,266 @@
+{
+  "roborock-1s": {
+    "model": "1S",
+    "codes": [
+      "m1s"
+    ]
+  },
+  "roborock-c1": {
+    "model": "C1",
+    "codes": [
+      "c1"
+    ]
+  },
+  "roborock-e2": {
+    "model": "E2",
+    "codes": [
+      "e2"
+    ]
+  },
+  "roborock-e4": {
+    "model": "E4",
+    "codes": [
+      "a01"
+    ]
+  },
+  "roborock-g10": {
+    "model": "G10",
+    "codes": [
+      "a29"
+    ]
+  },
+  "roborock-g10-sg": {
+    "model": "G10 SG",
+    "codes": [
+      "a30"
+    ]
+  },
+  "roborock-g10s": {
+    "model": "G10S",
+    "codes": [
+      "a46"
+    ]
+  },
+  "roborock-g10s-pro": {
+    "model": "G10S Pro",
+    "codes": [
+      "a26"
+    ]
+  },
+  "roborock-g20s-ultra": {
+    "model": "G20S Ultra / Saros R10 (China)",
+    "codes": [
+      "a143"
+    ]
+  },
+  "roborock-p30-pro": {
+    "model": "P30 Pro",
+    "codes": [
+      "a306"
+    ]
+  },
+  "roborock-q10": {
+    "model": "Q10",
+    "codes": [
+      "ss07"
+    ]
+  },
+  "roborock-q5": {
+    "model": "Q5",
+    "codes": [
+      "a34"
+    ]
+  },
+  "roborock-q5-pro": {
+    "model": "Q5 Pro",
+    "codes": [
+      "a72"
+    ]
+  },
+  "roborock-q7-max": {
+    "model": "Q7 Max",
+    "codes": [
+      "a38"
+    ]
+  },
+  "roborock-q7-or-q7-plus": {
+    "model": "Q7 / Q7+",
+    "codes": [
+      "a40"
+    ]
+  },
+  "roborock-q7-tf-plus": {
+    "model": "Q7 TF+",
+    "codes": [
+      "sc05"
+    ]
+  },
+  "roborock-q8-max": {
+    "model": "Q8 Max",
+    "codes": [
+      "a73"
+    ]
+  },
+  "roborock-qrevo": {
+    "model": "Qrevo / P10",
+    "codes": [
+      "a75"
+    ]
+  },
+  "roborock-qrevo-curv": {
+    "model": "Qrevo Curv",
+    "codes": [
+      "a135"
+    ]
+  },
+  "roborock-qrevo-master": {
+    "model": "Qrevo Master",
+    "codes": [
+      "a117"
+    ]
+  },
+  "roborock-qrevo-maxv": {
+    "model": "Qrevo MaxV",
+    "codes": [
+      "a87"
+    ]
+  },
+  "roborock-qrevo-pro": {
+    "model": "Qrevo Pro",
+    "codes": [
+      "a101"
+    ]
+  },
+  "roborock-qrevo-s": {
+    "model": "Qrevo S",
+    "codes": [
+      "a104"
+    ]
+  },
+  "roborock-s4": {
+    "model": "S4",
+    "codes": [
+      "s4"
+    ]
+  },
+  "roborock-s4-max": {
+    "model": "S4 Max",
+    "codes": [
+      "a19"
+    ]
+  },
+  "roborock-s5": {
+    "model": "S5",
+    "codes": [
+      "s5"
+    ]
+  },
+  "roborock-s5-max": {
+    "model": "S5 Max",
+    "codes": [
+      "s5e"
+    ]
+  },
+  "roborock-s6": {
+    "model": "S6",
+    "codes": [
+      "s6"
+    ]
+  },
+  "roborock-s6-maxv": {
+    "model": "S6 MaxV",
+    "codes": [
+      "a10"
+    ]
+  },
+  "roborock-s6-pure": {
+    "model": "S6 Pure",
+    "codes": [
+      "a08"
+    ]
+  },
+  "roborock-s7": {
+    "model": "S7",
+    "codes": [
+      "a15"
+    ]
+  },
+  "roborock-s7-maxv": {
+    "model": "S7 MaxV",
+    "codes": [
+      "a27"
+    ]
+  },
+  "roborock-s7-maxv-ultra": {
+    "model": "S7 MaxV Ultra",
+    "codes": [
+      "a65"
+    ]
+  },
+  "roborock-s7-pro-ultra": {
+    "model": "S7 Pro Ultra",
+    "codes": [
+      "a62"
+    ]
+  },
+  "roborock-s8": {
+    "model": "S8",
+    "codes": [
+      "a51"
+    ]
+  },
+  "roborock-s8-maxv-ultra": {
+    "model": "S8 MaxV Ultra",
+    "codes": [
+      "a97"
+    ]
+  },
+  "roborock-s8-pro-ultra": {
+    "model": "S8 Pro Ultra",
+    "codes": [
+      "a70"
+    ]
+  },
+  "roborock-saros-10": {
+    "model": "Saros 10",
+    "codes": [
+      "a147"
+    ]
+  },
+  "roborock-saros-10r": {
+    "model": "Saros 10R",
+    "codes": [
+      "a144"
+    ]
+  },
+  "roborock-t6": {
+    "model": "T6",
+    "codes": [
+      "t6"
+    ]
+  },
+  "roborock-t7": {
+    "model": "T7",
+    "codes": [
+      "a11"
+    ]
+  },
+  "roborock-t7s": {
+    "model": "T7S",
+    "codes": [
+      "a14"
+    ]
+  },
+  "roborock-t7s-plus": {
+    "model": "T7S+",
+    "codes": [
+      "a23"
+    ]
+  },
+  "roborock-v1": {
+    "model": "V1",
+    "codes": [
+      "v1"
+    ]
+  }
+}

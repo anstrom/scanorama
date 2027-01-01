@@ -60,7 +60,7 @@ pre_push() {
     (cd "$wt" && "$main/.githooks/pre-push" origin url) >/dev/null < <(
         for oid in "$@"; do echo "refs/heads/x $oid $remote_ref $zero"; done
     ) || refused=refused
-    { sed -E 's/.*test-unit.*/backend/; s/^np.*/frontend/; s/^make docs$/docs/' "$CALLS" | sort -u
+    { sed -E 's/.*test-unit.*/backend/; s/^np.*/frontend/; s/^make docs$/docs/; s/^make --no-print-directory roborock-check$/roborock/' "$CALLS" | sort -u
       echo "$refused"; } | sed '/^$/d' | paste -sd, -
 }
 
@@ -77,11 +77,11 @@ commit() {
 }
 
 check "deletion only" "" "$(pre_push $zero)"
-check "Go change" "backend,docs" "$(pre_push "$(commit a.go)")"
+check "Go change" "backend,docs,roborock" "$(pre_push "$(commit a.go)")"
 check "frontend change" "frontend" "$(pre_push "$(commit frontend/a.ts)")"
 check "Node version change" "frontend" "$(pre_push "$(commit .nvmrc)")"
-check "generated client change" "docs,frontend" "$(pre_push "$(commit frontend/src/api/generated.ts)")"
-check "generator config change" "docs,frontend" "$(pre_push "$(commit frontend/orval.config.ts)")"
+check "generated client change" "docs,frontend,roborock" "$(pre_push "$(commit frontend/src/api/generated.ts)")"
+check "generator config change" "docs,frontend,roborock" "$(pre_push "$(commit frontend/orval.config.ts)")"
 check "shipped config change" "backend" "$(pre_push "$(commit deploy/config.example.yaml)")"
 check "test data change" "backend" "$(pre_push "$(commit internal/x/testdata/a.json)")"
 check "deploy script change" "backend" "$(pre_push "$(commit deploy/a.sh)")"
@@ -90,20 +90,23 @@ check "fixture shared with a Go test" "backend,frontend" \
 check "identity contract fixture" "backend,frontend" \
     "$(pre_push "$(commit test/fixtures/identity/a.json)")"
 check "other fixture stays backend only" "backend" "$(pre_push "$(commit test/fixtures/a.json)")"
-check "non-ASCII name" "backend,docs" "$(pre_push "$(commit internal/é.go)")"
+check "non-ASCII name" "backend,docs,roborock" "$(pre_push "$(commit internal/é.go)")"
+check "Roborock generator change" "docs,roborock" "$(pre_push "$(commit scripts/roborock/generate.py)")"
+check "generated Roborock rule change" "backend,docs,roborock" \
+    "$(pre_push "$(commit internal/identity/assets/model-codes-roborock.yaml)")"
 check "README change" "" "$(pre_push "$(commit README.md)")"
-check "hook change runs everything" "backend,docs,frontend" "$(pre_push "$(commit .githooks/x)")"
-check "deletion plus a Go change" "backend,docs" "$(pre_push $zero "$(commit a.go)")"
-check "two refs" "backend,docs,frontend" "$(pre_push "$(commit a.go)" "$(commit frontend/a.ts)")"
+check "hook change runs everything" "backend,docs,frontend,roborock" "$(pre_push "$(commit .githooks/x)")"
+check "deletion plus a Go change" "backend,docs,roborock" "$(pre_push $zero "$(commit a.go)")"
+check "two refs" "backend,docs,frontend,roborock" "$(pre_push "$(commit a.go)" "$(commit frontend/a.ts)")"
 
 readme=$(commit README.md)
 remote_ref=refs/tags/v1
-check "tag runs everything" "backend,docs,frontend" "$(pre_push "$readme")"
+check "tag runs everything" "backend,docs,frontend,roborock" "$(pre_push "$readme")"
 remote_ref=refs/heads/x
 
 for call in "make --no-print-directory test-unit:a.go:backend" "npm run lint --silent:frontend/a.ts:frontend" \
     "npm run build --silent:frontend/a.ts:frontend" "npx vitest run --reporter=dot:frontend/a.ts:frontend" \
-    "make docs:docs/a.md:docs"; do
+    "make docs:docs/a.md:docs,roborock" "make --no-print-directory roborock-check:scripts/roborock/products.json:roborock"; do
     IFS=: read -r FAIL file area <<<"$call"
     check "refuses when '$FAIL' fails" "$area,refused" "$(pre_push "$(commit "$file")")"
 done
@@ -119,7 +122,7 @@ drift() {
     echo "$result"
 }
 remote_ref=refs/tags/v1 # runs the drift check without a change to push
-all="backend,docs,frontend"
+all="backend,docs,frontend,roborock"
 check "generated files as committed" "$all" "$(drift true)"
 check "generated file changed" "$all,refused" "$(drift sh -c 'echo x >>frontend/src/api/generated.ts')"
 check "generated file changed and staged" "$all,refused" \
@@ -132,10 +135,10 @@ remote_ref=refs/heads/x
 first=$(commit a.go)
 echo x >>"$wt/README.md"
 git -C "$wt" commit -qam "docs: later commit"
-check "earlier commit on the branch counts" "backend,docs" "$(pre_push "$(git -C "$wt" rev-parse HEAD)")"
+check "earlier commit on the branch counts" "backend,docs,roborock" "$(pre_push "$(git -C "$wt" rev-parse HEAD)")"
 
 git -C "$main" update-ref -d refs/remotes/origin/main
-check "no origin/main runs everything" "backend,docs,frontend" "$(pre_push "$first")"
+check "no origin/main runs everything" "backend,docs,frontend,roborock" "$(pre_push "$first")"
 git -C "$main" update-ref refs/remotes/origin/main main
 
 # core.hooksPath points at the main checkout; the worktree's own hook must run.

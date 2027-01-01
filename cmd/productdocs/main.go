@@ -39,6 +39,7 @@ func reference() (string, error) {
 The scoped catalog lists bundled hardware, operating systems and software.
 Recognition rules, shared platforms and private rules are not listed here; see [local rules](LOCAL_RULES.md).
 See [Roon Server discovery](PRODUCT_INVENTORY.md#roon-server) for how Scanorama recognizes the software and its version.
+See [model codes](MODEL_CODES.md) for how a code in a name gives the exact model, and how to update the lists.
 
 `)
 	fmt.Fprintf(&out, "%d entries. Support dates come from the [bundled schedule](../internal/lifecycle/README.md) "+

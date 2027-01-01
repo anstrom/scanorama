@@ -1,0 +1,82 @@
+{
+  "a11": {
+    "upstream": [
+      {
+        "name": "ROBOROCK_T7",
+        "note": "cn s7"
+      }
+    ],
+    "model": "T7",
+    "reason": "Upstream calls this the Chinese S7. Keep its T7 regional model name and distinct code."
+  },
+  "a143": {
+    "upstream": [
+      {
+        "name": "ROBOROCK_G20S_Ultra",
+        "note": "cn saros_r10"
+      }
+    ],
+    "model": "G20S Ultra / Saros R10 (China)",
+    "reason": "Upstream notes the Chinese Saros R10 alias. a144 is the separately listed Saros 10R."
+  },
+  "a23": {
+    "upstream": [
+      {
+        "name": "ROBOROCK_T7SPLUS"
+      }
+    ],
+    "model": "T7S+",
+    "reason": "Use the plus sign in the model name represented by T7SPLUS."
+  },
+  "a30": {
+    "upstream": [
+      {
+        "name": "ROCKROBO_G10_SG",
+        "note": "Variant of the G10, has similar features as S7"
+      }
+    ],
+    "model": "G10 SG",
+    "reason": "Upstream identifies this as a G10 variant with S7-like features. Keep the distinct variant name."
+  },
+  "a40": {
+    "upstream": [
+      {
+        "name": "ROBOROCK_Q7"
+      },
+      {
+        "name": "ROBOROCK_Q7PLUS"
+      }
+    ],
+    "model": "Q7 / Q7+",
+    "reason": "Upstream declares Q7 and Q7+ for the same code. The code cannot distinguish the bundled dock."
+  },
+  "a75": {
+    "upstream": [
+      {
+        "name": "ROBOROCK_P10",
+        "note": "also known as q_revo"
+      }
+    ],
+    "model": "Qrevo / P10",
+    "reason": "Upstream declares P10 and notes Q Revo as another name. The code cannot establish a market name."
+  },
+  "sc05": {
+    "upstream": [
+      {
+        "name": "ROBOROCK_Q7_TF_PLUS"
+      }
+    ],
+    "model": "Q7 TF+",
+    "reason": "Use the plus sign in the model name represented by Q7_TF_PLUS."
+  },
+  "t6": {
+    "upstream": [
+      {
+        "name": "ROBOROCK_T6",
+        "note": "cn s6"
+      }
+    ],
+    "model": "T6",
+    "reason": "Upstream calls this the Chinese S6. Keep its T6 regional model name and distinct code."
+  }
+}

@@ -37,6 +37,8 @@ archives:
       - LICENSE
       - src: internal/productrules/LICENSE.home-assistant
         dst: LICENSE.home-assistant
+      - src: internal/productrules/LICENSE.python-roborock
+        dst: LICENSE.python-roborock
       # Everything deploy/install.sh needs, so an extracted tarball installs with
       # `sudo ./deploy/install.sh ./scanorama`.
       - deploy/install.sh
@@ -91,6 +93,12 @@ nfpms:
       - src: internal/productrules/LICENSE.home-assistant
         dst: /usr/share/licenses/scanorama/LICENSE.home-assistant
         packager: rpm
+      - src: internal/productrules/LICENSE.python-roborock
+        dst: /usr/share/doc/scanorama/LICENSE.python-roborock
+        packager: deb
+      - src: internal/productrules/LICENSE.python-roborock
+        dst: /usr/share/licenses/scanorama/LICENSE.python-roborock
+        packager: rpm
       - src: deploy/ensure-secret-key.sh
         dst: /usr/lib/scanorama/ensure-secret-key.sh
       - src: deploy/set-nmap-capabilities.sh
@@ -124,6 +132,7 @@ dockers:
     dockerfile: Dockerfile.goreleaser
     extra_files:
       - internal/productrules/LICENSE.home-assistant
+      - internal/productrules/LICENSE.python-roborock
     goos: linux
     goarch: amd64
     use: buildx
@@ -139,6 +148,7 @@ dockers:
     dockerfile: Dockerfile.goreleaser
     extra_files:
       - internal/productrules/LICENSE.home-assistant
+      - internal/productrules/LICENSE.python-roborock
     goos: linux
     goarch: arm64
     use: buildx
