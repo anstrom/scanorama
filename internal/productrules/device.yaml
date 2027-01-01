@@ -323,7 +323,7 @@ text:
     add: {tv_media: 50}
   - keywords: ['webos']
     add: {tv_media: 40}
-  - keywords: ['tizen', 'kodi', 'roonserver', 'roon labs']
+  - keywords: ['tizen', 'kodi']
     add: {tv_media: 35}
   # Game consoles.
   - keywords: ['playstation', 'xbox', 'nintendo']
@@ -1042,7 +1042,8 @@ hostname:
     add: {server: 30}
   - pattern: 'playstation|nintendo|steamdeck|xbox|(?:^|[^a-z])(?:ps4|ps5)(?:[^a-z]|$)'
     add: {game_console: 55}
-  - pattern: 'chromecast|appletv|apple-tv|firetv|fire-tv|lgwebos|bravia|(?:^|[^a-z])(?:roku|shield|sonos|webos|tv|plex|kodi|htpc|roon)(?:[^a-z]|$)'
+  # Roon and Plex are server software. Their names say nothing about the device.
+  - pattern: 'chromecast|appletv|apple-tv|firetv|fire-tv|lgwebos|bravia|(?:^|[^a-z])(?:roku|shield|sonos|webos|tv|kodi|htpc)(?:[^a-z]|$)'
     add: {tv_media: 45}
   # AV receivers: Denon-AVC-X4800H, Marantz-SR8015, AVR-X3700H.
   - pattern: '(?:^|[^a-z])(?:denon|marantz|avc|avr)(?:[^a-z]|$)'
