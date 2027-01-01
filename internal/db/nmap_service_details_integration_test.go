@@ -104,6 +104,31 @@ func TestNmapServiceOSCountsOneSSHStatement(t *testing.T) {
 	assert.Equal(t, "15", listeners[0].Release.Version)
 }
 
+func TestNmapServiceOSKeepsTheReleaseOfAnotherPort(t *testing.T) {
+	p := newPrecedence(t)
+	const ip = "192.0.2.90"
+	id := p.host(ip)
+	at := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Hour)
+	store := func(at time.Time, system string) {
+		t.Helper()
+		requireHeld(t)(NewPortScanRepository(p.db).CreateBatch(p.ctx, id, ip, p.read(at), []*PortScan{{
+			JobID: p.job("completed", 0, ""), Port: 80, Protocol: ProtocolTCP, State: PortStateOpen,
+			ServiceName: new("http"), ServiceMethod: "probed", ServiceProduct: new("nginx"), ServiceOS: system,
+		}}))
+	}
+	storeSSHPackage(p, id, ip, at, debianSSHGreeting)
+	release := p.resolve(id).Identity.OS.Version
+	require.NotNil(t, release)
+
+	store(at.Add(time.Second), "Debian")
+	os := p.resolve(id).Identity.OS
+	require.Equal(t, release, os.Version, "a later statement without a release says less, not something else")
+	require.Equal(t, "ssh-banner", os.Evidence.Source)
+
+	store(at.Add(2*time.Second), "Debian 16")
+	require.Equal(t, new("16"), p.resolve(id).Identity.OS.Version, "a later release still wins")
+}
+
 func TestWrongNmapProductsAreReadAsServiceOnly(t *testing.T) {
 	p := newPrecedence(t)
 	const ip = "192.0.2.89"
