@@ -15,6 +15,7 @@ type Evidence = NonNullable<Answer["evidence"]>;
 
 const evidenceNames = new Map(Object.entries({
   "cast.info": "Cast device information", "airplay.info": "AirPlay device information",
+  "hue.info": "Hue bridge information",
   catalog: "Hardware catalog", "hp.printer": "Printer firmware (IPP)",
   "host-os": "Nmap guess", smb: "SMB", certificate: "TLS certificate",
   "banner-grab": "Service banner", "nmap-script": "Nmap script banner",

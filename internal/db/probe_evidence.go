@@ -159,13 +159,20 @@ func probeEvidence(e *HostEvidence) probe.Evidence {
 		if r.Port <= 0 || r.Port > math.MaxUint16 {
 			continue
 		}
+		endpoint := probe.Endpoint{Protocol: r.Transport, Port: uint16(r.Port)}
+		if r.HTTPTitle != "" {
+			if facts.HTTPTitles == nil {
+				facts.HTTPTitles = make(map[probe.Endpoint][]string)
+			}
+			facts.HTTPTitles[endpoint] = append(facts.HTTPTitles[endpoint], r.HTTPTitle)
+		}
 		var headers struct{ Server string }
 		_ = json.Unmarshal(r.HTTPHeaders, &headers)
 		names := []string{r.product, r.Version, r.Banner, headers.Server}
 		if !r.ServiceGuessed {
 			names = append(names, r.Service)
 		}
-		addProbeServiceNames(&facts, probe.Endpoint{Protocol: r.Transport, Port: uint16(r.Port)}, names...)
+		addProbeServiceNames(&facts, endpoint, names...)
 	}
 	if e.SNMPSysDescr != "" {
 		facts.Banners = append(facts.Banners, e.SNMPSysDescr)

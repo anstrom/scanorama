@@ -1,0 +1,11 @@
+{
+  "modelid": "BSB002",
+  "swversion": "1978827000",
+  "apiversion": "1.78.0",
+  "name": "Example private bridge",
+  "bridgeid": "02005EFFFE100001",
+  "mac": "02:00:5e:10:00:01",
+  "replacesbridgeid": "02005EFFFE100002",
+  "ignored": {"modelid": "example-private"},
+  "factorynew": false
+}

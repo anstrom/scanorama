@@ -43,35 +43,46 @@ const roonDiscoveryV1 = "roon.discovery.v1"
 
 const modelField = "model"
 const portField = "port"
+const firmwareField = "firmware"
 
 const mdnsDeviceV1 = "mdns.device.v1"
 const mdnsServiceV1 = "mdns.service.v1"
+const hueInfoV1 = "hue.info.http.v1"
 
 const (
 	CastInfo    = "cast.info"
 	AirPlayInfo = "airplay.info"
+	HueInfo     = "hue.info"
 )
 
-// ReportsDeviceInformation identifies the direct receiver information sources.
+// ReportsDeviceInformation identifies direct model and firmware sources.
 func ReportsDeviceInformation(id string) bool {
-	return id == CastInfo || id == AirPlayInfo
+	return id == CastInfo || id == AirPlayInfo || id == HueInfo
 }
 
 func deviceInformation(parser string) source {
 	return source{hardware: true, fields: map[string]Output{
 		"name": {ParserRef: parser}, "manufacturer": {ParserRef: parser},
-		modelField: {ParserRef: parser}, "firmware": {ParserRef: parser},
+		modelField: {ParserRef: parser}, firmwareField: {ParserRef: parser},
 	}}
 }
 
 var sources = map[string]source{
 	CastInfo:    deviceInformation("cast.info.http.v1"),
 	AirPlayInfo: deviceInformation("airplay.info.http.v1"),
+	HueInfo: {
+		hardware: true,
+		fields: map[string]Output{
+			modelField:    {ParserRef: hueInfoV1},
+			firmwareField: {ParserRef: hueInfoV1},
+			"api_version": {ParserRef: hueInfoV1},
+		},
+	},
 	"hp.printer": {
 		hardware: true,
 		fields: map[string]Output{
-			modelField: {ParserRef: "hp.printer.ipp.v1"},
-			"firmware": {ParserRef: "hp.printer.ipp.v1"},
+			modelField:    {ParserRef: "hp.printer.ipp.v1"},
+			firmwareField: {ParserRef: "hp.printer.ipp.v1"},
 		},
 	},
 	"mdns.service": {

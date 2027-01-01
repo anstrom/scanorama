@@ -1,4 +1,4 @@
-// Package media reads device details from Cast and AirPlay receivers.
+// Package media reads device details from Cast and AirPlay receivers and Hue bridges.
 package media
 
 import (

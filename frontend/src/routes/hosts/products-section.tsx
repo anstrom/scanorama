@@ -265,6 +265,7 @@ function explanation(answer: Answer, guess: Answer["shown"], kind: EditableKind)
     if (guess.source === "ubiquiti.discovery") return "The device reported this firmware through UniFi discovery." + seen;
     if (guess.source === "cast.info") return "The device reported this firmware through Cast." + seen;
     if (guess.source === "airplay.info") return "The device reported this firmware through AirPlay." + seen;
+    if (guess.source === "hue.info") return "The Hue bridge reported this software version." + seen;
     if (guess.source === "hp.printer") return "The printer reported its firmware through IPP." + seen;
     if (guess.source === "smb") return "The device reported this operating system through SMB." + seen;
   }

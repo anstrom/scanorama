@@ -90,14 +90,15 @@ func TestFullRunSkipsDecidedChecksAndOS(t *testing.T) {
 	assert.Equal(t, ReasonInFlight, d.Reason)
 }
 
-func TestFullRunAsksBothReceiverChecksOnce(t *testing.T) {
+func TestFullRunAsksThreeMatchingChecksOnce(t *testing.T) {
 	host := &Host{Status: HostStatusUp, HostnameSource: new(HostnameSourceManual), DeviceTypeSource: new("manual")}
 	request := ScanRequest{Intent: IntentRun, RunAttempts: []ScanDecision{{Stage: StagePorts}, {Stage: StageServices}}}
 	air := probe.Endpoint{Protocol: "tcp", Port: 7000}
+	hue := probe.Endpoint{Protocol: "tcp", Port: 80}
 	knowledge := ScanKnowledge{Evidence: probe.Evidence{
-		Ports: []probe.Endpoint{air, {Protocol: "tcp", Port: 8008},
+		Ports: []probe.Endpoint{air, hue, {Protocol: "tcp", Port: 8008},
 			{Protocol: "tcp", Port: 8009}, {Protocol: "tcp", Port: 8443}},
-		ServiceNames: map[probe.Endpoint][]string{air: {"AirTunes/1.2"}},
+		ServiceNames: map[probe.Endpoint][]string{air: {"AirTunes/1.2"}, hue: {"Philips Hue wireless lighting bridge"}},
 	}}
 	d := DecideScan(request, host, knowledge, nil, false)
 	require.Equal(t, "cast.info", d.Variant)
@@ -105,6 +106,9 @@ func TestFullRunAsksBothReceiverChecksOnce(t *testing.T) {
 	knowledge.Evidence.ModelAnswered = true
 	d = DecideScan(request, host, knowledge, nil, false)
 	require.Equal(t, "airplay.info", d.Variant)
+	request.RunAttempts = append(request.RunAttempts, d)
+	d = DecideScan(request, host, knowledge, nil, false)
+	require.Equal(t, "hue.info", d.Variant)
 	request.RunAttempts = append(request.RunAttempts, d)
 	require.Equal(t, StageSkip, DecideScan(request, host, knowledge, nil, false).Stage)
 }

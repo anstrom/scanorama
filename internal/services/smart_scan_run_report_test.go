@@ -528,7 +528,7 @@ func TestSmartRunDoesNotPromoteClueWhenStrongestWasHidden(t *testing.T) {
 	assert.Equal(t, "You set the operating system.", report.stage(db.ScanDecision{Stage: db.StageOS}).Reason)
 }
 
-func TestSmartRunShowsReceiverChecks(t *testing.T) {
+func TestSmartRunShowsDeviceInformationChecks(t *testing.T) {
 	report := newSmartRunReport(runFacts{})
 	for _, check := range report.stage(db.ScanDecision{Stage: runPluginStage}).Checks {
 		switch check.ID {
@@ -540,4 +540,10 @@ func TestSmartRunShowsReceiverChecks(t *testing.T) {
 	}
 	require.NotNil(t, report.plugin("airplay.info"))
 	require.NotNil(t, report.plugin("cast.info"))
+	hue := report.plugin("hue.info")
+	require.NotNil(t, hue)
+	assert.Contains(t, hue.Description, "Asks TCP port 80 over HTTP")
+	assert.Contains(t, hue.Description, "It reads /api/config once without signing in.")
+	hue.recordProbe("answered|BSB002, software version 1978827000")
+	assert.Equal(t, "Hue bridge information answered: BSB002, software version 1978827000.", hue.Result)
 }
