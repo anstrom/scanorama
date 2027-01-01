@@ -57,6 +57,7 @@ type SmartRunReport struct {
 	Unchanged       []SmartRunChange `json:"unchanged"`
 	presenceChecked bool
 	silent          bool
+	latest          runFacts
 }
 
 type SmartRunChange struct {
@@ -121,7 +122,7 @@ func smartRunResponse(run db.SmartRun, report SmartRunReport) SmartRunResponse {
 }
 
 func newSmartRunReport(facts runFacts) SmartRunReport {
-	r := SmartRunReport{Reason: "You started this Smart Scan.", BestAnswer: facts.bestAnswer(),
+	r := SmartRunReport{Reason: "You started this Smart Scan.", BestAnswer: facts.bestAnswer(), latest: facts,
 		Changes: []SmartRunChange{}, Unchanged: []SmartRunChange{}}
 	for _, q := range [][2]string{
 		{db.StagePorts, "Which ports are open?"},
@@ -373,7 +374,7 @@ func countOf(n int, noun string) string {
 type runFacts struct {
 	name, nameSource                 string
 	role, roleEvidence, hardware, os string
-	osSetByUser                      bool
+	osSetByUser, roleSetByUser       bool
 	roleClues                        []devicetype.Evidence
 	software                         []string
 	softwareByID                     map[string]string
@@ -390,8 +391,9 @@ type runFacts struct {
 }
 
 func snapshotRunFacts(host *db.Host, answer identity.HostIdentity, name db.HostName) runFacts {
-	facts := runFacts{role: deviceTypeAnswer(host), productReplies: make(map[string]string),
-		softwareByID: make(map[string]string), softwareSource: make(map[string]string),
+	facts := runFacts{role: deviceTypeAnswer(host), roleSetByUser: typeSetByUser(host),
+		productReplies: make(map[string]string),
+		softwareByID:   make(map[string]string), softwareSource: make(map[string]string),
 		portStates:     make(map[portKey]string),
 		servicesByPort: make(map[portKey]string), products: make(map[portKey]runProduct),
 		lastPorts: host.LastPortScanAt}
@@ -538,9 +540,9 @@ func (f runFacts) mainSoftware() string {
 }
 
 func (f runFacts) bestAnswer() string {
-	label := f.hardware
+	label := f.hardware // spelled as its maker does, such as iPhone
 	if label == "" {
-		label = f.role
+		label = upperFirst(f.role)
 	}
 	if label == "" && f.name != "" {
 		return f.name
@@ -554,7 +556,7 @@ func (f runFacts) bestAnswer() string {
 	if software := f.mainSoftware(); software != "" {
 		label += " with " + software
 	}
-	return upperFirst(label)
+	return label
 }
 
 func upperFirst(text string) string {
@@ -643,15 +645,36 @@ func (r *SmartRunReport) compare(before runFacts, finished bool) {
 		stage := r.stage(db.ScanDecision{Stage: field.stage, Variant: db.VariantFull})
 		old := field.value(before)
 		switch {
+		case stage.State == db.RunDone && stage.observed != nil && field.stage == db.StageIdentify:
+			r.compareDeviceType(stage, before)
 		case stage.State == db.RunDone && stage.observed != nil:
 			r.compareValue(field.label, old, field.value(*stage.observed))
-		case finished && stage.State == runSkipped && stage.userKept:
+		case finished && stage.State == runSkipped && stage.userKept && field.value(r.latest) == old:
 			r.compareValue(field.label, old, old)
 		}
 	}
 	r.compareCheckedPorts(before)
 	r.compareCheckedProducts(before)
 	r.compareCheckedServices(before)
+}
+
+// know sets what is known about the host now. The headline and the summary both use it.
+func (r *SmartRunReport) know(facts runFacts) {
+	r.latest, r.BestAnswer = facts, facts.bestAnswer()
+}
+
+// compareDeviceType uses the final type, since a later step can still change it. A
+// type that the user set during the run isn't a result of the run.
+func (r *SmartRunReport) compareDeviceType(stage *SmartRunStage, before runFacts) {
+	final := r.latest
+	if final.roleSetByUser && !before.roleSetByUser {
+		return
+	}
+	r.compareValue("Device type", before.role, final.role)
+	if final.role != stage.observed.role && final.role != "" {
+		stage.Result += " Later in the run, the type was " + final.role + "."
+		stage.Change = "" // "Same as before" would read as if it were about the later type
+	}
 }
 
 // compareCheckedPorts joins the ports of a protocol that share a state and a previous one.

@@ -426,6 +426,73 @@ func TestSmartRunSummaryOnlyIncludesCheckedFacts(t *testing.T) {
 	}, report.Unchanged)
 }
 
+func TestSmartRunNamesOneDeviceType(t *testing.T) {
+	guest := runFacts{role: "virtual machine"}
+	typed := runFacts{role: "server", roleSetByUser: true}
+	const step = "The device type is virtual machine."
+	later := step + " Later in the run, the type was server."
+	for _, tc := range []struct {
+		name               string
+		before, last       runFacts
+		identified         bool
+		headline, result   string
+		changes, unchanged []SmartRunChange
+	}{
+		// The last facts can come from any later step, also from one that did not finish.
+		{"changed by a later step", guest, runFacts{role: "server"}, true, "Server", later,
+			[]SmartRunChange{{Label: "Device type", Value: "server", OldValue: new("virtual machine")}}, nil},
+		{"unchanged", guest, guest, true, "Virtual machine", step, nil,
+			[]SmartRunChange{{Label: "Device type", Value: "virtual machine", OldValue: new("virtual machine")}}},
+		{"set by the user during the run", guest, typed, true, "Server", step, nil, nil},
+		{"stopped before the check", guest, guest, false, "Virtual machine", "", nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			report := newSmartRunReport(tc.before)
+			stage := report.stage(db.ScanDecision{Stage: db.StageIdentify, Variant: db.VariantFull})
+			if tc.identified {
+				stage.State, stage.observed = db.RunDone, &guest
+				stage.Result, stage.Change = stepAnswer(db.StageIdentify, tc.before, guest)
+			}
+			report.know(tc.last)
+			report.compare(tc.before, false)
+			assert.Equal(t, tc.headline, report.BestAnswer)
+			assert.Equal(t, tc.result, stage.Result)
+			if tc.result == step {
+				assert.Equal(t, runSame, stage.Change)
+			} else {
+				assert.Empty(t, stage.Change)
+			}
+			assert.ElementsMatch(t, tc.changes, report.Changes)
+			assert.ElementsMatch(t, tc.unchanged, report.Unchanged)
+		})
+	}
+}
+
+func TestSmartRunSummaryLeavesOutATypeSetBeforeTheCheck(t *testing.T) {
+	guest, typed := runFacts{role: "virtual machine"}, runFacts{role: "server", roleSetByUser: true}
+	for _, tc := range []struct {
+		before    runFacts
+		unchanged int
+	}{{guest, 0}, {typed, 1}} {
+		report := newSmartRunReport(tc.before)
+		report.skip(db.ScanDecision{Stage: db.StageIdentify, Variant: db.VariantFull}, typed, probe.Evidence{})
+		report.know(typed)
+		report.compare(tc.before, true)
+		assert.Empty(t, report.Changes)
+		assert.Len(t, report.Unchanged, tc.unchanged)
+	}
+}
+
+func TestSmartRunAnswerKeepsProductSpelling(t *testing.T) {
+	for _, name := range []string{"iPhone", "eero 6"} {
+		assert.Equal(t, name+" running iOS", runFacts{hardware: name, role: "phone", os: "iOS"}.bestAnswer())
+	}
+	for typ, want := range map[string]string{"tv_media": "TV / media", "nas": "NAS", "iot": "IoT",
+		"voip": "VoIP phone", "virtual_machine": "virtual machine"} {
+		assert.Equal(t, want, deviceTypeAnswer(&db.Host{DeviceType: &typ}))
+	}
+}
+
 func TestSmartRunChangeOnlyAppearsOnCompletion(t *testing.T) {
 	report := newSmartRunReport(runFacts{})
 	for _, stage := range report.Stages {

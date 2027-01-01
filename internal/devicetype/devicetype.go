@@ -5,7 +5,11 @@
 // services or the community product evaluator.
 package devicetype
 
-import "github.com/anstrom/scanorama/internal/productrules"
+import (
+	"strings"
+
+	"github.com/anstrom/scanorama/internal/productrules"
+)
 
 // Type is a host device type.
 type Type = productrules.Type
@@ -86,4 +90,20 @@ func Valid(s string) bool {
 // inferred) is.
 func ShouldApply(currentSource string) bool {
 	return !UserDecided(currentSource)
+}
+
+// Label names a type as it is written in the middle of a sentence.
+func Label(t Type) string {
+	switch t {
+	case NAS:
+		return "NAS"
+	case TVMedia:
+		return "TV / media"
+	case IoT:
+		return "IoT"
+	case VoIP:
+		return "VoIP phone"
+	default:
+		return strings.ReplaceAll(string(t), "_", " ")
+	}
 }
