@@ -146,7 +146,7 @@ func recordRunMatches(ctx context.Context, database *db.DB, cfg *ScanConfig, hos
 			for _, p := range h.Ports {
 				if p.State == portStateOpen {
 					answer := "asked|No match."
-					if p.serviceMethod == "probed" && p.Service != "" {
+					if p.serviceMethod() == "probed" && p.Service != "" {
 						answer = "answered|" + strings.TrimSpace(runServiceLabel(p))
 					}
 					key := fmt.Sprintf("service_match/%s/%d", p.Protocol, p.Number)

@@ -820,13 +820,13 @@ func convertNmapHost(h *nmap.Host, folded ...foldedPorts) *Host {
 			Protocol:       p.Protocol,
 			State:          normalizePortState(p.State.State),
 			Service:        p.Service.Name,
-			serviceMethod:  p.Service.Method,
 			serviceTLS:     p.Service.Tunnel == "ssl",
 			Version:        p.Service.Version,
 			ServiceInfo:    p.Service.Product,
 			NSE:            parsePortScripts(p.Scripts),
 			openOrFiltered: p.State.State == portStateOpenOrFiltered,
 		}
+		port.nmapDetails = nmapServiceDetails(&p.Service, port.State == db.PortStateOpen)
 		host.Ports = append(host.Ports, port)
 	}
 	dropForeignTitles(host)
@@ -1529,13 +1529,16 @@ func hostPortScans(ctx context.Context, database *db.DB, dbHost *db.Host, host *
 			Protocol:       port.Protocol,
 			State:          port.State,
 			ServiceName:    portServiceText(port.Service, portServiceNameLimit),
-			ServiceMethod:  port.serviceMethod,
+			ServiceMethod:  port.serviceMethod(),
 			ServiceTLS:     port.serviceTLS,
 			ServiceVersion: portServiceText(port.Version, portServiceDetailLimit),
 			ServiceProduct: portServiceText(port.ServiceInfo, portServiceDetailLimit),
 			ScanDurationMs: host.ScanDurationMs,
 		}
 
+		if details := port.nmapDetails; details != nil {
+			portScan.ServiceOS, portScan.ServiceCPEs = details.os, details.cpes
+		}
 		portScans = append(portScans, portScan)
 	}
 
@@ -1894,7 +1897,7 @@ func bannerPorts(ports []Port) []enrichment.PortInfo {
 	for _, p := range ports {
 		if p.State == portStateOpen && p.Protocol == db.ProtocolTCP {
 			openPorts = append(openPorts, enrichment.PortInfo{
-				Number: int(p.Number), Service: p.Service, ServiceMethod: p.serviceMethod,
+				Number: int(p.Number), Service: p.Service, ServiceMethod: p.serviceMethod(),
 				ServiceTLS: p.serviceTLS,
 			})
 		}

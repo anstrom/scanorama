@@ -59,6 +59,10 @@ var hasOSObservation = `EXISTS (SELECT 1 FROM identity_observations o
 				OR o.evidence @> '[{"signal":"hardware"}]'))))
 	OR EXISTS (SELECT 1 FROM port_banners pb WHERE pb.host_id = hosts.id
 		AND pb.raw_banner LIKE 'SSH-%')
+	OR EXISTS (SELECT 1 FROM port_scans s WHERE s.host_id = hosts.id
+		AND (s.service_os IS NOT NULL OR s.service_cpes IS NOT NULL))
+	OR EXISTS (SELECT 1 FROM retained_service_scans s WHERE s.host_id = hosts.id
+		AND (s.service_os IS NOT NULL OR s.service_cpes IS NOT NULL))
 	OR EXISTS (SELECT 1 FROM host_snmp_data sd WHERE sd.host_id = hosts.id)
 	OR EXISTS (SELECT 1 FROM adapter_sightings a WHERE a.host_id = hosts.id)
 	OR EXISTS (SELECT 1 FROM certificates cert

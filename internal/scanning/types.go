@@ -425,11 +425,10 @@ type Port struct {
 	// openOrFiltered preserves nmap's uncertainty for enrichment decisions only.
 	openOrFiltered bool
 	// serviceTLS preserves nmap's tunnel="ssl" for banner enrichment.
-	serviceTLS bool
+	serviceTLS  bool
+	nmapDetails *nmapPortDetails
 	// Service is the name nmap reported, if any.
 	Service string
-	// serviceMethod is how nmap obtained the name, as reported by nmap.
-	serviceMethod string
 	// Version is the version of the detected service, if available
 	Version string
 	// ServiceInfo contains additional service details, if available

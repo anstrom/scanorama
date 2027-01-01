@@ -23,9 +23,12 @@ func TestConvertNmapHostPreservesServiceMethod(t *testing.T) {
 	result, parseErr := nmapexec.Parse([]byte(`<nmaprun><host><status state="up"/>
 	  <address addr="192.0.2.10" addrtype="ipv4"/>
 	  <ports><port protocol="tcp" portid="8006"><state state="open"/>
-	    <service name="example-table" method="table" tunnel="ssl"/></port>
+	    <service name="example-table" method="table" tunnel="ssl" extrainfo="Ubuntu Linux">
+	      <cpe>cpe:/o:canonical:ubuntu_linux</cpe></service></port>
 	  <port protocol="tcp" portid="8007"><state state="open"/>
-	    <service name="example-probed" method="probed"/></port></ports>
+	    <service name="example-probed" method="probed" extrainfo="workgroup: DEMO; Ubuntu Linux; protocol 2.0">
+	      <cpe>cpe:/o:canonical:ubuntu_linux</cpe><cpe>cpe:/a:openbsd:openssh:90.1</cpe>
+	      <cpe>cpe:/o:canonical:ubuntu_linux</cpe><cpe>cpe:/h:example:device</cpe></service></port></ports>
 	</host></nmaprun>`))
 	require.NoError(t, parseErr)
 	require.Len(t, result.Hosts, 1)
@@ -37,6 +40,12 @@ func TestConvertNmapHostPreservesServiceMethod(t *testing.T) {
 	assert.True(t, ports[0].ServiceTLS)
 	assert.Equal(t, "probed", ports[1].ServiceMethod)
 	assert.False(t, ports[1].ServiceTLS)
+	assert.Empty(t, host.Ports[0].nmapDetails.os)
+	assert.Empty(t, host.Ports[0].nmapDetails.cpes)
+	require.NotNil(t, host.Ports[1].nmapDetails)
+	assert.Equal(t, "Ubuntu Linux", host.Ports[1].nmapDetails.os)
+	assert.Equal(t, []string{"cpe:/o:canonical:ubuntu_linux", "cpe:/a:openbsd:openssh:90.1"},
+		host.Ports[1].nmapDetails.cpes)
 }
 
 // ─── helpers ──────────────────────────────────────────────────────────────────

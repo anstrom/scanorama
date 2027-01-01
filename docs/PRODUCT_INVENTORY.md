@@ -48,6 +48,14 @@ Scanorama shows a Debian release when the package revision includes it. For
 Ubuntu, it shows a release only when the OpenSSH version and package revision
 match a catalog entry verified in the Ubuntu archive.
 
+## Nmap service details
+
+When a service probe reports a recognized distribution or a software
+identifier, Scanorama can use it in **Products**. A distribution belongs to
+the responding listener and can supply the same kind of OS evidence as an
+SSH greeting. A software identifier can supply a version when the scan
+leaves its service version empty.
+
 ## Certificate subjects
 
 The certificate details on the host page show the organizations and units

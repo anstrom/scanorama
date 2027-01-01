@@ -180,7 +180,8 @@ type resolverHosts map[uuid.UUID]*resolverHost
 // resolverHost is the input of a host with the inputs for its hardware form.
 type resolverHost struct {
 	identity.ResolverInput
-	form devicetype.HardwareSignals
+	form        devicetype.HardwareSignals
+	nmapDetails []nmapServiceDetails
 }
 
 const resolverHostsSQL = `
@@ -321,6 +322,7 @@ func (hosts resolverHosts) addEvidence(evidence map[uuid.UUID]*HostEvidence, rul
 		host.HardwareMaker, host.HardwareDescription = describeHardware(stored)
 		host.addBannerProducts(id, found.Reads, rules.Catalog)
 		host.addSSHSystems(found.Reads, rules.Catalog)
+		host.addNmapServiceDetails(rules.Catalog)
 		host.addDiscoverySoftware(found, rules.Catalog)
 		host.addAdvertisedSoftware(found, rules.Catalog)
 		host.addName(found, rules.Devices)
@@ -338,8 +340,9 @@ func (hosts resolverHosts) addEvidence(evidence map[uuid.UUID]*HostEvidence, rul
 // match a catalog service rule exactly, just as they do for port scans.
 var bannerRelease = regexp.MustCompile(`^\d[a-zA-Z0-9._+~-]*$`)
 
+const serviceSignal = "service" // same as capture_product_observation
+
 func (h *resolverHost) addBannerProducts(id uuid.UUID, reads []PortRead, catalog *identity.Catalog) {
-	const serviceSignal = "service" // same as capture_product_observation
 	for i := range reads {
 		r := &reads[i]
 		if r.product == "" || r.productVersion != "" && !bannerRelease.MatchString(r.productVersion) {
@@ -551,7 +554,7 @@ func (hosts resolverHosts) readObserved(
 	ctx context.Context, q rowsQueryer, ids []uuid.UUID, window evidenceWindow, catalog *identity.Catalog,
 	serviceProducts map[uuid.UUID]map[probe.Endpoint]scanProbeProduct,
 ) error {
-	rows, err := q.QueryContext(ctx, observedSQL, pq.Array(ids), window.since, window.until)
+	rows, err := q.QueryContext(ctx, observedSQL+nmapServiceDetailsSQL, pq.Array(ids), window.since, window.until)
 	if err != nil {
 		return sanitizeDBError("read observations", err)
 	}
@@ -564,13 +567,24 @@ func (hosts resolverHosts) readObserved(
 			&o.Subject.VirtualHost, &o.State, &o.Source, &o.ObservedAt, &evidence); err != nil {
 			return sanitizeDBError("read observation", err)
 		}
-		var items []identity.ObservedItem
-		if err := json.Unmarshal(evidence, &items); err != nil {
-			return fmt.Errorf("decode observation %s: %w", o.ID, err)
-		}
 		host := hosts[id]
 		if host == nil {
 			continue
+		}
+		if o.Source == sourceNmapService {
+			detail := nmapServiceDetails{EvidenceEndpoint: EvidenceEndpoint{
+				Source: o.Source, Address: o.Subject.Address, Port: o.Subject.Port,
+				Transport: o.Subject.Transport, ObservedAt: o.ObservedAt,
+			}}
+			if err := json.Unmarshal(evidence, &detail); err != nil {
+				return fmt.Errorf("decode nmap service details %s: %w", o.ID, err)
+			}
+			host.nmapDetails = append(host.nmapDetails, detail)
+			continue
+		}
+		var items []identity.ObservedItem
+		if err := json.Unmarshal(evidence, &items); err != nil {
+			return fmt.Errorf("decode observation %s: %w", o.ID, err)
 		}
 		o.Subject.HostID = id.String()
 		recordScanService(serviceProducts, id, &o, items)
