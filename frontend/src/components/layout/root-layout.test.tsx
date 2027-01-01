@@ -147,8 +147,8 @@ async function renderNavigation() {
   let modal = false;
   drawer.showModal = () => { drawer.open = true; modal = true; };
   drawer.close = () => { drawer.open = false; modal = false; };
-  drawer.matches = (selector: string) =>
-    selector === ":modal" ? modal : Element.prototype.matches.call(drawer, selector);
+  drawer.matches = ((selector: string) =>
+    selector === ":modal" ? modal : Element.prototype.matches.call(drawer, selector)) as typeof drawer.matches;
 
   return { menu, drawer };
 }

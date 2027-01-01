@@ -390,8 +390,8 @@ describe("useKeyboardShortcuts with a dialog open or text being entered", () => 
     show("<dialog open></dialog>");
     // jsdom has neither showModal nor the :modal state it sets.
     const dialog = document.querySelector("dialog")!;
-    dialog.matches = (selector: string) =>
-      selector === ":modal" || Element.prototype.matches.call(dialog, selector);
+    dialog.matches = ((selector: string) =>
+      selector === ":modal" || Element.prototype.matches.call(dialog, selector)) as typeof dialog.matches;
 
     pressEveryShortcut();
 
