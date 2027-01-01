@@ -6,6 +6,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/structured"
 )
 
@@ -24,7 +25,7 @@ type structuredModelRule struct {
 	model ModelMatch
 }
 
-func (r *DeviceRecognition) addStructuredHint(deviceID string, hint *structuredHint) error {
+func (r *DeviceRecognition) addStructuredHint(deviceID string, hint *structuredHint, siblings []structuredHint) error {
 	id := hint.ID.Value
 	if hint.ID.ShortTag() != "!!str" || !recognitionID.MatchString(id) {
 		return errors.New("invalid rule ID")
@@ -37,8 +38,8 @@ func (r *DeviceRecognition) addStructuredHint(deviceID string, hint *structuredH
 	}
 	p := r.byID[hint.Product]
 	// A service can name the whole family (for example a Cast receiver).
-	// Require the exact service/model pair and the family's own device ID.
-	if p == nil || p.Model == "" && (p.ID != deviceID || !namesServiceModel(hint.Match)) {
+	// Require a reviewed model claim and the family's own device ID.
+	if p == nil || p.Model == "" && (p.ID != deviceID || !namesDeviceFamily(deviceID, hint.Match, siblings)) {
 		return fmt.Errorf("invalid model %q", hint.Product)
 	}
 	m := ModelMatch{DeviceID: deviceID, Model: p.Model}
@@ -70,6 +71,26 @@ func (r *DeviceRecognition) bindStructured(m ModelMatch, product string) error {
 		return fmt.Errorf("conflicting model %q", product)
 	}
 	return nil
+}
+
+// A family can use a manufacturer and model pair, or the exact Cast
+// model already reviewed for the same product in its mDNS rule.
+func namesDeviceFamily(deviceID string, m structured.Match, siblings []structuredHint) bool {
+	if namesServiceModel(m) || m.ReportsHardware() && m.Fields["manufacturer"] != "" && m.Fields["model"] != "" {
+		return true
+	}
+	if m.Source != capability.CastInfo || m.Fields["model"] == "" {
+		return false
+	}
+	for i := range siblings {
+		rule := &siblings[i]
+		match := rule.Match
+		if rule.Product == deviceID && match.Source == mdnsServiceSource && len(match.Fields) == 2 &&
+			match.Fields["type"] == "_googlecast._tcp" && match.Fields["model"] == m.Fields["model"] {
+			return true
+		}
+	}
+	return false
 }
 
 // namesServiceModel accepts a rule for an advertised service only if it reviews the

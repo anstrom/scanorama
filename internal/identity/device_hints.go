@@ -186,7 +186,7 @@ func (r *DeviceRecognition) addRule(rule *deviceRule) error {
 	}
 	for i := range rule.StructuredHints {
 		hint := &rule.StructuredHints[i]
-		if err := r.addStructuredHint(id, hint); err != nil {
+		if err := r.addStructuredHint(id, hint, rule.StructuredHints); err != nil {
 			return fmt.Errorf("structured hint %q: %w", hint.ID.Value, err)
 		}
 	}

@@ -37,16 +37,27 @@ func (v *view) osApplicability() string {
 	if v.host.Virtual || v.host.DeviceType == devicetype.VirtualMachine {
 		return OSGeneral
 	}
-	if id := v.hardware.ProductID; id != nil {
-		p := v.Products.product(productcatalog.Hardware, Target{ProductID: *id})
-		for p.Kind == productcatalog.Hardware {
-			if p.OSApplicability != "" {
-				return p.OSApplicability
-			}
-			p = v.Products.product(productcatalog.Hardware, Target{ProductID: p.Parent})
+	if v.hardware.ProductID != nil {
+		if applicability := v.hardwareOSApplicability(*v.hardware.ProductID); applicability != "" {
+			return applicability
 		}
 	}
-	switch v.host.DeviceType {
+	return roleOSApplicability(v.host.DeviceType)
+}
+
+func (v *view) hardwareOSApplicability(id string) string {
+	p := v.Products.product(productcatalog.Hardware, Target{ProductID: id})
+	for p.Kind == productcatalog.Hardware {
+		if p.OSApplicability != "" {
+			return p.OSApplicability
+		}
+		p = v.Products.product(productcatalog.Hardware, Target{ProductID: p.Parent})
+	}
+	return ""
+}
+
+func roleOSApplicability(role devicetype.Type) string {
+	switch role {
 	case devicetype.Server, devicetype.Workstation, devicetype.Laptop, devicetype.Phone, devicetype.Tablet,
 		devicetype.Hypervisor:
 		return OSGeneral
@@ -57,6 +68,35 @@ func (v *view) osApplicability() string {
 		return OSEmbedded
 	}
 	return OSUndetermined
+}
+
+// A receiver's reported release applies to the host only after the same
+// catalog hardware model is accepted and the catalog identifies it as embedded.
+func (v *view) resolveReceiverFirmware() {
+	h := v.hardware
+	if v.os.State != AnswerUnidentified || h.State != AnswerAccepted || h.ProductID == nil ||
+		v.applicability != OSEmbedded || v.hardwareOSApplicability(*h.ProductID) != OSEmbedded {
+		return
+	}
+	models := v.known(subject{kind: productcatalog.Hardware, scope: HostScope()})
+	os := v.known(osSubject)
+	before := len(os.reports)
+	for _, report := range models.reports {
+		if report.Target.ProductID != *h.ProductID || report.ReportedFirmware == "" ||
+			report.Strength != StrengthObserved || !v.eligible(models, report) {
+			continue
+		}
+		firmware := &Report{
+			Kind: productcatalog.OS, Target: Target{Label: "Firmware"},
+			Release:  Release{Version: report.ReportedFirmware},
+			Strength: StrengthObserved, Source: report.Source, ObservedAt: report.ObservedAt,
+			Endpoint: report.Endpoint, Period: report.Period,
+		}
+		os.reports = append(os.reports, firmware)
+	}
+	if len(os.reports) != before {
+		v.os = v.resolveAnswer(osSubject)
+	}
 }
 
 // Phase E only. This is a property of the accepted hardware, never an

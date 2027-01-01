@@ -18,6 +18,7 @@ import (
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
 	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/anstrom/scanorama/internal/productcatalog"
+	"github.com/anstrom/scanorama/internal/structured"
 )
 
 func TestSetFormClues(t *testing.T) {
@@ -716,4 +717,134 @@ func TestReportedModelRefinesObservedFamily(t *testing.T) {
 	reported := resolver.Resolve(&other.ResolverInput, now).Identity.Hardware
 	require.Equal(t, identity.AnswerReported, reported.State)
 	assert.Equal(t, got.Label, reported.Label)
+}
+
+func addReceiverReply(t *testing.T, h *resolverHost, rules ResolverRules, now time.Time,
+	source, manufacturer, model string,
+) {
+	t.Helper()
+	port := uint16(7000)
+	if source == capability.CastInfo {
+		port = 8443
+	}
+	o := probe.Observation{
+		Source: source, ObservedAt: now,
+		Target: probe.Target{
+			Endpoint: netip.AddrPortFrom(netip.MustParseAddr(h.Host.Address), port), Protocol: ProtocolTCP,
+		},
+	}
+	fields := map[string]string{"model": model, "manufacturer": manufacturer, "firmware": "4.3.2"}
+	for field, text := range fields {
+		output, ok := capability.Field(o.Source, field)
+		require.True(t, ok)
+		o.Facts = append(o.Facts, capability.StoredFact{
+			Source: o.Source + "." + field, ParserRef: output.ParserRef, Value: text,
+		})
+	}
+	h.addReply(&o, "", rules)
+}
+
+func TestReceiverCatalogModels(t *testing.T) {
+	rules := defaultRules(t)
+	now := time.Now().UTC()
+	resolver := (&ResolverPage{At: now}).Resolver(rules.Catalog.ProductInfo)
+	for _, tc := range []struct {
+		source, manufacturer, model, product string
+	}{
+		{capability.AirPlayInfo, "Denon", "Denon AVC-X4800H", "denon-avc-x4800h"},
+		{capability.AirPlayInfo, "Devialet", "Phantom 108 dB", "devialet-phantom-108-db"},
+		{capability.AirPlayInfo, "Linkplay Technology Inc.", "WiiM Pro Plus Receiver", "wiim-pro-plus"},
+		{capability.CastInfo, "Google Inc.", "Nest Audio", "google-nest-audio"},
+		{capability.CastInfo, "Linkplay Technology Inc", "WiiM Pro Receiver", "wiim"},
+		{capability.CastInfo, "Example Audio", "Chromecast", "google-chromecast"},
+		{capability.CastInfo, "Example Audio", "Google Home", "google-home"},
+	} {
+		t.Run(tc.model, func(t *testing.T) {
+			match, _, ok := rules.Devices.StructuredModel([]structured.Reply{{
+				Source: tc.source, Fields: map[string]string{"manufacturer": tc.manufacturer, "model": tc.model},
+			}})
+			require.True(t, ok)
+			assert.Equal(t, tc.product, rules.Devices.HardwareID(match))
+			h := &resolverHost{}
+			h.Host.Address = "192.0.2.42"
+			addReceiverReply(t, h, rules, now, tc.source, tc.manufacturer, tc.model)
+			got := resolver.Resolve(&h.ResolverInput, now).Identity
+			assert.Equal(t, new(tc.product), got.Hardware.ProductID)
+			assert.Equal(t, new("4.3.2"), got.OS.Version)
+			assert.Nil(t, got.OS.Family)
+			if assert.NotNil(t, got.OS.Shown) {
+				assert.Equal(t, tc.source, got.OS.Shown.Source)
+			}
+		})
+	}
+}
+
+// Many speakers run Linux, and an OS answer never decides the hardware.
+func TestReceiverKeepsItsModelBesideAnOSAnswer(t *testing.T) {
+	rules := defaultRules(t)
+	now := time.Now().UTC()
+	resolver := (&ResolverPage{At: now}).Resolver(rules.Catalog.ProductInfo)
+	h := &resolverHost{}
+	h.Host.Address = "192.0.2.42"
+	e := &HostEvidence{}
+	e.SNMPSysDescr, e.SNMPObservedAt = "Debian 12", now
+	h.addSNMP(e, rules)
+	os := resolver.Resolve(&h.ResolverInput, now).Identity.OS
+	require.NotNil(t, os.Family)
+	addReceiverReply(t, h, rules, now, capability.AirPlayInfo, "Devialet", "Phantom 108 dB")
+	got := resolver.Resolve(&h.ResolverInput, now).Identity
+	assert.Equal(t, new("devialet-phantom-108-db"), got.Hardware.ProductID)
+	assert.Equal(t, os.Family, got.OS.Family)
+}
+
+func TestReceiverSoftwareDoesNotIdentifyItsHost(t *testing.T) {
+	rules := defaultRules(t)
+	now := time.Now().UTC()
+	resolver := (&ResolverPage{At: now}).Resolver(rules.Catalog.ProductInfo)
+	for _, tc := range []struct {
+		name          string
+		role          devicetype.Type
+		virtual       bool
+		system        string
+		product       string
+		reportedModel bool
+	}{
+		{name: "Linux server", role: devicetype.Server, system: "Debian 12"},
+		{name: "virtual machine", virtual: true},
+		{name: "workstation without an OS answer", role: devicetype.Workstation},
+		{name: "catalog computer without an OS answer", product: "raspberry-pi"},
+		{name: "computer without a device type", system: "Debian 12", reportedModel: true},
+		{name: "receiver with no independent clues", reportedModel: true},
+		{name: "media device without a catalog model", role: devicetype.TVMedia, reportedModel: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &resolverHost{}
+			h.Host.Address, h.Host.DeviceType, h.Host.Virtual = "192.0.2.42", tc.role, tc.virtual
+			if tc.system != "" {
+				e := &HostEvidence{}
+				e.SNMPSysDescr, e.SNMPObservedAt = tc.system, now
+				h.addSNMP(e, rules)
+			}
+			h.RoleSignals = &devicetype.Signals{}
+			if tc.product != "" {
+				h.add(&identity.Report{
+					Kind: productcatalog.Hardware, Target: identity.Target{ProductID: tc.product},
+					Endpoint: identity.Endpoint{Address: h.Host.Address}, Source: "example.device",
+					Strength: identity.StrengthDevice, ObservedAt: now,
+				})
+			}
+			baseline := resolver.Resolve(&h.ResolverInput, now)
+			addReceiverReply(t, h, rules, now, capability.AirPlayInfo, "Shairport", "ShairportSync")
+			got := resolver.Resolve(&h.ResolverInput, now)
+			assert.Equal(t, baseline.Identity.OS, got.Identity.OS)
+			assert.Equal(t, baseline.Identity.Form, got.Identity.Form)
+			assert.Equal(t, baseline.Established.Role, got.Established.Role)
+			if tc.reportedModel {
+				assert.Equal(t, identity.AnswerReported, got.Identity.Hardware.State)
+				assert.Equal(t, new("ShairportSync"), got.Identity.Hardware.Label)
+			} else {
+				assert.Equal(t, baseline.Identity.Hardware, got.Identity.Hardware)
+			}
+		})
+	}
 }

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/productcatalog"
 )
 
@@ -53,7 +54,13 @@ func (v *view) sourceCount(candidate *Report, all []*Report) int {
 	sources := make(map[string]bool)
 	for _, r := range all {
 		if !candidate.disagrees(r) || v.moreSpecific(candidate, r) || v.extendsName(candidate, r) {
-			sources[r.Source] = true
+			source := r.Source
+			if r.Kind == productcatalog.Hardware && (capability.ReportsDeviceInformation(source) ||
+				source == mdnsDeviceSource || source == mdnsServiceSource) {
+				// These are the device repeating its own description.
+				source = mdnsDeviceSource
+			}
+			sources[source] = true
 		}
 	}
 	return len(sources)

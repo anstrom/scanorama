@@ -1,0 +1,19 @@
+{
+  "name": "Example Listening Room",
+  "version": 12,
+  "device_info": {
+    "manufacturer": "Linkplay Technology Inc",
+    "model_name": "WiiM Pro Receiver",
+    "mac_address": "02:00:5e:00:53:01",
+    "ssdp_udn": "example-device-id"
+  },
+  "build_info": {
+    "cast_build_revision": "9.8.765432",
+    "system_build_number": "1.2.3456"
+  },
+  "wifi": {"ssid": "example-private-wifi"},
+  "location": "example-private-location",
+  "language": "example-private-language",
+  "timezone": "example-private-time-zone",
+  "serial": "example-private-serial"
+}

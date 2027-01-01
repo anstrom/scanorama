@@ -1424,9 +1424,9 @@ func TestSmartScanIncludesDiscoveryHints(t *testing.T) {
 	svc := newTestService(false, false)
 	host := hostUp("192.0.2.5")
 	stage := svc.stageWithProfile(t.Context(), host, stagePortExpansion)
-	assert.Equal(t, "1-1024,9330", stage.Ports)
-	assert.Equal(t, "T:80,U:53,T:9330", includeDiscoveryHints("T:80,U:53"))
-	assert.Equal(t, "9300-9350", includeDiscoveryHints("9300-9350"))
+	assert.Equal(t, "1-1024,8008,8009,8443,7000,9330", stage.Ports)
+	assert.Equal(t, "T:80,U:53,T:8008,8009,8443,7000,9330", includeDiscoveryHints("T:80,U:53"))
+	assert.Equal(t, "9300-9350,8008,8009,8443,7000", includeDiscoveryHints("9300-9350"))
 }
 
 func TestSmartScanDiscoveryHintsByProfile(t *testing.T) {
@@ -1435,7 +1435,7 @@ func TestSmartScanDiscoveryHintsByProfile(t *testing.T) {
 		builtIn bool
 		want    string
 	}{
-		{"built-in", true, "T:22,U:53,T:9330"},
+		{"built-in", true, "T:22,U:53,T:8008,8009,8443,7000,9330"},
 		{"custom", false, "T:22,U:53"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
