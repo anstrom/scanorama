@@ -58,7 +58,7 @@ const sessionColumns = `s.id, s.api_key_id, k.name, s.config_key_hash, s.oidc_is
 // database API key, if any, is active and unexpired. $1 is the current time.
 const liveSessionCondition = `s.expires_at > $1
 		  AND (s.api_key_id IS NULL
-		       OR (k.is_active AND (k.expires_at IS NULL OR k.expires_at > $1)))`
+		       OR (` + activeAPIKeyCondition + `))`
 
 type rowScanner interface {
 	Scan(dest ...any) error

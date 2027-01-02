@@ -302,8 +302,8 @@ admins after upgrade. Create a read-only key for a dashboard or for inventory-on
 Admins can create, edit and revoke database keys under **Admin → API keys**. New keys
 default to Read-only in the web UI. Copy a new key when it is shown and store it securely.
 Changes to a database key's role or state apply on the next request, including from existing
-browser sessions and new WebSocket connections. Authentication must be enabled to change keys
-through the web UI or REST API.
+browser sessions. Open WebSocket connections check the credential and role at each ping and
+close when access ends or the role is lowered. Authentication must be enabled to change keys through the web UI or REST API.
 
 The embedded web UI is public, but its data calls are not. With `auth_enabled: true` it asks for an API key
 once and exchanges it (`POST /api/v1/auth/session`) for an `HttpOnly`, `SameSite=Strict` session cookie, so

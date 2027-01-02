@@ -24,6 +24,10 @@ type fakeKeys struct {
 	err   error // returned for every key, like a database outage
 }
 
+func (f *fakeKeys) LookupActiveAPIKeyRole(context.Context, string, time.Time) (string, error) {
+	return "", sql.ErrNoRows
+}
+
 func (f *fakeKeys) ValidateAPIKey(ctx context.Context, apiKey string) (*APIKeyInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

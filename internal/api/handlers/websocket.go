@@ -4,6 +4,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/anstrom/scanorama/internal/api/middleware"
+	"github.com/anstrom/scanorama/internal/auth"
 	"github.com/anstrom/scanorama/internal/logging"
 	"github.com/anstrom/scanorama/internal/metrics"
 )
@@ -24,14 +26,13 @@ const (
 	// WebSocket configuration constants.
 	writeWait = 10 * time.Second // Time allowed to write a message to the peer
 	pongWait  = 60 * time.Second // Time to read next pong message from peer
-	// The hub writes to clients one after another and can spend up to writeWait
-	// on a stuck one, so a ping may go out that much late. Half of pongWait
-	// leaves far more slack than that.
-	pingPeriodRatio  = 0.5
-	pingPeriod       = time.Duration(float64(pongWait) * pingPeriodRatio) // Send pings to peer (must be < pongWait)
-	maxMessageSize   = 512                                                // Maximum message size allowed from peer
-	bufferSize       = 256                                                // Size of the broadcast channel buffer
-	logsHistoryBurst = 100                                                // Recent log entries sent on connect
+	// Keep the ping period well below the read deadline to allow for slow writes.
+	pingPeriodRatio    = 0.5
+	pingPeriod         = time.Duration(float64(pongWait) * pingPeriodRatio)
+	socketCheckTimeout = 3 * time.Second
+	maxMessageSize     = 512 // Maximum message size allowed from peer
+	bufferSize         = 256 // Size of the broadcast channel buffer
+	logsHistoryBurst   = 100 // Recent log entries sent on connect
 
 	wsConnTypeScan      = "scan"
 	wsConnTypeDiscovery = "discovery"
@@ -46,9 +47,10 @@ const (
 
 // WebSocketHandler handles WebSocket connections for real-time updates.
 type WebSocketHandler struct {
-	logger   *slog.Logger
-	metrics  *metrics.Registry
-	upgrader websocket.Upgrader
+	logger       *slog.Logger
+	metrics      *metrics.Registry
+	upgrader     websocket.Upgrader
+	pingInterval time.Duration
 
 	// Ring buffer for log streaming
 	ringBuffer *logging.RingBuffer
@@ -124,9 +126,16 @@ type HostStatusMessage struct {
 
 // NewWebSocketHandler creates a new WebSocket handler.
 func NewWebSocketHandler(logger *slog.Logger, metricsManager *metrics.Registry) *WebSocketHandler {
+	return newWebSocketHandler(logger, metricsManager, pingPeriod)
+}
+
+func newWebSocketHandler(
+	logger *slog.Logger, metricsManager *metrics.Registry, interval time.Duration,
+) *WebSocketHandler {
 	handler := &WebSocketHandler{
-		logger:  logger.With("handler", "websocket"),
-		metrics: metricsManager,
+		logger:       logger.With("handler", "websocket"),
+		metrics:      metricsManager,
+		pingInterval: interval,
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  1024,
 			WriteBufferSize: 1024,
@@ -176,7 +185,7 @@ func (h *WebSocketHandler) ScanWebSocket(w http.ResponseWriter, r *http.Request)
 	}
 
 	// Set up the connection for scan updates only
-	h.setupConnection(conn, []string{wsConnTypeScan}, requestID)
+	h.setupConnection(conn, []string{wsConnTypeScan}, r)
 }
 
 // GeneralWebSocket handles general WebSocket connections for all updates.
@@ -192,12 +201,13 @@ func (h *WebSocketHandler) GeneralWebSocket(w http.ResponseWriter, r *http.Reque
 	}
 
 	// Set up the connection for both scan and discovery updates
-	h.setupConnection(conn, []string{wsConnTypeScan, wsConnTypeDiscovery}, requestID)
+	h.setupConnection(conn, []string{wsConnTypeScan, wsConnTypeDiscovery}, r)
 }
 
 // setupConnection registers a WebSocket connection for the given connection
-// types and reads from it until it closes. The hub does all the writing.
-func (h *WebSocketHandler) setupConnection(conn *websocket.Conn, connTypes []string, requestID string) {
+// types. The hub writes updates, and the connection owns its control frames.
+func (h *WebSocketHandler) setupConnection(conn *websocket.Conn, connTypes []string, r *http.Request) {
+	requestID := getRequestIDFromContext(r.Context())
 	defer func() {
 		// After Shutdown nothing receives on h.unregister, so a plain send
 		// would block this goroutine, and the connection, forever.
@@ -235,11 +245,27 @@ func (h *WebSocketHandler) setupConnection(conn *websocket.Conn, connTypes []str
 		}
 	}
 
-	// The hub goroutine is the connection's only writer: it sends broadcasts
-	// and pings. A second writer here would break gorilla/websocket's rule of
-	// one concurrent writer per connection.
-	// Start read pump (blocks until connection closes)
-	h.readPump(conn, requestID)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.readPump(conn, requestID)
+	}()
+
+	ticker := time.NewTicker(h.pingInterval)
+	defer ticker.Stop()
+	pinger := socketPinger{check: middleware.WebSocketAccessCheck(r.Context())}
+	for {
+		select {
+		case <-done:
+			return
+		case <-h.shutdown:
+			return
+		case <-ticker.C:
+			if !pinger.ping(r.Context(), conn) {
+				return
+			}
+		}
+	}
 }
 
 // run manages client connections and broadcasts. It is the only goroutine
@@ -247,8 +273,6 @@ func (h *WebSocketHandler) setupConnection(conn *websocket.Conn, connTypes []str
 // registration accepted in the same instant is in the maps by the time the
 // shutdown case runs.
 func (h *WebSocketHandler) run() {
-	ticker := time.NewTicker(pingPeriod)
-	defer ticker.Stop()
 	defer close(h.done)
 
 	for {
@@ -282,9 +306,6 @@ func (h *WebSocketHandler) run() {
 
 		case message := <-h.discoveryBroadcast:
 			h.broadcastToClients(h.discoveryClients, message, wsConnTypeDiscovery)
-
-		case <-ticker.C:
-			h.pingClients()
 		}
 	}
 }
@@ -359,49 +380,40 @@ func (h *WebSocketHandler) broadcastToClients(clients map[*websocket.Conn]bool, 
 	}
 }
 
-// pingClients sends ping messages to all connected clients.
-// Dead connections are removed directly from the map (no unregister channel)
-// to avoid a deadlock: run() cannot receive from h.unregister while it is
-// blocked inside this function.
-func (h *WebSocketHandler) pingClients() {
-	var dead []*websocket.Conn
+// socketPinger checks the credential before sending a ping. A temporary
+// store failure gets one retry at the next ping. Denials close immediately.
+type socketPinger struct {
+	check  func(context.Context) error
+	missed bool
+}
 
-	h.mutex.RLock()
-	for conn := range h.scanClients {
-		if err := conn.SetWriteDeadline(time.Now().Add(writeWait)); err != nil {
-			h.logger.Error("Failed to set write deadline for ping", "error", err)
-			dead = append(dead, conn)
-			continue
-		}
-		if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
-			h.logger.Debug("Ping failed", "error", err)
-			dead = append(dead, conn)
-		}
+func (p *socketPinger) canPing(ctx context.Context) bool {
+	if p.check == nil {
+		return true
 	}
-	for conn := range h.discoveryClients {
-		if err := conn.SetWriteDeadline(time.Now().Add(writeWait)); err != nil {
-			h.logger.Error("Failed to set write deadline for ping", "error", err)
-			dead = append(dead, conn)
-			continue
-		}
-		if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
-			h.logger.Debug("Ping failed", "error", err)
-			dead = append(dead, conn)
-		}
+	ctx, cancel := context.WithTimeout(ctx, socketCheckTimeout)
+	defer cancel()
+	err := p.check(ctx)
+	if err == nil {
+		p.missed = false
+		return true
 	}
-	h.mutex.RUnlock()
+	if !p.missed && (errors.Is(err, auth.ErrStoreUnavailable) || errors.Is(err, context.DeadlineExceeded)) {
+		p.missed = true
+		return true
+	}
+	return false
+}
 
-	if len(dead) > 0 {
-		h.mutex.Lock()
-		for _, conn := range dead {
-			delete(h.scanClients, conn)
-			delete(h.discoveryClients, conn)
-			if err := conn.Close(); err != nil {
-				h.logger.Debug("Error closing dead connection", "error", err)
-			}
-		}
-		h.mutex.Unlock()
+func (p *socketPinger) ping(ctx context.Context, conn *websocket.Conn) bool {
+	if !p.canPing(ctx) {
+		msg := websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "Access expired or denied")
+		_ = conn.WriteControl(websocket.CloseMessage, msg, time.Now().Add(writeWait))
+		_ = conn.Close()
+		return false
 	}
+	// WriteControl is safe alongside the hub's broadcast writes.
+	return conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(writeWait)) == nil
 }
 
 // getTotalClients returns the total number of connected clients.
@@ -555,12 +567,14 @@ func (h *WebSocketHandler) sendLogsHistory(conn *websocket.Conn) {
 // runLogsWriteLoop runs the ping/write select loop until the client
 // disconnects, the subscription channel closes or the handler shuts down.
 func (h *WebSocketHandler) runLogsWriteLoop(
+	r *http.Request,
 	conn *websocket.Conn,
 	done <-chan struct{},
 	subCh <-chan logging.LogEntry,
-	requestID string,
 ) {
-	pingTicker := time.NewTicker(pingPeriod)
+	requestID := getRequestIDFromContext(r.Context())
+	pinger := socketPinger{check: middleware.WebSocketAccessCheck(r.Context())}
+	pingTicker := time.NewTicker(h.pingInterval)
 	defer pingTicker.Stop()
 
 	for {
@@ -570,11 +584,7 @@ func (h *WebSocketHandler) runLogsWriteLoop(
 		case <-h.shutdown:
 			return
 		case <-pingTicker.C:
-			if err := conn.SetWriteDeadline(time.Now().Add(writeWait)); err != nil {
-				return
-			}
-			if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
-				h.logger.Debug("Logs WebSocket ping failed", "request_id", requestID, "error", err)
+			if !pinger.ping(r.Context(), conn) {
 				return
 			}
 		case entry, ok := <-subCh:
@@ -651,5 +661,5 @@ func (h *WebSocketHandler) LogsWebSocket(w http.ResponseWriter, r *http.Request)
 		subCh = sub
 	}
 
-	h.runLogsWriteLoop(conn, done, subCh, requestID)
+	h.runLogsWriteLoop(r, conn, done, subCh)
 }

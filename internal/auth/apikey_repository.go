@@ -474,6 +474,22 @@ func (r *APIKeyRepository) ValidateAPIKey(ctx context.Context, apiKey string) (*
 	return &key.info, nil
 }
 
+// activeAPIKeyCondition is shared by new credentials, open sockets, and
+// sessions backed by a database key. The first parameter is the current time.
+const activeAPIKeyCondition = `k.is_active AND (k.expires_at IS NULL OR k.expires_at > $1)`
+
+// LookupActiveAPIKeyRole returns the current role of a live key by its ID.
+func (r *APIKeyRepository) LookupActiveAPIKeyRole(ctx context.Context, id string, now time.Time) (string, error) {
+	var role string
+	err := r.db.QueryRowContext(ctx, `
+		SELECT k.role FROM api_keys k
+		WHERE `+activeAPIKeyCondition+` AND k.id = $2`, now, id).Scan(&role)
+	if err != nil {
+		return "", fmt.Errorf("look up active API key role: %w", err)
+	}
+	return role, nil
+}
+
 // loadActiveKeys reads the keys that are active and not expired. A row that
 // fails to scan is skipped rather than aborting validation: one malformed key
 // must not lock out every other API client. scanErr is the first such failure.
@@ -482,9 +498,8 @@ func (r *APIKeyRepository) loadActiveKeys(ctx context.Context) (keys []storedAPI
 		SELECT id, name, key_prefix, key_hash, created_at, updated_at,
 		       last_used_at, expires_at, is_active, usage_count,
 		       permissions, created_by, notes, role
-		FROM api_keys
-		WHERE is_active = true
-		AND (expires_at IS NULL OR expires_at > $1)`
+		FROM api_keys k
+		WHERE ` + activeAPIKeyCondition
 
 	rows, err := r.db.QueryContext(ctx, query, time.Now().UTC())
 	if err != nil {

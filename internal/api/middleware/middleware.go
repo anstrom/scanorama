@@ -257,7 +257,9 @@ func authenticateKey(
 			"path", SafeRequestPath(r),
 			"remote_addr", getClientIP(r))
 	}
-	next.ServeHTTP(w, r)
+	next.ServeHTTP(w, withWebSocketAccessCheck(r, cred.Role, func(ctx context.Context) (string, error) {
+		return a.CurrentKeyRole(ctx, cred)
+	}))
 }
 
 func authenticateSession(
@@ -292,11 +294,49 @@ func authenticateSession(
 		return
 	}
 	r = withStarter(r, db.StarterUser, info.Identity, cmp.Or(info.DisplayName, info.Username))
-	next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), SessionInfoKey, info)))
+	r = r.WithContext(context.WithValue(r.Context(), SessionInfoKey, info))
+	next.ServeHTTP(w, withWebSocketAccessCheck(r, info.Role, func(ctx context.Context) (string, error) {
+		current, err := a.Session(ctx, token)
+		if err != nil {
+			return "", err
+		}
+		return current.Role, nil
+	}))
+}
+
+type webSocketAccessCheckKey struct{}
+
+// WebSocketAccessCheck retrieves the recheck for the credential and path that
+// authenticated the upgrade. Without authentication there is no check.
+func WebSocketAccessCheck(ctx context.Context) func(context.Context) error {
+	check, _ := ctx.Value(webSocketAccessCheckKey{}).(func(context.Context) error)
+	return check
+}
+
+func withWebSocketAccessCheck(
+	r *http.Request, previousRole string, role func(context.Context) (string, error),
+) *http.Request {
+	method, path := r.Method, r.URL.Path
+	return r.WithContext(context.WithValue(r.Context(), webSocketAccessCheckKey{}, func(ctx context.Context) error {
+		current, err := role(ctx)
+		if err != nil {
+			return err
+		}
+		// A demoted credential reconnects with its new role, even on a shared stream.
+		if !requestRoleAllows(current, method, path) || auth.HigherRole(current, previousRole) != current {
+			return auth.ErrInvalidCredentials
+		}
+		previousRole = current
+		return nil
+	}))
+}
+
+func requestRoleAllows(role, method, path string) bool {
+	return auth.RoleAllows(role, method, strings.TrimPrefix(path, apiPrefixV1))
 }
 
 func allowRole(logger *slog.Logger, w http.ResponseWriter, r *http.Request, role string) bool {
-	if auth.RoleAllows(role, r.Method, strings.TrimPrefix(r.URL.Path, apiPrefixV1)) {
+	if requestRoleAllows(role, r.Method, r.URL.Path) {
 		return true
 	}
 	logger.Warn("Request denied by role",
