@@ -919,7 +919,7 @@ func validateHostFilterParams(r *http.Request) error {
 			return fmt.Errorf("invalid filter: %w", err)
 		}
 		// Values such as a port or a timestamp are checked only when the
-		// expression is translated to SQL, and the repository drops that error.
+		// expression is translated to SQL.
 		if _, _, err := db.TranslateFilterExpr(expr, 1); err != nil {
 			return fmt.Errorf("invalid filter: %w", err)
 		}

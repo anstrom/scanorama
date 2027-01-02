@@ -179,7 +179,7 @@ func validateGroupExpr(expr *FilterExpr, depth int) error {
 		return fmt.Errorf("invalid group operator %q: must be AND or OR", expr.Op)
 	}
 	if len(expr.Conditions) == 0 {
-		return fmt.Errorf("group with op %q must have at least one condition", expr.Op)
+		return emptyGroupError(expr)
 	}
 	if len(expr.Conditions) > maxFilterConditions {
 		return fmt.Errorf("group exceeds maximum of %d conditions", maxFilterConditions)
@@ -190,6 +190,10 @@ func validateGroupExpr(expr *FilterExpr, depth int) error {
 		}
 	}
 	return nil
+}
+
+func emptyGroupError(expr *FilterExpr) error {
+	return fmt.Errorf("group with op %q must have at least one condition", expr.Op)
 }
 
 // filterAggregateFields are the fields that are not a column and are checked
@@ -380,6 +384,9 @@ func (devices filterScope) leaf(expr *FilterExpr, startIdx int) (sqlFrag string,
 func (devices filterScope) translate(expr *FilterExpr, startIdx int) (sqlFrag string, values []any, err error) {
 	if expr.Op == "" {
 		return devices.leaf(expr, startIdx)
+	}
+	if len(expr.Conditions) == 0 {
+		return "", nil, emptyGroupError(expr)
 	}
 	var parts []string
 	var allArgs []interface{}

@@ -225,7 +225,10 @@ func (r *HostRepository) hostConditions(
 	if err != nil {
 		return "", nil, false, err
 	}
-	where, args = devices.build(&current, matches)
+	where, args, err = devices.build(&current, matches)
+	if err != nil {
+		return "", nil, false, err
+	}
 	if filters.Product != "" {
 		ids, err := r.hostsForProduct(ctx, filters.Product)
 		if err != nil {
