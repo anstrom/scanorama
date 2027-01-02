@@ -31,7 +31,6 @@ const (
 	defaultTimeoutSeconds = 60
 	maxNetworkHostBits    = 16
 	retryInterval         = 5 * time.Second
-	ciConsistencyDelay    = 1 * time.Second
 	nullValue             = "NULL"
 	// maxTimeout is a hard ceiling on one nmap discovery run; nmap is killed
 	// and the job fails when it is reached. At T3/T4 a /16 ping sweep fits well
@@ -44,7 +43,6 @@ const (
 	timeoutDivisor        = 100.0
 	maxHostBits           = 24
 	rfc3021NetworkSize    = 31
-	minNmapOutputFields   = 5
 
 	// hostTimeout bounds how long nmap spends on a single host. A -sn probe
 	// set completes in a few RTTs, so this only cuts off pathological hosts;

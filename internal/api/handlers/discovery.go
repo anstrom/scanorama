@@ -30,11 +30,8 @@ import (
 
 // Validation constants.
 const (
-	maxDiscoveryNameLength  = 255
-	maxDescriptionLength    = 255
-	maxPortsStringLength    = 50
-	maxValidationErrors     = 100
-	discoveryStatusComplete = "completed"
+	maxDiscoveryNameLength = 255
+	maxDescriptionLength   = 255
 
 	// Reasons recorded on a discovery job that ends without running to the end.
 	discoveryStoppedByUser       = db.DiscoveryStoppedByUser

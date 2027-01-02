@@ -18,7 +18,6 @@ import (
 const (
 	defaultPostgreSQLPort = 5433
 	dbConnectionTimeout   = 5 * time.Second
-	minRequiredTables     = 3
 	retryDelay            = 500 * time.Millisecond
 )
 

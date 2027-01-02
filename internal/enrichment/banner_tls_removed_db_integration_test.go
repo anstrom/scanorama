@@ -26,7 +26,6 @@ const (
 	oldTLSTitle   = "Old TLS page"
 	oldTLSBanner  = "HTTP 200 https - " + oldTLSTitle
 	oldRedirect   = "https://192.0.2.10/login"
-	oldSSHKey     = "SHA256:old"
 	certLifeHours = 24
 	sshPort       = 22
 
