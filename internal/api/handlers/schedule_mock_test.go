@@ -603,9 +603,9 @@ func TestBuildScheduleJobConfig_IsWhatTheSchedulerReads(t *testing.T) {
 	t.Run("discovery", func(t *testing.T) {
 		var cfg scheduler.DiscoveryJobConfig
 		roundTrip(t, &ScheduleRequest{
-			Type: scheduleDiscoveryKey, NetworkID: networkID, Method: "arp", DetectOS: true,
+			Type: scheduleDiscoveryKey, NetworkID: networkID, Method: "arp",
 		}, &cfg)
-		assert.Equal(t, scheduler.DiscoveryJobConfig{NetworkID: networkID.String(), Method: "arp", DetectOS: true}, cfg)
+		assert.Equal(t, scheduler.DiscoveryJobConfig{NetworkID: networkID.String(), Method: "arp"}, cfg)
 	})
 
 	t.Run("scan", func(t *testing.T) {
@@ -630,7 +630,6 @@ func TestBuildScheduleJobConfig_IsWhatTheSchedulerReads(t *testing.T) {
 			"network": "10.0.0.0/8", "method": "tcp", "detect_os": true, "os_family": "linux",
 		}, &resp)
 		assert.Equal(t, "tcp", resp.Method)
-		assert.True(t, resp.DetectOS)
 		assert.Empty(t, resp.OSFamily)
 		assert.Empty(t, resp.NetworkID)
 	})

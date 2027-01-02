@@ -2741,8 +2741,6 @@ export type HandlersScheduleRequestOptions = {[key: string]: string};
 export type HandlersScheduleRequestType = 'scan' | 'discovery';
 export interface HandlersScheduleRequest {
   cron_expr: string;
-  /** DetectOS is accepted for compatibility and ignored for discovery. */
-  detect_os?: boolean;
   /**
      * DiscoverFirst, for scan schedules, runs the network's discovery before
      * each scan so new hosts are scanned in the same run.
@@ -2755,7 +2753,6 @@ export interface HandlersScheduleRequest {
      */
   live_hosts_only?: boolean;
   max_age_hours?: number;
-  max_retries?: number;
   /**
      * Method applies to discovery schedules. An empty method uses
      * the network's own discovery method.
@@ -2767,12 +2764,9 @@ export interface HandlersScheduleRequest {
      */
   name: string;
   network_id: string;
-  notify_emails?: string[];
-  notify_on_fail?: boolean;
   options?: HandlersScheduleRequestOptions;
   os_family?: string[];
   profile_id?: string;
-  retry_on_error?: boolean;
   tags?: string[];
   type: HandlersScheduleRequestType;
 }
@@ -2788,8 +2782,6 @@ export type HandlersScheduleResponseType = 'scan' | 'discovery' | 'smart_scan';
 export interface HandlersScheduleResponse {
   created_at?: string;
   cron_expr?: string;
-  /** DetectOS is accepted for compatibility and ignored for discovery. */
-  detect_os?: boolean;
   discover_first?: boolean;
   enabled?: boolean;
   /** ErrorCount counts runs that failed. */
@@ -2810,7 +2802,6 @@ export interface HandlersScheduleResponse {
      */
   live_hosts_only?: boolean;
   max_age_hours?: number;
-  max_retries?: number;
   max_staleness_hours?: number;
   /**
      * Method applies to discovery schedules. An empty method uses
@@ -2822,12 +2813,9 @@ export interface HandlersScheduleResponse {
   network_id?: string;
   network_name?: string;
   next_run?: string;
-  notify_emails?: string[];
-  notify_on_fail?: boolean;
   options?: HandlersScheduleResponseOptions;
   os_family?: string[];
   profile_id?: string;
-  retry_on_error?: boolean;
   /**
      * RunCount counts the schedule's runs, including skipped ones (its network
      * was disabled or gone, or already being discovered).

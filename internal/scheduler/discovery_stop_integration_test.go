@@ -4,7 +4,6 @@ package scheduler
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net"
@@ -189,12 +188,17 @@ func TestScheduledDiscoveryStop(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, stop(nextID))
 }
 
-func TestStoredDiscoveryScheduleWithDetectOSCompletes(t *testing.T) {
+// A schedule stored by an older version still has settings that are no longer
+// read.
+func TestStoredDiscoveryScheduleWithOldSettingsCompletes(t *testing.T) {
 	database := connectIntegrationDB(t)
 	s := newIntegrationScheduler(t, database)
 	s.discovery = discovery.NewEngine(database)
-	var cfg DiscoveryJobConfig
-	require.NoError(t, json.Unmarshal([]byte(`{"network":"2001:db8::42/128","method":"tcp","detect_os":true}`), &cfg))
+	const network = "2001:db8::42/128"
+	job := insertScheduledJob(t, database, db.ScheduledJobTypeDiscovery, map[string]any{
+		"network": network, "method": "tcp", "detect_os": true, "retry_on_error": true, "max_retries": 3,
+		"notify_on_fail": true, "notify_emails": []string{"admin@example.com"},
+	})
 	nmapexec.SetForTest(t, func(
 		ctx context.Context, _ string, opts ...nmap.Option,
 	) (*nmapexec.Report, []string, error) {
@@ -208,11 +212,17 @@ func TestStoredDiscoveryScheduleWithDetectOSCompletes(t *testing.T) {
 	})
 	t.Cleanup(func() {
 		_, err := database.ExecContext(context.Background(),
-			"DELETE FROM discovery_jobs WHERE network = $1::cidr", cfg.Network)
+			"DELETE FROM discovery_jobs WHERE network = $1::cidr", network)
 		assert.NoError(t, err)
 	})
 
-	outcome := s.runDiscoveryJob("stored discovery", cfg)
-	require.NoError(t, outcome.err)
-	assert.Equal(t, db.ScheduledRunSuccess, outcome.status)
+	require.NoError(t, s.Start())
+	t.Cleanup(s.Stop)
+	require.NoError(t, s.RunNow(job.ID))
+	require.Eventually(t, func() bool {
+		var succeeded int
+		err := database.GetContext(t.Context(), &succeeded,
+			"SELECT success_count FROM scheduled_jobs WHERE id = $1", job.ID)
+		return err == nil && succeeded == 1
+	}, discoveryCleanupWait, discoveryCleanupPoll)
 }

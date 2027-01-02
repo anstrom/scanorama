@@ -522,7 +522,7 @@ describe("ScheduleFormModal — discovery settings", () => {
     render(
       <ScheduleFormModal
         mode="edit"
-        initial={{ id: "s", name: "Sweep", network_id: "net-1", type: "discovery", settings: { detect_os: true } }}
+        initial={{ id: "s", name: "Sweep", network_id: "net-1", type: "discovery" }}
         onClose={vi.fn()}
       />,
     );
@@ -532,7 +532,6 @@ describe("ScheduleFormModal — discovery settings", () => {
 
     await waitFor(() => expect(update).toHaveBeenCalled());
     expect(update.mock.calls[0][0].body).not.toHaveProperty("method");
-    expect(update.mock.calls[0][0].body).not.toHaveProperty("detect_os");
   });
 });
 

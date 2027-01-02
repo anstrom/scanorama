@@ -213,7 +213,6 @@ function ScheduleSettingsRows({ s }: { s: ScheduleResponse }) {
           label="Method"
           value={s.method ? (DISCOVERY_METHOD_LABELS[s.method] ?? s.method) : "Network default"}
         />
-        <MetaRow label="Detect OS" value={s.detect_os ? "Yes" : "No"} />
       </>
     );
   }
@@ -539,7 +538,6 @@ export function ScheduleDetailPanel({
             enabled: s.enabled,
             settings: {
               method: s.method,
-              detect_os: s.detect_os,
               live_hosts_only: s.live_hosts_only,
               profile_id: s.profile_id,
               os_family: s.os_family,

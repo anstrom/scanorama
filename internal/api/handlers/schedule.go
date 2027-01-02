@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -26,7 +25,6 @@ import (
 const (
 	maxScheduleNameLength  = 255
 	maxScheduleTagLength   = 50
-	maxScheduleRetries     = 10
 	scheduleStatusActive   = "active"
 	scheduleStatusEnabled  = "enabled"
 	scheduleStatusDisabled = "disabled"
@@ -37,16 +35,11 @@ const (
 	scheduleJobConfigNetID = "network_id"
 	// Keys of scheduler.DiscoveryJobConfig and scheduler.ScanJobConfig.
 	scheduleJobConfigMethod    = "method"
-	scheduleJobConfigDetectOS  = "detect_os"
 	scheduleJobConfigLiveHosts = "live_hosts_only"
 	scheduleJobConfigProfileID = "profile_id"
 	scheduleJobConfigOSFamily  = "os_family"
 	scheduleJobConfigMaxAge    = "max_age_hours"
 	scheduleJobConfigDiscover  = "discover_first"
-	scheduleJobConfigRetry     = "retry_on_error"
-	scheduleJobConfigNotify    = "notify_on_fail"
-	scheduleJobConfigMaxRetry  = "max_retries"
-	scheduleJobConfigEmails    = "notify_emails"
 	scheduleJobConfigTags      = "tags"
 	scheduleJobConfigOptions   = "options"
 	scheduleJobConfigLimit     = "limit"
@@ -75,22 +68,16 @@ func NewScheduleHandler(
 
 // ScheduleRequest represents a schedule creation/update request.
 type ScheduleRequest struct {
-	Name         string            `json:"name" validate:"required,min=1,max=255"`
-	CronExpr     string            `json:"cron_expr" validate:"required"`
-	Type         string            `json:"type" validate:"required,oneof=scan discovery"`
-	NetworkID    uuid.UUID         `json:"network_id" validate:"required"`
-	Enabled      bool              `json:"enabled"`
-	RetryOnError bool              `json:"retry_on_error"`
-	MaxRetries   int               `json:"max_retries,omitempty"`
-	Options      map[string]string `json:"options,omitempty"`
-	Tags         []string          `json:"tags,omitempty"`
-	NotifyOnFail bool              `json:"notify_on_fail"`
-	NotifyEmails []string          `json:"notify_emails,omitempty"`
+	Name      string            `json:"name" validate:"required,min=1,max=255"`
+	CronExpr  string            `json:"cron_expr" validate:"required"`
+	Type      string            `json:"type" validate:"required,oneof=scan discovery"`
+	NetworkID uuid.UUID         `json:"network_id" validate:"required"`
+	Enabled   bool              `json:"enabled"`
+	Options   map[string]string `json:"options,omitempty"`
+	Tags      []string          `json:"tags,omitempty"`
 	// Method applies to discovery schedules. An empty method uses
 	// the network's own discovery method.
 	Method string `json:"method,omitempty" enums:"ping,tcp,arp,icmp,dns"`
-	// DetectOS is accepted for compatibility and ignored for discovery.
-	DetectOS bool `json:"detect_os,omitempty"`
 	// LiveHostsOnly, ProfileID, OSFamily and MaxAgeHours apply to scan
 	// schedules: which of the network's hosts to scan, and with which profile.
 	LiveHostsOnly bool     `json:"live_hosts_only,omitempty"`
@@ -104,24 +91,18 @@ type ScheduleRequest struct {
 
 // ScheduleResponse represents a schedule response.
 type ScheduleResponse struct {
-	ID           uuid.UUID         `json:"id"`
-	Name         string            `json:"name"`
-	CronExpr     string            `json:"cron_expr"`
-	Type         string            `json:"type" enums:"scan,discovery,smart_scan"`
-	NetworkID    string            `json:"network_id,omitempty"`
-	NetworkName  string            `json:"network_name,omitempty"`
-	Enabled      bool              `json:"enabled"`
-	RetryOnError bool              `json:"retry_on_error"`
-	MaxRetries   int               `json:"max_retries,omitempty"`
-	Options      map[string]string `json:"options,omitempty"`
-	Tags         []string          `json:"tags,omitempty"`
-	NotifyOnFail bool              `json:"notify_on_fail"`
-	NotifyEmails []string          `json:"notify_emails,omitempty"`
+	ID          uuid.UUID         `json:"id"`
+	Name        string            `json:"name"`
+	CronExpr    string            `json:"cron_expr"`
+	Type        string            `json:"type" enums:"scan,discovery,smart_scan"`
+	NetworkID   string            `json:"network_id,omitempty"`
+	NetworkName string            `json:"network_name,omitempty"`
+	Enabled     bool              `json:"enabled"`
+	Options     map[string]string `json:"options,omitempty"`
+	Tags        []string          `json:"tags,omitempty"`
 	// Method applies to discovery schedules. An empty method uses
 	// the network's own discovery method.
 	Method string `json:"method,omitempty" enums:"ping,tcp,arp,icmp,dns"`
-	// DetectOS is accepted for compatibility and ignored for discovery.
-	DetectOS bool `json:"detect_os,omitempty"`
 	// LiveHostsOnly, ProfileID, OSFamily and MaxAgeHours apply to scan
 	// schedules: which of the network's hosts to scan, and with which profile.
 	LiveHostsOnly bool     `json:"live_hosts_only,omitempty"`
@@ -858,28 +839,6 @@ func (h *ScheduleHandler) validateScheduleOptions(req *ScheduleRequest) error {
 	if req.NetworkID == uuid.Nil {
 		return fmt.Errorf("network_id is required")
 	}
-
-	// Validate retries
-	if req.MaxRetries < 0 {
-		return fmt.Errorf("max retries cannot be negative")
-	}
-	if req.MaxRetries > maxScheduleRetries {
-		return fmt.Errorf("max retries too high (max %d)", maxScheduleRetries)
-	}
-
-	// Validate notification emails
-	for i, email := range req.NotifyEmails {
-		if email == "" {
-			return fmt.Errorf("notification email %d is empty", i+1)
-		}
-		if utf8.RuneCountInString(email) > maxScheduleNameLength {
-			return fmt.Errorf("notification email %d too long (max %d characters)", i+1, maxScheduleNameLength)
-		}
-		// Basic email format validation
-		if !strings.Contains(email, "@") || !strings.Contains(email, ".") {
-			return fmt.Errorf("notification email %d has invalid format: %s", i+1, email)
-		}
-	}
 	return nil
 }
 
@@ -923,12 +882,8 @@ func (h *ScheduleHandler) getScheduleFilters(r *http.Request) db.ScheduleFilters
 // packing fields that don't have dedicated DB columns.
 func buildScheduleJobConfig(req *ScheduleRequest) map[string]interface{} {
 	jobConfig := map[string]interface{}{
-		scheduleJobConfigNetID:    req.NetworkID.String(),
-		scheduleJobConfigRetry:    req.RetryOnError,
-		scheduleJobConfigMaxRetry: req.MaxRetries,
-		scheduleJobConfigNotify:   req.NotifyOnFail,
-		scheduleJobConfigEmails:   req.NotifyEmails,
-		scheduleJobConfigTags:     req.Tags,
+		scheduleJobConfigNetID: req.NetworkID.String(),
+		scheduleJobConfigTags:  req.Tags,
 	}
 	if req.Options != nil {
 		jobConfig[scheduleJobConfigOptions] = req.Options
@@ -939,7 +894,6 @@ func buildScheduleJobConfig(req *ScheduleRequest) map[string]interface{} {
 		if req.Method != "" {
 			jobConfig[scheduleJobConfigMethod] = req.Method
 		}
-		jobConfig[scheduleJobConfigDetectOS] = req.DetectOS
 	case scheduleTypeKey:
 		jobConfig[scheduleJobConfigLiveHosts] = req.LiveHostsOnly
 		if req.ProfileID != "" {
@@ -1069,23 +1023,6 @@ func applyJobConfigToScheduleResponse(cfg map[string]interface{}, resp *Schedule
 	if networkID, ok := cfg[scheduleJobConfigNetID]; ok {
 		resp.NetworkID = fmt.Sprintf("%v", networkID)
 	}
-	if v, ok := cfg[scheduleJobConfigRetry].(bool); ok {
-		resp.RetryOnError = v
-	}
-	if v, ok := cfg[scheduleJobConfigMaxRetry].(float64); ok {
-		resp.MaxRetries = int(v)
-	}
-	if v, ok := cfg[scheduleJobConfigNotify].(bool); ok {
-		resp.NotifyOnFail = v
-	}
-
-	if emails, ok := cfg[scheduleJobConfigEmails].([]interface{}); ok {
-		for _, e := range emails {
-			if s, ok := e.(string); ok {
-				resp.NotifyEmails = append(resp.NotifyEmails, s)
-			}
-		}
-	}
 	if tags, ok := cfg[scheduleJobConfigTags].([]interface{}); ok {
 		for _, t := range tags {
 			if s, ok := t.(string); ok {
@@ -1107,9 +1044,6 @@ func applyJobConfigToScheduleResponse(cfg map[string]interface{}, resp *Schedule
 func applyJobTargetingToScheduleResponse(cfg map[string]interface{}, resp *ScheduleResponse) {
 	if v, ok := cfg[scheduleJobConfigMethod].(string); ok {
 		resp.Method = v
-	}
-	if v, ok := cfg[scheduleJobConfigDetectOS].(bool); ok {
-		resp.DetectOS = v
 	}
 	if v, ok := cfg[scheduleJobConfigLiveHosts].(bool); ok {
 		resp.LiveHostsOnly = v

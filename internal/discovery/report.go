@@ -87,7 +87,7 @@ func (e *Engine) SweepReport(ctx context.Context, cfg *Config, excluded db.Exclu
 	if err != nil {
 		return nil, err
 	}
-	if err := validateDiscoveryConfig(*ipnet, &local); err != nil {
+	if err := ValidateNetworkMethod(*ipnet, local.Method); err != nil {
 		return nil, errors.NewScanError(errors.CodeValidation, err.Error())
 	}
 

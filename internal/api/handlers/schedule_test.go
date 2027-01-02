@@ -235,9 +235,7 @@ func TestScheduleHandler_validateScheduleOptions(t *testing.T) {
 		{
 			name: "valid options",
 			request: &ScheduleRequest{
-				NetworkID:    uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
-				MaxRetries:   3,
-				NotifyEmails: []string{"test@example.com"},
+				NetworkID: uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
 			},
 			expectError: false,
 		},
@@ -256,85 +254,6 @@ func TestScheduleHandler_validateScheduleOptions(t *testing.T) {
 			},
 			expectError: true,
 			errorMsg:    "network_id is required",
-		},
-		{
-			name: "negative max retries",
-			request: &ScheduleRequest{
-				NetworkID:  uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
-				MaxRetries: -1,
-			},
-			expectError: true,
-			errorMsg:    "max retries cannot be negative",
-		},
-		{
-			name: "max retries too high",
-			request: &ScheduleRequest{
-				NetworkID:  uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
-				MaxRetries: maxScheduleRetries + 1,
-			},
-			expectError: true,
-			errorMsg:    "max retries too high",
-		},
-		{
-			name: "empty notification email",
-			request: &ScheduleRequest{
-				NetworkID:    uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
-				NotifyEmails: []string{""},
-			},
-			expectError: true,
-			errorMsg:    "notification email 1 is empty",
-		},
-		{
-			name: "notification email too long",
-			request: &ScheduleRequest{
-				NetworkID:    uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
-				NotifyEmails: []string{string(make([]byte, maxScheduleNameLength+1)) + "@example.com"},
-			},
-			expectError: true,
-			errorMsg:    "notification email 1 too long",
-		},
-		{
-			name: "invalid email format - no @",
-			request: &ScheduleRequest{
-				NetworkID:    uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
-				NotifyEmails: []string{"invalid.email.com"},
-			},
-			expectError: true,
-			errorMsg:    "invalid format",
-		},
-		{
-			name: "invalid email format - no dot",
-			request: &ScheduleRequest{
-				NetworkID:    uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
-				NotifyEmails: []string{"invalid@email"},
-			},
-			expectError: true,
-			errorMsg:    "invalid format",
-		},
-		{
-			name: "multiple valid emails",
-			request: &ScheduleRequest{
-				NetworkID:    uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
-				NotifyEmails: []string{"user1@example.com", "user2@example.org"},
-			},
-			expectError: false,
-		},
-		{
-			name: "second email invalid",
-			request: &ScheduleRequest{
-				NetworkID:    uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
-				NotifyEmails: []string{"valid@example.com", "invalid"},
-			},
-			expectError: true,
-			errorMsg:    "notification email 2 has invalid format",
-		},
-		{
-			name: "boundary values - max allowed",
-			request: &ScheduleRequest{
-				NetworkID:  uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
-				MaxRetries: maxScheduleRetries,
-			},
-			expectError: false,
 		},
 	}
 
@@ -503,17 +422,13 @@ func TestScheduleHandler_validateScheduleRequest(t *testing.T) {
 		{
 			name: "valid complete request",
 			request: &ScheduleRequest{
-				Name:         "test-schedule",
-				CronExpr:     "0 * * * *",
-				Type:         "scan",
-				NetworkID:    uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
-				Enabled:      true,
-				RetryOnError: true,
-				MaxRetries:   3,
-				Options:      map[string]string{"opt1": "val1"},
-				Tags:         []string{"production"},
-				NotifyOnFail: true,
-				NotifyEmails: []string{"admin@example.com"},
+				Name:      "test-schedule",
+				CronExpr:  "0 * * * *",
+				Type:      "scan",
+				NetworkID: uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
+				Enabled:   true,
+				Options:   map[string]string{"opt1": "val1"},
+				Tags:      []string{"production"},
 			},
 			expectError: false,
 		},
@@ -693,17 +608,13 @@ func TestScheduleHandler_requestToDBSchedule(t *testing.T) {
 	handler := createTestScheduleHandler(t)
 
 	req := &ScheduleRequest{
-		Name:         "test-schedule",
-		CronExpr:     "0 * * * *",
-		Type:         "scan",
-		NetworkID:    uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
-		Enabled:      true,
-		RetryOnError: true,
-		MaxRetries:   3,
-		Options:      map[string]string{"key": "value"},
-		Tags:         []string{"tag1", "tag2"},
-		NotifyOnFail: true,
-		NotifyEmails: []string{"admin@example.com"},
+		Name:      "test-schedule",
+		CronExpr:  "0 * * * *",
+		Type:      "scan",
+		NetworkID: uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
+		Enabled:   true,
+		Options:   map[string]string{"key": "value"},
+		Tags:      []string{"tag1", "tag2"},
 	}
 
 	result := handler.requestToCreateSchedule(req)
@@ -719,12 +630,8 @@ func TestScheduleHandler_requestToDBSchedule(t *testing.T) {
 	require.NotNil(t, jobConfig, "JobConfig should not be nil")
 
 	assert.Equal(t, "550e8400-e29b-41d4-a716-446655440000", jobConfig["network_id"])
-	assert.Equal(t, req.RetryOnError, jobConfig["retry_on_error"])
-	assert.Equal(t, req.MaxRetries, jobConfig["max_retries"])
 	assert.Equal(t, req.Options, jobConfig["options"])
 	assert.Equal(t, req.Tags, jobConfig["tags"])
-	assert.Equal(t, req.NotifyOnFail, jobConfig["notify_on_fail"])
-	assert.Equal(t, req.NotifyEmails, jobConfig["notify_emails"])
 }
 
 func TestScheduleHandler_scheduleToResponse(t *testing.T) {
@@ -741,13 +648,9 @@ func TestScheduleHandler_scheduleToResponse(t *testing.T) {
 		CronExpression: "0 * * * *",
 		JobType:        "scan",
 		JobConfig: map[string]interface{}{
-			"network_id":     "550e8400-e29b-41d4-a716-446655440000",
-			"retry_on_error": true,
-			"max_retries":    float64(3),
-			"notify_on_fail": true,
-			"notify_emails":  []interface{}{"admin@example.com"},
-			"tags":           []interface{}{"tag1", "tag2"},
-			"options":        map[string]interface{}{"key": "value"},
+			"network_id": "550e8400-e29b-41d4-a716-446655440000",
+			"tags":       []interface{}{"tag1", "tag2"},
+			"options":    map[string]interface{}{"key": "value"},
 		},
 		Enabled:   true,
 		CreatedAt: now,
@@ -771,10 +674,6 @@ func TestScheduleHandler_scheduleToResponse(t *testing.T) {
 
 	// Fields extracted from JobConfig
 	assert.Equal(t, "550e8400-e29b-41d4-a716-446655440000", result.NetworkID)
-	assert.Equal(t, true, result.RetryOnError)
-	assert.Equal(t, 3, result.MaxRetries)
-	assert.Equal(t, true, result.NotifyOnFail)
-	assert.Equal(t, []string{"admin@example.com"}, result.NotifyEmails)
 	assert.Equal(t, []string{"tag1", "tag2"}, result.Tags)
 	assert.Equal(t, map[string]string{"key": "value"}, result.Options)
 }
@@ -827,8 +726,6 @@ func TestScheduleHandler_scheduleToResponse_NilJobConfig(t *testing.T) {
 
 	assert.Equal(t, "bare-schedule", result.Name)
 	assert.Empty(t, result.NetworkID)
-	assert.False(t, result.RetryOnError)
-	assert.Equal(t, 0, result.MaxRetries)
 	assert.Nil(t, result.Tags)
 	assert.Nil(t, result.Options)
 }
@@ -1105,17 +1002,13 @@ func TestScheduleHandler_CreateSmartScanSchedule(t *testing.T) {
 
 func TestScheduleRequest_JSONMarshaling(t *testing.T) {
 	req := &ScheduleRequest{
-		Name:         "test-schedule",
-		CronExpr:     "0 * * * *",
-		Type:         "scan",
-		NetworkID:    uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
-		Enabled:      true,
-		RetryOnError: true,
-		MaxRetries:   3,
-		Options:      map[string]string{"key": "value"},
-		Tags:         []string{"tag1"},
-		NotifyOnFail: true,
-		NotifyEmails: []string{"admin@example.com"},
+		Name:      "test-schedule",
+		CronExpr:  "0 * * * *",
+		Type:      "scan",
+		NetworkID: uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
+		Enabled:   true,
+		Options:   map[string]string{"key": "value"},
+		Tags:      []string{"tag1"},
 	}
 
 	data, err := json.Marshal(req)
@@ -1130,9 +1023,6 @@ func TestScheduleRequest_JSONMarshaling(t *testing.T) {
 	assert.Equal(t, req.Type, decoded.Type)
 	assert.Equal(t, req.NetworkID, decoded.NetworkID)
 	assert.Equal(t, req.Enabled, decoded.Enabled)
-	assert.Equal(t, req.RetryOnError, decoded.RetryOnError)
-	assert.Equal(t, req.MaxRetries, decoded.MaxRetries)
-	assert.Equal(t, req.NotifyOnFail, decoded.NotifyOnFail)
 }
 
 func previewRouter(t *testing.T) *mux.Router {

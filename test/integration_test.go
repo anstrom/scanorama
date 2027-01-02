@@ -296,7 +296,6 @@ func TestDiscoveryFunctionality(t *testing.T) {
 	discoveryConfig := discovery.Config{
 		Network:     testLocalhostIP + "/32",
 		Method:      "tcp",
-		DetectOS:    false,
 		Timeout:     15 * time.Second,
 		Concurrency: 1,
 	}
@@ -612,7 +611,6 @@ func TestNetworkRangeDiscovery(t *testing.T) {
 	discoveryConfig := discovery.Config{
 		Network:     "127.0.0.0/30",
 		Method:      "tcp",
-		DetectOS:    false,
 		Timeout:     15 * time.Second,
 		Concurrency: 2,
 		MaxHosts:    10,

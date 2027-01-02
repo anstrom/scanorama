@@ -18520,10 +18520,6 @@ const docTemplate = `{
                 "cron_expr": {
                     "type": "string"
                 },
-                "detect_os": {
-                    "description": "DetectOS is accepted for compatibility and ignored for discovery.",
-                    "type": "boolean"
-                },
                 "discover_first": {
                     "description": "DiscoverFirst, for scan schedules, runs the network's discovery before\neach scan so new hosts are scanned in the same run.",
                     "type": "boolean"
@@ -18536,9 +18532,6 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "max_age_hours": {
-                    "type": "integer"
-                },
-                "max_retries": {
                     "type": "integer"
                 },
                 "method": {
@@ -18560,15 +18553,6 @@ const docTemplate = `{
                 "network_id": {
                     "type": "string"
                 },
-                "notify_emails": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "notify_on_fail": {
-                    "type": "boolean"
-                },
                 "options": {
                     "type": "object",
                     "additionalProperties": {
@@ -18583,9 +18567,6 @@ const docTemplate = `{
                 },
                 "profile_id": {
                     "type": "string"
-                },
-                "retry_on_error": {
-                    "type": "boolean"
                 },
                 "tags": {
                     "type": "array",
@@ -18610,10 +18591,6 @@ const docTemplate = `{
                 },
                 "cron_expr": {
                     "type": "string"
-                },
-                "detect_os": {
-                    "description": "DetectOS is accepted for compatibility and ignored for discovery.",
-                    "type": "boolean"
                 },
                 "discover_first": {
                     "type": "boolean"
@@ -18649,9 +18626,6 @@ const docTemplate = `{
                 "max_age_hours": {
                     "type": "integer"
                 },
-                "max_retries": {
-                    "type": "integer"
-                },
                 "max_staleness_hours": {
                     "type": "integer"
                 },
@@ -18681,15 +18655,6 @@ const docTemplate = `{
                 "next_run": {
                     "type": "string"
                 },
-                "notify_emails": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "notify_on_fail": {
-                    "type": "boolean"
-                },
                 "options": {
                     "type": "object",
                     "additionalProperties": {
@@ -18704,9 +18669,6 @@ const docTemplate = `{
                 },
                 "profile_id": {
                     "type": "string"
-                },
-                "retry_on_error": {
-                    "type": "boolean"
                 },
                 "run_count": {
                     "description": "RunCount counts the schedule's runs, including skipped ones (its network\nwas disabled or gone, or already being discovered).",

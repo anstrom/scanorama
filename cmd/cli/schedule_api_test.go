@@ -66,7 +66,7 @@ func TestFetchScheduledJobs(t *testing.T) {
 	api.schedules = []apiSchedule{
 		{
 			ID: "s1", Name: "weekly-sweep", Type: "discovery", CronExpr: "0 2 * * 0",
-			Enabled: true, NextRun: &next, NetworkID: "net-1", Method: "arp", DetectOS: true,
+			Enabled: true, NextRun: &next, NetworkID: "net-1", Method: "arp",
 		},
 		{ID: "s2", Name: "new-job", Type: "scan", CronExpr: "0 3 * * *"},
 	}
@@ -77,7 +77,7 @@ func TestFetchScheduledJobs(t *testing.T) {
 	assert.Equal(t, ScheduledJob{
 		ID: "s1", Name: "weekly-sweep", JobType: "discovery", CronExpr: "0 2 * * 0",
 		IsActive: true, NextRun: next,
-		Config: map[string]interface{}{"network_id": "net-1", "method": "arp", "detect_os": true},
+		Config: map[string]interface{}{"network_id": "net-1", "method": "arp"},
 	}, jobs[0])
 	assert.Empty(t, jobs[1].Config, "unset settings are left out")
 	assert.False(t, jobs[1].NextRun.IsZero(), "without a server value the next run comes from the cron expression")
@@ -106,18 +106,17 @@ func TestScheduleAdd_Discovery(t *testing.T) {
 	var out bytes.Buffer
 	require.NoError(t, scheduleAdd(client, &out, &scheduleSpec{
 		Name: "weekly-sweep", CronExpr: "0 2 * * 0", Type: scheduleTypeDiscovery,
-		Network: "192.168.1.0/24", Method: "arp", DetectOS: true,
+		Network: "192.168.1.0/24", Method: "arp",
 	}))
 
 	assert.Equal(t, map[string]any{
 		"name": "weekly-sweep", "cron_expr": "0 2 * * 0", "type": "discovery",
-		"network_id": "net-1", "enabled": true, "method": "arp", "detect_os": true,
+		"network_id": "net-1", "enabled": true, "method": "arp",
 	}, api.posted, "the network is found by its CIDR and sent as an ID")
 	got := out.String()
 	assert.Contains(t, got, "Successfully created scheduled discovery job 'weekly-sweep'")
 	assert.Contains(t, got, "Network: office (192.168.1.0/24)")
 	assert.Contains(t, got, "Method: arp")
-	assert.Contains(t, got, "OS Detection: ignored for discovery")
 }
 
 func TestScheduleAdd_Scan(t *testing.T) {

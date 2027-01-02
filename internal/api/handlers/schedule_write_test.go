@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -75,11 +77,23 @@ func (m *scheduleReadMock) GetSchedule(ctx context.Context, id uuid.UUID) (*db.S
 	return m.getFn(ctx, id)
 }
 
+// unusedScheduleFields are settings that older versions accepted and stored
+// without acting on them, with a value each.
+var unusedScheduleFields = map[string]any{
+	"max_run_time": "1h", "retry_delay": "5m", "retry_on_error": true, "max_retries": float64(2),
+	"notify_on_fail": true, "notify_emails": []any{"admin@example.com"}, "detect_os": true,
+}
+
+// oldJobConfig is a discovery schedule's settings as an older version stored them.
+func oldJobConfig() map[string]any {
+	config := maps.Clone(unusedScheduleFields)
+	config["network_id"], config["method"] = unknownNetworkID, "arp"
+	return config
+}
+
 func TestScheduleRead_OmitsUnusedSettingsFromOldJobs(t *testing.T) {
 	svc := &scheduleReadMock{getFn: func(_ context.Context, id uuid.UUID) (*db.Schedule, error) {
-		return &db.Schedule{ID: id, JobConfig: map[string]any{
-			"max_run_time": "1h", "retry_delay": "5m", "max_retries": float64(2),
-		}}, nil
+		return &db.Schedule{ID: id, JobType: "discovery", JobConfig: oldJobConfig()}, nil
 	}}
 	router := mux.NewRouter()
 	router.HandleFunc("/schedules/{id}", NewScheduleHandler(svc, createTestLogger(), nil).GetSchedule)
@@ -88,16 +102,45 @@ func TestScheduleRead_OmitsUnusedSettingsFromOldJobs(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	var raw map[string]any
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
-	assert.Equal(t, float64(2), raw["max_retries"])
-	assert.NotContains(t, raw, "max_run_time")
-	assert.NotContains(t, raw, "retry_delay")
+	assert.Equal(t, unknownNetworkID, raw["network_id"])
+	assert.Equal(t, "arp", raw["method"])
+	for field := range unusedScheduleFields {
+		assert.NotContains(t, raw, field)
+	}
+}
+
+func TestUpdateSchedule_DropsUnusedSettingsFromOldJobs(t *testing.T) {
+	h, store, ctrl := newScheduleHandlerWithMock(t)
+	defer ctrl.Finish()
+	_, router := scheduleWriteCases(h)
+	stored := makeSchedule(uuid.New(), "stored")
+	stored.JobConfig = oldJobConfig()
+	store.EXPECT().GetSchedule(gomock.Any(), stored.ID).Return(stored, nil)
+	store.EXPECT().ValidateReferences(gomock.Any(), gomock.Any(), gomock.Any(), false).Return(nil)
+	var saved map[string]any
+	store.EXPECT().UpdateSchedule(gomock.Any(), stored.ID, gomock.Any()).DoAndReturn(
+		func(_ context.Context, _ uuid.UUID, input db.UpdateScheduleInput) (*db.Schedule, error) {
+			saved = input.JobConfig
+			return stored, nil
+		})
+
+	body := `{"name":"n","cron_expr":"0 3 * * *","type":"discovery","method":"arp","network_id":"` +
+		unknownNetworkID + `"}`
+	w := sendScheduleWrite(router, http.MethodPut, "/api/v1/schedules/"+stored.ID.String(), body)
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, "arp", saved["method"])
+	for field := range unusedScheduleFields {
+		assert.NotContains(t, saved, field)
+	}
 }
 
 func TestScheduleWrite_RejectsUnusedFields(t *testing.T) {
 	// Decoding must stop before the handler looks up a network or writes a job.
 	h := NewScheduleHandler(&scheduleReadMock{}, createTestLogger(), nil)
 	cases, router := scheduleWriteCases(h)
-	for _, field := range []string{"max_run_time", "retry_delay", "description"} {
+	fields := append(slices.Sorted(maps.Keys(unusedScheduleFields)), "description")
+	for _, field := range fields {
 		for _, c := range cases {
 			t.Run(c.name+"/"+field, func(t *testing.T) {
 				body := fmt.Sprintf(`{"name":"n","cron_expr":"0 2 * * *","type":"discovery","network_id":%q,%q:null}`,

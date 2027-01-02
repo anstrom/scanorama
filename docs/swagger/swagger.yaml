@@ -4105,9 +4105,6 @@ definitions:
     properties:
       cron_expr:
         type: string
-      detect_os:
-        description: DetectOS is accepted for compatibility and ignored for discovery.
-        type: boolean
       discover_first:
         description: |-
           DiscoverFirst, for scan schedules, runs the network's discovery before
@@ -4121,8 +4118,6 @@ definitions:
           schedules: which of the network's hosts to scan, and with which profile.
         type: boolean
       max_age_hours:
-        type: integer
-      max_retries:
         type: integer
       method:
         description: |-
@@ -4141,12 +4136,6 @@ definitions:
         type: string
       network_id:
         type: string
-      notify_emails:
-        items:
-          type: string
-        type: array
-      notify_on_fail:
-        type: boolean
       options:
         additionalProperties:
           type: string
@@ -4157,8 +4146,6 @@ definitions:
         type: array
       profile_id:
         type: string
-      retry_on_error:
-        type: boolean
       tags:
         items:
           type: string
@@ -4180,9 +4167,6 @@ definitions:
         type: string
       cron_expr:
         type: string
-      detect_os:
-        description: DetectOS is accepted for compatibility and ignored for discovery.
-        type: boolean
       discover_first:
         type: boolean
       enabled:
@@ -4211,8 +4195,6 @@ definitions:
         type: boolean
       max_age_hours:
         type: integer
-      max_retries:
-        type: integer
       max_staleness_hours:
         type: integer
       method:
@@ -4236,12 +4218,6 @@ definitions:
         type: string
       next_run:
         type: string
-      notify_emails:
-        items:
-          type: string
-        type: array
-      notify_on_fail:
-        type: boolean
       options:
         additionalProperties:
           type: string
@@ -4252,8 +4228,6 @@ definitions:
         type: array
       profile_id:
         type: string
-      retry_on_error:
-        type: boolean
       run_count:
         description: |-
           RunCount counts the schedule's runs, including skipped ones (its network
