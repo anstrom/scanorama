@@ -30,6 +30,16 @@ function tokens(css: string): string[] {
     .filter((name) => name !== "--font-mono");
 }
 
+describe("Native controls", () => {
+  it.each([
+    ["the default dark theme", globals, "html", "dark"],
+    ["the light theme", globals, '[data-theme="light"]', "light"],
+    ["the Terminal theme", terminal, '[data-theme="terminal"]', "dark"],
+  ])("follow %s", (_name, css, opener, scheme) => {
+    expect(block(css, opener)).toContain(`color-scheme: ${scheme};`);
+  });
+});
+
 describe("Terminal theme", () => {
   it("gives every color and font token its own value", () => {
     const base = tokens(block(globals, "@theme"));

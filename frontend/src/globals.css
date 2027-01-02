@@ -64,6 +64,11 @@
 }
 
 /* ── Base styles ─────────────────────────────────────────────────────────────── */
+/* Native controls and scrollbars follow the theme; each other theme sets its own. */
+html {
+    color-scheme: dark;
+}
+
 body {
     background-color: var(--color-background);
     color: var(--color-text-primary);
@@ -107,6 +112,8 @@ body {
 /* Applied by setting data-theme="light" on <html>.                               */
 /* All semantic tokens are overridden here; components need no changes.           */
 [data-theme="light"] {
+    color-scheme: light;
+
     --color-background: #f7f9fb;
     --color-surface: #ffffff;
     --color-surface-raised: #e8eef4;
