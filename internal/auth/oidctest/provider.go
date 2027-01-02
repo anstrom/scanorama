@@ -95,7 +95,7 @@ func New(t testing.TB) *Provider {
 	p := &Provider{key: key, grants: make(map[string]grant)}
 	mux := http.NewServeMux()
 	mux.HandleFunc(DiscoveryPath, p.discovery)
-	mux.HandleFunc(KeysPath, p.jwks)
+	mux.HandleFunc(KeysPath, p.ServeKeys)
 	mux.HandleFunc(TokenPath, p.token)
 	done := make(chan struct{})
 	p.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -160,7 +160,8 @@ func (p *Provider) discovery(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-func (p *Provider) jwks(w http.ResponseWriter, _ *http.Request) {
+// ServeKeys serves the normal signing keys from a custom test handler.
+func (p *Provider) ServeKeys(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{
 		Key: &p.key.PublicKey, KeyID: keyID, Algorithm: string(jose.RS256), Use: "sig",
 	}}})

@@ -12,6 +12,8 @@ import (
 	"golang.org/x/oauth2"
 )
 
+const oidcKeyFetch = "key fetch"
+
 // Provider errors can contain entire HTTP bodies or token claims.
 // For log security, keep the step, status and recognized error code.
 // Only wrap diagnostics built here, never the original library error.
@@ -66,8 +68,8 @@ func (t *statusTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
-func (o *OIDC) statusContext(ctx context.Context) (context.Context, *statusTransport) {
-	client := *o.settings.HTTPClient
+func statusContext(ctx context.Context, original *http.Client) (context.Context, *statusTransport) {
+	client := *original
 	t := &statusTransport{base: client.Transport}
 	if t.base == nil {
 		t.base = http.DefaultTransport
@@ -84,7 +86,7 @@ func verificationDiagnostic(err error) *oidcDiagnostic {
 	if !ok {
 		return &oidcDiagnostic{step: "verification"}
 	}
-	d := &oidcDiagnostic{step: "key fetch"}
+	d := &oidcDiagnostic{step: oidcKeyFetch}
 	if rest, found := strings.CutPrefix(detail, "oidc: get keys failed: "); found {
 		const statusDigits = 3
 		if len(rest) >= statusDigits {

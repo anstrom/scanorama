@@ -48,6 +48,8 @@ function answer(path: string) {
   switch (path) {
     case "/admin/status":
       return ok({ admin_status: "active" });
+    case "/admin/sign-in":
+      return ok({ auth_required: true, single_sign_on: { enabled: false, role_claim: "roles" }, roles: [] });
     case "/admin/workers":
       return ok({ workers: [], queue_size: 0 });
     case "/admin/snmp/credentials":
@@ -111,6 +113,7 @@ const title = () => screen.getByRole("heading", { level: 1 }).textContent;
 describe("Admin addresses", () => {
   it.each([
     ["/admin", "Status", "System Status"],
+    ["/admin/sign-in", "Sign-in", "Single sign-on setup instructions"],
     ["/admin/sessions", "Sessions", "Grace Example"],
     ["/admin/webhooks", "Webhooks", /No webhook endpoints configured/],
     ["/admin/logs", "Logs", "example entry"],
@@ -141,7 +144,7 @@ describe("Admin addresses", () => {
 });
 
 describe("Admin access", () => {
-  const ALL = ["Sessions", "Webhooks", "Logs"];
+  const ALL = ["Sign-in", "Sessions", "Webhooks", "Logs"];
 
   it.each([
     ["an admin", () => signInAs("admin"), ALL],
@@ -156,6 +159,7 @@ describe("Admin access", () => {
   });
 
   it.each([
+    ["/admin/sign-in", "Sign-in", "/admin/sign-in"],
     ["/admin/sessions", "Sessions", "/auth/sessions"],
     ["/admin/webhooks", "Webhooks", "/webhooks"],
     ["/admin/logs", "Logs", "/admin/logs"],

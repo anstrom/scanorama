@@ -29,6 +29,7 @@ const ADMIN_ONLY_PREFIXES = [
   "webhooks",
   "alerts",
   "admin/logs",
+  "admin/sign-in",
   "admin/snmp",
   "ws/logs",
   "apikeys",

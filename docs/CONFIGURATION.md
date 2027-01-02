@@ -314,6 +314,13 @@ first supported provider is Microsoft Entra ID; any provider that issues a role 
 token works. API keys stay valid for the CLI, scripts and `scanorama mcp`, and the sign-in
 dialog keeps its API key field.
 
+Open **Admin → Sign-in** to see which sign-in methods are available, the effective single
+sign-on settings, and which provider claim values grant each Scanorama role. The page names the
+environment variables in use and shows whether a client secret is set. **Test connection** fetches
+the configured issuer's discovery document and the signing keys at the address it advertises. The
+result shows when the test ran and why it failed, if it did. A failed test leaves any working
+single sign-on in place. This page requires the admin role when sign-in is required.
+
 Scanorama uses the authorization code flow with PKCE as a confidential client. The ID token is
 checked for issuer, audience, nonce, expiry (60 s of clock skew) and an RS256 or ES256
 signature. Its role claim maps to one of the three roles, which limit what the session may do:

@@ -257,7 +257,49 @@ func mergeEnv(path string, cfg *Config, settings, invalid []envSetting, decode f
 	settings, secretOverridden := resolveOIDCSecret(&cfg.API.OIDC, settings)
 	overridden = append(overridden, secretOverridden...)
 	warnEnvOverridden(path, append(overridden, resolveEnv(settings)...))
+	return recordSignInEnv(cfg, settings, decode)
+}
+
+// Probe the file on its own to distinguish a matching file value from a
+// variable that supplies the setting. For booleans, start with the opposite
+// value: explicit true and false both take precedence over the environment.
+func recordSignInEnv(cfg *Config, settings []envSetting, decode func(*Config) error) error {
+	signIn := make(map[string]envSetting)
+	for _, s := range settings {
+		if s.key == "api.auth_enabled" || strings.HasPrefix(s.key, "api.oidc.") {
+			signIn[s.key] = s
+		}
+	}
+	if len(signIn) == 0 {
+		return nil
+	}
+	var file Config
+	file.API.AuthEnabled = !cfg.API.AuthEnabled
+	file.API.OIDC.Enabled = !cfg.API.OIDC.Enabled
+	if err := decode(&file); err != nil {
+		return err
+	}
+	walkEnvFields(reflect.ValueOf(&file.API).Elem(), "api.", func(key string, field reflect.Value) {
+		s, ok := signIn[key]
+		if !ok || !reflect.DeepEqual(s.field.Interface(), s.value.Interface()) {
+			return
+		}
+		if isUnsetSignInField(field, s.value) {
+			cfg.API.signInEnv = append(cfg.API.signInEnv, s.name)
+		}
+	})
 	return nil
+}
+
+func isUnsetSignInField(file, env reflect.Value) bool {
+	switch file.Kind() {
+	case reflect.Bool:
+		return file.Bool() != env.Bool()
+	case reflect.String, reflect.Slice:
+		return file.Len() == 0
+	default:
+		return false
+	}
 }
 
 // warnedEnvOverrides records the variables already reported per config file and key:
@@ -284,6 +326,9 @@ func walkEnvFields(v reflect.Value, prefix string, visit func(key string, field 
 	t := v.Type()
 	for i := range t.NumField() {
 		name, _, _ := strings.Cut(t.Field(i).Tag.Get("yaml"), ",")
+		if name == "-" {
+			continue
+		}
 		key, field := prefix+name, v.Field(i)
 		switch field.Kind() {
 		case reflect.Struct:

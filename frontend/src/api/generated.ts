@@ -2838,6 +2838,41 @@ export interface HandlersServiceReportResponse {
   pagination: HandlersPaginationInfo;
 }
 
+export type HandlersSignInConnectionState = 'unchecked' | 'connected' | 'unreachable';
+export interface HandlersSignInConnection {
+  checked_at?: string;
+  full_check?: boolean;
+  reason?: string;
+  state?: HandlersSignInConnectionState;
+}
+
+export type HandlersSignInRoleRole = 'admin' | 'operator' | 'readonly';
+export interface HandlersSignInRole {
+  capabilities?: string[];
+  claim_values?: string[];
+  label?: string;
+  role?: HandlersSignInRoleRole;
+}
+
+export interface HandlersSingleSignOn {
+  button_label?: string;
+  client_id?: string;
+  client_secret_set?: boolean;
+  enabled?: boolean;
+  issuer?: string;
+  redirect_url?: string;
+  role_claim?: string;
+  scopes?: string[];
+}
+
+export interface HandlersSignInSettings {
+  auth_required?: boolean;
+  connection?: HandlersSignInConnection;
+  environment_variables?: string[];
+  roles?: HandlersSignInRole[];
+  single_sign_on?: HandlersSingleSignOn;
+}
+
 export type HandlersSmartRunConflictReason = 'run_active' | 'run_limit' | 'host_unavailable' | 'run_replaced';
 export interface HandlersSmartRunConflict {
   error?: string;
@@ -4762,6 +4797,32 @@ export const updateAdminSetting = (
       {url: `/admin/settings`, method: 'PUT',
       headers: {'Content-Type': 'application/json', },
       data: handlersSettingsUpdateRequest
+    },
+      options);
+    }
+
+/**
+ * @summary Show sign-in settings
+ */
+export const getSignInSettings = (
+
+ options?: SecondParameter<typeof request<HandlersSignInSettings>>,) => {
+      return request<HandlersSignInSettings>(
+      {url: `/admin/sign-in`, method: 'GET'
+    },
+      options);
+    }
+
+/**
+ * Checks discovery and signing keys without signing in.
+ * The 200 response reports the outcome of the check.
+ * @summary Test the configured sign-in provider
+ */
+export const testSignInConnection = (
+
+ options?: SecondParameter<typeof request<HandlersSignInConnection>>,) => {
+      return request<HandlersSignInConnection>(
+      {url: `/admin/sign-in/test`, method: 'POST'
     },
       options);
     }
@@ -7442,6 +7503,8 @@ export type ImportLifecycleSnapshotResult = NonNullable<Awaited<ReturnType<typeo
 export type GetAdminLogsResult = NonNullable<Awaited<ReturnType<typeof getAdminLogs>>>
 export type GetAdminSettingsResult = NonNullable<Awaited<ReturnType<typeof getAdminSettings>>>
 export type UpdateAdminSettingResult = NonNullable<Awaited<ReturnType<typeof updateAdminSetting>>>
+export type GetSignInSettingsResult = NonNullable<Awaited<ReturnType<typeof getSignInSettings>>>
+export type TestSignInConnectionResult = NonNullable<Awaited<ReturnType<typeof testSignInConnection>>>
 export type ListSNMPCredentialsResult = NonNullable<Awaited<ReturnType<typeof listSNMPCredentials>>>
 export type UpsertSNMPCredentialResult = NonNullable<Awaited<ReturnType<typeof upsertSNMPCredential>>>
 export type DeleteSNMPCredentialResult = NonNullable<Awaited<ReturnType<typeof deleteSNMPCredential>>>

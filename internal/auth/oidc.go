@@ -114,9 +114,10 @@ type OIDC struct {
 	logger   *slog.Logger
 	now      func() time.Time
 
-	mu       sync.RWMutex
-	verifier *oidc.IDTokenVerifier
-	oauth    *oauth2.Config
+	mu         sync.RWMutex
+	verifier   *oidc.IDTokenVerifier
+	oauth      *oauth2.Config
+	connection OIDCConnection
 }
 
 // NewOIDC builds an OIDC client. It does not contact the provider: call
@@ -181,7 +182,16 @@ func (o *OIDC) clientContext(ctx context.Context) context.Context {
 // Discover fetches the provider's discovery document once. The issuer it
 // reports must equal the configured one exactly.
 func (o *OIDC) Discover(ctx context.Context) error {
-	discoveryCtx, response := o.statusContext(ctx)
+	provider, err := o.discover(ctx, o.settings.HTTPClient)
+	o.recordConnection(ctx, provider, err, false)
+	if err == nil && ctx.Err() != nil {
+		return ErrOIDCNotReady
+	}
+	return err
+}
+
+func (o *OIDC) discover(ctx context.Context, client *http.Client) (*oidc.Provider, error) {
+	discoveryCtx, response := statusContext(ctx, client)
 	provider, err := oidc.NewProvider(discoveryCtx, o.settings.Issuer)
 	if err != nil {
 		d := &oidcDiagnostic{step: "oidc discovery", status: response.status}
@@ -189,8 +199,14 @@ func (o *OIDC) Discover(ctx context.Context) error {
 		if errors.As(err, &mismatch) {
 			d.step += ": issuer mismatch"
 		}
-		return d
+		return nil, d
 	}
+	return provider, nil
+}
+
+// installProvider is called with mu held. Keep the current verifier and
+// its cached keys once sign-in is ready.
+func (o *OIDC) installProvider(ctx context.Context, provider *oidc.Provider) {
 	verifier := provider.VerifierContext(o.clientContext(context.WithoutCancel(ctx)), &oidc.Config{
 		ClientID:             o.settings.ClientID,
 		SupportedSigningAlgs: oidcSigningAlgs,
@@ -204,10 +220,7 @@ func (o *OIDC) Discover(ctx context.Context) error {
 		Endpoint:     provider.Endpoint(),
 		Scopes:       o.settings.Scopes,
 	}
-	o.mu.Lock()
 	o.verifier, o.oauth = verifier, cfg
-	o.mu.Unlock()
-	return nil
 }
 
 // StartDiscovery runs Discover in the background until it succeeds or ctx
@@ -326,7 +339,7 @@ func (o *OIDC) fetchIDToken(ctx context.Context, code, pkceVerifier string) (*oi
 	if err != nil {
 		return nil, err
 	}
-	exchangeCtx, response := o.statusContext(ctx)
+	exchangeCtx, response := statusContext(ctx, o.settings.HTTPClient)
 	tok, err := cfg.Exchange(exchangeCtx, code, oauth2.VerifierOption(pkceVerifier))
 	if err != nil && ctx.Err() != nil {
 		return nil, o.noAnswer("token exchange", ctx.Err())

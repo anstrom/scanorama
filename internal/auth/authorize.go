@@ -69,6 +69,69 @@ func RoleAllows(role, method, path string) bool {
 	return r.HasPermission(resourceForPath(path), action)
 }
 
+// RoleCapabilities describes what a role can do on the Sign-in page. The
+// relevant request for each part of a description must be allowed.
+func RoleCapabilities(role string) []string {
+	capabilities := make([]string, 0, len(roleCapabilities))
+	for _, capability := range roleCapabilities {
+		allowed := true
+		for _, request := range capability.requests {
+			allowed = allowed && RoleAllows(role, request.method, request.path)
+		}
+		if allowed {
+			capabilities = append(capabilities, capability.description)
+		}
+	}
+	return capabilities
+}
+
+type roleRequest struct{ method, path string }
+
+var roleCapabilities = []struct {
+	description string
+	requests    []roleRequest
+}{
+	{"View inventory, scans, and profiles", []roleRequest{
+		{http.MethodGet, "/hosts"}, {http.MethodGet, "/scans"}, {http.MethodGet, "/profiles"},
+	}},
+	{"View networks, DNS zones, schedules, and server settings", []roleRequest{
+		{http.MethodGet, "/networks"}, {http.MethodGet, "/dns-zones"},
+		{http.MethodGet, "/schedules"}, {http.MethodGet, "/admin/settings"},
+	}},
+	{"Preview catalog contributions and local rules", []roleRequest{
+		{http.MethodPost, "/catalog/contributions/preview"}, {http.MethodPost, "/local-rules/preview"},
+	}},
+	{"Run and stop scans and discovery", []roleRequest{
+		{http.MethodPost, "/scans/00000000-0000-0000-0000-000000000001/start"},
+		{http.MethodPost, "/scans/00000000-0000-0000-0000-000000000001/stop"},
+		{http.MethodPost, "/discovery/00000000-0000-0000-0000-000000000001/start"},
+		{http.MethodPost, "/discovery/00000000-0000-0000-0000-000000000001/stop"},
+	}},
+	{"Create and delete schedules, delete scans, and edit scan profiles", []roleRequest{
+		{http.MethodPost, "/schedules"},
+		{http.MethodDelete, "/schedules/00000000-0000-0000-0000-000000000001"},
+		{http.MethodDelete, "/scans/00000000-0000-0000-0000-000000000001"},
+		{http.MethodPut, "/profiles/example"},
+	}},
+	{"Sync DNS zones", []roleRequest{
+		{http.MethodPost, "/dns-zones/00000000-0000-0000-0000-000000000001/sync"},
+	}},
+	{"Manage inventory, networks, and server settings", []roleRequest{
+		{http.MethodPost, "/hosts/bulk/tags"}, {http.MethodPost, "/networks"},
+		{http.MethodPut, "/admin/settings"},
+	}},
+	{"Manage webhooks and alert rules", []roleRequest{
+		{http.MethodGet, "/webhooks"}, {http.MethodPost, "/webhooks"},
+		{http.MethodGet, "/alerts"}, {http.MethodPost, "/alerts"},
+	}},
+	{"View sign-in settings and logs and manage sessions and credentials", []roleRequest{
+		{http.MethodGet, "/admin/sign-in"}, {http.MethodGet, "/admin/logs"},
+		{http.MethodGet, "/auth/sessions"}, {http.MethodDelete, "/auth/sessions"},
+		{http.MethodPut, "/admin/snmp/credentials"},
+		{http.MethodDelete, "/admin/snmp/credentials/00000000-0000-0000-0000-000000000001"},
+	}},
+}
+
 // adminOnlyPrefixes are path prefixes only admin may use, reads included:
 // sessions list other users; webhook and alert channel URLs are bearer
 // credentials, and webhook delivery logs echo them; logs may hold anything;
@@ -78,6 +141,7 @@ var adminOnlyPrefixes = []string{
 	"webhooks",
 	"alerts",
 	"admin/logs",
+	"admin/sign-in",
 	"admin/snmp",
 	"ws/logs",
 	"apikeys",
