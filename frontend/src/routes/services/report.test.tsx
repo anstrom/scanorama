@@ -55,6 +55,8 @@ it("opens the certificate on the serving address and port", async () => {
   expect(report).toHaveBeenCalledWith("certificates", expect.objectContaining({ sort_by: "expires", sort_order: "asc" }));
   expect(screen.getByText("61 certificates")).toBeVisible();
   expect(screen.getByText("2030-04-01")).toBeVisible();
+  // jsdom has no layout: this class is what keeps the names readable when narrow.
+  expect(screen.getByRole("button", { name: "Sample" }).closest("td")).toHaveClass("min-w-56");
   fireEvent.click(screen.getByText("Sample"));
   expect((await screen.findByText(/8443\/tcp/)).closest("a")?.href).toContain("certPort=8443");
 });
