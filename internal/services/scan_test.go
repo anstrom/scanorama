@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -40,7 +39,6 @@ type mockScanRepo struct {
 	getAllScanResults func(context.Context, uuid.UUID) ([]*db.ScanResult, error)
 	getScanSummary    func(context.Context, uuid.UUID) (*db.ScanSummary, error)
 	getProfile        func(context.Context, string) (*db.ScanProfile, error)
-	getScanActivity   func(context.Context, time.Time) ([]db.ScanActivityDay, error)
 }
 
 func (m *mockScanRepo) ListScans(
@@ -129,13 +127,6 @@ func (m *mockScanRepo) GetProfile(ctx context.Context, id string) (*db.ScanProfi
 		return m.getProfile(ctx, id)
 	}
 	return nil, nil
-}
-
-func (m *mockScanRepo) GetScanActivity(ctx context.Context, since time.Time) ([]db.ScanActivityDay, error) {
-	if m.getScanActivity != nil {
-		return m.getScanActivity(ctx, since)
-	}
-	return make([]db.ScanActivityDay, 0), nil
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

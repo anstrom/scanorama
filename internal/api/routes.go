@@ -310,7 +310,6 @@ func (s *Server) setupSmartScanRoutes(
 func (s *Server) setupScanRoutes(api *mux.Router, h *apihandlers.ScanHandler) {
 	// Fixed-path routes must be registered before /scans/{id} to avoid mux ambiguity.
 	api.HandleFunc("/scans/diff", s.inventory(h.GetScanDiff)).Methods("GET")
-	api.HandleFunc("/scans/activity", h.GetScanActivity).Methods("GET")
 	api.HandleFunc("/scans/export", s.inventoryExport(h.ExportScans)).Methods("GET")
 	api.HandleFunc("/scans/import", h.ImportScan).Methods("POST")
 	api.HandleFunc("/scans/import/snapshot", h.GetScanImportSnapshot).Methods("GET")

@@ -469,7 +469,7 @@ The API returns 400 for unknown fields in JSON request bodies.
   `host_timeout` to `"0s"` to use that deadline for each host. A positive timeout must be a whole
   number of milliseconds up to 30 minutes. The scan delay must be between zero and 60 seconds.
   Invalid values return 400. Existing profiles above the host limit run with a 30-minute cap.
-- **Scans** — Omit `tags` and `schedule_id` on create and update. Omit `options` on create.
+- **Scans** — `/scans/activity` has been removed. Omit `tags` and `schedule_id` on create and update. Omit `options` on create.
   On update, `targets`, `options` and `os_detection` only check for conflicts with a started
   scan. They do not change its configuration. The list and export endpoints ignore `?tag=`.
   Scan results include `hostname` when a display name is available. For service versions and
