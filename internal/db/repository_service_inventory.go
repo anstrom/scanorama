@@ -37,13 +37,10 @@ const (
 
 const (
 	// ServiceVersionSpreadThreshold is how many distinct versions of one
-	// product raise the version_spread signal and list it in a summary's
-	// version spread.
+	// product raise the version_spread signal.
 	ServiceVersionSpreadThreshold = 2
 	// DefaultServiceNewDays is the default look-back window of the new signal.
 	DefaultServiceNewDays = 7
-	// maxServiceVersionSpreads caps the products in a summary's version spread.
-	maxServiceVersionSpreads = 20
 )
 
 // ServiceSignals lists the valid attention filter values.
@@ -76,7 +73,7 @@ type ServiceListFilters struct {
 	Service   string // exact service name, case-insensitive
 	Product   string // substring, case-insensitive
 	Version   string // substring, case-insensitive
-	Search    string // substring of service, product or version
+	Search    string // substring of service, product or version, or an exact port
 	Attention string // one of ServiceSignals
 	SortBy    string
 	SortOrder string
@@ -138,6 +135,7 @@ type ServiceHost struct {
 
 // ServiceAttentionCounts holds the number of service groups per signal.
 type ServiceAttentionCounts struct {
+	All           int `json:"all"`
 	Cleartext     int `json:"cleartext"`
 	Database      int `json:"database"`
 	SingleHost    int `json:"single_host"`
@@ -157,17 +155,20 @@ type ServiceVersionSpread struct {
 	Product   string                `json:"product"`
 	HostCount int                   `json:"host_count"`
 	Versions  []ServiceVersionCount `json:"versions"`
+	Ports     []string              `json:"ports"`
+	LastSeen  *time.Time            `json:"last_seen,omitempty"`
 }
 
 // ServiceSummary holds the inventory totals and the products that run in
 // more than one version.
 type ServiceSummary struct {
-	OpenPorts     int                    `json:"open_ports"`
-	Hosts         int                    `json:"hosts"`
-	Services      int                    `json:"services"`
-	Products      int                    `json:"products"`
-	Attention     ServiceAttentionCounts `json:"attention"`
-	VersionSpread []ServiceVersionSpread `json:"version_spread"`
+	OpenPorts          int                    `json:"open_ports"`
+	Hosts              int                    `json:"hosts"`
+	Services           int                    `json:"services"`
+	Products           int                    `json:"products"`
+	Attention          ServiceAttentionCounts `json:"attention"`
+	VersionSpread      []ServiceVersionSpread `json:"version_spread"`
+	VersionSpreadTotal int                    `json:"version_spread_total"`
 }
 
 // ServiceInventoryRepository reads the service inventory.
@@ -580,7 +581,12 @@ func serviceListWhere(f *ServiceListFilters, args *sqlArgs) string {
 	}
 	if f.Search != "" {
 		p := args.add(containsPattern(f.Search))
-		where = append(where, fmt.Sprintf("(service ILIKE %s OR product ILIKE %s OR version ILIKE %s)", p, p, p))
+		match := fmt.Sprintf("service ILIKE %s OR product ILIKE %s OR version ILIKE %s", p, p, p)
+		if port, err := strconv.ParseUint(f.Search, 10, 16); err == nil && port > 0 {
+			match += " OR EXISTS (SELECT FROM unnest(ports) AS endpoint WHERE split_part(endpoint, '/', 1) = " +
+				args.add(strconv.FormatUint(port, 10)) + ")"
+		}
+		where = append(where, "("+match+")")
 	}
 	if col, ok := serviceSignalColumns[f.Attention]; ok {
 		where = append(where, col)
@@ -905,6 +911,7 @@ func (r *ServiceInventoryRepository) GetServiceSummary(
 			(SELECT COUNT(DISTINCT host_id) FROM obs),
 			(SELECT COUNT(*) FROM svc),
 			(SELECT COUNT(*) FROM prod),
+			COUNT(*),
 			COUNT(*) FILTER (WHERE is_cleartext),
 			COUNT(*) FILTER (WHERE is_database),
 			COUNT(*) FILTER (WHERE is_single_host),
@@ -919,34 +926,42 @@ func (r *ServiceInventoryRepository) GetServiceSummary(
 	s := &ServiceSummary{}
 	err = r.db.QueryRowContext(ctx, totalsQ, args.values...).Scan(
 		&s.OpenPorts, &s.Hosts, &s.Services, &s.Products,
-		&s.Attention.Cleartext, &s.Attention.Database, &s.Attention.SingleHost,
+		&s.Attention.All, &s.Attention.Cleartext, &s.Attention.Database, &s.Attention.SingleHost,
 		&s.Attention.New, &s.Attention.VersionSpread,
 	)
 	if err != nil {
 		return nil, sanitizeDBError("summarize services", err)
 	}
 
-	s.VersionSpread, err = r.versionSpread(ctx, scope)
+	s.VersionSpread, err = r.versionSpread(ctx, filters)
 	if err != nil {
 		return nil, err
 	}
+	s.VersionSpreadTotal = len(s.VersionSpread)
 	return s, nil
 }
 
-// versionSpread returns the products that carry the version_spread signal, the
-// widest spread first, each with its versions oldest first.
+// versionSpread returns the products seen in at least ServiceVersionSpreadThreshold
+// versions, the widest spread first, each with its versions oldest first.
 func (r *ServiceInventoryRepository) versionSpread(
-	ctx context.Context, scope ServiceScope,
+	ctx context.Context, filters ServiceListFilters,
 ) ([]ServiceVersionSpread, error) {
-	cte, args, err := r.observations(ctx, scope, "")
+	cte, args, err := r.serviceGroupQuery(ctx, filters.ServiceScope, "")
 	if err != nil {
 		return nil, err
 	}
 	// The (service, product) grouping set carries the distinct host count of
 	// the product; its version column is NULL.
-	query := cte + `
-		SELECT service, product, version, COUNT(DISTINCT host_id)
+	filters.Attention = ServiceSignalVersionSpread
+	query := cte + `,
+	matching_products AS (
+		SELECT DISTINCT service, product FROM flagged ` + serviceListWhere(&filters, args) + `
+	)
+		SELECT service, product, version, COUNT(DISTINCT host_id),
+			CASE WHEN GROUPING(version) = 1 THEN ARRAY_AGG(DISTINCT port || '/' || protocol) END,
+			MAX(last_seen)
 		FROM obs
+		JOIN matching_products USING (service, product)
 		WHERE product <> '' AND version <> ''
 		GROUP BY GROUPING SETS ((service, product, version), (service, product))
 		ORDER BY service ASC, product ASC, version ASC NULLS FIRST`
@@ -967,13 +982,16 @@ func (r *ServiceInventoryRepository) versionSpread(
 			service, product string
 			version          *string
 			hosts            int
+			ports            []string
+			lastSeen         *time.Time
 		)
-		if err := rows.Scan(&service, &product, &version, &hosts); err != nil {
+		if err := rows.Scan(&service, &product, &version, &hosts, pq.Array(&ports), &lastSeen); err != nil {
 			return nil, fmt.Errorf("failed to scan service version row: %w", err)
 		}
 		if version == nil {
 			spreads = append(spreads, ServiceVersionSpread{
 				Service: service, Product: product, HostCount: hosts, Versions: make([]ServiceVersionCount, 0),
+				Ports: ports, LastSeen: lastSeen,
 			})
 			continue
 		}
@@ -989,9 +1007,7 @@ func (r *ServiceInventoryRepository) versionSpread(
 	return widestSpreads(spreads), nil
 }
 
-// widestSpreads keeps the products with enough versions for a spread, orders
-// each product's versions oldest first and the products by version count, and
-// caps the list at maxServiceVersionSpreads.
+// widestSpreads orders each product's versions oldest first and the products by version count.
 func widestSpreads(spreads []ServiceVersionSpread) []ServiceVersionSpread {
 	out := make([]ServiceVersionSpread, 0, len(spreads))
 	for _, s := range spreads {
@@ -1009,9 +1025,6 @@ func widestSpreads(spreads []ServiceVersionSpread) []ServiceVersionSpread {
 		}
 		return out[i].HostCount > out[j].HostCount
 	})
-	if len(out) > maxServiceVersionSpreads {
-		out = out[:maxServiceVersionSpreads]
-	}
 	return out
 }
 

@@ -12,7 +12,7 @@ export interface SignalMeta {
 export const SIGNALS: SignalMeta[] = [
   {
     id: "cleartext",
-    label: "Cleartext access",
+    label: "Not encrypted",
     description:
       "Remote access or file transfer without encryption: telnet, ftp, tftp, rlogin, rsh, rexec and VNC.",
     tone: "bg-danger/15 text-danger",
@@ -26,14 +26,14 @@ export const SIGNALS: SignalMeta[] = [
   },
   {
     id: "single_host",
-    label: "Single host",
+    label: "On one host",
     description:
-      "Service names that run on exactly one host: outliers worth a look.",
+      "Service names that run on exactly one host.",
     tone: "bg-warning/15 text-warning",
   },
   {
     id: "new",
-    label: "New in 7 days",
+    label: "New this week",
     description:
       "First seen open in the last 7 days on a host that had been scanned before. " +
       "Ports that a wider scan profile covers for the first time count too.",
@@ -41,8 +41,8 @@ export const SIGNALS: SignalMeta[] = [
   },
   {
     id: "version_spread",
-    label: "Version spread",
-    description: "Products that run in more than one version.",
+    label: "Several versions",
+    description: "Programs that run in two or more versions, oldest first. Click a version to see its hosts.",
     tone: "bg-text-muted/15 text-text-secondary",
   },
 ];

@@ -12,7 +12,7 @@ import type {
   ServiceVersionSpread,
 } from "../api/hooks/use-services";
 import { useNetworks } from "../api/hooks/use-networks";
-import { PaginationBar, Skeleton, StatCard } from "../components";
+import { PaginationBar, Skeleton } from "../components";
 import {
   DataTable,
   SortTh,
@@ -26,12 +26,13 @@ import type { SortOrder } from "../components/sort-header";
 import { hostDisplayName } from "../lib/identity-sources";
 import { controlStyles, tableStyles } from "../lib/table-styles";
 import { cn, formatAbsoluteTime, formatRelativeTime } from "../lib/utils";
-import { ExportButton } from "../components/export-button";
+import { MoreMenu } from "../components/more-menu";
+import { downloadExport } from "../lib/export-url";
 import { openPortsHostsFilter } from "../lib/filter-expr";
 import { showPagination } from "../lib/pagination";
 import { useUrlText } from "../lib/url-state";
 import { hostCount } from "./hosts/host-count";
-import { FilterChips, SignalBadge, SignalHelp, type FilterChip } from "./services/signal-parts";
+import { FilterChips, FilterPill, SignalBadge, type FilterChip } from "./services/signal-parts";
 import {
   DEFAULT_SERVICE_ORDER,
   DEFAULT_SERVICE_PAGE_SIZE,
@@ -49,8 +50,6 @@ const networkPagerButton =
   "focus:outline-none focus-visible:ring-1 focus-visible:ring-accent";
 const MAX_PORT = 65535;
 const COLUMN_COUNT = 8;
-/** Version spreads shown before "Show all". */
-const SPREAD_PREVIEW = 4;
 /** Ports listed in a row before the rest collapse into "+N". */
 const PORT_PREVIEW = 4;
 
@@ -117,14 +116,17 @@ function MatchingHostsLink({ group }: { group: ServiceGroup }) {
 
 // ── Hosts behind one group ────────────────────────────────────────────────────
 
-function ServiceHostsPanel({ group, scope }: { group: ServiceGroup; scope: Scope }) {
+function ServiceHostsPanel({ group, scope, paged = false }: { group: ServiceGroup; scope: Scope; paged?: boolean }) {
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(HOSTS_PAGE_SIZE);
   const { data, isLoading, isError } = useServiceHosts({
     ...scope,
     service: group.service ?? "",
     // Exact match, including "no product" and "no version".
     product: group.product ?? "",
     version: group.version ?? "",
-    page_size: HOSTS_PAGE_SIZE,
+    ...(paged ? { page } : {}),
+    page_size: pageSize,
   });
   const hosts = data?.data ?? [];
   const total = data?.pagination?.total_items ?? hosts.length;
@@ -191,7 +193,12 @@ function ServiceHostsPanel({ group, scope }: { group: ServiceGroup; scope: Scope
           ))}
         </tbody>
       </table>
-      {total > hosts.length && (
+      {paged && showPagination(data?.pagination?.total_pages ?? 1, total) && (
+        <PaginationBar page={page} pageSize={pageSize} totalPages={data?.pagination?.total_pages ?? 1}
+          onPrev={() => setPage(page - 1)} onNext={() => setPage(page + 1)}
+          onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
+      )}
+      {!paged && total > hosts.length && (
         <p className="text-text-muted">
           Showing the first {hosts.length} of {total.toLocaleString()} ports.
         </p>
@@ -304,95 +311,53 @@ function SkeletonRows() {
 
 // ── Version spread ────────────────────────────────────────────────────────────
 
-function VersionSpreadStrip({
-  spreads,
-  onSelect,
-}: {
+function VersionSpreadRows({ spreads, scope, open, onToggle }: {
   spreads: ServiceVersionSpread[];
-  onSelect: (service: string, product: string, version: string) => void;
+  scope: Scope;
+  open?: string;
+  onToggle: (key: string) => void;
 }) {
-  const [showAll, setShowAll] = useState(false);
-  if (spreads.length === 0) return null;
-  const visible = showAll ? spreads : spreads.slice(0, SPREAD_PREVIEW);
-
-  return (
-    <section
-      aria-label="Version spread"
-      className="bg-surface rounded-lg border border-border p-3 space-y-2"
-    >
-      <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-xs font-medium text-text-primary">Version spread</h2>
-        <p className="text-[11px] text-text-muted">
-          Products running in more than one version, oldest first. Click a
-          version to list it.
-        </p>
-      </div>
-      <ul className="space-y-1.5">
-        {visible.map((s) => {
-          const versions = s.versions ?? [];
-          return (
-            <li
-              key={`${s.service}|${s.product}`}
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"
-            >
-              <span className="w-56 shrink-0 truncate">
-                <span className="font-medium text-text-primary">{s.product}</span>
-                <span className="ml-1.5 text-text-muted">
-                  {s.service} · {versions.length} versions on {hostCount(s.host_count ?? 0)}
-                </span>
-              </span>
-              <span className="flex flex-wrap gap-1">
-                {versions.map((v) => (
-                  <button
-                    key={v.version}
-                    type="button"
-                    onClick={() =>
-                      onSelect(s.service ?? "", s.product ?? "", v.version ?? "")
-                    }
-                    title={`${s.product} ${v.version} on ${v.host_count} host${v.host_count === 1 ? "" : "s"}`}
-                    className="rounded border border-border px-1.5 py-0.5 font-mono text-[11px] text-text-secondary hover:border-accent hover:text-text-primary focus:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-                  >
-                    {v.version}
-                    <span className="ml-1 text-text-muted">×{v.host_count}</span>
+  return spreads.map((spread) => {
+    const version = spread.versions?.find((v) => groupKey({ ...spread, version: v.version }) === open);
+    return (
+      <Fragment key={JSON.stringify([spread.service, spread.product])}>
+        <tr className={tableStyles.row}>
+          <Td>
+            <span className="font-medium">{spread.service}</span>{" "}
+            <span className="font-mono text-text-muted">{spread.ports?.slice(0, PORT_PREVIEW).join(", ")}</span>
+          </Td>
+          <Td>{spread.product}</Td>
+          <Td>
+            <div className="flex flex-wrap gap-1">
+              {spread.versions?.map((v) => {
+                const key = groupKey({ ...spread, version: v.version });
+                return (
+                  <button key={key} type="button" aria-expanded={open === key} onClick={() => onToggle(key)}
+                    className="rounded border border-border px-1.5 py-1 text-xs hover:border-accent focus-visible:ring-1 focus-visible:ring-accent">
+                    <span className="font-mono text-accent">{v.version}</span>{" "}
+                    <span className="text-text-muted">{hostCount(v.host_count ?? 0)}</span>
                   </button>
-                ))}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-      {spreads.length > SPREAD_PREVIEW && (
-        <button
-          type="button"
-          onClick={() => setShowAll((v) => !v)}
-          className="text-[11px] text-accent hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-accent rounded"
-        >
-          {showAll ? "Show fewer" : `Show all ${spreads.length} products`}
-        </button>
-      )}
-    </section>
-  );
+                );
+              })}
+            </div>
+          </Td>
+          <Td className="tabular-nums">{spread.host_count}</Td>
+          <Td className="hidden lg:table-cell"><SeenCell value={spread.last_seen} /></Td>
+        </tr>
+        {version && (
+          <tr className={tableStyles.row}>
+            <Td colSpan={5}><ServiceHostsPanel key={open} group={{ ...spread, version: version.version }} scope={scope} paged /></Td>
+          </tr>
+        )}
+      </Fragment>
+    );
+  });
 }
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 /** Columns that read best largest or newest first. */
 const DESC_FIRST: ServiceSortColumn[] = ["host_count", "first_seen", "last_seen"];
-
-type TextParam = "q" | "service" | "product" | "version" | "port";
-
-/** An input's text for one search param, committed to the URL once typing pauses. */
-function useTextParam(
-  key: TextParam,
-  value: string,
-  updateSearch: (patch: Partial<ServicesSearch>, opts?: { replace?: boolean }) => unknown,
-) {
-  const commit = useCallback(
-    (v: string) => void updateSearch({ [key]: v || undefined }, { replace: true }),
-    [key, updateSearch],
-  );
-  return useUrlText(value, commit);
-}
 
 export function ServicesPage() {
   // Filters, sort, page and the expanded row live in the URL (see
@@ -413,11 +378,10 @@ export function ServicesPage() {
       }),
     [navigate],
   );
-  const [searchText, setSearchText] = useTextParam("q", search.q ?? "", updateSearch);
-  const [serviceText, setServiceText] = useTextParam("service", search.service ?? "", updateSearch);
-  const [productText, setProductText] = useTextParam("product", search.product ?? "", updateSearch);
-  const [versionText, setVersionText] = useTextParam("version", search.version ?? "", updateSearch);
-  const [portText, setPortText] = useTextParam("port", search.port ?? "", updateSearch);
+  const commitSearch = useCallback((q: string) => {
+    void updateSearch({ q: q || undefined }, { replace: true });
+  }, [updateSearch]);
+  const [searchText, setSearchText] = useUrlText(search.q ?? "", commitSearch);
   const protocol = search.protocol ?? "";
   const networkId = search.network ?? "";
   const attention = search.attention ?? "";
@@ -426,10 +390,10 @@ export function ServicesPage() {
   const page = search.page ?? 1;
   const pageSize = search.size ?? DEFAULT_SERVICE_PAGE_SIZE;
   const expandedKey = search.open ?? null;
-  const [drillNotice, setDrillNotice] = useState("");
+  const severalVersions = attention === "version_spread";
 
   const port = parsePort(search.port ?? "");
-  const portInvalid = portText.trim() !== "" && parsePort(portText) === undefined;
+  const portInvalid = Boolean(search.port && port === undefined);
 
   const scope: Scope = {
     network_id: networkId || undefined,
@@ -464,45 +428,15 @@ export function ServicesPage() {
   // The selected network stays selectable while another page is listed.
   const selectedOffPage =
     networkId !== "" && !networks.some((n) => n.id === networkId);
-  const summary = useServiceSummary(summaryFilters, !portInvalid);
-  const list = useServices({ ...listFilters, page, page_size: pageSize }, !portInvalid);
-  const { isLoading, isError } = list;
-  // While the port is invalid nothing from the (unfiltered) cache is shown.
+  const summary = useServiceSummary({
+    ...summaryFilters,
+    page: severalVersions ? page : undefined,
+    page_size: severalVersions ? pageSize : 1,
+  }, !portInvalid);
+  const list = useServices({ ...listFilters, page, page_size: pageSize }, !portInvalid && !severalVersions);
+  const { isLoading, isError } = severalVersions ? summary : list;
   const data = portInvalid ? undefined : list.data;
   const summaryData = portInvalid ? undefined : summary.data;
-
-  // A version-spread click replaces the filters that would hide the chosen
-  // version (the attention chip and the free-text search) and says so.
-  function drillDown(service: string, product: string, version: string) {
-    const cleared: string[] = [];
-    // The version_spread chip cannot hide a version from the strip, so it stays.
-    const dropAttention = attention !== "" && attention !== "version_spread";
-    if (dropAttention) {
-      cleared.push(
-        `"${SIGNAL_BY_ID.get(attention)?.label ?? attention}" filter`,
-      );
-    }
-    if (searchText.trim()) {
-      cleared.push("search");
-    }
-    setDrillNotice(
-      cleared.length > 0
-        ? `Cleared the ${cleared.join(" and ")} so ${product} ${version} is listed.`
-        : "",
-    );
-    // Also drop text typed but not yet committed, which would come back.
-    setSearchText("");
-    setServiceText(service);
-    setProductText(product);
-    setVersionText(version);
-    void updateSearch({
-      service,
-      product,
-      version,
-      q: undefined,
-      ...(dropAttention ? { attention: undefined } : {}),
-    });
-  }
 
   function handleSort(col: ServiceSortColumn) {
     if (col === sortBy) {
@@ -513,12 +447,9 @@ export function ServicesPage() {
   }
 
   function clearFilters() {
-    setDrillNotice("");
     setNetworkLabel("");
     // Text typed but not yet committed would come back after the reset.
-    for (const set of [setSearchText, setServiceText, setProductText, setVersionText, setPortText]) {
-      set("");
-    }
+    setSearchText("");
     void updateSearch({
       q: undefined,
       service: undefined,
@@ -532,12 +463,8 @@ export function ServicesPage() {
   }
 
   function removeFilter(patch: Partial<ServicesSearch>) {
-    setDrillNotice("");
     // Text typed but not yet committed would bring the filter back.
-    const texts = { q: setSearchText, service: setServiceText, product: setProductText, version: setVersionText, port: setPortText };
-    for (const [key, set] of Object.entries(texts)) {
-      if (key in patch) set("");
-    }
+    if ("q" in patch) setSearchText("");
     void updateSearch(patch);
   }
 
@@ -555,23 +482,18 @@ export function ServicesPage() {
       label: `Network: ${networks.find((n) => n.id === networkId)?.name ?? (networkLabel || "selected network")}`,
       patch: { network: undefined },
     },
-    attention && {
-      key: "attention",
-      label: SIGNAL_BY_ID.get(attention)?.label ?? attention,
-      patch: { attention: undefined },
-    },
   ];
   const chips: FilterChip[] = specs
     .filter((c): c is ChipSpec => !!c)
     .map((c) => ({ key: c.key, label: c.label, onRemove: () => removeFilter(c.patch) }));
 
-  const hasFilters = chips.length > 0 || portText !== "";
+  const canClearFilters = chips.length > 0 || Boolean(searchText.trim());
   const groups = data?.data ?? [];
-  const total = data?.pagination?.total_items ?? 0;
-  const totalPages = Math.max(1, data?.pagination?.total_pages ?? 1);
+  const total = severalVersions ? summaryData?.version_spread_total ?? 0 : data?.pagination?.total_items ?? 0;
+  const totalPages = Math.max(1, severalVersions ? Math.ceil(total / pageSize) : data?.pagination?.total_pages ?? 1);
   // Clamp the page back when the result shrinks below it (a link with a page
   // past the end), replacing the entry so Back skips it.
-  const loaded = data !== undefined && !list.isPlaceholderData;
+  const loaded = severalVersions ? summaryData !== undefined : data !== undefined && !list.isPlaceholderData;
   useEffect(() => {
     if (loaded && page > totalPages) {
       void updateSearch({ page: totalPages }, { replace: true });
@@ -582,144 +504,36 @@ export function ServicesPage() {
 
   return (
     <div className="space-y-3">
-      <p className="text-xs text-text-secondary">
-        {"Every service that is open on the network right now, grouped by " +
-          "service, product and version. Only the latest state of each host " +
-          "and port counts, so a port that has closed is not listed. Product " +
-          "and version come from service detection or the port's banner. " +
-          "Expand a row to see the hosts running it."}
-      </p>
-
-      {/* Totals */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <StatCard label="Open ports" value={portInvalid ? "—" : (summaryData?.open_ports ?? 0)} loading={summary.isLoading && !portInvalid} />
-        <StatCard label="Hosts with open ports" value={portInvalid ? "—" : (summaryData?.hosts ?? 0)} loading={summary.isLoading && !portInvalid} />
-        <StatCard label="Services" value={portInvalid ? "—" : (summaryData?.services ?? 0)} loading={summary.isLoading && !portInvalid} />
-        <StatCard label="Products identified" value={portInvalid ? "—" : (summaryData?.products ?? 0)} loading={summary.isLoading && !portInvalid} />
-      </div>
+      {summaryData && (
+        <p className="text-xs text-text-secondary">
+          {summaryData.open_ports?.toLocaleString() ?? 0} open ports on {summaryData.hosts?.toLocaleString() ?? 0} hosts,
+          with {summaryData.services?.toLocaleString() ?? 0} kinds of service and {summaryData.products?.toLocaleString() ?? 0} programs recognized.
+        </p>
+      )}
+      {summary.isLoading && !portInvalid && <Skeleton className="h-3 w-64" />}
       {summary.isError && !portInvalid && (
         <p className="text-xs text-danger">Failed to load the service summary.</p>
       )}
 
-      {/* Service filters */}
-      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-labelledby="service-filter-label">
-        <span id="service-filter-label" className="text-xs text-text-muted mr-1">Show only:</span>
-        {SIGNALS.map((s) => {
-          const active = attention === s.id;
-          const count = counts?.[s.id];
-          return (
-            <button
-              key={s.id}
-              type="button"
-              aria-pressed={active}
-              title={s.description}
-              onClick={() => {
-                setDrillNotice("");
-                void updateSearch({ attention: active ? undefined : s.id });
-              }}
-              className={cn(
-                "h-7 px-2.5 rounded-full border text-xs transition-colors",
-                "focus:outline-none focus-visible:ring-1 focus-visible:ring-accent",
-                active
-                  ? "border-accent bg-accent/15 text-text-primary"
-                  : "border-border text-text-secondary hover:text-text-primary hover:bg-surface-raised",
-              )}
-            >
-              {s.label}{" "}
-              {count !== undefined && (
-                <span className="ml-0.5 tabular-nums text-text-muted">{count}</span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-      <SignalHelp />
-
-      <VersionSpreadStrip
-        spreads={summaryData?.version_spread ?? []}
-        onSelect={drillDown}
-      />
-      <p role="status" className="text-xs text-text-secondary empty:hidden">
-        {drillNotice}
-      </p>
-
-      {/* Filters */}
-      <div className={controlStyles.bar}>
-        <div className="relative flex-1 min-w-40 max-w-xs">
+      <div className={cn(controlStyles.bar, "flex-row items-center")}>
+        <div className="relative min-w-48 basis-full sm:flex-1 sm:max-w-sm">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-text-muted pointer-events-none" />
           <input
             type="text"
-            placeholder="Search service, product or version…"
+            placeholder="Search service, program, version or port"
             value={searchText}
-            onChange={(e) => {
-              setDrillNotice("");
-              setSearchText(e.target.value);
-            }}
+            onChange={(e) => setSearchText(e.target.value)}
             className={cn(controlStyles.field, "w-full pl-8")}
             aria-label="Search services"
           />
         </div>
-        <input
-          type="text"
-          placeholder="Service"
-          title="Exact service name, for example ssh"
-          value={serviceText}
-          onChange={(e) => setServiceText(e.target.value)}
-          className={cn(controlStyles.field, "w-24")}
-          aria-label="Filter by service name"
-        />
-        <input
-          type="text"
-          placeholder="Product"
-          value={productText}
-          onChange={(e) => setProductText(e.target.value)}
-          className={cn(controlStyles.field, "w-28")}
-          aria-label="Filter by product"
-        />
-        <input
-          type="text"
-          placeholder="Version"
-          value={versionText}
-          onChange={(e) => setVersionText(e.target.value)}
-          className={cn(controlStyles.field, "w-24")}
-          aria-label="Filter by version"
-        />
-        <input
-          type="text"
-          inputMode="numeric"
-          placeholder="Port"
-          value={portText}
-          onChange={(e) => setPortText(e.target.value)}
-          aria-invalid={portInvalid}
-          title={portInvalid ? `Enter a port between 1 and ${MAX_PORT}` : undefined}
-          className={cn(controlStyles.field, "w-20", portInvalid && "border-danger")}
-          aria-label="Filter by port"
-        />
-        {portInvalid && (
-          <span role="alert" className="text-xs text-danger">
-            Port must be a number from 1 to {MAX_PORT}.
-          </span>
-        )}
-        <select
-          value={protocol}
-          onChange={(e) => {
-            const v = e.target.value;
-            void updateSearch({ protocol: v === "tcp" || v === "udp" ? v : undefined });
-          }}
-          className={controlStyles.field}
-          aria-label="Filter by protocol"
-        >
-          <option value="">TCP + UDP</option>
-          <option value="tcp">TCP only</option>
-          <option value="udp">UDP only</option>
-        </select>
         <select
           value={networkId}
           onChange={(e) => {
             setNetworkLabel(e.target.selectedOptions[0]?.text ?? "");
             void updateSearch({ network: e.target.value || undefined });
           }}
-          className={cn(controlStyles.field, "max-w-48")}
+          className={cn(controlStyles.field, "max-w-[40%] sm:max-w-48")}
           aria-label="Filter by network"
         >
           <option value="">All networks</option>
@@ -730,8 +544,28 @@ export function ServicesPage() {
             </option>
           ))}
         </select>
+        <select
+          value={protocol}
+          onChange={(e) => {
+            const v = e.target.value;
+            void updateSearch({ protocol: v === "tcp" || v === "udp" ? v : undefined });
+          }}
+          className={controlStyles.field}
+          aria-label="Filter by protocol"
+        >
+          <option value="">TCP and UDP</option>
+          <option value="tcp">TCP only</option>
+          <option value="udp">UDP only</option>
+        </select>
+
+        <div className="ml-auto">
+          {!portInvalid && <MoreMenu items={[
+            { label: "Export CSV", onSelect: () => downloadExport("/api/v1/services/export", listFilters, "csv") },
+            { label: "Export JSON", onSelect: () => downloadExport("/api/v1/services/export", listFilters, "json") },
+          ]} />}
+        </div>
         {networkPages > 1 && (
-          <span className="inline-flex items-center gap-1 text-xs text-text-muted">
+          <span className="inline-flex items-center gap-1 text-xs text-text-muted max-sm:basis-full">
             <button
               type="button"
               aria-label="Earlier networks"
@@ -755,8 +589,20 @@ export function ServicesPage() {
             </button>
           </span>
         )}
-
-        {hasFilters && (
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Service labels">
+        <FilterPill label="All" count={counts?.all} active={!attention}
+          onClick={() => void updateSearch({ attention: undefined })} />
+        {SIGNALS.map((signal) => (
+          <FilterPill key={signal.id} label={signal.label} active={attention === signal.id}
+            count={signal.id === "version_spread" ? summaryData?.version_spread_total : counts?.[signal.id]}
+            onClick={() => void updateSearch({ attention: attention === signal.id ? undefined : signal.id })} />
+        ))}
+      </div>
+      {attention && <p className="text-xs text-text-secondary">{SIGNAL_BY_ID.get(attention)?.description}</p>}
+      {canClearFilters && (
+        <div className="flex flex-wrap items-center gap-2">
+          <FilterChips chips={chips} />
           <button
             type="button"
             onClick={clearFilters}
@@ -765,26 +611,9 @@ export function ServicesPage() {
             <X className="h-3 w-3" />
             Clear filters
           </button>
-        )}
-
-        <div className="flex items-center gap-3 sm:ml-auto">
-          {total > 0 && (
-            <span className="text-xs text-text-muted tabular-nums">
-              {total.toLocaleString()} {total === 1 ? "entry" : "entries"}
-            </span>
-          )}
-          {/* With an invalid port the list is hidden, so there is nothing to export. */}
-          {!portInvalid && (
-            <ExportButton
-              basePath="/api/v1/services/export"
-              params={listFilters}
-            />
-          )}
         </div>
-      </div>
-      <FilterChips chips={chips} />
+      )}
 
-      {/* Table */}
       <TableCard
         footer={
           showPagination(totalPages, total) && (
@@ -800,6 +629,21 @@ export function ServicesPage() {
           )
         }
       >
+        {severalVersions && !portInvalid ? (
+          <DataTable aria-label="Several versions">
+            <TableHead>
+              <Th>Service</Th><Th>Program</Th><Th>Versions</Th><Th>Hosts</Th>
+              <Th className="hidden lg:table-cell">Last seen</Th>
+            </TableHead>
+            <tbody>
+              {isLoading ? <TableMessage colSpan={5}><Skeleton className="h-3 w-64" /></TableMessage>
+                : isError ? <TableMessage colSpan={5} tone="danger">Failed to load services.</TableMessage>
+                : !summaryData?.version_spread?.length ? <TableMessage colSpan={5}>No programs with several versions match these filters.</TableMessage>
+                : <VersionSpreadRows spreads={summaryData.version_spread} scope={scope} open={search.open}
+                    onToggle={(key) => void updateSearch({ open: search.open === key ? undefined : key }, { replace: true })} />}
+            </tbody>
+          </DataTable>
+        ) : (
         <DataTable aria-label="Services">
           <TableHead>
             <SortTh label="Service" column="service" {...sortProps} />
@@ -815,7 +659,7 @@ export function ServicesPage() {
             {portInvalid ? (
               <TableMessage colSpan={COLUMN_COUNT} tone="danger">
                 Invalid port filter: enter a number from 1 to {MAX_PORT}. No
-                results are shown until it is fixed.
+                results are shown until it is removed.
               </TableMessage>
             ) : isLoading ? (
               <SkeletonRows />
@@ -825,13 +669,8 @@ export function ServicesPage() {
               </TableMessage>
             ) : groups.length === 0 ? (
               <TableMessage colSpan={COLUMN_COUNT}>
-                {hasFilters ? (
-                  <>
-                    No services match the current filters.{" "}
-                    <button type="button" onClick={clearFilters} className="text-accent hover:underline">
-                      Clear filters
-                    </button>
-                  </>
+                {chips.length > 0 || attention ? (
+                  "No services match the current filters."
                 ) : (
                   "No open services recorded yet. Run a scan to fill the inventory."
                 )}
@@ -857,6 +696,7 @@ export function ServicesPage() {
             )}
           </tbody>
         </DataTable>
+        )}
       </TableCard>
     </div>
   );

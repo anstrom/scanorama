@@ -31,10 +31,10 @@ var serviceHostWithTotalCols = []string{
 
 var serviceTotalsCols = []string{
 	"open_ports", "hosts", "services", "products",
-	"cleartext", "database", "single_host", "new", "version_spread",
+	"all", "cleartext", "database", "single_host", "new", "version_spread",
 }
 
-var serviceSpreadCols = []string{"service", "product", "version", "hosts"}
+var serviceSpreadCols = []string{"service", "product", "version", "hosts", "ports", "last_seen"}
 
 // anyTime stands for one end of the evidenceWindow.
 var anyTime = sqlmock.AnyArg()
@@ -302,20 +302,21 @@ func TestServiceInventory_GetServiceSummary(t *testing.T) {
 		`AND product ILIKE \$8 AND version ILIKE \$9 AND \(service ILIKE \$10`).
 		WithArgs(14, anyTime, anyTime, networkID, ignoredNmapProductArg,
 			sqlmock.AnyArg(), "ssh", "%Open%", "%9%", "%shell%").
-		WillReturnRows(sqlmock.NewRows(serviceTotalsCols).AddRow(80, 36, 15, 9, 1, 2, 4, 3, 5))
+		WillReturnRows(sqlmock.NewRows(serviceTotalsCols).AddRow(80, 36, 15, 9, 7, 1, 2, 4, 3, 5))
 	// A product row (NULL version) precedes its version rows.
 	mock.ExpectQuery(`GROUP BY GROUPING SETS`).
-		WithArgs(14, anyTime, anyTime, networkID, ignoredNmapProductArg).
+		WithArgs(14, anyTime, anyTime, networkID, ignoredNmapProductArg,
+			sqlmock.AnyArg(), "ssh", "%Open%", "%9%", "%shell%").
 		WillReturnRows(sqlmock.NewRows(serviceSpreadCols).
-			AddRow("http", "nginx", nil, 3).
-			AddRow("http", "nginx", "1.24.0", 3).
-			AddRow("ssh", "OpenSSH", nil, 6).
-			AddRow("ssh", "OpenSSH", "10.2p1", 1).
-			AddRow("ssh", "OpenSSH", "7.4p1", 2).
-			AddRow("ssh", "OpenSSH", "9.6p1", 3).
-			AddRow("ssh", "dropbear", nil, 5).
-			AddRow("ssh", "dropbear", "2020.81", 1).
-			AddRow("ssh", "dropbear", "2025.89", 4))
+			AddRow("http", "nginx", nil, 3, nil, nil).
+			AddRow("http", "nginx", "1.24.0", 3, nil, nil).
+			AddRow("ssh", "OpenSSH", nil, 6, nil, nil).
+			AddRow("ssh", "OpenSSH", "10.2p1", 1, nil, nil).
+			AddRow("ssh", "OpenSSH", "7.4p1", 2, nil, nil).
+			AddRow("ssh", "OpenSSH", "9.6p1", 3, nil, nil).
+			AddRow("ssh", "dropbear", nil, 5, nil, nil).
+			AddRow("ssh", "dropbear", "2020.81", 1, nil, nil).
+			AddRow("ssh", "dropbear", "2025.89", 4, nil, nil))
 
 	s, err := NewServiceInventoryRepository(db).
 		GetServiceSummary(context.Background(), ServiceListFilters{
@@ -329,7 +330,7 @@ func TestServiceInventory_GetServiceSummary(t *testing.T) {
 	assert.Equal(t, 15, s.Services)
 	assert.Equal(t, 9, s.Products)
 	assert.Equal(t,
-		ServiceAttentionCounts{Cleartext: 1, Database: 2, SingleHost: 4, New: 3, VersionSpread: 5}, s.Attention)
+		ServiceAttentionCounts{All: 7, Cleartext: 1, Database: 2, SingleHost: 4, New: 3, VersionSpread: 5}, s.Attention)
 
 	// One-version products are dropped; the widest spread comes first and
 	// its versions are ordered oldest first.
@@ -346,7 +347,7 @@ func TestServiceInventory_GetServiceSummary(t *testing.T) {
 func TestServiceInventory_GetServiceSummary_EmptySpreadIsNotNil(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectQuery("FROM flagged").
-		WillReturnRows(sqlmock.NewRows(serviceTotalsCols).AddRow(0, 0, 0, 0, 0, 0, 0, 0, 0))
+		WillReturnRows(sqlmock.NewRows(serviceTotalsCols).AddRow(0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
 	mock.ExpectQuery("GROUPING SETS").WillReturnRows(sqlmock.NewRows(serviceSpreadCols))
 
 	s, err := NewServiceInventoryRepository(db).GetServiceSummary(context.Background(), ServiceListFilters{})
@@ -367,7 +368,7 @@ func TestServiceInventory_GetServiceSummary_Errors(t *testing.T) {
 	t.Run("spread query fails", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectQuery("FROM flagged").
-			WillReturnRows(sqlmock.NewRows(serviceTotalsCols).AddRow(1, 1, 1, 1, 0, 0, 0, 0, 0))
+			WillReturnRows(sqlmock.NewRows(serviceTotalsCols).AddRow(1, 1, 1, 1, 1, 0, 0, 0, 0, 0))
 		mock.ExpectQuery("GROUPING SETS").WillReturnError(fmt.Errorf("connection refused"))
 		_, err := NewServiceInventoryRepository(db).GetServiceSummary(context.Background(), ServiceListFilters{})
 		require.Error(t, err)
@@ -376,9 +377,9 @@ func TestServiceInventory_GetServiceSummary_Errors(t *testing.T) {
 	t.Run("spread row does not scan", func(t *testing.T) {
 		db, mock := newMockDB(t)
 		mock.ExpectQuery("FROM flagged").
-			WillReturnRows(sqlmock.NewRows(serviceTotalsCols).AddRow(1, 1, 1, 1, 0, 0, 0, 0, 0))
+			WillReturnRows(sqlmock.NewRows(serviceTotalsCols).AddRow(1, 1, 1, 1, 1, 0, 0, 0, 0, 0))
 		mock.ExpectQuery("GROUPING SETS").
-			WillReturnRows(sqlmock.NewRows(serviceSpreadCols).AddRow("ssh", "OpenSSH", nil, "many"))
+			WillReturnRows(sqlmock.NewRows(serviceSpreadCols).AddRow("ssh", "OpenSSH", nil, "many", nil, nil))
 		_, err := NewServiceInventoryRepository(db).GetServiceSummary(context.Background(), ServiceListFilters{})
 		require.ErrorContains(t, err, "failed to scan service version row")
 	})
@@ -457,8 +458,9 @@ func TestServiceInventory_FilterValuesAreBoundArguments(t *testing.T) {
 		db, mock := newInjectionMockDB(t)
 		mock.ExpectQuery("").
 			WithArgs(DefaultServiceNewDays, anyTime, anyTime, hostile, ignoredNmapProductArg, sqlmock.AnyArg()).
-			WillReturnRows(sqlmock.NewRows(serviceTotalsCols).AddRow(0, 0, 0, 0, 0, 0, 0, 0, 0))
-		mock.ExpectQuery("").WithArgs(DefaultServiceNewDays, anyTime, anyTime, hostile, ignoredNmapProductArg).
+			WillReturnRows(sqlmock.NewRows(serviceTotalsCols).AddRow(0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+		mock.ExpectQuery("").
+			WithArgs(DefaultServiceNewDays, anyTime, anyTime, hostile, ignoredNmapProductArg, sqlmock.AnyArg()).
 			WillReturnRows(sqlmock.NewRows(serviceSpreadCols))
 
 		_, err := NewServiceInventoryRepository(db).
@@ -471,9 +473,10 @@ func TestServiceInventory_FilterValuesAreBoundArguments(t *testing.T) {
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
-func TestWidestSpreads_CapsTheList(t *testing.T) {
-	spreads := make([]ServiceVersionSpread, 0, maxServiceVersionSpreads+5)
-	for i := range maxServiceVersionSpreads + 5 {
+func TestWidestSpreads_KeepsEveryProduct(t *testing.T) {
+	const productCount = 25
+	spreads := make([]ServiceVersionSpread, 0, productCount)
+	for i := range productCount {
 		spreads = append(spreads, ServiceVersionSpread{
 			Service: "http", Product: fmt.Sprintf("product-%02d", i), HostCount: i,
 			Versions: []ServiceVersionCount{{Version: "2.0"}, {Version: "1.0"}},
@@ -482,9 +485,18 @@ func TestWidestSpreads_CapsTheList(t *testing.T) {
 
 	out := widestSpreads(spreads)
 
-	require.Len(t, out, maxServiceVersionSpreads)
-	assert.Equal(t, maxServiceVersionSpreads+4, out[0].HostCount, "ties break on host count")
+	require.Len(t, out, productCount)
+	assert.Equal(t, productCount-1, out[0].HostCount, "ties break on host count")
 	assert.Equal(t, "1.0", out[0].Versions[0].Version)
+}
+
+func TestServiceSearchMatchesWholePortAndText(t *testing.T) {
+	args := &sqlArgs{}
+	where := serviceListWhere(&ServiceListFilters{Search: "0443"}, args)
+	assert.Contains(t, where, "version ILIKE $1")
+	assert.Contains(t, where, "split_part")
+	assert.Equal(t, []any{"%0443%", "443"}, args.values)
+	assert.Equal(t, 2, ServiceVersionSpreadThreshold)
 }
 
 func TestCompareVersions(t *testing.T) {

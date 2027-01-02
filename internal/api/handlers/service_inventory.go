@@ -154,7 +154,7 @@ func parseServiceListFilters(r *http.Request) (*db.ServiceListFilters, error) {
 //	@Description	it carries: cleartext (unencrypted remote access or file transfer), database
 //	@Description	(a service in the catalog's database category), single_host (the service name runs
 //	@Description	on one host), new (first seen open within new_days on a host that was scanned
-//	@Description	before) and version_spread (the product runs in more than one version).
+//	@Description	before) and version_spread (the product runs in two or more versions).
 //	@Description	new cannot tell a port that opened from one an earlier, narrower scan did not
 //	@Description	cover, so widening a scan profile also marks the ports it adds.
 //	@Description	Counts and signals are computed inside network_id, port and protocol.
@@ -163,7 +163,7 @@ func parseServiceListFilters(r *http.Request) (*db.ServiceListFilters, error) {
 //	@Param	service     query  string  false  "Exact service name (ssh, http, ...)"
 //	@Param	product     query  string  false  "Product contains"
 //	@Param	version     query  string  false  "Version contains"
-//	@Param	search      query  string  false  "Service, product or version contains"
+//	@Param	search      query  string  false  "Service, product or version contains, or exact port"
 //	@Param	port        query  int     false  "Only this port"
 //	@Param	protocol    query  string  false  "Only this protocol"  Enums(tcp, udp)
 //	@Param	network_id  query  string  false  "Only hosts inside this network"  Format(uuid)
@@ -283,17 +283,19 @@ func (h *ServiceInventoryHandler) ListServiceHosts(w http.ResponseWriter, r *htt
 //	@Param	service     query  string  false  "Exact service name for attention counts"
 //	@Param	product     query  string  false  "Product contains (attention counts)"
 //	@Param	version     query  string  false  "Version contains (attention counts)"
-//	@Param	search      query  string  false  "Service, product or version contains (attention counts)"
+//	@Param	search      query  string  false  "Service, product or version contains, or exact port"
 //	@Description	Returns the number of open ports, hosts, service names and products, the number
-//	@Description	of service groups per attention signal, and the products that run in more than
-//	@Description	one version with their versions ordered oldest first. Text filters narrow only
-//	@Description	the attention counts. Totals and version spread retain the full network, port and protocol scope.
+//	@Description	of service groups per attention signal, and a page of products in two or more
+//	@Description	versions, oldest first. Text filters narrow counts and select matching products.
+//	@Description	Totals retain the full network, port and protocol scope.
 //	@Tags	services
 //	@Produce	json
 //	@Param	port        query  int     false  "Only this port"
 //	@Param	protocol    query  string  false  "Only this protocol"  Enums(tcp, udp)
 //	@Param	network_id  query  string  false  "Only hosts inside this network"  Format(uuid)
 //	@Param	new_days    query  int     false  "Look-back window of the new signal in days (1-90, default 7)"
+//	@Param	page        query  int     false  "Version spread page number"
+//	@Param	page_size   query  int     false  "Products per version spread page"
 //	@Success	200 {object} db.ServiceSummary
 //	@Failure	400  {object} ErrorResponse
 //	@Failure	500  {object} ErrorResponse
@@ -301,6 +303,11 @@ func (h *ServiceInventoryHandler) ListServiceHosts(w http.ResponseWriter, r *htt
 //	@Router	/services/summary [get]
 //	@ID	getServiceSummary
 func (h *ServiceInventoryHandler) GetServiceSummary(w http.ResponseWriter, r *http.Request) {
+	params, err := getPaginationParams(r)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
 	filters, err := parseServiceGroupFilters(r)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
@@ -315,5 +322,8 @@ func (h *ServiceInventoryHandler) GetServiceSummary(w http.ResponseWriter, r *ht
 	if summary.VersionSpread == nil {
 		summary.VersionSpread = make([]db.ServiceVersionSpread, 0)
 	}
+	start := max(0, min(params.Offset, len(summary.VersionSpread)))
+	end := start + min(params.PageSize, len(summary.VersionSpread)-start)
+	summary.VersionSpread = summary.VersionSpread[start:end]
 	writeJSON(w, r, http.StatusOK, summary)
 }

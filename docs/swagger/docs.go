@@ -11108,7 +11108,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Groups the currently open ports of all hosts by service, product and version.\nOnly the latest state of each host, port and protocol counts, so the numbers\nmatch the host inventory. Product and version come from nmap service detection\nor, failing that, from the port banner. Each group lists the attention signals\nit carries: cleartext (unencrypted remote access or file transfer), database\n(a service in the catalog's database category), single_host (the service name runs\non one host), new (first seen open within new_days on a host that was scanned\nbefore) and version_spread (the product runs in more than one version).\nnew cannot tell a port that opened from one an earlier, narrower scan did not\ncover, so widening a scan profile also marks the ports it adds.\nCounts and signals are computed inside network_id, port and protocol.",
+                "description": "Groups the currently open ports of all hosts by service, product and version.\nOnly the latest state of each host, port and protocol counts, so the numbers\nmatch the host inventory. Product and version come from nmap service detection\nor, failing that, from the port banner. Each group lists the attention signals\nit carries: cleartext (unencrypted remote access or file transfer), database\n(a service in the catalog's database category), single_host (the service name runs\non one host), new (first seen open within new_days on a host that was scanned\nbefore) and version_spread (the product runs in two or more versions).\nnew cannot tell a port that opened from one an earlier, narrower scan did not\ncover, so widening a scan profile also marks the ports it adds.\nCounts and signals are computed inside network_id, port and protocol.",
                 "produces": [
                     "application/json"
                 ],
@@ -11138,7 +11138,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Service, product or version contains",
+                        "description": "Service, product or version contains, or exact port",
                         "name": "search",
                         "in": "query"
                     },
@@ -11644,7 +11644,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns the number of open ports, hosts, service names and products, the number\nof service groups per attention signal, and the products that run in more than\none version with their versions ordered oldest first. Text filters narrow only\nthe attention counts. Totals and version spread retain the full network, port and protocol scope.",
+                "description": "Returns the number of open ports, hosts, service names and products, the number\nof service groups per attention signal, and a page of products in two or more\nversions, oldest first. Text filters narrow counts and select matching products.\nTotals retain the full network, port and protocol scope.",
                 "produces": [
                     "application/json"
                 ],
@@ -11674,7 +11674,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Service, product or version contains (attention counts)",
+                        "description": "Service, product or version contains, or exact port",
                         "name": "search",
                         "in": "query"
                     },
@@ -11705,6 +11705,18 @@ const docTemplate = `{
                         "type": "integer",
                         "description": "Look-back window of the new signal in days (1-90, default 7)",
                         "name": "new_days",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Version spread page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Products per version spread page",
+                        "name": "page_size",
                         "in": "query"
                     }
                 ],
@@ -14627,6 +14639,9 @@ const docTemplate = `{
         "db.ServiceAttentionCounts": {
             "type": "object",
             "properties": {
+                "all": {
+                    "type": "integer"
+                },
                 "cleartext": {
                     "type": "integer"
                 },
@@ -14782,6 +14797,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/db.ServiceVersionSpread"
                     }
+                },
+                "version_spread_total": {
+                    "type": "integer"
                 }
             }
         },
@@ -14801,6 +14819,15 @@ const docTemplate = `{
             "properties": {
                 "host_count": {
                     "type": "integer"
+                },
+                "last_seen": {
+                    "type": "string"
+                },
+                "ports": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "product": {
                     "type": "string"
