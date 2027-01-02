@@ -1,5 +1,7 @@
 # Scanorama — Claude Code Rules
 
+@AGENTS.md
+
 ## Project State & Planning
 
 **GitHub is the source of truth for current state and upcoming work.**
