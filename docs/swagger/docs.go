@@ -13913,9 +13913,6 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
-                "filter_rule": {
-                    "type": "object"
-                },
                 "id": {
                     "type": "string"
                 },

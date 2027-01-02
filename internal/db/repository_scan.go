@@ -41,7 +41,6 @@ const (
 	colCronExpression = "cron_expression"
 	colNextRun        = "next_run"
 	colLastRun        = "last_run"
-	colNullJSON       = "null"
 )
 
 // ScanRepository implements ScanStore against a *DB connection.

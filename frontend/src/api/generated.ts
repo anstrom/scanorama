@@ -571,13 +571,10 @@ export interface DbHostDuplicateMatch {
   vendor?: string;
 }
 
-export type DbHostGroupFilterRule = { [key: string]: unknown };
-
 export interface DbHostGroup {
   color?: string;
   created_at?: string;
   description?: string;
-  filter_rule?: DbHostGroupFilterRule;
   id?: string;
   /** computed via COUNT JOIN */
   member_count?: number;

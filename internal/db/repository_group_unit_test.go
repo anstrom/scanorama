@@ -23,9 +23,9 @@ import (
 // Compile-time check that driver.Value is used correctly.
 var _ driver.Value = driver.Value(nil)
 
-// groupCols lists the eight columns returned by every group SELECT.
+// groupCols lists the seven columns returned by every group SELECT.
 var groupCols = []string{
-	"id", "name", "description", "filter_rule",
+	"id", "name", "description",
 	"color", "member_count", "created_at", "updated_at",
 }
 
@@ -33,7 +33,7 @@ var groupCols = []string{
 func makeGroupRow(id uuid.UUID, name string) *sqlmock.Rows {
 	now := time.Now().UTC()
 	return sqlmock.NewRows(groupCols).
-		AddRow(id, name, "test description", "null", "#3b82f6", 0, now, now)
+		AddRow(id, name, "test description", "#3b82f6", 0, now, now)
 }
 
 // ── NewGroupRepository ─────────────────────────────────────────────────────
@@ -95,24 +95,6 @@ func TestGroupRepository_CreateGroup_Success(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestGroupRepository_CreateGroup_WithFilterRule(t *testing.T) {
-	db, mock := newMockDB(t)
-	id := uuid.New()
-	rule := JSONB(`{"field":"status","cmp":"is","value":"up"}`)
-
-	mock.ExpectExec("INSERT INTO host_groups").WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectQuery("SELECT").WillReturnRows(makeGroupRow(id, "auto-group"))
-
-	g, err := NewGroupRepository(db).CreateGroup(context.Background(), CreateGroupInput{
-		Name:       "auto-group",
-		FilterRule: &rule,
-	})
-
-	require.NoError(t, err)
-	assert.Equal(t, "auto-group", g.Name)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
 // ── GetGroup ───────────────────────────────────────────────────────────────
 
 func TestGroupRepository_GetGroup_NotFound(t *testing.T) {
@@ -146,7 +128,7 @@ func TestGroupRepository_GetGroup_Success(t *testing.T) {
 
 	mock.ExpectQuery("SELECT").
 		WillReturnRows(sqlmock.NewRows(groupCols).
-			AddRow(id, "infra", "infra team", "null", "#10b981", 3, now, now))
+			AddRow(id, "infra", "infra team", "#10b981", 3, now, now))
 
 	g, err := NewGroupRepository(db).GetGroup(context.Background(), id)
 
@@ -156,23 +138,6 @@ func TestGroupRepository_GetGroup_Success(t *testing.T) {
 	assert.Equal(t, "infra team", g.Description)
 	assert.Equal(t, "#10b981", g.Color)
 	assert.Equal(t, 3, g.MemberCount)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestGroupRepository_GetGroup_WithFilterRule(t *testing.T) {
-	db, mock := newMockDB(t)
-	id := uuid.New()
-	now := time.Now().UTC()
-	filterJSON := `{"field":"status","cmp":"is","value":"up"}`
-
-	mock.ExpectQuery("SELECT").
-		WillReturnRows(sqlmock.NewRows(groupCols).
-			AddRow(id, "auto", "", filterJSON, "", 0, now, now))
-
-	g, err := NewGroupRepository(db).GetGroup(context.Background(), id)
-
-	require.NoError(t, err)
-	assert.Equal(t, JSONB(filterJSON), g.FilterRule)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -208,8 +173,8 @@ func TestGroupRepository_ListGroups_Multiple(t *testing.T) {
 
 	mock.ExpectQuery("SELECT").
 		WillReturnRows(sqlmock.NewRows(groupCols).
-			AddRow(id1, "alpha", "", "null", "", 2, now, now).
-			AddRow(id2, "beta", "", "null", "#fff", 5, now, now))
+			AddRow(id1, "alpha", "", "", 2, now, now).
+			AddRow(id2, "beta", "", "#fff", 5, now, now))
 
 	groups, err := NewGroupRepository(db).ListGroups(context.Background())
 
@@ -308,26 +273,6 @@ func TestGroupRepository_UpdateGroup_Success(t *testing.T) {
 
 	g, err := NewGroupRepository(db).UpdateGroup(context.Background(), id,
 		UpdateGroupInput{Name: &name})
-
-	require.NoError(t, err)
-	assert.Equal(t, name, g.Name)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestGroupRepository_UpdateGroup_ClearFilter(t *testing.T) {
-	db, mock := newMockDB(t)
-	id := uuid.New()
-	name := "filtered"
-
-	mock.ExpectBegin()
-	mock.ExpectQuery("SELECT EXISTS").
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-	mock.ExpectExec("UPDATE host_groups SET").WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectCommit()
-	mock.ExpectQuery("SELECT").WillReturnRows(makeGroupRow(id, name))
-
-	g, err := NewGroupRepository(db).UpdateGroup(context.Background(), id,
-		UpdateGroupInput{Name: &name, ClearFilter: true})
 
 	require.NoError(t, err)
 	assert.Equal(t, name, g.Name)
