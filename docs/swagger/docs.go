@@ -21129,6 +21129,57 @@ const docTemplate = `{
                 }
             }
         },
+        "services.LocalRuleHost": {
+            "type": "object",
+            "required": [
+                "after",
+                "before",
+                "host_id",
+                "ip_address"
+            ],
+            "properties": {
+                "after": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "before": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "display_name": {
+                    "description": "DisplayName is the winning name chosen by the identity resolver, as in\nthe host list. A host without a usable name has its IP address here.",
+                    "type": "string"
+                },
+                "display_name_source": {
+                    "description": "DisplayNameSource says where DisplayName came from; ip when the address\nstands in for a name.",
+                    "type": "string",
+                    "enum": [
+                        "custom",
+                        "manual",
+                        "mdns",
+                        "snmp",
+                        "dns_zone",
+                        "ptr",
+                        "cert",
+                        "cast.info",
+                        "airplay.info",
+                        "hostname",
+                        "ip"
+                    ]
+                },
+                "host_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "ip_address": {
+                    "type": "string"
+                }
+            }
+        },
         "services.LocalRuleImpact": {
             "type": "object",
             "required": [
@@ -21300,6 +21351,7 @@ const docTemplate = `{
                 "diagnostics",
                 "expires_at",
                 "handle",
+                "hosts",
                 "impact",
                 "revision"
             ],
@@ -21333,6 +21385,13 @@ const docTemplate = `{
                 },
                 "handle": {
                     "type": "string"
+                },
+                "hosts": {
+                    "description": "Hosts has the affected hosts, at most 100. Impact counts all of them.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/services.LocalRuleHost"
+                    }
                 },
                 "impact": {
                     "$ref": "#/definitions/services.LocalRuleImpact"

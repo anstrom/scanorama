@@ -80,6 +80,7 @@ func (s *Server) localRules(evidence services.LocalRuleReader, open openRuleStor
 func (s *Server) setupCatalogRoutes(api *mux.Router, rules ruleAccessor) {
 	h := &handlers.CatalogHandler{AuthEnabled: s.config.API.AuthEnabled, AllowWrites: s.config.API.AllowCatalogWrites}
 	if s.database != nil && s.database.DB != nil {
+		h.Names = s.deps.hostNames
 		h.Counts = func(ctx context.Context, catalog db.SupportCatalog) (map[string]int, error) {
 			repo := s.identityRepository()
 			repo.SupportCatalog = func(context.Context) (db.SupportCatalog, error) { return catalog, nil }

@@ -460,6 +460,40 @@ func TestPreviewRenamesProductWithoutCurrentMatches(t *testing.T) {
 	assert.Equal(t, targeted.Impact.Affected, all.Impact.Affected)
 }
 
+func TestPreviewListsTheHostsThatItCounts(t *testing.T) {
+	setup := setupLocalRules(t)
+	matching := HostRuleEvidence{Observations: setup.inventory.hosts[sampleHost(6)].Observations}
+	for range maxLocalRulePreviewHosts + 5 {
+		setup.inventory.add(matching)
+	}
+	rule := titleRule("local-r9", "Example Labs Orbit R9")
+	all, err := setup.Preview(t.Context(), "user", setup.upsert(rule, uuid.Nil))
+	require.NoError(t, err)
+	assert.Equal(t, maxLocalRulePreviewHosts+6, all.Impact.Affected)
+	require.Len(t, all.Hosts, maxLocalRulePreviewHosts)
+	assert.Equal(t, LocalRuleHost{
+		HostID: sampleHost(6), IPAddress: "192.0.2.6", Before: []string{}, After: []string{"Sample local-r9"},
+		HostName: db.HostName{DisplayName: "192.0.2.6", DisplayNameSource: "ip"},
+	}, all.Hosts[0])
+
+	none, err := setup.Preview(t.Context(), "user", setup.upsert(titleRule("local-none", "Unseen"), uuid.Nil))
+	require.NoError(t, err)
+	encoded, err := json.Marshal(none)
+	require.NoError(t, err)
+	assert.Contains(t, string(encoded), `"hosts":[]`)
+}
+
+func TestChangedLabelsLeaveOutEqualAnswers(t *testing.T) {
+	answer := func(label string) identity.Answer { return identity.Answer{Shown: &identity.Shown{Label: label}} }
+	before := identity.HostIdentity{Hardware: answer("Box"), OS: identity.OSAnswer{Answer: answer("Sample OS")}}
+	after := before
+	after.Hardware = answer("Box 2")
+	after.Software = []identity.SoftwareAnswer{{Answer: answer("Sample app")}, {Answer: answer("Sample app")}}
+	old, updated := changedLabels(&before, &after)
+	assert.Equal(t, []string{"Box"}, old)
+	assert.Equal(t, []string{"Box 2", "Sample app"}, updated)
+}
+
 func TestImpactIgnoresObservationTimes(t *testing.T) {
 	outcome := func(at time.Time) LocalRuleOutcome {
 		e := identity.AnswerEvidence{

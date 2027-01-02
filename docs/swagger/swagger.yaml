@@ -6034,6 +6034,49 @@ definitions:
     - message
     - source
     type: object
+  services.LocalRuleHost:
+    properties:
+      after:
+        items:
+          type: string
+        type: array
+      before:
+        items:
+          type: string
+        type: array
+      display_name:
+        description: |-
+          DisplayName is the winning name chosen by the identity resolver, as in
+          the host list. A host without a usable name has its IP address here.
+        type: string
+      display_name_source:
+        description: |-
+          DisplayNameSource says where DisplayName came from; ip when the address
+          stands in for a name.
+        enum:
+        - custom
+        - manual
+        - mdns
+        - snmp
+        - dns_zone
+        - ptr
+        - cert
+        - cast.info
+        - airplay.info
+        - hostname
+        - ip
+        type: string
+      host_id:
+        format: uuid
+        type: string
+      ip_address:
+        type: string
+    required:
+    - after
+    - before
+    - host_id
+    - ip_address
+    type: object
   services.LocalRuleImpact:
     properties:
       affected:
@@ -6180,6 +6223,12 @@ definitions:
         type: string
       handle:
         type: string
+      hosts:
+        description: Hosts has the affected hosts, at most 100. Impact counts all
+          of them.
+        items:
+          $ref: '#/definitions/services.LocalRuleHost'
+        type: array
       impact:
         $ref: '#/definitions/services.LocalRuleImpact'
       revision:
@@ -6192,6 +6241,7 @@ definitions:
     - diagnostics
     - expires_at
     - handle
+    - hosts
     - impact
     - revision
     type: object

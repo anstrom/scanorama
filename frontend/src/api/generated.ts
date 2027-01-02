@@ -3456,6 +3456,28 @@ export interface ServicesLocalRuleDiagnostic {
   source: ServicesLocalRuleDiagnosticSource;
 }
 
+/**
+ * DisplayNameSource says where DisplayName came from; ip when the address
+ * stands in for a name.
+ */
+export type ServicesLocalRuleHostDisplayNameSource = 'custom' | 'manual' | 'mdns' | 'snmp' | 'dns_zone' | 'ptr' | 'cert' | 'cast.info' | 'airplay.info' | 'hostname' | 'ip';
+export interface ServicesLocalRuleHost {
+  after: string[];
+  before: string[];
+  /**
+     * DisplayName is the winning name chosen by the identity resolver, as in
+     * the host list. A host without a usable name has its IP address here.
+     */
+  display_name?: string;
+  /**
+     * DisplayNameSource says where DisplayName came from; ip when the address
+     * stands in for a name.
+     */
+  display_name_source?: ServicesLocalRuleHostDisplayNameSource;
+  host_id: string;
+  ip_address: string;
+}
+
 export interface ServicesLocalRuleImpact {
   affected: number;
   evaluated: number;
@@ -3540,6 +3562,8 @@ export interface ServicesLocalRuleProposal {
   diagnostics: ServicesLocalRuleDiagnostic[];
   expires_at: string;
   handle: string;
+  /** Hosts has the affected hosts, at most 100. Impact counts all of them. */
+  hosts: ServicesLocalRuleHost[];
   impact: ServicesLocalRuleImpact;
   revision: string;
   target?: ServicesLocalRuleTarget;

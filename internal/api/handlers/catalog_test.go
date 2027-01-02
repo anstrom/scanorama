@@ -351,3 +351,26 @@ func TestHostProductFilterValidation(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, catalogCall(router, "/hosts?"+query, "", "").Code)
 	}
 }
+
+func TestRulePreviewNamesHosts(t *testing.T) {
+	id := uuid.MustParse(mockTarget)
+	stub := rulesStub{preview: func(string, services.LocalRuleRequest) (services.LocalRuleProposal, error) {
+		return services.LocalRuleProposal{Hosts: []services.LocalRuleHost{{
+			HostID: id, IPAddress: "192.0.2.1", Before: []string{}, After: []string{"Aster R2"},
+		}}}, nil
+	}}
+	call := func(names *services.HostNamer) *httptest.ResponseRecorder {
+		h := &CatalogHandler{AuthEnabled: true, Names: names,
+			Rules: func() (LocalRuleServicer, error) { return stub, nil }}
+		return catalogCall(mockCatalogRouter(h), "/preview", mockPreview, "")
+	}
+	named := stubHostIdentities{hosts: []*db.Host{ptrNamedHost(id)}}
+	proposal := catalogJSON(t, call(services.NewHostNamer(named, nil)))
+	host := proposal["hosts"].([]any)[0].(map[string]any)
+	assert.Equal(t, map[string]any{
+		"host_id": mockTarget, "ip_address": "192.0.2.1", "display_name": "new.example.test",
+		"display_name_source": "ptr", "before": []any{}, "after": []any{"Aster R2"},
+	}, host)
+	failed := call(services.NewHostNamer(stubHostIdentities{err: errors.New("down")}, nil))
+	assert.Equal(t, http.StatusServiceUnavailable, failed.Code)
+}

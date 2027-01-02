@@ -163,6 +163,18 @@
     "user_decided_affected": 0,
     "new_candidates": 0
   },
+  "hosts": [
+    {
+      "host_id": "00000000-0000-4000-8000-000000000006",
+      "ip_address": "192.0.2.6",
+      "display_name": "192.0.2.6",
+      "display_name_source": "ip",
+      "before": [],
+      "after": [
+        "Sample local-r9"
+      ]
+    }
+  ],
   "diagnostics": [
     {
       "source": "administrator",
