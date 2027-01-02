@@ -58,6 +58,8 @@ scanorama networks stats
 `discover` starts a discovery job on the server and waits for it to finish. Discovery accepts
 IPv4 networks up to /16 and IPv6 networks up to /112. Use ping, ICMP, TCP, or DNS for IPv6.
 ARP works only on a local IPv4 segment.
+A host missing from a run is marked `gone` at once, or after three runs in a row when nothing in the
+network answers.
 OS detection requires a port scan. Discovery schedules ignore the legacy `--detect-os` flag.
 
 ```bash
@@ -471,6 +473,24 @@ The API returns 400 for unknown fields in JSON request bodies.
   scan. They do not change its configuration. The list and export endpoints ignore `?tag=`.
   Scan results include `hostname` when a display name is available. For service versions and
   banners, use the host's service details.
+
+### Inventory refresh
+
+A refresh discovers your networks, then runs Smart Scans on the eligible hosts, including newly
+discovered ones. Starting and stopping one requires scan permission.
+
+- `POST /api/v1/refresh` starts it. Send an empty body for all active networks, or
+  `{"network_id":"<uuid>"}` for one.
+- `GET /api/v1/refresh` shows the progress.
+- `DELETE /api/v1/refresh` stops queuing work. Jobs already submitted finish normally.
+
+One refresh can run at a time, for up to 24 hours. It runs on the server, so you can close the
+browser. Its status is kept in memory: a server restart clears it and does not resume the refresh.
+
+Each stage gets one attempt per host, even if it fails or leaves a gap. The refresh waits for
+existing jobs, except automatic full TCP scans and timing samples, and counts only its own attempts.
+A rejected submission counts toward both `scans_queued` and `scans_failed`. A host deleted after
+planning is skipped and counts toward neither.
 
 ### Example: Submit a Scan and Fetch Results
 
