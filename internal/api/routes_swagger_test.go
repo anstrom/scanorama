@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"sort"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/docs/swagger"
+	apihandlers "github.com/anstrom/scanorama/internal/api/handlers"
 )
 
 // undocumentedRoutes are registered routes that are deliberately absent from
@@ -127,7 +129,7 @@ func TestRoutes_AllDocumentedInSwagger(t *testing.T) {
 	for key := range undocumentedRoutes {
 		require.True(t, seen[key], "undocumentedRoutes lists %q, which is no longer registered", key)
 	}
-	require.True(t, seen[http.MethodPost+" /api/v1/profiles/{id}/fork"], "router walk missed the API routes")
+	require.True(t, seen[http.MethodPost+" /api/v1/profiles/{id}/clone"], "router walk missed the API routes")
 }
 
 // TestResponseFields checks the generated contract. A field with omitempty
@@ -149,7 +151,7 @@ func TestResponseFields(t *testing.T) {
 			"last_error", "last_duration"},
 			[]string{"description", "max_run_time", "retry_delay", "avg_duration", "created_by"}},
 		{"ProfileResponse", []string{"usage_count", "last_used", "max_host_group_size", "min_host_group_size",
-			"default", "scripts"}, []string{"created_by"}},
+			"default", "scripts"}, []string{"created_by", "tags"}},
 		{"ScanResponse", []string{"schedule_id", "nmap_version"}, []string{"created_by", "tags"}},
 		{"ScanResult", []string{"hostname", "service"}, []string{"version", "banner"}},
 	} {
@@ -163,4 +165,12 @@ func TestResponseFields(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestProfileForkRouteReturnsNotFound(t *testing.T) {
+	router := mux.NewRouter()
+	(&Server{}).setupProfileRoutes(router, &apihandlers.ProfileHandler{})
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/profiles/example/fork", http.NoBody))
+	require.Equal(t, http.StatusNotFound, w.Code)
 }

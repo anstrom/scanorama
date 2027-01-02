@@ -166,8 +166,6 @@ type ProfileResponse struct {
 	MaxRatePPS       int      `json:"max_rate_pps,omitempty"`
 	MaxHostGroupSize int      `json:"max_host_group_size,omitempty"`
 	MinHostGroupSize int      `json:"min_host_group_size,omitempty"`
-	// Deprecated: Tags repeats Scripts for older clients. Use scripts instead.
-	Tags []string `json:"tags,omitempty"`
 	// OSFamily and OSPattern say which hosts the profile suits; empty means any.
 	OSFamily  []string `json:"os_family"`
 	OSPattern []string `json:"os_pattern,omitempty"`
@@ -563,7 +561,7 @@ func (h *ProfileHandler) GetProfileStats(w http.ResponseWriter, r *http.Request)
 // The JSON body must contain {"name": "<new name>"}.
 //
 //	@Summary	Clone a scan profile
-//	@Description	Creates a copy of the profile under a new name. POST /profiles/{id}/fork does the same.
+//	@Description	Creates a copy of the profile under a new name.
 //	@Tags	Profiles
 //	@Accept	json
 //	@Produce	json
@@ -614,28 +612,6 @@ func (h *ProfileHandler) CloneProfile(w http.ResponseWriter, r *http.Request) {
 	if h.metrics != nil {
 		h.metrics.Counter("api_profiles_cloned_total", nil)
 	}
-}
-
-// ForkProfile handles POST /api/v1/profiles/{id}/fork, an alias of CloneProfile.
-//
-//	@Summary	Fork a scan profile
-//	@Description	Alias of POST /profiles/{profileId}/clone: creates a copy of the profile under a new name.
-//	@Tags	Profiles
-//	@Accept	json
-//	@Produce	json
-//	@Param	profileId path string true "Profile ID"
-//	@Param	body body CloneProfileRequest true "Name of the copy"
-//	@Success	201 {object} ProfileResponse
-//	@Failure	400 {object} ErrorResponse
-//	@Failure	401 {object} ErrorResponse
-//	@Failure	404 {object} ErrorResponse
-//	@Failure	409 {object} ErrorResponse
-//	@Failure	500 {object} ErrorResponse
-//	@Security	ApiKeyAuth
-//	@Router	/profiles/{profileId}/fork [post]
-//	@ID	forkProfile
-func (h *ProfileHandler) ForkProfile(w http.ResponseWriter, r *http.Request) {
-	h.CloneProfile(w, r)
 }
 
 // Helper methods
@@ -1053,8 +1029,6 @@ func (h *ProfileHandler) profileToResponse(profile *db.ScanProfile) ProfileRespo
 
 	response.MinHostGroupSize = storedInt(parsedOptions[optMinHostGroupSize])
 	response.MaxHostGroupSize = storedInt(parsedOptions[optMaxHostGroupSize])
-
-	response.Tags = response.Scripts
 
 	response.UsageCount = profile.UsageCount
 	response.LastUsed = profile.LastUsed

@@ -562,7 +562,7 @@ func TestProfileHandler_CloneProfile_Name(t *testing.T) {
 }
 
 // A new name whose ID could not be used in a URL path is rejected before the
-// service is called, on create, clone and fork.
+// service is called, on create and clone.
 func TestProfileHandler_NewProfileName_URLUnsafe(t *testing.T) {
 	for _, name := range []string{".", "..", "a/b", `a\b`, "a?b", "a#b", "a%b", "a\nb", "a\x00b"} {
 		t.Run(name, func(t *testing.T) {
@@ -571,7 +571,6 @@ func TestProfileHandler_NewProfileName_URLUnsafe(t *testing.T) {
 			for action, serve := range map[string]http.HandlerFunc{
 				"create": handler.CreateProfile,
 				"clone":  handler.CloneProfile,
-				"fork":   handler.ForkProfile,
 			} {
 				payload := map[string]any{"name": name}
 				if action == "create" {
