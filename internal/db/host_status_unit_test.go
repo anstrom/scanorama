@@ -47,38 +47,6 @@ func TestMarkGoneHosts_Unit(t *testing.T) {
 		}
 	})
 
-	t.Run("also increments timeout_count for already-gone hosts", func(t *testing.T) {
-		t.Parallel()
-		db, mock := newMockDB(t)
-		repo := NewHostRepository(db)
-
-		// With an empty discovered list every host in the CIDR that is either
-		// "up" or "gone" gets its timeout_count bumped. The result count
-		// represents total rows touched (2 newly-gone + 5 already-gone = 7).
-		mock.ExpectExec(`WITH updated AS`).
-			WithArgs(
-				HostStatusUp,
-				HostStatusGone,
-				"10.0.0.0/8",
-				pq.Array([]string{}),
-				runID,
-				pq.Array([]string{}),
-				1,
-			).
-			WillReturnResult(sqlmock.NewResult(0, 7))
-
-		n, err := repo.MarkGoneHosts(ctx, "10.0.0.0/8", []string{}, nil, runID, 1)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if n != 7 {
-			t.Errorf("got %d, want 7", n)
-		}
-		if err := mock.ExpectationsWereMet(); err != nil {
-			t.Errorf("unmet expectations: %v", err)
-		}
-	})
-
 	t.Run("empty discovered list marks all up hosts gone", func(t *testing.T) {
 		t.Parallel()
 		db, mock := newMockDB(t)

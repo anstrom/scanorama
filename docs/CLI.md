@@ -434,7 +434,8 @@ API keys have no REST endpoint. Manage them on the server host with
 [`scanorama apikeys`](#api-keys), which uses the database directly.
 
 `/api/v1/discovery/compare` returns `new_hosts`, `gone_hosts`, `changed_hosts`, and
-`unchanged_count`. Comparing a run with itself short-circuits to all-unchanged; comparing runs
+`unchanged_count`. `gone_hosts` has the hosts that went away after run A and were still gone when run B
+ended. Comparing a run with itself short-circuits to all-unchanged; comparing runs
 from different networks returns `422`.
 
 ### Request and response fields

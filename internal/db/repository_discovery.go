@@ -677,6 +677,39 @@ func (r *DiscoveryRepository) compareCountHosts(ctx context.Context, jobID uuid.
 	return total, nil
 }
 
+// compareGoneHosts returns the hosts that became gone after jobA completed, in
+// jobB or a run between the two, and had not come back when jobB completed. There
+// are none if jobB is the earlier one. The two sides of the UNION each use an index.
+func (r *DiscoveryRepository) compareGoneHosts(ctx context.Context, jobA, jobB uuid.UUID) ([]DiffHost, error) {
+	return r.queryDiffHostsTwo(ctx, `
+		WITH span AS MATERIALIZED (
+			SELECT b.id, b.network::cidr AS network, COALESCE(a.completed_at, a.created_at) AS since,
+			       COALESCE(b.completed_at, NOW()) AS until
+			FROM discovery_jobs a, discovery_jobs b
+			WHERE a.id = $1 AND b.id = $2
+			  AND COALESCE(b.completed_at, NOW()) > COALESCE(a.completed_at, a.created_at)
+		), went AS (
+			SELECT te.host_id, te.recorded_at
+			FROM span JOIN host_timeout_events te ON te.discovery_run_id = span.id
+			UNION
+			SELECT te.host_id, te.recorded_at
+			FROM span JOIN host_timeout_events te ON te.recorded_at > span.since AND te.recorded_at <= span.until
+		)
+		SELECT h.id, host(h.ip_address) AS ip_address, h.hostname,
+		       h.status, h.previous_status, h.vendor, h.mac_address::text, h.last_seen, h.first_seen
+		FROM hosts h
+		JOIN span ON h.ip_address <<= span.network
+		WHERE EXISTS (
+			SELECT FROM went
+			WHERE went.host_id = h.id AND NOT EXISTS (
+				SELECT FROM host_status_events se
+				WHERE se.host_id = h.id AND se.from_status = 'gone'
+				  AND se.changed_at > went.recorded_at AND se.changed_at <= span.until))
+		ORDER BY h.last_seen DESC`,
+		jobA, jobB, "compare gone hosts",
+	)
+}
+
 // CompareDiscoveryRuns computes the diff between two discovery runs
 // (jobA = baseline, jobB = current).
 // Returns ErrNotFound if either run doesn't exist, and a descriptive error if
@@ -731,16 +764,7 @@ func (r *DiscoveryRepository) CompareDiscoveryRuns(
 		return nil, err
 	}
 
-	// Gone hosts in B: hosts with timeout events recorded against run B.
-	goneHosts, err := r.queryDiffHosts(ctx, `
-		SELECT h.id, host(h.ip_address) AS ip_address, h.hostname,
-		       h.status, h.previous_status, h.vendor, h.mac_address::text, h.last_seen, h.first_seen
-		FROM hosts h
-		JOIN host_timeout_events te ON te.host_id = h.id
-		WHERE te.discovery_run_id = $1
-		ORDER BY h.last_seen DESC`,
-		jobB, "compare gone hosts",
-	)
+	goneHosts, err := r.compareGoneHosts(ctx, jobA, jobB)
 	if err != nil {
 		return nil, err
 	}
