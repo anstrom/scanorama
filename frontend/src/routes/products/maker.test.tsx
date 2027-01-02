@@ -104,6 +104,16 @@ it("previews the hosts, then saves the maker", async () => {
   expect(button("Add a maker")).toHaveFocus();
 });
 
+it("keeps the main button beside Cancel, outside the part that scrolls", async () => {
+  const user = await addMaker();
+  const actions = button("Cancel").parentElement;
+  expect(button("Preview changes").parentElement).toBe(actions);
+  expect(actions?.closest(".overflow-y-auto")).toBeNull();
+  fillAster();
+  await user.click(button("Preview changes"));
+  expect((await screen.findByRole("button", { name: "Confirm and save" })).parentElement).toBe(button("Cancel").parentElement);
+});
+
 it("keeps the form when going back from the preview", async () => {
   const user = await addMaker();
   fillAster();

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ApiError, isConflict } from "../../api/errors";
 import {
   useConfirmRules, usePreviewRules,
@@ -79,49 +79,11 @@ function RuleFields({ rule, setRule, editing, list }: {
   );
 }
 
-function previewMinutesLeft(deadline: number) {
+/** Minutes until a preview expires, undefined when it has no deadline. */
+function previewMinutesLeft(deadline?: number) {
+  if (deadline === undefined) return undefined;
   const remaining = deadline - performance.now();
   return remaining <= 0 ? 0 : Math.max(1, Math.round(remaining / 60_000));
-}
-
-function Review({ proposal, canSave, busy, confirm }: {
-  proposal: TimedProposal;
-  canSave: boolean;
-  busy: boolean;
-  confirm: () => void;
-}) {
-  const { deadline } = proposal;
-  const [minutesLeft, setMinutesLeft] = useState(() => deadline === undefined ? undefined : previewMinutesLeft(deadline));
-  useEffect(() => {
-    if (deadline === undefined) return;
-    let timer: ReturnType<typeof setTimeout>;
-    function update(expires: number) {
-      setMinutesLeft(previewMinutesLeft(expires));
-      const remaining = expires - performance.now();
-      if (remaining > 0) timer = setTimeout(() => update(expires), Math.min(1_000, remaining));
-    }
-    update(deadline);
-    return () => clearTimeout(timer);
-  }, [deadline]);
-
-  return (
-    <>
-      <RuleResults proposal={proposal} />
-      {minutesLeft === 0 ? (
-        <p role="alert">This preview expired. Preview again to check the latest changes.</p>
-      ) : canSave && proposal.changes.length > 0 && (
-        <>
-          {minutesLeft !== undefined && (
-            <p>Preview expires in about {minutesLeft} {minutesLeft === 1 ? "minute" : "minutes"}.</p>
-          )}
-          <Button type="button" loading={busy} onClick={() => {
-            if (deadline === undefined || performance.now() < deadline) confirm();
-            else setMinutesLeft(0);
-          }}>Confirm and save</Button>
-        </>
-      )}
-    </>
-  );
 }
 
 export function RuleDialog({ change, list, hostId, saveNotice, reload, onClose, returnFocusTo }: {
@@ -154,6 +116,16 @@ export function RuleDialog({ change, list, hostId, saveNotice, reload, onClose, 
   const duplicate = !original && action === "upsert" && list.rules.some((r) => r.id === rule.id);
   const latest = original && list.rules.find((r) => r.id === original.id);
   const stale = proposal && proposal.revision !== list.revision;
+  const review = stale ? undefined : proposal;
+  const deadline = review?.deadline;
+  const [minutesLeft, setMinutesLeft] = useState<number>();
+  useEffect(() => {
+    if (deadline === undefined) return;
+    const timer = setInterval(() => setMinutesLeft(previewMinutesLeft(deadline)), 1_000);
+    return () => clearInterval(timer);
+  }, [deadline]);
+  const canConfirm = review && !saveNotice && review.changes.length > 0 && minutesLeft !== 0;
+  const formId = useId();
 
   async function reloadRules() {
     try {
@@ -198,7 +170,9 @@ export function RuleDialog({ change, list, hostId, saveNotice, reload, onClose, 
           }
         }
         if (rule_id) request.rule_id = rule_id;
-        setProposal(await preview.mutateAsync(request));
+        const result = await preview.mutateAsync(request);
+        setProposal(result);
+        setMinutesLeft(previewMinutesLeft(result.deadline));
         setAttempt(undefined);
       }
     } catch (error) {
@@ -218,54 +192,72 @@ export function RuleDialog({ change, list, hostId, saveNotice, reload, onClose, 
   return (
     <div {...dismiss} role="dialog" aria-label={title}
       className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4 text-xs text-text-primary">
-      <div className="max-h-full w-full max-w-2xl space-y-3 overflow-y-auto overscroll-contain rounded-lg border border-border bg-surface p-4 shadow-xl wrap-anywhere">
-        <h2 ref={heading} tabIndex={-1} className="text-sm font-semibold">
-          {title}{rule_id && ` · ${rule_id}`}{proposal && !stale && " · Preview"}
-        </h2>
-        {saveNotice && <p>{saveNotice}</p>}
-        {failure && <p role="alert" className="text-danger">{failure}</p>}
-        {reloadFailed && (
-          <div>
-            <p role="alert" className="text-danger">Could not reload rules. Try again.</p>
-            <Button variant="secondary" loading={busy} onClick={() => void submit("reload")}>Retry reload</Button>
-          </div>
-        )}
-        {failure && original && !reloadFailed && (
-          <details>
-            <summary className="cursor-pointer text-accent">Current saved rule</summary>
-            {latest ? <RuleText rule={latest} /> : <p>This rule no longer exists. Saving will recreate it.</p>}
-          </details>
-        )}
-        {stale && <p role="alert">The rules changed. Preview again.</p>}
-        {proposal && !stale ? (
-          <Review proposal={proposal} canSave={!saveNotice} busy={busy} confirm={() => void submit("confirm")} />
-        ) : (
-          <form autoComplete="off" noValidate={!!maker} onSubmit={(e) => {
-            e.preventDefault();
-            if (!reloadFailed) void submit("preview");
-          }}>
-            <fieldset disabled={busy} className="min-w-0 space-y-3">
-              {maker ? (
-                <MakerFields draft={maker} setDraft={setMaker} products={list.products} ownId={original?.id} attempt={attempt} />
-              ) : action === "upsert" && (
-                <RuleFields list={list} rule={rule} setRule={setRule} editing={!!original} />
-              )}
-              {duplicate && <p role="alert">This ID already exists. Choose another ID or edit the existing rule.</p>}
-              {action === "rollback" && <p>This restores the previous set of local rules.</p>}
-              {action === "disable-all" && <p>Administrator rules will stay active.</p>}
-              <p>A preview checks all hosts without saving anything.</p>
-              <Button type="submit" loading={busy} disabled={duplicate || reloadFailed}>Preview changes</Button>
-            </fieldset>
-          </form>
-        )}
-        <div className="flex gap-2">
-          {proposal && !stale && (
-            <Button variant="secondary" disabled={busy} onClick={() => {
-              setProposal(undefined);
-              heading.current?.focus();
-            }}>Back to changes</Button>
+      <div className="flex max-h-full w-full max-w-2xl flex-col rounded-lg border border-border bg-surface shadow-xl wrap-anywhere">
+        <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-4">
+          <h2 ref={heading} tabIndex={-1} className="text-sm font-semibold">
+            {title}{rule_id && ` · ${rule_id}`}{review && " · Preview"}
+          </h2>
+          {saveNotice && <p>{saveNotice}</p>}
+          {failure && <p role="alert" className="text-danger">{failure}</p>}
+          {reloadFailed && (
+            <div>
+              <p role="alert" className="text-danger">Could not reload rules. Try again.</p>
+              <Button variant="secondary" loading={busy} onClick={() => void submit("reload")}>Retry reload</Button>
+            </div>
           )}
+          {failure && original && !reloadFailed && (
+            <details>
+              <summary className="cursor-pointer text-accent">Current saved rule</summary>
+              {latest ? <RuleText rule={latest} /> : <p>This rule no longer exists. Saving will recreate it.</p>}
+            </details>
+          )}
+          {stale && <p role="alert">The rules changed. Preview again.</p>}
+          {review ? (
+            <>
+              <RuleResults proposal={review} />
+              {minutesLeft === 0 ? (
+                <p role="alert">This preview expired. Preview again to check the latest changes.</p>
+              ) : canConfirm && minutesLeft !== undefined && (
+                <p>Preview expires in about {minutesLeft} {minutesLeft === 1 ? "minute" : "minutes"}.</p>
+              )}
+            </>
+          ) : (
+            <form id={formId} autoComplete="off" noValidate={!!maker} onSubmit={(e) => {
+              e.preventDefault();
+              if (!reloadFailed) void submit("preview");
+            }}>
+              <fieldset disabled={busy} className="min-w-0 space-y-3">
+                {maker ? (
+                  <MakerFields draft={maker} setDraft={setMaker} products={list.products} ownId={original?.id} attempt={attempt} />
+                ) : action === "upsert" && (
+                  <RuleFields list={list} rule={rule} setRule={setRule} editing={!!original} />
+                )}
+                {duplicate && <p role="alert">This ID already exists. Choose another ID or edit the existing rule.</p>}
+                {action === "rollback" && <p>This restores the previous set of local rules.</p>}
+                {action === "disable-all" && <p>Administrator rules will stay active.</p>}
+                <p>A preview checks all hosts without saving anything.</p>
+              </fieldset>
+            </form>
+          )}
+        </div>
+        <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border px-4 py-3">
           <Button variant="ghost" disabled={busy} onClick={() => onClose(false)}>Cancel</Button>
+          {review ? (
+            <>
+              <Button variant="secondary" disabled={busy} onClick={() => {
+                setProposal(undefined);
+                heading.current?.focus();
+              }}>Back to changes</Button>
+              {canConfirm && (
+                <Button loading={busy} onClick={() => {
+                  if (deadline === undefined || performance.now() < deadline) void submit("confirm");
+                  else setMinutesLeft(0);
+                }}>Confirm and save</Button>
+              )}
+            </>
+          ) : (
+            <Button type="submit" form={formId} loading={busy} disabled={duplicate || reloadFailed}>Preview changes</Button>
+          )}
         </div>
       </div>
     </div>
