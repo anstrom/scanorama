@@ -3,8 +3,10 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../test/api";
+import { useDialogDismiss } from "../../hooks/use-dialog-dismiss";
 import { createTestQueryClient, renderWithRouter } from "../../test/utils";
 import { DeviceAddresses } from "./device-addresses";
+import { LinkedHosts } from "./linked-hosts";
 import type { HostResponse } from "./types";
 
 vi.mock("../../api/client", () => import("../../test/api"));
@@ -88,5 +90,54 @@ describe("Device addresses", () => {
     await waitFor(() => expect(screen.queryByRole("searchbox")).toBeNull());
     expect(screen.getByText("Addresses joined.")).toBeInTheDocument();
     expect(screen.queryByText("No other addresses found.")).toBeNull();
+  });
+});
+
+describe("Escape in the host panel", () => {
+  const closePanel = vi.fn();
+  function Panel() {
+    return <div {...useDialogDismiss(closePanel, { trapFocus: false })} role="dialog">
+      <LinkedHosts joinFrom="0" hosts={[{ id: "4", ip_address: "192.0.2.4", display_name: "Lab" }]} />
+      <DeviceAddresses host={{ ...host, addresses: [] }} canEdit />
+    </div>;
+  }
+  async function open() {
+    vi.clearAllMocks();
+    vi.mocked(api.GET).mockResolvedValue({
+      data: { data: [{ id: "5", ip_address: "192.0.2.5" }] }, response: new Response(),
+    } as never);
+    await renderWithRouter(
+      <QueryClientProvider client={createTestQueryClient()}><Panel /></QueryClientProvider>, { path: "/hosts" });
+    return userEvent.setup();
+  }
+  const joins = () => screen.getAllByRole("button", { name: "Join" });
+
+  it("closes the question, then the join box, then the panel", async () => {
+    const user = await open();
+    await user.click(joins()[1]);
+    expect(screen.getByRole("searchbox")).toHaveFocus();
+    await user.keyboard("5");
+    await waitFor(() => expect(joins()).toHaveLength(2));
+    await user.click(joins()[1]);
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByText(/Join these addresses/)).toBeNull();
+    expect(screen.getByRole("searchbox")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(joins()[1]).toHaveFocus();
+    expect(closePanel).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(closePanel).toHaveBeenCalledOnce();
+  });
+
+  it("closes only the box after a click on its text", async () => {
+    const user = await open();
+    await user.click(joins()[1]);
+    await user.keyboard("5");
+    await user.click(await screen.findByText("192.0.2.5"));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(closePanel).not.toHaveBeenCalled();
   });
 });

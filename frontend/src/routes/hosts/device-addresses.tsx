@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useDeviceEdit, type DeviceEdit } from "../../api/hooks/use-device-edit";
 import { useHosts } from "../../api/hooks/use-hosts";
@@ -15,6 +15,15 @@ export function AddressList({ host }: { host: HostResponse }) {
   </span>;
 }
 
+/** Closes a form in the host panel on Escape. The panel then keeps the key from closing it too. */
+function onEscape(close: () => void) {
+  return (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || e.defaultPrevented || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    close();
+  };
+}
+
 function ConfirmEdit({ edit, close, done }: { edit: DeviceEdit; close: () => void; done?: () => void }) {
   const save = useDeviceEdit();
   const { toast } = useToast();
@@ -22,7 +31,8 @@ function ConfirmEdit({ edit, close, done }: { edit: DeviceEdit; close: () => voi
   const question = joining ? "Join these addresses as one device? Each keeps its history and settings."
     : edit.all ? "Separate all addresses on this device?" : "Separate this address from the device?";
   return (
-    <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+    <div tabIndex={-1} onKeyDown={onEscape(() => { if (!save.isPending) close(); })}
+      className="flex flex-wrap items-center gap-2 text-xs text-text-secondary outline-none">
       <p>{question}</p>
       {!joining && <p>{edit.all
         ? "Scanorama won't join these addresses automatically again, but you can join them at any time."
@@ -34,17 +44,18 @@ function ConfirmEdit({ edit, close, done }: { edit: DeviceEdit; close: () => voi
           done?.();
         },
       })}>{joining ? "Confirm join" : "Confirm separation"}</Button>
-      <Button size="sm" variant="ghost" disabled={save.isPending} onClick={close}>Cancel</Button>
+      <Button autoFocus size="sm" variant="ghost" disabled={save.isPending} onClick={close}>Cancel</Button>
       {save.isError && <p role="alert" className="text-danger">{getErrorMessage(save.error, "Could not update addresses.")}</p>}
     </div>
   );
 }
 
 export function DeviceAction({ edit, done }: { edit: DeviceEdit; done?: () => void }) {
-  const [review, setReview] = useState(false);
+  // False once the question was closed: its button then takes the focus back.
+  const [review, setReview] = useState<boolean>();
   return review
     ? <ConfirmEdit edit={edit} close={() => setReview(false)} done={done} />
-    : <Button variant="secondary" size="sm" onClick={() => setReview(true)}>
+    : <Button autoFocus={review === false} variant="secondary" size="sm" onClick={() => setReview(true)}>
         {"ids" in edit ? "Join" : edit.all ? "Separate all" : "Separate"}
       </Button>;
 }
@@ -56,9 +67,9 @@ function JoinPicker({ host, close }: { host: HostResponse; close: () => void }) 
   const current = new Set([host.id, ...(host.addresses ?? []).map((a) => a.id)]);
   const choices = data?.data?.filter((row) => joinable(row) && !current.has(row.id)) ?? [];
   return (
-    <div className="space-y-2 text-xs">
+    <div tabIndex={-1} onKeyDown={onEscape(close)} className="space-y-2 text-xs outline-none">
       <div className="flex items-center gap-2">
-        <input type="search" aria-label="Find another address" placeholder="Search by address or name"
+        <input autoFocus type="search" aria-label="Find another address" placeholder="Search by address or name"
           className="w-full rounded border border-border bg-surface px-2 py-1.5 text-text-primary"
           value={search} onChange={(e) => setSearch(e.target.value)} />
         <Button variant="ghost" size="sm" onClick={close}>Cancel</Button>
@@ -76,14 +87,15 @@ function JoinPicker({ host, close }: { host: HostResponse; close: () => void }) 
 }
 
 export function DeviceAddresses({ host, canEdit }: { host: HostResponse; canEdit: boolean }) {
-  const [joining, setJoining] = useState(false);
+  // False once the box was closed: its button then takes the focus back.
+  const [joining, setJoining] = useState<boolean>();
   const members = host.addresses ?? [];
   if (!members.length && !(canEdit && joinable(host))) return null;
   return (
     <section aria-label="Device addresses" className="space-y-2 border-b border-border py-3 text-xs text-text-secondary">
       <div className="flex items-center gap-2">
         <h3 className="mr-auto font-medium text-text-primary">Addresses</h3>
-        {canEdit && !joining && <Button variant="secondary" size="sm" onClick={() => setJoining(true)}>Join</Button>}
+        {canEdit && !joining && <Button autoFocus={joining === false} variant="secondary" size="sm" onClick={() => setJoining(true)}>Join</Button>}
         {canEdit && members.length > 2 && <DeviceAction edit={{ id: host.id!, all: true }} />}
       </div>
       {joining && <JoinPicker host={host} close={() => setJoining(false)} />}
