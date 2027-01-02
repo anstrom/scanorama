@@ -15,6 +15,11 @@ describe("InlineEditText", () => {
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
+  it("keeps the line breaks of multiline text", () => {
+    render(<InlineEditText value={"first\nsecond"} multiline onSave={vi.fn()} />);
+    expect(screen.getByText(/first\s+second/)).toHaveClass("whitespace-pre-wrap");
+  });
+
   it("renders placeholder text when value is empty", () => {
     render(<InlineEditText value="" placeholder="No notes." onSave={vi.fn()} />);
     expect(screen.getByText("No notes.")).toBeInTheDocument();
