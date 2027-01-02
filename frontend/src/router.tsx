@@ -18,6 +18,7 @@ import { ExclusionsPage } from "./routes/exclusions";
 import { DiscoveryPage } from "./routes/discovery";
 import { ProfilesPage } from "./routes/profiles";
 import {
+  AdminAPIKeysPage,
   AdminLogsPage,
   AdminSessionsPage,
   AdminSignInPage,
@@ -157,6 +158,12 @@ const adminSignInRoute = createRoute({
   component: AdminSignInPage,
 });
 
+const adminAPIKeysRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin/api-keys",
+  component: AdminAPIKeysPage,
+});
+
 const adminWebhooksRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/admin/webhooks",
@@ -234,6 +241,7 @@ const routeTree = rootRoute.addChildren([
   adminRoute,
   adminSignInRoute,
   adminSessionsRoute,
+  adminAPIKeysRoute,
   adminWebhooksRoute,
   adminLogsRoute,
 ]);

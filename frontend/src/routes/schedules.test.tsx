@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { SchedulesSection as SchedulesPage } from "./networks/schedules-section";
 import { formatAbsoluteTime } from "../lib/utils";
-import { markSignedIn, resetAuthForTests } from "../lib/auth";
+import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 import { refetchable } from "../test/utils";
 
 // ── Mock hooks ────────────────────────────────────────────────────────────────
@@ -142,6 +142,7 @@ function makeUseSchedulesResult(overrides = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   resetAuthForTests();
+  markSessionKnown();
   mockUseSchedules.mockReturnValue(makeUseSchedulesResult());
   mockUseEnableSchedule.mockReturnValue(
     idleMutation as unknown as ReturnType<typeof useEnableSchedule>,

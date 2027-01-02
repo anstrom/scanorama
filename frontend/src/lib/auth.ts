@@ -7,7 +7,7 @@ import { useSyncExternalStore } from "react";
 // - authRequired: the server needs a sign-in (a request got 401, or the
 //   session check on load found none). Opens the sign-in prompt.
 // - signedIn: this browser holds a valid session. Shows "Sign out".
-// - user: who is signed in (name and, for OIDC users, role), when known.
+// - user: who is signed in (name and role), when known.
 // - oidcLabel: set when the server offers OIDC sign-in; completes the
 //   "Sign in with ..." button.
 // - sessionKnown: the session check on load has answered (or a sign-in

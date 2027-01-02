@@ -8,7 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createUrlState } from "../test/url-state";
 import { ScansPage } from "./scans";
-import { markSignedIn, resetAuthForTests } from "../lib/auth";
+import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 import { expectHighlighted, refetchable, renderWithRouter, tabTo } from "../test/utils";
 
 const url = createUrlState();
@@ -268,6 +268,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   url.reset();
   resetAuthForTests();
+  markSessionKnown();
   vi.mocked(useScanDiff).mockReset();
   mockUseScans.mockReturnValue(makeUseScansResult());
   mockUseScanResults.mockReturnValue(makeUseScanResultsResult());

@@ -292,10 +292,18 @@ outside its validity period it starts and logs a warning. See
 
 | Setting | YAML Key | Type | Default | Description |
 |---------|----------|------|---------|-------------|
-| Auth Enabled | `auth_enabled` | bool | `false` | Require API key authentication on all endpoints. |
+| Auth Enabled | `auth_enabled` | bool | `false` | Require authentication for protected API endpoints. |
 | API Keys | `api_keys` | []string | `[]` | Static API keys loaded from config. Clients send keys via `X-API-Key` header. At least one key is **required** when `auth_enabled` is `true`. |
 
-Clients send the key in `X-API-Key` or `Authorization: Bearer <key>`.
+Clients send the key in `X-API-Key` or `Authorization: Bearer <key>`. Config keys always have
+the admin role. Database keys use the same three roles as single sign-on. Existing keys remain
+admins after upgrade. Create a read-only key for a dashboard or for inventory-only MCP access.
+
+Admins can create, edit and revoke database keys under **Admin → API keys**. New keys
+default to Read-only in the web UI. Copy a new key when it is shown and store it securely.
+Changes to a database key's role or state apply on the next request, including from existing
+browser sessions and new WebSocket connections. Authentication must be enabled to change keys
+through the web UI or REST API.
 
 The embedded web UI is public, but its data calls are not. With `auth_enabled: true` it asks for an API key
 once and exchanges it (`POST /api/v1/auth/session`) for an `HttpOnly`, `SameSite=Strict` session cookie, so
@@ -327,13 +335,13 @@ signature. Its role claim maps to one of the three roles, which limit what the s
 
 | Entra app role | Scanorama role | May |
 |---|---|---|
-| `Scanorama.Admin` | `admin` | everything, including changing settings, webhooks, alert rules, SNMP credentials, logs and sessions |
+| `Scanorama.Admin` | `admin` | everything, including settings, webhooks, alert rules, SNMP credentials, logs, sessions and API keys |
 | `Scanorama.Operator` | `operator` | read; create, run, edit and delete scans, schedules and discovery jobs; trigger smart scans; create and edit scan profiles |
 | `Scanorama.Reader` | `readonly` | read |
 
 Reading covers hosts, scans, networks, profiles, schedules, settings and the dashboard. Webhooks
-and their delivery logs, alert rules, SNMP credentials, server logs and the session list expose
-credentials or other users, so only admins can read them.
+and their delivery logs, alert rules, SNMP credentials, server logs, sessions and API keys are
+available only to admins.
 
 A user with none of these roles gets a 403 page. A user with several gets the highest. **The
 role is fixed at sign-in:** a promotion, demotion or removal in Entra takes effect at the user's
@@ -696,7 +704,7 @@ Otherwise a reload compares only the settings in the config file. It does not no
 
 ### Settings in the web UI
 
-The **Settings** page groups settings under **Scanning**, **Discovery**, **Host names** and **Data retention**. Everyone who can sign in can read them; changing them needs the admin role. The settings (`GET` and `PUT /api/v1/admin/settings`) are stored in the database, not in the config file. They are separate from the settings in this document and need no reload.
+The **Settings** page groups settings under **Scanning**, **Discovery**, **Host names** and **Data retention**. Everyone who can sign in can read them. Changing them requires the admin role. The settings (`GET` and `PUT /api/v1/admin/settings`) are stored in the database, not in the config file. They are separate from the settings in this document and need no reload.
 
 **Host names** sets the order in which name sources are tried for a host's display name (`identity.rank_order`). The default is `["cert","mdns","snmp","dns_zone","ptr"]`. A new order applies to the next request, in every list, sort and export. It ranks the sources and turns none off: sources left out of a value set through the API come last, in the default order. A custom name, then a hostname you typed, always win.
 

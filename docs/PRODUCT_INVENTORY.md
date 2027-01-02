@@ -1324,7 +1324,7 @@ API sends today. The other messages in the examples are free.
 | --- | --- |
 | 400 | Unknown action, kind or product, a product of another kind, a wrong scope or port, a virtual host that is no DNS name, an address the host doesn't have, a missing or extra target, an OS choice without a family or catalog firmware name, release details outside a software choice or OS pin, an undo that names no decision, no `supersedes` or a decision named twice in it, an unknown field, a bad page, an unknown OS family, or a label that is blank, longer than 120 characters or has control characters |
 | 401 | No valid credentials |
-| 403 | The session's role can't change hosts, which includes readonly and operator. API keys and the sessions created from them have no role and can. |
+| 403 | The caller needs the admin role to change hosts. This applies to API keys and browser sessions. |
 | 404 | No such host |
 | 409 | `supersedes` doesn't match the live decisions, or no single detected OS matches the one to confirm |
 | 503 | The catalog or the host repository isn't available. This includes labels, undo and the history, because the responses name products. |

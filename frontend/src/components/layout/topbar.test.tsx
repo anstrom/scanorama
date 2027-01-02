@@ -142,16 +142,16 @@ describe("Topbar", () => {
     expect(screen.getByText("Reader")).toBeInTheDocument();
   });
 
-  it("shows an API key session's name without a role", () => {
+  it("shows an API key session's name and role", () => {
     mockUseAuth.mockReturnValue({
       authRequired: false,
       signedIn: true,
-      user: { display_name: "ci-key", auth_method: "api_key" },
+      user: { display_name: "ci-key", auth_method: "api_key", role: "readonly" },
     });
     render(<Topbar title="Test" />);
     expect(screen.getByText("ci-key")).toBeInTheDocument();
     expect(screen.queryByText("Admin")).not.toBeInTheDocument();
-    expect(screen.queryByText("Reader")).not.toBeInTheDocument();
+    expect(screen.getByText("Reader")).toBeInTheDocument();
   });
 
   it("shows no user when signed out", () => {

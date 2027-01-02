@@ -61,6 +61,8 @@ function answer(path: string) {
       });
     case "/webhooks":
       return ok({ webhooks: [] });
+    case "/apikeys":
+      return ok({ keys: [], config_key_count: 1 });
     case "/auth/sessions":
       return ok({ sessions: [{ id: "s1", display_name: "Grace Example", auth_method: "oidc", role: "operator" }] });
     default:
@@ -115,6 +117,7 @@ describe("Admin addresses", () => {
     ["/admin", "Status", "System Status"],
     ["/admin/sign-in", "Sign-in", "Single sign-on setup instructions"],
     ["/admin/sessions", "Sessions", "Grace Example"],
+    ["/admin/api-keys", "API keys", /No API keys in the database/],
     ["/admin/webhooks", "Webhooks", /No webhook endpoints configured/],
     ["/admin/logs", "Logs", "example entry"],
   ])("opens %s directly", async (url, section, content) => {
@@ -144,11 +147,11 @@ describe("Admin addresses", () => {
 });
 
 describe("Admin access", () => {
-  const ALL = ["Sign-in", "Sessions", "Webhooks", "Logs"];
+  const ALL = ["Sign-in", "Sessions", "API keys", "Webhooks", "Logs"];
 
   it.each([
     ["an admin", () => signInAs("admin"), ALL],
-    ["an API key session, which has no role", () => signInAs(undefined), ALL],
+    ["an API key session missing its role", () => signInAs(undefined), []],
     ["a server without sign-in", () => {}, ALL.filter((s) => s !== "Sessions")],
     ["an operator", () => signInAs("operator"), []],
     ["a reader", () => signInAs("readonly"), []],
@@ -161,6 +164,7 @@ describe("Admin access", () => {
   it.each([
     ["/admin/sign-in", "Sign-in", "/admin/sign-in"],
     ["/admin/sessions", "Sessions", "/auth/sessions"],
+    ["/admin/api-keys", "API keys", "/apikeys"],
     ["/admin/webhooks", "Webhooks", "/webhooks"],
     ["/admin/logs", "Logs", "/admin/logs"],
   ])("explains %s to a reader without requesting it", async (url, section, apiPath) => {

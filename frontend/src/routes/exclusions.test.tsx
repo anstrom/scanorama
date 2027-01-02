@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expectTablePagination } from "../test/pagination";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ExclusionsPage } from "./exclusions";
-import { markSignedIn, resetAuthForTests } from "../lib/auth";
+import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 import { ToastProvider } from "../components/toast-provider";
 
 vi.mock("../api/hooks/use-networks", () => ({
@@ -86,6 +86,7 @@ function makeQueryResult(overrides = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   resetAuthForTests();
+  markSessionKnown();
   mockUseGlobalExclusions.mockReturnValue(makeQueryResult());
   mockUseDeleteExclusion.mockReturnValue(makeDeleteResult());
 });
