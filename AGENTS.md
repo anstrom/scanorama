@@ -179,8 +179,9 @@ make lint-fix   # auto-fixes formatting, imports, and simple issues
 make lint       # shows what still needs manual attention
 ```
 
-The rules are in `.golangci.yml`. Its allowlist of older files that still call SQL outside the
-repositories only shrinks.
+The rules are in `.golangci.yml`. The SQL rule allows direct database calls
+in tests and keeps production calls in `internal/db` and the API key and
+session repositories in `internal/auth`.
 
 ## Swagger
 

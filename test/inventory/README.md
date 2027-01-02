@@ -69,9 +69,9 @@ Each run first checks order, pages, counts and rows, then writes
 The baseline is the production code of
 `dcb4240e0607741540c463e8aef4e49ea0e5fec4` with the test files of the commit
 before the last one of pull request 2181, `FETCH_HEAD~1`. The last commit
-makes the writer store the origin of evidence, which the schema has since
-migration 102 and the baseline does not have. Use the tests in this
-checkout for the final build.
+makes the writer store the origin of evidence. The older comparison
+commit does not have those origin columns. Use the tests in this checkout
+for the final build.
 
 ```bash
 git fetch origin pull/2181/head
