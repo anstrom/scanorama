@@ -109,7 +109,6 @@ type Config struct {
 	Network     string        `json:"network"`
 	NetworkID   *uuid.UUID    `json:"network_id,omitempty"`
 	Method      string        `json:"method"`
-	DetectOS    bool          `json:"detect_os"`
 	Timeout     time.Duration `json:"timeout"`
 	Concurrency int           `json:"concurrency"`
 	MaxHosts    int           `json:"max_hosts"`
@@ -194,7 +193,7 @@ func (e *Engine) Discover(ctx context.Context, config *Config) (*db.DiscoveryJob
 	}
 
 	// Check network size limits
-	if err := validateDiscoveryConfig(*ipnet, config); err != nil {
+	if err := ValidateNetworkMethod(*ipnet, config.Method); err != nil {
 		return nil, err
 	}
 
@@ -269,7 +268,7 @@ func (e *Engine) ScanNetwork(ctx context.Context, cfg *Config, runID uuid.UUID) 
 		return RunSummary{}, fmt.Errorf("invalid network CIDR: %w", err)
 	}
 
-	if err := validateDiscoveryConfig(*ipnet, cfg); err != nil {
+	if err := ValidateNetworkMethod(*ipnet, cfg.Method); err != nil {
 		return RunSummary{}, err
 	}
 
@@ -481,13 +480,6 @@ func ValidateNetworkMethod(ipnet net.IPNet, method string) error {
 }
 
 const arpIPv6Message = "ARP discovery is IPv4 only; use ping, ICMP, TCP, or DNS for IPv6"
-
-func validateDiscoveryConfig(ipnet net.IPNet, cfg *Config) error {
-	if cfg.DetectOS {
-		slog.Warn("ignoring discovery OS detection because nmap requires a port scan")
-	}
-	return ValidateNetworkMethod(ipnet, cfg.Method)
-}
 
 // loadExclusions returns the enabled exclusions that apply to ipnet: the
 // global ones and those of every registered network overlapping it.

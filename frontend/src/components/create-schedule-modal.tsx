@@ -28,7 +28,6 @@ export type ScheduleType = "scan" | "discovery" | "smart_scan";
 export interface ScheduleSettings {
   // Discovery
   method?: DiscoveryMethod;
-  detect_os?: boolean;
   // Scan
   live_hosts_only?: boolean;
   profile_id?: string;

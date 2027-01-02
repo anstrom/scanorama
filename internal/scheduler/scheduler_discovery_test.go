@@ -47,7 +47,6 @@ func TestExecuteDiscoveryJobPanicRecovery(t *testing.T) {
 	config := DiscoveryJobConfig{
 		Network:     "192.168.1.0/24",
 		Method:      "ping",
-		DetectOS:    false,
 		Timeout:     30,
 		Concurrency: 50,
 	}

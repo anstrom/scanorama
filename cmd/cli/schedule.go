@@ -123,8 +123,7 @@ var (
 	scheduleOSFamily  string
 
 	// Flags for add-discovery command.
-	scheduleDetectOS bool
-	scheduleMethod   string
+	scheduleMethod string
 
 	// Output format flags.
 	scheduleListOutput string
@@ -152,8 +151,6 @@ func init() {
 	}
 
 	// Flags for add-discovery command
-	scheduleAddDiscoveryCmd.Flags().BoolVar(&scheduleDetectOS, "detect-os", false, "Ignored for discovery schedules")
-	_ = scheduleAddDiscoveryCmd.Flags().MarkHidden("detect-os")
 	scheduleAddDiscoveryCmd.Flags().StringVar(&scheduleMethod, "method", "",
 		discoveryMethodUsage+" (default: the network's own method)")
 
@@ -182,9 +179,6 @@ func runScheduleAddDiscovery(cmd *cobra.Command, args []string) {
 	if err := validateCronExpression(cronExpr); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: invalid cron expression '%s': %v\n", cronExpr, err)
 		os.Exit(1)
-	}
-	if cmd.Flags().Changed("detect-os") {
-		outln(cmd.ErrOrStderr(), "Ignoring --detect-os: OS detection requires a port scan.")
 	}
 	runScheduleCommand(cmd, "create schedule", func(client *APIClient, out io.Writer) error {
 		return scheduleAdd(client, out, &scheduleSpec{
@@ -263,8 +257,7 @@ type scheduleSpec struct {
 	// Network is the name or CIDR of a registered network.
 	Network string
 	// Discovery schedules.
-	Method   string
-	DetectOS bool
+	Method string
 	// Scan schedules.
 	LiveHosts bool
 	Profile   string
@@ -284,7 +277,6 @@ type apiSchedule struct {
 
 	NetworkID     string   `json:"network_id"`
 	Method        string   `json:"method"`
-	DetectOS      bool     `json:"detect_os"`
 	LiveHostsOnly bool     `json:"live_hosts_only"`
 	ProfileID     string   `json:"profile_id"`
 	OSFamily      []string `json:"os_family"`
@@ -292,11 +284,11 @@ type apiSchedule struct {
 
 // scheduleSettingOrder is the order `schedule show` prints a job's settings.
 var scheduleSettingOrder = []string{
-	payloadKeyNetworkID, payloadKeyMethod, "detect_os", "live_hosts_only", payloadKeyProfileID, "os_family",
+	payloadKeyNetworkID, payloadKeyMethod, "live_hosts_only", payloadKeyProfileID, "os_family",
 }
 
 var scheduleSettingLabels = map[string]string{
-	payloadKeyNetworkID: "Network ID", payloadKeyMethod: "Method", "detect_os": "OS Detection",
+	payloadKeyNetworkID: "Network ID", payloadKeyMethod: "Method",
 	"live_hosts_only": "Live Hosts Only", payloadKeyProfileID: "Profile", "os_family": "OS Family",
 }
 
@@ -308,9 +300,6 @@ func (s *apiSchedule) settings() map[string]interface{} {
 	}
 	if s.Method != "" {
 		settings[payloadKeyMethod] = s.Method
-	}
-	if s.DetectOS {
-		settings["detect_os"] = true
 	}
 	if s.LiveHostsOnly {
 		settings["live_hosts_only"] = true
@@ -452,7 +441,6 @@ func scheduleRequestBody(spec *scheduleSpec, networkID string) map[string]interf
 		if spec.Method != "" {
 			body[payloadKeyMethod] = spec.Method
 		}
-		body["detect_os"] = spec.DetectOS
 		return body
 	}
 	body["live_hosts_only"] = spec.LiveHosts
@@ -474,9 +462,6 @@ func printScheduleCreated(out io.Writer, spec *scheduleSpec, network *apiNetwork
 	}
 	if spec.Method != "" {
 		outf(out, "Method: %s\n", spec.Method)
-	}
-	if spec.DetectOS {
-		outln(out, "OS Detection: ignored for discovery")
 	}
 	if spec.LiveHosts {
 		outln(out, "Hosts: live hosts only")

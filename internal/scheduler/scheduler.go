@@ -95,7 +95,6 @@ type DiscoveryJobConfig struct {
 	NetworkID   string `json:"network_id"` // UUID string stored by the API handler
 	Network     string `json:"network"`    // CIDR — populated at runtime if empty
 	Method      string `json:"method"`     // populated at runtime if empty
-	DetectOS    bool   `json:"detect_os"`
 	Timeout     int    `json:"timeout_seconds"`
 	Concurrency int    `json:"concurrency"`
 }
@@ -557,7 +556,6 @@ func (s *Scheduler) runDiscoveryJob(name string, config DiscoveryJobConfig) runO
 	discoveryConfig := discovery.Config{
 		Network:     network,
 		Method:      method,
-		DetectOS:    config.DetectOS,
 		Timeout:     time.Duration(config.Timeout) * time.Second,
 		Concurrency: config.Concurrency,
 	}

@@ -87,13 +87,6 @@ func TestTextLimits_CountCharacters(t *testing.T) {
 		{"schedule tag", maxScheduleTagLength, func(s string) error {
 			return schedules.validateScheduleTags([]string{s})
 		}},
-		{"schedule notification email", maxScheduleNameLength, func(s string) error {
-			// The limit is on the whole address.
-			const domain = "@example.com"
-			address := strings.TrimSuffix(s, strings.Repeat(cjk, len(domain))) + domain
-			return schedules.validateScheduleOptions(
-				&ScheduleRequest{NetworkID: uuid.New(), NotifyEmails: []string{address}})
-		}},
 		{"discovery job name", maxDiscoveryNameLength, func(s string) error {
 			return discoveries.validateBasicFields(&DiscoveryRequest{Name: s, Networks: []string{cidr}})
 		}},

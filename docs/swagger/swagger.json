@@ -18513,10 +18513,6 @@
                 "cron_expr": {
                     "type": "string"
                 },
-                "detect_os": {
-                    "description": "DetectOS is accepted for compatibility and ignored for discovery.",
-                    "type": "boolean"
-                },
                 "discover_first": {
                     "description": "DiscoverFirst, for scan schedules, runs the network's discovery before\neach scan so new hosts are scanned in the same run.",
                     "type": "boolean"
@@ -18529,9 +18525,6 @@
                     "type": "boolean"
                 },
                 "max_age_hours": {
-                    "type": "integer"
-                },
-                "max_retries": {
                     "type": "integer"
                 },
                 "method": {
@@ -18553,15 +18546,6 @@
                 "network_id": {
                     "type": "string"
                 },
-                "notify_emails": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "notify_on_fail": {
-                    "type": "boolean"
-                },
                 "options": {
                     "type": "object",
                     "additionalProperties": {
@@ -18576,9 +18560,6 @@
                 },
                 "profile_id": {
                     "type": "string"
-                },
-                "retry_on_error": {
-                    "type": "boolean"
                 },
                 "tags": {
                     "type": "array",
@@ -18603,10 +18584,6 @@
                 },
                 "cron_expr": {
                     "type": "string"
-                },
-                "detect_os": {
-                    "description": "DetectOS is accepted for compatibility and ignored for discovery.",
-                    "type": "boolean"
                 },
                 "discover_first": {
                     "type": "boolean"
@@ -18642,9 +18619,6 @@
                 "max_age_hours": {
                     "type": "integer"
                 },
-                "max_retries": {
-                    "type": "integer"
-                },
                 "max_staleness_hours": {
                     "type": "integer"
                 },
@@ -18674,15 +18648,6 @@
                 "next_run": {
                     "type": "string"
                 },
-                "notify_emails": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "notify_on_fail": {
-                    "type": "boolean"
-                },
                 "options": {
                     "type": "object",
                     "additionalProperties": {
@@ -18697,9 +18662,6 @@
                 },
                 "profile_id": {
                     "type": "string"
-                },
-                "retry_on_error": {
-                    "type": "boolean"
                 },
                 "run_count": {
                     "description": "RunCount counts the schedule's runs, including skipped ones (its network\nwas disabled or gone, or already being discovered).",

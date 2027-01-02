@@ -1,7 +1,6 @@
 package discovery
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -91,12 +90,10 @@ func TestBuildNmapLibraryOptions_NeverPolite(t *testing.T) {
 	assert.NotContains(t, args, "-T0")
 }
 
-func TestDiscoveryIgnoresStoredOSDetection(t *testing.T) {
+func TestDiscoveryNeverDetectsOS(t *testing.T) {
 	calls := argRecordingNmap(t)
 	engine := &Engine{rawSockets: rawSockets(true)}
-	var stored Config
-	require.NoError(t, json.Unmarshal([]byte(`{"network":"2001:db8::1/128","method":"tcp","detect_os":true}`), &stored))
-	_, err := engine.SweepReport(t.Context(), &stored, nil)
+	_, err := engine.SweepReport(t.Context(), &Config{Network: "2001:db8::1/128", Method: methodTCP}, nil)
 	require.NoError(t, err)
 	args := readArgs(t, calls)
 	assert.Contains(t, args, "-6")

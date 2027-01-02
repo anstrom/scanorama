@@ -58,7 +58,7 @@ scanorama networks stats
 `discover` starts a discovery job on the server and waits for it to finish. Discovery accepts
 IPv4 networks up to /16 and IPv6 networks up to /112. Use ping, ICMP, TCP, or DNS for IPv6.
 ARP works only on a local IPv4 segment.
-OS detection requires a port scan. Discovery schedules ignore the legacy `--detect-os` flag.
+OS detection requires a port scan, so discovery doesn't detect operating systems.
 
 ```bash
 # Discover a CIDR
@@ -444,9 +444,10 @@ The API returns 400 for unknown fields in JSON request bodies.
 
 - **Hosts** — Set `notes` on update and use `tags` for labels. Omit `description` and `metadata`.
   Read `discovery_method` for how Scanorama found a host and `/hosts/{id}/scans` for its scan history.
-- **Schedules** — Omit `description`, `max_run_time` and `retry_delay`. Use `?enabled=true` or
-  `?enabled=false` to filter schedules. The response includes the run counts and, when recorded,
-  `last_duration` in nanoseconds.
+- **Schedules** — Omit `description`, `max_run_time`, `retry_delay`, `retry_on_error`, `max_retries`,
+  `notify_on_fail`, `notify_emails` and `detect_os`. Use `?enabled=true` or `?enabled=false` to
+  filter schedules. The response includes the run counts and, when recorded, `last_duration` in
+  nanoseconds.
 - **Profiles** — Omit `tags` and `default` on create and update. In responses, `default` means
   the profile is built in. Read `scripts` for the list of scripts. The older `tags` key repeats it.
   Use `linux-server` and `windows-server` for the built-in Linux and Windows profiles. Both cover

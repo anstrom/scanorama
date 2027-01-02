@@ -175,9 +175,8 @@ func TestBuildNmapLibraryOptions(t *testing.T) {
 	targets := []string{"192.168.1.1", "192.168.1.2"}
 
 	tests := []struct {
-		name         string
-		config       Config
-		shouldHaveOS bool
+		name   string
+		config Config
 	}{
 		{
 			name:   "tcp method",
@@ -190,11 +189,6 @@ func TestBuildNmapLibraryOptions(t *testing.T) {
 		{
 			name:   "arp method",
 			config: Config{Method: "arp"},
-		},
-		{
-			name:         "with OS detection",
-			config:       Config{Method: "tcp", DetectOS: true},
-			shouldHaveOS: true,
 		},
 	}
 
@@ -497,32 +491,6 @@ func TestDiscoveryMethodSpecificOptions(t *testing.T) {
 			options := engine.buildNmapLibraryOptions(targets, config, timeout, false)
 			assert.NotEmpty(t, options)
 			// Each method should generate different options
-		})
-	}
-}
-
-func TestOSDetectionOption(t *testing.T) {
-	engine := &Engine{}
-	targets := []string{"127.0.0.1"}
-	timeout := 60 * time.Second
-
-	tests := []struct {
-		name     string
-		detectOS bool
-	}{
-		{"with OS detection", true},
-		{"without OS detection", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			config := &Config{
-				Method:   "tcp",
-				DetectOS: tt.detectOS,
-			}
-			options := engine.buildNmapLibraryOptions(targets, config, timeout, false)
-			assert.NotEmpty(t, options)
-			// OS detection should be included when requested
 		})
 	}
 }

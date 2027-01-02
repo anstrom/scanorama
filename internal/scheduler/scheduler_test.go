@@ -672,7 +672,6 @@ func TestDiscoveryJobConfig_JSONMarshalUnmarshal(t *testing.T) {
 		NetworkID:   "550e8400-e29b-41d4-a716-446655440000",
 		Network:     "192.168.1.0/24",
 		Method:      "ping",
-		DetectOS:    true,
 		Timeout:     30,
 		Concurrency: 50,
 	}
@@ -690,7 +689,6 @@ func TestDiscoveryJobConfig_JSONMarshalUnmarshal(t *testing.T) {
 	assert.Equal(t, config.NetworkID, decoded.NetworkID)
 	assert.Equal(t, config.Network, decoded.Network)
 	assert.Equal(t, config.Method, decoded.Method)
-	assert.Equal(t, config.DetectOS, decoded.DetectOS)
 	assert.Equal(t, config.Timeout, decoded.Timeout)
 	assert.Equal(t, config.Concurrency, decoded.Concurrency)
 
@@ -797,7 +795,6 @@ func TestScheduler_AddDiscoveryJob(t *testing.T) {
 			config: DiscoveryJobConfig{
 				Network:     "192.168.1.0/24",
 				Method:      "ping",
-				DetectOS:    true,
 				Timeout:     30,
 				Concurrency: 100,
 			},
