@@ -22,8 +22,8 @@ redirect its stderr.
 ### API Keys
 
 ```bash
-# Create an API key (prints the secret once)
-scanorama apikeys create --name "my-key"
+# Create a read-only key for a dashboard (prints the key once)
+scanorama apikeys create --name "Example dashboard" --role readonly
 
 # Keep the key in a file only you can read
 mkdir -p ~/.config/scanorama
@@ -33,8 +33,14 @@ chmod 600 ~/.config/scanorama/api-key
 export SCANORAMA_API_KEY_FILE="$HOME/.config/scanorama/api-key"
 
 scanorama apikeys list
+scanorama apikeys show <id>
+scanorama apikeys update <id> --role operator
 scanorama apikeys revoke <id>   # <id>: full ID, short ID as listed, or unique key prefix
 ```
+
+Roles are `readonly`, `operator` and `admin`. Without `--role`, `create` makes an admin key
+and prints the role. The `operator` role can run scans and discovery. Use `readonly` for
+clients that only read inventory or results. Config keys are always admin.
 
 `SCANORAMA_API_KEY` and `SCANORAMA_CLI_API_KEY` take precedence over `SCANORAMA_API_KEY_FILE`
 when they are set.
@@ -427,11 +433,13 @@ authentication via `X-API-Key: <key>` (or a web UI session cookie) when `api.aut
 | **Exclusions** | `GET/POST /api/v1/exclusions`, `DELETE /api/v1/exclusions/{id}` |
 | **Profiles** | `GET/POST /api/v1/profiles`, `GET/PUT/DELETE /api/v1/profiles/{id}`, `POST /api/v1/profiles/{id}/clone` |
 | **Schedules** | `GET/POST /api/v1/schedules`, `GET/PUT/DELETE /api/v1/schedules/{id}`, `/enable`, `/disable`, `/next-run` |
-| **Auth** | `GET/POST/DELETE /api/v1/auth/session`, `/auth/oidc/login`, `/auth/oidc/callback`, `/auth/sessions` |
+| **Auth** | `GET/POST/DELETE /api/v1/auth/session`, `/auth/oidc/login`, `/auth/oidc/callback`, `/auth/sessions`, `GET/POST /api/v1/apikeys`, `PUT/DELETE /api/v1/apikeys/{id}` |
 | **WebSockets** | `GET /api/v1/ws` (general events), `GET /api/v1/ws/scans` (scan progress), `GET /api/v1/ws/logs` (live logs) |
 
-API keys have no REST endpoint. Manage them on the server host with
-[`scanorama apikeys`](#api-keys), which uses the database directly.
+Admins can manage keys in **Admin → API keys** or through the REST API. You can also run
+[`scanorama apikeys`](#api-keys) on the server host to manage keys directly in the database.
+REST API writes require authentication to be enabled. A key cannot demote or revoke itself
+over the REST API, including through a browser session it started.
 
 `/api/v1/discovery/compare` returns `new_hosts`, `gone_hosts`, `changed_hosts`, and
 `unchanged_count`. `gone_hosts` has the hosts that went away after run A and were still gone when run B

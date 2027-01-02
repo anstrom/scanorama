@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createUrlState } from "../test/url-state";
 import { ProfilesPage } from "./profiles";
-import { markSignedIn, resetAuthForTests } from "../lib/auth";
+import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 import { expectHighlighted, refetchable, tabTo } from "../test/utils";
 
 // ── Mock hooks ────────────────────────────────────────────────────────────────
@@ -137,6 +137,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   url.reset();
   resetAuthForTests();
+  markSessionKnown();
   mockUseProfiles.mockReturnValue(makeUseProfilesResult());
   vi.mocked(useProfile).mockReturnValue({ data: undefined } as ReturnType<typeof useProfile>);
   mockUseDeleteProfile.mockReturnValue(

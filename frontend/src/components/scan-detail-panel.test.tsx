@@ -20,7 +20,7 @@ vi.mock("./toast-provider", () => ({
 
 import { ScanDetailPanel } from "./scan-detail-panel";
 import { useScanResults } from "../api/hooks/use-scans";
-import { markSignedIn, resetAuthForTests } from "../lib/auth";
+import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 
 type PanelScan = React.ComponentProps<typeof ScanDetailPanel>["scan"];
 
@@ -37,6 +37,7 @@ function makeScan(overrides: Record<string, unknown> = {}): PanelScan {
 beforeEach(() => {
   vi.clearAllMocks();
   resetAuthForTests();
+  markSessionKnown();
 });
 
 describe("ScanDetailPanel Rescan targets", () => {

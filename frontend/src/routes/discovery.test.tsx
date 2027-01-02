@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { DiscoveryPage } from "./discovery";
 import { createUrlState } from "../test/url-state";
-import { markSignedIn, resetAuthForTests } from "../lib/auth";
+import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 import { expectHighlighted, tabTo } from "../test/utils";
 
 vi.mock("../api/hooks/use-discovery", () => ({
@@ -123,6 +123,7 @@ function makeStopMutationResult(overrides = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   resetAuthForTests();
+  markSessionKnown();
   startMutateMock.mockReset();
   stopMutateMock.mockReset();
   mockUseDiscoveryJobs.mockReturnValue(makeUseDiscoveryJobsResult());

@@ -160,7 +160,7 @@ describe("useCan", () => {
     resetAuthForTests();
   });
 
-  it("allows everything for a session without a role once known", () => {
+  it("allows everything when the server confirms authentication is off", () => {
     markSessionKnown();
     const { result } = renderHook(() => [
       useCan("DELETE", "/hosts/1"),
@@ -169,12 +169,12 @@ describe("useCan", () => {
     expect(result.current).toEqual([true, true]);
   });
 
-  it("holds admin-only paths until the session check answers", () => {
+  it("holds permissions until the session check answers", () => {
     const { result } = renderHook(() => [
       useCan("GET", "/webhooks"),
       useCan("POST", "/scans"),
     ]);
-    expect(result.current).toEqual([false, true]);
+    expect(result.current).toEqual([false, false]);
     act(() => markSessionKnown());
     expect(result.current).toEqual([true, true]);
   });
@@ -193,9 +193,9 @@ describe("useCan", () => {
     expect(result.current).toEqual([true, false, false]);
   });
 
-  it("does not limit an API key session", () => {
+  it("denies access to an API key session missing a role", () => {
     markSignedIn({ display_name: "ci", auth_method: "api_key" });
     const { result } = renderHook(() => useCan("GET", "/auth/sessions"));
-    expect(result.current).toBe(true);
+    expect(result.current).toBe(false);
   });
 });

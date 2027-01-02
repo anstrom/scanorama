@@ -5,6 +5,7 @@ export { NetworksPage } from "./networks";
 export { DiscoveryPage } from "./discovery";
 export { ProfilesPage } from "./profiles";
 export {
+  AdminAPIKeysPage,
   AdminLogsPage,
   AdminSessionsPage,
   AdminStatusPage,

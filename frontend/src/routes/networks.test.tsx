@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NetworksPage } from "./networks";
 import { createUrlState } from "../test/url-state";
 import { ToastProvider } from "../components/toast-provider";
-import { markSignedIn, resetAuthForTests } from "../lib/auth";
+import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 import { expectHighlighted, refetchable, tabTo } from "../test/utils";
 
 // ── Mock hooks ────────────────────────────────────────────────────────────────
@@ -321,6 +321,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   url.reset();
   resetAuthForTests();
+  markSessionKnown();
   mockUseNetworks.mockReturnValue(makeUseNetworksResult());
   mockUseNetworkExclusions.mockReturnValue(makeUseNetworkExclusionsResult());
   mockUseEnableNetwork.mockReturnValue(

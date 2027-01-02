@@ -1,5 +1,7 @@
 import { LogViewer } from "../components/log-viewer";
 import { useCan } from "../lib/permissions";
+import { APIKeysCard } from "./admin/api-keys-card";
+import { authGeneration, useAuth } from "../lib/auth";
 import { AdminSection } from "./admin/admin-section";
 import { SessionsCard } from "./admin/sessions-card";
 import { SignInSettings } from "./admin/sign-in-settings";
@@ -33,6 +35,17 @@ export function AdminSignInPage() {
   return (
     <AdminSection id="sign-in">
       <SignInSettings />
+    </AdminSection>
+  );
+}
+
+export function AdminAPIKeysPage() {
+  const { signedIn, signingOut, authRequired } = useAuth();
+  return (
+    <AdminSection id="api-keys">
+      {!authRequired && (
+        <APIKeysCard key={authGeneration()} canWrite={signedIn && !signingOut} signingOut={Boolean(signingOut)} />
+      )}
     </AdminSection>
   );
 }

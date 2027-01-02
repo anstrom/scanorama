@@ -212,7 +212,7 @@ describe("RootLayout authentication gate", () => {
     let answer!: (value: unknown) => void;
     mockGet.mockReturnValueOnce(new Promise((r) => (answer = r)) as never);
     await act(async () => { await signIn("test-key-a", false); });
-    expect(screen.getByText("Start scan")).toBeInTheDocument();
+    expect(screen.queryByText("Start scan")).not.toBeInTheDocument();
 
     let fail!: (error: Error) => void;
     vi.mocked(api.DELETE).mockReturnValueOnce(new Promise((_, reject) => (fail = reject)) as never);

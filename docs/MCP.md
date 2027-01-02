@@ -7,7 +7,14 @@ identify hosts that the built-in classifier could not.
 
 Scanorama does not call any language model itself; the MCP client performs the reasoning. The
 command talks to a running Scanorama server through the REST API using an API key, just like the
-other CLI commands.
+other CLI commands. Use a dedicated read-only key for inventory work.
+
+```sh
+scanorama apikeys create --name "Inventory MCP" --role readonly
+```
+
+The server applies the key's role to every call. Use an operator key for scan tools and an
+admin key for tools that change hosts or save catalog rules.
 
 ## Flags and Available Tools
 

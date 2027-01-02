@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expectTablePagination } from "../../test/pagination";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderWithRouter, expectHighlighted, refetchable, tabTo } from "../../test/utils";
-import { markSignedIn, resetAuthForTests } from "../../lib/auth";
+import { markSessionKnown, markSignedIn, resetAuthForTests } from "../../lib/auth";
 import { DNSZonesSection } from "./dns-zones-section";
 import { buildDNSZoneRequest } from "./dns-zone-form";
 import type { DNSZone } from "../../api/hooks/use-dns-zones";
@@ -147,6 +147,7 @@ function setupDefaultMocks(zones: DNSZone[] = [axfrZone, azureZone]) {
 beforeEach(() => {
   vi.clearAllMocks();
   resetAuthForTests();
+  markSessionKnown();
   setupDefaultMocks();
 });
 

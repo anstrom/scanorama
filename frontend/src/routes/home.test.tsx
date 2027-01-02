@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { markSignedIn, resetAuthForTests } from "../lib/auth";
+import { markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 import { deserializeFilter } from "../lib/filter-expr";
 import { renderWithRouter, tabTo } from "../test/utils";
 
@@ -159,6 +159,7 @@ function setupDefaultMocks() {
 beforeEach(() => {
   vi.clearAllMocks();
   resetAuthForTests();
+  markSessionKnown();
   setupDefaultMocks();
 });
 

@@ -111,16 +111,11 @@ export function roleAllows(
   return OPERATOR[resourceForPath(path)].includes(action);
 }
 
-/**
- * Whether this browser's session may send a method request to path. Sessions
- * without a role (API keys, or auth off) are not limited. Admin-only paths
- * also wait until the session check has answered, so a reader loading an
- * admin page directly does not fetch it before the role is known.
- */
+/** Whether the confirmed session may send this request. */
 export function useCan(method: Method, path: string): boolean {
-  const { user, signingOut, sessionKnown } = useAuth();
-  if (isAdminOnlyPath(path) && !sessionKnown) return false;
+  const { user, signingOut, sessionKnown, signedIn, authRequired } = useAuth();
+  if (!sessionKnown || authRequired) return false;
+  if (!signedIn) return true; // The server confirmed authentication is off.
   const role = user?.role ?? signingOut?.user?.role;
-  if (!role) return true;
-  return roleAllows(role, method, path);
+  return roleAllows(role ?? "", method, path);
 }

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderWithRouter } from "../test/utils";
 import { OnboardingWizard } from "./onboarding-wizard";
-import { markAuthRequired, markSignedIn, resetAuthForTests } from "../lib/auth";
+import { markAuthRequired, markSessionKnown, markSignedIn, resetAuthForTests } from "../lib/auth";
 
 // ── localStorage mock ──────────────────────────────────────────────────────────
 // Node 26 has an experimental (broken) global localStorage that conflicts with
@@ -92,6 +92,7 @@ describe("OnboardingWizard", () => {
     vi.stubGlobal("localStorage", storageMock);
     vi.clearAllMocks();
     resetAuthForTests();
+    markSessionKnown();
     mockNavigate.mockClear();
     setupDefaultMocks();
   });
