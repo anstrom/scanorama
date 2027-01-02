@@ -190,6 +190,25 @@ func TestSearchService_ScansFound(t *testing.T) {
 	assert.Contains(t, results.Results["scan"][0].Label, "completed")
 }
 
+func TestScanLabel(t *testing.T) {
+	stopped, timedOut := "stopped by user", "timed out"
+	for name, tc := range map[string]struct {
+		scan db.Scan
+		want string
+	}{
+		"name and targets": {
+			db.Scan{Name: "Weekly", Targets: []string{"192.0.2.1", "192.0.2.2"}, Status: "completed"},
+			"Weekly (192.0.2.1,192.0.2.2) — completed",
+		},
+		"no name":    {db.Scan{Targets: []string{"192.0.2.1"}, Status: "running"}, "192.0.2.1 — running"},
+		"no targets": {db.Scan{Name: "Weekly", Status: "pending"}, "Weekly — pending"},
+		"stopped":    {db.Scan{Name: "Weekly", Status: "failed", ErrorMessage: &stopped}, "Weekly — stopped"},
+		"failed":     {db.Scan{Name: "Weekly", Status: "failed", ErrorMessage: &timedOut}, "Weekly — failed"},
+	} {
+		t.Run(name, func(t *testing.T) { assert.Equal(t, tc.want, scanLabel(&tc.scan)) })
+	}
+}
+
 func TestSearchService_ProfilesFound(t *testing.T) {
 	profileRepo := &mockSearchProfileRepo{
 		listProfilesFn: func(_ context.Context, _ db.ProfileFilters, _, _ int) ([]*db.ScanProfile, int64, error) {

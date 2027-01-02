@@ -226,13 +226,21 @@ func (s *SearchService) searchScans(ctx context.Context, q string, limit int) ([
 // because we filter client-side by target name match.
 const scanFetchMultiplier = 5
 
-// scanLabel builds "target1,target2 — status".
+// scanLabel builds "name (target1,target2) — status", leaving out the name or
+// the targets when the scan has none. A scan stopped on request says so.
 func scanLabel(sc *db.Scan) string {
 	label := strings.Join(sc.Targets, ",")
-	if label == "" {
+	switch {
+	case label == "":
 		label = sc.Name
+	case sc.Name != "":
+		label = sc.Name + " (" + label + ")"
 	}
-	return label + " — " + sc.Status
+	status := sc.Status
+	if sc.Stopped() {
+		status = "stopped"
+	}
+	return label + " — " + status
 }
 
 func (s *SearchService) searchProfiles(ctx context.Context, q string, limit int) ([]db.SearchResult, error) {
