@@ -18547,12 +18547,6 @@ const docTemplate = `{
                 "network_id": {
                     "type": "string"
                 },
-                "options": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
-                },
                 "os_family": {
                     "type": "array",
                     "items": {
@@ -18648,12 +18642,6 @@ const docTemplate = `{
                 },
                 "next_run": {
                     "type": "string"
-                },
-                "options": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
                 },
                 "os_family": {
                     "type": "array",

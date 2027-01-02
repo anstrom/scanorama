@@ -427,7 +427,6 @@ func TestScheduleHandler_validateScheduleRequest(t *testing.T) {
 				Type:      "scan",
 				NetworkID: uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
 				Enabled:   true,
-				Options:   map[string]string{"opt1": "val1"},
 				Tags:      []string{"production"},
 			},
 			expectError: false,
@@ -613,7 +612,6 @@ func TestScheduleHandler_requestToDBSchedule(t *testing.T) {
 		Type:      "scan",
 		NetworkID: uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
 		Enabled:   true,
-		Options:   map[string]string{"key": "value"},
 		Tags:      []string{"tag1", "tag2"},
 	}
 
@@ -630,7 +628,6 @@ func TestScheduleHandler_requestToDBSchedule(t *testing.T) {
 	require.NotNil(t, jobConfig, "JobConfig should not be nil")
 
 	assert.Equal(t, "550e8400-e29b-41d4-a716-446655440000", jobConfig["network_id"])
-	assert.Equal(t, req.Options, jobConfig["options"])
 	assert.Equal(t, req.Tags, jobConfig["tags"])
 }
 
@@ -650,7 +647,6 @@ func TestScheduleHandler_scheduleToResponse(t *testing.T) {
 		JobConfig: map[string]interface{}{
 			"network_id": "550e8400-e29b-41d4-a716-446655440000",
 			"tags":       []interface{}{"tag1", "tag2"},
-			"options":    map[string]interface{}{"key": "value"},
 		},
 		Enabled:   true,
 		CreatedAt: now,
@@ -675,7 +671,6 @@ func TestScheduleHandler_scheduleToResponse(t *testing.T) {
 	// Fields extracted from JobConfig
 	assert.Equal(t, "550e8400-e29b-41d4-a716-446655440000", result.NetworkID)
 	assert.Equal(t, []string{"tag1", "tag2"}, result.Tags)
-	assert.Equal(t, map[string]string{"key": "value"}, result.Options)
 }
 
 func TestScheduleHandler_scheduleToResponse_DisabledStatus(t *testing.T) {
@@ -727,7 +722,6 @@ func TestScheduleHandler_scheduleToResponse_NilJobConfig(t *testing.T) {
 	assert.Equal(t, "bare-schedule", result.Name)
 	assert.Empty(t, result.NetworkID)
 	assert.Nil(t, result.Tags)
-	assert.Nil(t, result.Options)
 }
 
 func TestScheduleHandler_validateSmartScanScheduleRequest(t *testing.T) {
@@ -1007,7 +1001,6 @@ func TestScheduleRequest_JSONMarshaling(t *testing.T) {
 		Type:      "scan",
 		NetworkID: uuid.MustParse("550e8400-e29b-41d4-a716-446655440000"),
 		Enabled:   true,
-		Options:   map[string]string{"key": "value"},
 		Tags:      []string{"tag1"},
 	}
 

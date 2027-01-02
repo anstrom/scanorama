@@ -2732,8 +2732,6 @@ export interface HandlersSchedulePreviewResponse {
  * the network's own discovery method.
  */
 export type HandlersScheduleRequestMethod = 'ping' | 'tcp' | 'arp' | 'icmp' | 'dns';
-export type HandlersScheduleRequestOptions = {[key: string]: string};
-
 export type HandlersScheduleRequestType = 'scan' | 'discovery';
 export interface HandlersScheduleRequest {
   cron_expr: string;
@@ -2760,7 +2758,6 @@ export interface HandlersScheduleRequest {
      */
   name: string;
   network_id: string;
-  options?: HandlersScheduleRequestOptions;
   os_family?: string[];
   profile_id?: string;
   tags?: string[];
@@ -2772,8 +2769,6 @@ export interface HandlersScheduleRequest {
  * the network's own discovery method.
  */
 export type HandlersScheduleResponseMethod = 'ping' | 'tcp' | 'arp' | 'icmp' | 'dns';
-export type HandlersScheduleResponseOptions = {[key: string]: string};
-
 export type HandlersScheduleResponseType = 'scan' | 'discovery' | 'smart_scan';
 export interface HandlersScheduleResponse {
   created_at?: string;
@@ -2809,7 +2804,6 @@ export interface HandlersScheduleResponse {
   network_id?: string;
   network_name?: string;
   next_run?: string;
-  options?: HandlersScheduleResponseOptions;
   os_family?: string[];
   profile_id?: string;
   /**

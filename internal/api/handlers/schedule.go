@@ -41,7 +41,6 @@ const (
 	scheduleJobConfigMaxAge    = "max_age_hours"
 	scheduleJobConfigDiscover  = "discover_first"
 	scheduleJobConfigTags      = "tags"
-	scheduleJobConfigOptions   = "options"
 	scheduleJobConfigLimit     = "limit"
 	scheduleJobConfigScore     = "score_threshold"
 	scheduleJobConfigStaleness = "max_staleness_hours"
@@ -68,13 +67,12 @@ func NewScheduleHandler(
 
 // ScheduleRequest represents a schedule creation/update request.
 type ScheduleRequest struct {
-	Name      string            `json:"name" validate:"required,min=1,max=255"`
-	CronExpr  string            `json:"cron_expr" validate:"required"`
-	Type      string            `json:"type" validate:"required,oneof=scan discovery"`
-	NetworkID uuid.UUID         `json:"network_id" validate:"required"`
-	Enabled   bool              `json:"enabled"`
-	Options   map[string]string `json:"options,omitempty"`
-	Tags      []string          `json:"tags,omitempty"`
+	Name      string    `json:"name" validate:"required,min=1,max=255"`
+	CronExpr  string    `json:"cron_expr" validate:"required"`
+	Type      string    `json:"type" validate:"required,oneof=scan discovery"`
+	NetworkID uuid.UUID `json:"network_id" validate:"required"`
+	Enabled   bool      `json:"enabled"`
+	Tags      []string  `json:"tags,omitempty"`
 	// Method applies to discovery schedules. An empty method uses
 	// the network's own discovery method.
 	Method string `json:"method,omitempty" enums:"ping,tcp,arp,icmp,dns"`
@@ -91,15 +89,14 @@ type ScheduleRequest struct {
 
 // ScheduleResponse represents a schedule response.
 type ScheduleResponse struct {
-	ID          uuid.UUID         `json:"id"`
-	Name        string            `json:"name"`
-	CronExpr    string            `json:"cron_expr"`
-	Type        string            `json:"type" enums:"scan,discovery,smart_scan"`
-	NetworkID   string            `json:"network_id,omitempty"`
-	NetworkName string            `json:"network_name,omitempty"`
-	Enabled     bool              `json:"enabled"`
-	Options     map[string]string `json:"options,omitempty"`
-	Tags        []string          `json:"tags,omitempty"`
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	CronExpr    string    `json:"cron_expr"`
+	Type        string    `json:"type" enums:"scan,discovery,smart_scan"`
+	NetworkID   string    `json:"network_id,omitempty"`
+	NetworkName string    `json:"network_name,omitempty"`
+	Enabled     bool      `json:"enabled"`
+	Tags        []string  `json:"tags,omitempty"`
 	// Method applies to discovery schedules. An empty method uses
 	// the network's own discovery method.
 	Method string `json:"method,omitempty" enums:"ping,tcp,arp,icmp,dns"`
@@ -885,9 +882,6 @@ func buildScheduleJobConfig(req *ScheduleRequest) map[string]interface{} {
 		scheduleJobConfigNetID: req.NetworkID.String(),
 		scheduleJobConfigTags:  req.Tags,
 	}
-	if req.Options != nil {
-		jobConfig[scheduleJobConfigOptions] = req.Options
-	}
 	// The keys the scheduler reads for each job type.
 	switch req.Type {
 	case scheduleDiscoveryKey:
@@ -1028,12 +1022,6 @@ func applyJobConfigToScheduleResponse(cfg map[string]interface{}, resp *Schedule
 			if s, ok := t.(string); ok {
 				resp.Tags = append(resp.Tags, s)
 			}
-		}
-	}
-	if opts, ok := cfg[scheduleJobConfigOptions].(map[string]interface{}); ok {
-		resp.Options = make(map[string]string, len(opts))
-		for k, v := range opts {
-			resp.Options[k] = fmt.Sprintf("%v", v)
 		}
 	}
 	applyJobTargetingToScheduleResponse(cfg, resp)
