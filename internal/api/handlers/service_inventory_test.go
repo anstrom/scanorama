@@ -367,13 +367,13 @@ func TestServiceInventory_GetServiceSummary_OK(t *testing.T) {
 	assert.EqualValues(t, 15, raw["services"])
 	assert.EqualValues(t, 9, raw["products"])
 	assert.Equal(t, map[string]any{
-		"cleartext": 1.0, "database": 2.0, "single_host": 4.0, "new": 3.0, "version_spread": 5.0,
+		"all": 0.0, "cleartext": 1.0, "database": 2.0, "single_host": 4.0, "new": 3.0, "version_spread": 5.0,
 	}, raw["attention"])
 	spread, ok := raw["version_spread"].([]any)
 	require.True(t, ok)
 	require.Len(t, spread, 1)
 	assert.Equal(t, map[string]any{
-		"service": "ssh", "product": "OpenSSH", "host_count": 6.0,
+		"service": "ssh", "product": "OpenSSH", "host_count": 6.0, "ports": nil,
 		"versions": []any{map[string]any{"version": "7.4p1", "host_count": 1.0}},
 	}, spread[0])
 }

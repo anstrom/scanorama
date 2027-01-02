@@ -922,6 +922,7 @@ export interface DbSearchResults {
 }
 
 export interface DbServiceAttentionCounts {
+  all?: number;
   cleartext?: number;
   database?: number;
   new?: number;
@@ -993,6 +994,8 @@ export interface DbServiceVersionCount {
 
 export interface DbServiceVersionSpread {
   host_count?: number;
+  last_seen?: string;
+  ports?: string[];
   product?: string;
   service?: string;
   versions?: DbServiceVersionCount[];
@@ -1005,6 +1008,7 @@ export interface DbServiceSummary {
   products?: number;
   services?: number;
   version_spread?: DbServiceVersionSpread[];
+  version_spread_total?: number;
 }
 
 export interface DbSetting {
@@ -4455,7 +4459,7 @@ export type ListServicesParams = {
   product?: string;
   /** Version contains */
   version?: string;
-  /** Service, product or version contains */
+  /** Service, product or version contains, or exact port */
   search?: string;
   /** Only this port */
   port?: number;
@@ -4562,7 +4566,7 @@ export type GetServiceSummaryParams = {
   product?: string;
   /** Version contains (attention counts) */
   version?: string;
-  /** Service, product or version contains (attention counts) */
+  /** Service, product or version contains, or exact port */
   search?: string;
   /** Only this port */
   port?: number;
@@ -4572,6 +4576,10 @@ export type GetServiceSummaryParams = {
   network_id?: string;
   /** Look-back window of the new signal in days (1-90, default 7) */
   new_days?: number;
+  /** Version spread page number */
+  page?: number;
+  /** Products per version spread page */
+  page_size?: number;
 };
 
 export type GetServiceSummaryProtocol = 'tcp' | 'udp';
@@ -7030,7 +7038,7 @@ export const globalSearch = (
  * it carries: cleartext (unencrypted remote access or file transfer), database
  * (a service in the catalog's database category), single_host (the service name runs
  * on one host), new (first seen open within new_days on a host that was scanned
- * before) and version_spread (the product runs in more than one version).
+ * before) and version_spread (the product runs in two or more versions).
  * new cannot tell a port that opened from one an earlier, narrower scan did not
  * cover, so widening a scan profile also marks the ports it adds.
  * Counts and signals are computed inside network_id, port and protocol.
@@ -7111,9 +7119,9 @@ export const listReportDevices = (
 
 /**
  * Returns the number of open ports, hosts, service names and products, the number
- * of service groups per attention signal, and the products that run in more than
- * one version with their versions ordered oldest first. Text filters narrow only
- * the attention counts. Totals and version spread retain the full network, port and protocol scope.
+ * of service groups per attention signal, and a page of products in two or more
+ * versions, oldest first. Text filters narrow counts and select matching products.
+ * Totals retain the full network, port and protocol scope.
  * @summary Summarize the service inventory
  */
 export const getServiceSummary = (

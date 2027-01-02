@@ -340,7 +340,7 @@ func TestServiceInventoryDB_GetServiceSummary(t *testing.T) {
 	assert.Equal(t, 5, s.Services)
 	assert.Equal(t, 4, s.Products)
 	assert.Equal(t, ServiceAttentionCounts{
-		Cleartext: 1, Database: 1, SingleHost: 4, New: 2, VersionSpread: 3,
+		All: 8, Cleartext: 1, Database: 1, SingleHost: 4, New: 2, VersionSpread: 3,
 	}, s.Attention)
 
 	require.Len(t, s.VersionSpread, 1)
@@ -658,4 +658,27 @@ func assertScanProductIdentity(
 	assert.Contains(t, releases, "1.26.3-rc1")
 	assert.NotContains(t, releases, "3D")
 	assert.NotContains(t, releases, "1.26.3/alt")
+}
+
+func TestServiceInventoryDB_SearchPortAndVersion(t *testing.T) {
+	f, _ := newServiceFixture(t)
+	host := f.host("192.0.2.25", "sample")
+	f.portScan(f.jobMid, host, 8443, "open", "https", "Other", "2")
+	f.portScan(f.jobMid, host, 9443, "open", "https", "Sample", "1.443")
+	f.portScan(f.jobMid, host, 10443, "open", "https", "Sample", "2.0")
+	repo := NewServiceInventoryRepository(f.db)
+	filters := &ServiceListFilters{Search: "443"}
+	groups, total, err := repo.ListServices(t.Context(), filters, 0, 25)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, total)
+	require.Len(t, groups, 2)
+	assert.NotEmpty(t, findGroup(t, groups, "https|nginx|1.24.0").Ports)
+	assert.Contains(t, findGroup(t, groups, "https|Sample|1.443").Signals, ServiceSignalVersionSpread)
+	summary, err := repo.GetServiceSummary(t.Context(), *filters)
+	require.NoError(t, err)
+	require.Equal(t, 1, summary.VersionSpreadTotal)
+	require.Len(t, summary.VersionSpread, 1)
+	assert.Equal(t, "Sample", summary.VersionSpread[0].Product)
+	assert.Equal(t, []ServiceVersionCount{{Version: "1.443", HostCount: 1}, {Version: "2.0", HostCount: 1}},
+		summary.VersionSpread[0].Versions)
 }

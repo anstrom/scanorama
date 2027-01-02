@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { cn } from "../../lib/utils";
-import { SIGNALS, SIGNAL_BY_ID } from "./signals";
+import { SIGNAL_BY_ID } from "./signals";
 
 export function SignalBadge({ signal }: { signal: string }) {
   const meta = SIGNAL_BY_ID.get(signal);
@@ -17,27 +17,22 @@ export function SignalBadge({ signal }: { signal: string }) {
   );
 }
 
-/**
- * Says what each attention label means, in text rather than only a tooltip,
- * which touch and keyboard users never see.
- */
-export function SignalHelp() {
+export function FilterPill({ label, count, active, onClick }: {
+  label: string;
+  count?: number;
+  active: boolean;
+  onClick: () => void;
+}) {
   return (
-    <details className="text-xs text-text-secondary">
-      <summary className="cursor-pointer w-fit text-text-muted hover:text-text-primary focus:outline-none focus-visible:ring-1 focus-visible:ring-accent rounded">
-        What do these labels mean?
-      </summary>
-      <dl className="mt-1.5 space-y-1.5 rounded-lg border border-border bg-surface p-3">
-        {SIGNALS.map((s) => (
-          <div key={s.id} className="flex flex-wrap items-baseline gap-x-2">
-            <dt>
-              <SignalBadge signal={s.id} />
-            </dt>
-            <dd className="min-w-0 flex-1">{s.description}</dd>
-          </div>
-        ))}
-      </dl>
-    </details>
+    <button type="button" aria-pressed={active} onClick={onClick}
+      className={cn(
+        "h-7 px-2.5 rounded-full border text-xs focus-visible:ring-1 focus-visible:ring-accent",
+        active
+          ? "border-accent bg-accent/15 text-text-primary"
+          : "border-border text-text-secondary hover:bg-surface-raised",
+      )}>
+      {label}{count !== undefined && <>{" "}<span className="tabular-nums text-text-muted">{count.toLocaleString()}</span></>}
+    </button>
   );
 }
 
