@@ -97,6 +97,11 @@ describe("parseFilterParam", () => {
     expect(parseFilterParam(enc(group))).toEqual(group);
   });
 
+  it("drops extra keys from a saved link", () => {
+    const encoded = enc({ op: "AND", extra: true, conditions: [{ ...cond, value2: "unused" }] });
+    expect(parseFilterParam(encoded)).toEqual({ op: "AND", conditions: [cond] });
+  });
+
   it.each([
     ["nothing", undefined],
     ["text that is not base64", "!!!"],

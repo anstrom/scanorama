@@ -512,6 +512,12 @@ curl -s "http://localhost:8080/api/v1/scans/$SCAN_ID/results?limit=50" \
 serialize as base64url in `?filter=` for shareable links, and up to 20 named presets can be saved
 in `localStorage`.
 
+Send one JSON object per `filter` parameter. A group contains only `op` and `conditions`.
+A single condition contains `field`, `cmp`, and `value`. Include `value2` only with
+`between`, which requires both values. The API returns HTTP 400 for misplaced, unknown,
+or repeated keys or for content after the JSON object. Errors for nested conditions
+include their positions, starting at zero.
+
 The `search` parameter matches IP addresses, any name the host can be shown under, and the
 name or maker of the hardware shown in the Device column. Global search uses the same host
 matches. The `vendor` parameter matches either the network adapter vendor or the maker of the

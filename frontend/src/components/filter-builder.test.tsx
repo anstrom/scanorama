@@ -384,6 +384,37 @@ describe("FilterBuilder", () => {
 
   // ── Presets dropdown ───────────────────────────────────────────────────────
 
+  it("applies a saved preset with only the keys used by the API", async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn();
+    localStorage.setItem("scanorama:filter-presets:hosts", JSON.stringify([{
+      id: "legacy",
+      name: "Legacy",
+      createdAt: "2026-01-01",
+      expr: {
+        op: "AND",
+        extra: true,
+        conditions: [
+          { field: "status", cmp: "is", value: "up", value2: "", extra: true },
+          {
+            op: "OR", field: "status",
+            conditions: [{ field: "scan_count", cmp: "between", value: "1", value2: "5", extra: true }],
+          },
+        ],
+      },
+    }]));
+    render(<FilterBuilder value={null} onApply={onApply} />);
+    await user.click(screen.getByRole("button", { name: "Filter presets" }));
+    await user.click(screen.getByText("Legacy"));
+    expect(onApply).toHaveBeenCalledWith({
+      op: "AND",
+      conditions: [
+        { field: "status", cmp: "is", value: "up" },
+        { op: "OR", conditions: [{ field: "scan_count", cmp: "between", value: "1", value2: "5" }] },
+      ],
+    });
+  });
+
   it("opens the presets dropdown when Presets button is clicked", async () => {
     const user = userEvent.setup();
     render(<FilterBuilder value={null} onApply={vi.fn()} />);

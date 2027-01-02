@@ -78,11 +78,12 @@ type HostMissingCounts struct {
 //	@Router	/hosts/coverage [get]
 //	@ID	getHostCoverage
 func (h *HostHandler) GetHostCoverage(w http.ResponseWriter, r *http.Request) {
-	if err := validateHostFilterParams(r); err != nil {
+	filters, err := h.getHostFilters(r)
+	if err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	c, err := h.service.HostCoverage(r.Context(), h.getHostFilters(r))
+	c, err := h.service.HostCoverage(r.Context(), filters)
 	if err != nil {
 		handleDatabaseError(w, r, err, "count coverage of", entityTypeHosts, h.logger)
 		return
