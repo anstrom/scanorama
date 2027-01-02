@@ -833,7 +833,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Creates a new alert rule for a host, group, or tag.",
+                "description": "Creates a new alert rule for a host or a tag.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13249,9 +13249,6 @@ const docTemplate = `{
                 "enabled": {
                     "type": "boolean"
                 },
-                "group_id": {
-                    "type": "string"
-                },
                 "host_id": {
                     "type": "string"
                 },
@@ -19240,9 +19237,6 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "channel_url": {
-                    "type": "string"
-                },
-                "group_id": {
                     "type": "string"
                 },
                 "host_id": {

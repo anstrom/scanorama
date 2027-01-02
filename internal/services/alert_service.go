@@ -76,7 +76,7 @@ func (s *AlertService) CreateAlertRule(
 	if err := validateAlertChannelURL(input.ChannelURL); err != nil {
 		return nil, err
 	}
-	if err := validateAlertTarget(input.HostID, input.GroupID, input.Tag); err != nil {
+	if err := validateAlertTarget(input.HostID, input.Tag); err != nil {
 		return nil, err
 	}
 	return s.repo.CreateAlertRule(ctx, input)
@@ -168,7 +168,7 @@ func (s *AlertService) EvaluateAlerts(ctx context.Context) error {
 }
 
 // ruleMatchesTransition returns true when the rule's target (host or tag)
-// matches the given transition. Group matching is not yet implemented.
+// matches the given transition.
 func ruleMatchesTransition(rule *db.AlertRule, t *db.StatusTransitionRow) bool {
 	if rule.HostID != nil && *rule.HostID == t.HostID {
 		return true
@@ -255,12 +255,7 @@ func validateAlertChannelURL(url string) error {
 }
 
 // validateAlertTarget ensures exactly one of hostID or tag is set.
-// group_id is accepted in the schema for future use but not yet evaluated —
-// reject it at the API layer until group matching is implemented.
-func validateAlertTarget(hostID, groupID *uuid.UUID, tag *string) error {
-	if groupID != nil {
-		return fmt.Errorf("group-based alert rules are not yet supported")
-	}
+func validateAlertTarget(hostID *uuid.UUID, tag *string) error {
 	count := 0
 	if hostID != nil {
 		count++

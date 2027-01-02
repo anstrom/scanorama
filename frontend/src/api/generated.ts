@@ -87,7 +87,6 @@ export interface DbAlertRule {
   channel_url?: string;
   created_at?: string;
   enabled?: boolean;
-  group_id?: string;
   host_id?: string;
   id?: string;
   tag?: string;
@@ -3051,7 +3050,6 @@ export interface HandlersBulkTagRequest {
 export type HandlersCreateAlertRuleRequestTrigger = 'online' | 'offline' | 'both';
 export interface HandlersCreateAlertRuleRequest {
   channel_url?: string;
-  group_id?: string;
   host_id?: string;
   /** Tag matches a host tag without regard to case. */
   tag?: string;
@@ -4902,7 +4900,7 @@ export const listAlertRules = (
     }
 
 /**
- * Creates a new alert rule for a host, group, or tag.
+ * Creates a new alert rule for a host or a tag.
  * @summary Create an alert rule
  */
 export const createAlertRule = (

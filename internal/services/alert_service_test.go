@@ -185,18 +185,6 @@ func TestAlertService_CreateAlertRule_MultipleTargets(t *testing.T) {
 	assert.Contains(t, err.Error(), "exactly one")
 }
 
-func TestAlertService_CreateAlertRule_GroupIDRejected(t *testing.T) {
-	svc := newTestAlertService(&mockAlertRepo{}, &mockWebhookDeliverer{})
-	groupID := uuid.New()
-	_, err := svc.CreateAlertRule(context.Background(), db.CreateAlertRuleInput{
-		Trigger:    db.AlertTriggerOnline,
-		ChannelURL: "https://example.com/hook",
-		GroupID:    &groupID,
-	})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "group-based alert rules are not yet supported")
-}
-
 func TestAlertService_CreateAlertRule_ValidHost(t *testing.T) {
 	hostID := uuid.New()
 	ruleID := uuid.New()

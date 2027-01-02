@@ -34,8 +34,7 @@ func NewAlertHandler(svc AlertServicer, logger *slog.Logger, m *metrics.Registry
 
 // createAlertRuleRequest is the body for POST /api/v1/alerts.
 type createAlertRuleRequest struct {
-	HostID  *string `json:"host_id"`
-	GroupID *string `json:"group_id"`
+	HostID *string `json:"host_id"`
 	// Tag matches a host tag without regard to case.
 	Tag        *string `json:"tag"`
 	Trigger    string  `json:"trigger" enums:"online,offline,both"`
@@ -75,7 +74,7 @@ func (h *AlertHandler) ListAlertRules(w http.ResponseWriter, r *http.Request) {
 // CreateAlertRule handles POST /api/v1/alerts.
 //
 //	@Summary	Create an alert rule
-//	@Description	Creates a new alert rule for a host, group, or tag.
+//	@Description	Creates a new alert rule for a host or a tag.
 //	@Tags	Alerts
 //	@Accept	json
 //	@Produce	json
@@ -284,20 +283,17 @@ func validateAlertRuleChannelURL(url string) error {
 	return nil
 }
 
-// validateAlertRuleTarget checks that exactly one of HostID, GroupID, or Tag is set.
+// validateAlertRuleTarget checks that exactly one of HostID or Tag is set.
 func validateAlertRuleTarget(input db.CreateAlertRuleInput) error {
 	count := 0
 	if input.HostID != nil {
-		count++
-	}
-	if input.GroupID != nil {
 		count++
 	}
 	if input.Tag != nil && *input.Tag != "" {
 		count++
 	}
 	if count != 1 {
-		return fmt.Errorf("exactly one of host_id, group_id, or tag must be set")
+		return fmt.Errorf("exactly one of host_id or tag must be set")
 	}
 	return nil
 }
@@ -316,13 +312,6 @@ func buildCreateAlertInput(req createAlertRuleRequest) (db.CreateAlertRuleInput,
 			return db.CreateAlertRuleInput{}, err
 		}
 		input.HostID = &id
-	}
-	if req.GroupID != nil {
-		id, err := parseUUIDField("group_id", *req.GroupID)
-		if err != nil {
-			return db.CreateAlertRuleInput{}, err
-		}
-		input.GroupID = &id
 	}
 	return input, nil
 }

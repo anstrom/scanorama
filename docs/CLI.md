@@ -448,6 +448,7 @@ The API returns 400 for unknown fields in JSON request bodies.
   `notify_on_fail`, `notify_emails` and `detect_os`. Use `?enabled=true` or `?enabled=false` to
   filter schedules. The response includes the run counts and, when recorded, `last_duration` in
   nanoseconds.
+- **Alert rules** — Set either `host_id` or `tag`. Rules can't target a group, so omit `group_id`.
 - **Profiles** — Omit `tags` and `default` on create and update. In responses, `default` means
   the profile is built in. Read `scripts` for the list of scripts. The older `tags` key repeats it.
   Use `linux-server` and `windows-server` for the built-in Linux and Windows profiles. Both cover
