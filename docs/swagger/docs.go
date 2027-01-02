@@ -9317,6 +9317,12 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "boolean",
+                        "description": "true: only scans that were stopped on request; false: leave them out. Their status is failed",
+                        "name": "stopped",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "description": "Match a scan's name or targets, case-insensitively",
                         "name": "search",
@@ -9663,6 +9669,12 @@ const docTemplate = `{
                         "default": false,
                         "description": "Leave out scans queued by the smart-scan follow-up (auto) or by a schedule; a smart scan started through the API still lists",
                         "name": "hide_automatic",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "true: only scans that were stopped on request; false: leave them out. Their status is failed",
+                        "name": "stopped",
                         "in": "query"
                     },
                     {
@@ -16144,6 +16156,10 @@ const docTemplate = `{
                         "failed"
                     ]
                 },
+                "stopped": {
+                    "description": "Stopped is true when a user stopped the discovery. Its status is\nfailed, but it did not fail on its own.",
+                    "type": "boolean"
+                },
                 "unprivileged": {
                     "description": "Unprivileged is true when nmap ran without raw sockets: the run sent\nTCP connect probes only, no ICMP or ARP, and collected no MAC addresses.",
                     "type": "boolean"
@@ -18071,6 +18087,10 @@ const docTemplate = `{
                         "completed",
                         "failed"
                     ]
+                },
+                "stopped": {
+                    "description": "Stopped is true when the scan was stopped on request. Its status is\nfailed, but it did not fail on its own.",
+                    "type": "boolean"
                 },
                 "targets": {
                     "type": "array",

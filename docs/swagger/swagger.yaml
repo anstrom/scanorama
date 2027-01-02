@@ -2329,6 +2329,11 @@ definitions:
         - completed
         - failed
         type: string
+      stopped:
+        description: |-
+          Stopped is true when a user stopped the discovery. Its status is
+          failed, but it did not fail on its own.
+        type: boolean
       unprivileged:
         description: |-
           Unprivileged is true when nmap ran without raw sockets: the run sent
@@ -3832,6 +3837,11 @@ definitions:
         - completed
         - failed
         type: string
+      stopped:
+        description: |-
+          Stopped is true when the scan was stopped on request. Its status is
+          failed, but it did not fail on its own.
+        type: boolean
       targets:
         items:
           type: string
@@ -13085,6 +13095,11 @@ paths:
         in: query
         name: unresolved
         type: boolean
+      - description: 'true: only scans that were stopped on request; false: leave
+          them out. Their status is failed'
+        in: query
+        name: stopped
+        type: boolean
       - description: Match a scan's name or targets, case-insensitively
         in: query
         name: search
@@ -13618,6 +13633,11 @@ paths:
           by a schedule; a smart scan started through the API still lists
         in: query
         name: hide_automatic
+        type: boolean
+      - description: 'true: only scans that were stopped on request; false: leave
+          them out. Their status is failed'
+        in: query
+        name: stopped
         type: boolean
       - description: Match a scan's name or targets, case-insensitively
         in: query

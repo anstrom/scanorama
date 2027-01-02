@@ -7,6 +7,7 @@ import {
 } from "../../api/hooks/use-networks";
 import { useRerunDiscovery } from "../../api/hooks/use-discovery";
 import { Skeleton, PaginationBar, StatusBadge } from "../../components";
+import { jobStatus } from "../../lib/job-status";
 import { useToast } from "../../components/toast-provider";
 import { DiscoveryJobError } from "../../components/discovery-job-error";
 import { DiscoveryRemoteNote } from "../../components/discovery-remote-note";
@@ -131,7 +132,7 @@ export function NetworkDiscoveriesTab({ network }: NetworkDiscoveriesTabProps) {
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <StatusBadge status={job.status ?? "unknown"} />
+                    <StatusBadge status={jobStatus(job)} />
                     <span className="text-xs text-text-muted whitespace-nowrap">
                       {job.started_at
                         ? formatRelativeTime(job.started_at)
@@ -172,7 +173,7 @@ export function NetworkDiscoveriesTab({ network }: NetworkDiscoveriesTabProps) {
                     )}
                   </div>
                   <DiscoveryJobError
-                    error={job.last_error}
+                    error={job.stopped ? undefined : job.last_error}
                     className="mt-0.5"
                   />
                 </div>

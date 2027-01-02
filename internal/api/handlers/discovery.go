@@ -255,7 +255,10 @@ type DiscoveryResponse struct {
 	Method    string     `json:"method" enums:"ping,tcp,arp,icmp,dns"`
 	Enabled   bool       `json:"enabled"`
 	Status    string     `json:"status" enums:"pending,running,completed,failed"`
-	Progress  float64    `json:"progress"`
+	// Stopped is true when a user stopped the discovery. Its status is
+	// failed, but it did not fail on its own.
+	Stopped  bool    `json:"stopped"`
+	Progress float64 `json:"progress"`
 	// HostsFound counts saved sightings, including updates to existing hosts.
 	HostsFound int `json:"hosts_found"`
 	// HostsReported counts answers after server exclusions for a completed remote import.

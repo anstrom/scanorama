@@ -12,6 +12,7 @@ import {
 import { isNotFound } from "../api/errors";
 import { BESIDE_HOST_PANEL_CLASS, SCAN_PANEL_CLASS } from "./scan-panel-styles";
 import { StatusBadge } from "./status-badge";
+import { jobStatus } from "../lib/job-status";
 import { Skeleton } from "./skeleton";
 import { Button } from "./button";
 import { PaginationBar } from "./pagination-bar";
@@ -390,7 +391,7 @@ export function ScanDetailPanel({
               {formatTargets(scan.targets)}
             </p>
             <StatusBadge
-              status={scan.status ?? "unknown"}
+              status={jobStatus(scan)}
               className="self-start"
             />
           </div>
@@ -571,9 +572,9 @@ export function ScanDetailPanel({
               )}
               {scan.error_message && (
                 <MetaRow
-                  label="Error"
+                  label={scan.stopped ? "Reason" : "Error"}
                   value={
-                    <span className="text-danger">{scan.error_message}</span>
+                    <span className={scan.stopped ? undefined : "text-danger"}>{scan.error_message}</span>
                   }
                 />
               )}

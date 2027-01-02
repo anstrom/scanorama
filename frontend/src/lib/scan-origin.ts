@@ -27,8 +27,11 @@ export function scanOrigin(scan: Pick<Scan, "source" | "network_id">): ScanOrigi
 
 /** The result of a scan in a few words, or null when it has none yet. */
 export function scanResultSummary(
-  scan: Pick<Scan, "status" | "hosts_up" | "open_ports" | "error_message">,
+  scan: Pick<Scan, "status" | "stopped" | "hosts_up" | "open_ports" | "error_message">,
 ): { text: string; tone: "default" | "danger" } | null {
+  if (scan.stopped) {
+    return { text: scan.error_message || "Stopped", tone: "default" };
+  }
   if (scan.status === "failed") {
     return { text: scan.error_message || "Failed", tone: "danger" };
   }

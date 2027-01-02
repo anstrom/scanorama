@@ -388,7 +388,7 @@ describe("DiscoveryPage", () => {
             {
               ...mockJobs[0],
               status: "failed",
-              last_error: "stopped by user",
+              last_error: "timed out",
             },
           ],
           pagination: { page: 1, page_size: 25, total_items: 1, total_pages: 1 },
@@ -396,15 +396,32 @@ describe("DiscoveryPage", () => {
       }),
     );
     render(<DiscoveryPage />);
-    expect(screen.getByText("stopped by user")).toBeInTheDocument();
+    expect(screen.getByText("timed out")).toBeInTheDocument();
 
     await userEvent.click(screen.getAllByRole("row")[1]);
     const dialog = screen.getByRole("dialog", {
       name: /discovery job details/i,
     });
     expect(within(dialog).getByRole("alert")).toHaveTextContent(
-      "stopped by user",
+      "timed out",
     );
+  });
+
+  it("labels a discovery the user stopped as stopped, not failed", async () => {
+    mockUseDiscoveryJobs.mockReturnValue(
+      makeUseDiscoveryJobsResult({
+        data: {
+          data: [{ ...mockJobs[0], status: "failed", stopped: true, last_error: "stopped by user" }],
+          pagination: { page: 1, page_size: 25, total_items: 1, total_pages: 1 },
+        },
+      }),
+    );
+    render(<DiscoveryPage />);
+    await userEvent.click(screen.getAllByRole("row")[1]);
+    // The row's badge, and the badge and status line of the details.
+    expect(screen.getAllByText("stopped")).toHaveLength(3);
+    expect(screen.queryByText("failed")).not.toBeInTheDocument();
+    expect(screen.queryByText("stopped by user")).not.toBeInTheDocument();
   });
 
   it("shows no error for a job without last_error", () => {

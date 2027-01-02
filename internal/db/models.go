@@ -290,6 +290,12 @@ type DiscoveryJob struct {
 	Remote bool `db:"remote" json:"remote"`
 }
 
+// Stopped reports whether a user stopped the discovery. It is stored as
+// failed; the recorded reason tells it apart from a failure.
+func (j *DiscoveryJob) Stopped() bool {
+	return j.Status == DiscoveryJobStatusFailed && j.ErrorMessage != nil && *j.ErrorMessage == DiscoveryStoppedByUser
+}
+
 // ScanProfile represents a scanning profile configuration.
 type ScanProfile struct {
 	ID          string         `db:"id" json:"id"`

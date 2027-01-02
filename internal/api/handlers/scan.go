@@ -96,24 +96,27 @@ type ScanUpdateRequest struct {
 
 // ScanResponse represents a scan response.
 type ScanResponse struct {
-	ID           uuid.UUID         `json:"id"`
-	Name         string            `json:"name"`
-	Description  string            `json:"description,omitempty"`
-	Targets      []string          `json:"targets"`
-	ScanType     string            `json:"scan_type" enums:"connect,syn,ack,udp,aggressive,comprehensive"`
-	Ports        string            `json:"ports,omitempty"`
-	ProfileID    *string           `json:"profile_id,omitempty"`
-	Options      map[string]string `json:"options,omitempty"`
-	ScheduleID   *uuid.UUID        `json:"schedule_id,omitempty"`
-	Status       string            `json:"status" enums:"pending,running,completed,failed"`
-	Progress     float64           `json:"progress"`
-	StartTime    *time.Time        `json:"started_at,omitempty"`
-	EndTime      *time.Time        `json:"completed_at,omitempty"`
-	DurationMs   *int64            `json:"duration_ms,omitempty"`
-	CreatedAt    time.Time         `json:"created_at"`
-	UpdatedAt    time.Time         `json:"updated_at"`
-	ErrorMessage *string           `json:"error_message,omitempty"`
-	PortsScanned *string           `json:"ports_scanned,omitempty"`
+	ID          uuid.UUID         `json:"id"`
+	Name        string            `json:"name"`
+	Description string            `json:"description,omitempty"`
+	Targets     []string          `json:"targets"`
+	ScanType    string            `json:"scan_type" enums:"connect,syn,ack,udp,aggressive,comprehensive"`
+	Ports       string            `json:"ports,omitempty"`
+	ProfileID   *string           `json:"profile_id,omitempty"`
+	Options     map[string]string `json:"options,omitempty"`
+	ScheduleID  *uuid.UUID        `json:"schedule_id,omitempty"`
+	Status      string            `json:"status" enums:"pending,running,completed,failed"`
+	// Stopped is true when the scan was stopped on request. Its status is
+	// failed, but it did not fail on its own.
+	Stopped      bool       `json:"stopped"`
+	Progress     float64    `json:"progress"`
+	StartTime    *time.Time `json:"started_at,omitempty"`
+	EndTime      *time.Time `json:"completed_at,omitempty"`
+	DurationMs   *int64     `json:"duration_ms,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+	ErrorMessage *string    `json:"error_message,omitempty"`
+	PortsScanned *string    `json:"ports_scanned,omitempty"`
 	// Measurements for the selected host in host scan history.
 	HostDurationMs *int `json:"host_duration_ms,omitempty"`
 	HostPortCount  *int `json:"host_port_count,omitempty"`
@@ -183,6 +186,7 @@ type ScanResult struct {
 //	@Param	source query string false "Only scans started by this source; remote is a scan another machine ran and sent here" Enums(api,auto,scheduled,remote)
 //	@Param	hide_automatic query bool false "Leave out scans queued by the smart-scan follow-up (auto) or by a schedule; a smart scan started through the API still lists" default(false)
 //	@Param	unresolved query bool false "Only scans that failed in the last 24 hours, without those a user stopped and those that a later completed scan of the same targets made up for" default(false)
+//	@Param	stopped query bool false "true: only scans that were stopped on request; false: leave them out. Their status is failed"
 //	@Param	search query string false "Match a scan's name or targets, case-insensitively"
 //	@Param	sort_by query string false "Sort column; without it, scans sort by created_at descending" Enums(status,created_at,started_at,completed_at,duration,scan_type)
 //	@Param	sort_order query string false "Sort direction, applied with sort_by" Enums(asc,desc) default(asc)
@@ -709,7 +713,7 @@ func validateBoolParam(r *http.Request, name string) error {
 }
 
 // validateScanSourceParams rejects an unknown ?source=, a ?hide_automatic=
-// or ?unresolved= that is not a boolean, and an over-long ?search=.
+// ?unresolved= or ?stopped= that is not a boolean, and an over-long ?search=.
 func validateScanSourceParams(r *http.Request) error {
 	q := r.URL.Query()
 	switch src := q.Get("source"); src {
@@ -717,7 +721,7 @@ func validateScanSourceParams(r *http.Request) error {
 	default:
 		return fmt.Errorf("unknown source %q: must be one of api, auto, scheduled, remote", src)
 	}
-	for _, name := range []string{"hide_automatic", "unresolved"} {
+	for _, name := range []string{"hide_automatic", "unresolved", "stopped"} {
 		if err := validateBoolParam(r, name); err != nil {
 			return err
 		}
@@ -767,6 +771,9 @@ func (h *ScanHandler) getScanFilters(r *http.Request) db.ScanFilters {
 	filters.Source = r.URL.Query().Get("source")
 	filters.HideAutomatic, _ = strconv.ParseBool(r.URL.Query().Get("hide_automatic"))
 	filters.Unresolved, _ = strconv.ParseBool(r.URL.Query().Get("unresolved"))
+	if stopped, err := strconv.ParseBool(r.URL.Query().Get("stopped")); err == nil {
+		filters.Stopped = &stopped
+	}
 	filters.Search = strings.TrimSpace(r.URL.Query().Get("search"))
 
 	if sortBy := r.URL.Query().Get("sort_by"); sortBy != "" {
@@ -847,6 +854,7 @@ func scanToScanResponse(scan *db.Scan) ScanResponse {
 		ProfileID:   scan.ProfileID,
 		ScheduleID:  scan.ScheduleID,
 		Status:      scan.Status,
+		Stopped:     scan.Stopped(),
 		StartTime:   scan.StartedAt,
 		EndTime:     scan.CompletedAt,
 		CreatedAt:   scan.CreatedAt,

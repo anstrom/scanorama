@@ -523,6 +523,9 @@ type ScanFilters struct {
 	// leaving out those a user stopped or canceled and those that a later
 	// completed scan of the same targets made up for.
 	Unresolved bool
+	// Stopped, when set, keeps only the scans stopped on request (true) or
+	// leaves them out (false). See Scan.Stopped.
+	Stopped *bool
 	// Search matches a scan's name or targets, case-insensitively.
 	Search    string
 	SortBy    string // column to sort by

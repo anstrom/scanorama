@@ -15,6 +15,7 @@ import {
   Th,
 } from "../components/data-table";
 import { controlStyles, tableStyles } from "../lib/table-styles";
+import { jobStatus } from "../lib/job-status";
 import { Button } from "../components/button";
 import { MAX_SCAN_TARGETS } from "../components/run-scan-modal";
 import {
@@ -45,7 +46,15 @@ import { DEFAULT_PAGE_SIZE } from "../lib/pagination";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
-type ScanStatus = "all" | "pending" | "running" | "completed" | "failed";
+type ScanStatus = "all" | "pending" | "running" | "completed" | "failed" | "stopped";
+
+/** A stopped scan is stored as failed, so each of the two leaves out the other. */
+function statusParams(status: ScanStatus) {
+  if (status === "all") return {};
+  if (status === "stopped") return { stopped: true };
+  if (status === "failed") return { status, stopped: false };
+  return { status };
+}
 
 const SCAN_COLUMNS: ColumnDef[] = [
   { key: "targets", label: "Targets", alwaysVisible: true },
@@ -246,7 +255,7 @@ export function ScansPage() {
     page_size: pageSize,
     sort_by: sortBy,
     sort_order: sortOrder,
-    ...(statusFilter !== "all" ? { status: statusFilter } : {}),
+    ...statusParams(statusFilter),
     ...(hideAutomatic ? { hide_automatic: true } : {}),
     ...(nameSearch ? { search: nameSearch } : {}),
   };
@@ -347,6 +356,7 @@ export function ScansPage() {
             <option value="running">Running</option>
             <option value="completed">Completed</option>
             <option value="failed">Failed</option>
+            <option value="stopped">Stopped</option>
           </select>
 
           <label className="flex items-center gap-1.5 text-xs text-text-secondary cursor-pointer">
@@ -401,7 +411,7 @@ export function ScansPage() {
               params={{
                 sort_by: sortBy,
                 sort_order: sortOrder,
-                ...(statusFilter !== "all" ? { status: statusFilter } : {}),
+                ...statusParams(statusFilter),
                 ...(hideAutomatic ? { hide_automatic: "true" } : {}),
                 ...(nameSearch ? { search: nameSearch } : {}),
               }}
@@ -573,7 +583,7 @@ export function ScansPage() {
                           </Td>
                         )}
                         <Td>
-                          <StatusBadge status={scan.status ?? "unknown"} />
+                          <StatusBadge status={jobStatus(scan)} />
                         </Td>
                         {colVis.origin && (
                           <Td className="text-text-secondary whitespace-nowrap">

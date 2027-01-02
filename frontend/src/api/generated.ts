@@ -1659,6 +1659,11 @@ export interface HandlersDiscoveryResponse {
   started_at?: string;
   status?: HandlersDiscoveryResponseStatus;
   /**
+     * Stopped is true when a user stopped the discovery. Its status is
+     * failed, but it did not fail on its own.
+     */
+  stopped?: boolean;
+  /**
      * Unprivileged is true when nmap ran without raw sockets: the run sent
      * TCP connect probes only, no ICMP or ARP, and collected no MAC addresses.
      */
@@ -2575,6 +2580,11 @@ export interface HandlersScanResponse {
   source?: HandlersScanResponseSource;
   started_at?: string;
   status?: HandlersScanResponseStatus;
+  /**
+     * Stopped is true when the scan was stopped on request. Its status is
+     * failed, but it did not fail on its own.
+     */
+  stopped?: boolean;
   targets?: string[];
   updated_at?: string;
 }
@@ -4320,6 +4330,8 @@ export type ListScansParams = {
   hide_automatic?: boolean;
   /** Only scans that failed in the last 24 hours, without those a user stopped and those that a later completed scan of the same targets made up for */
   unresolved?: boolean;
+  /** true: only scans that were stopped on request; false: leave them out. Their status is failed */
+  stopped?: boolean;
   /** Match a scan's name or targets, case-insensitively */
   search?: string;
   /** Sort column; without it, scans sort by created_at descending */
@@ -4368,6 +4380,8 @@ export type ExportScansParams = {
   source?: ExportScansSource;
   /** Leave out scans queued by the smart-scan follow-up (auto) or by a schedule; a smart scan started through the API still lists */
   hide_automatic?: boolean;
+  /** true: only scans that were stopped on request; false: leave them out. Their status is failed */
+  stopped?: boolean;
   /** Match a scan's name or targets, case-insensitively */
   search?: string;
   /** Sort column; without it, scans sort by created_at descending */

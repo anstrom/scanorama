@@ -105,12 +105,16 @@ const (
 	scanTargetsExpr = "COALESCE(sj.execution_details->>'scan_targets', '') || ' ' || COALESCE(n.cidr::text, '')"
 )
 
+// stoppedScanCondition selects the scans for which Scan.Stopped is true.
+const stoppedScanCondition = `(sj.status = 'failed'
+	AND COALESCE(sj.error_message, '') IN ('` + scanStoppedMessage + `', '` + scanCancelledMessage + `'))`
+
 // unresolvedScanCondition selects the scans ScanFilters.Unresolved describes.
 // Two target lists are the same when each contains the other, in any order; a
 // scan without a list of its own targets its network.
 const unresolvedScanCondition = `sj.status = 'failed'
 	AND COALESCE(sj.completed_at, sj.started_at) > NOW() - INTERVAL '24 hours'
-	AND COALESCE(sj.error_message, '') NOT IN ('` + scanStoppedMessage + `', '` + scanCancelledMessage + `')
+	AND NOT ` + stoppedScanCondition + `
 	AND NOT EXISTS (
 		SELECT 1
 		FROM scan_jobs later
@@ -125,7 +129,7 @@ const unresolvedScanCondition = `sj.status = 'failed'
 		  AND targets.completed @> targets.failed)`
 
 // appendScanTextFilters adds the conditions that are not plain equality: the
-// source filters, the unresolved filter and the name/target search. Values are bound as parameters.
+// source filters, the unresolved and stopped filters and the name/target search. Values are bound as parameters.
 func appendScanTextFilters(
 	filters ScanFilters, whereClause string, args []interface{},
 ) (newWhere string, newArgs []interface{}) {
@@ -141,6 +145,13 @@ func appendScanTextFilters(
 	}
 	if filters.Unresolved {
 		extra = append(extra, unresolvedScanCondition)
+	}
+	if filters.Stopped != nil {
+		condition := stoppedScanCondition
+		if !*filters.Stopped {
+			condition = "NOT " + condition
+		}
+		extra = append(extra, condition)
 	}
 	if filters.Search != "" {
 		args = append(args, containsPattern(filters.Search))
@@ -1257,6 +1268,13 @@ const scanCancelledMessage = "cancelled before it started"
 // scanStoppedMessage is recorded when a running scan is stopped without a
 // reason, as POST /scans/{id}/stop does.
 const scanStoppedMessage = "stopped by user"
+
+// Stopped reports whether the scan was stopped on request rather than failing
+// on its own. Both are stored as failed; the recorded reason tells them apart.
+func (s *Scan) Stopped() bool {
+	return s.Status == ScanJobStatusFailed && s.ErrorMessage != nil &&
+		(*s.ErrorMessage == scanStoppedMessage || *s.ErrorMessage == scanCancelledMessage)
+}
 
 // StopScan marks a running scan, or a pending scan waiting for a worker, as
 // failed. A waiting scan has no started_at yet; it is stamped so the row
