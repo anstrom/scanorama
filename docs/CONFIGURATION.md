@@ -101,7 +101,7 @@ and restart Scanorama. If the key was lost, including a temporary key from an
 older release, the secret cannot be recovered. Configure a persistent key,
 then edit the zone under **Networks** or replace the affected SNMP credential
 with `PUT /api/v1/admin/snmp/credentials` for the same network and version.
-The **Admin** page identifies affected SNMP entries. While a zone's credential
+The **Admin** page lists the affected SNMP entries; its other sections show a short notice. While a zone's credential
 is unreadable, you can still rename the zone, change its sync interval, disable
 it or delete it. Leave the secret blank when editing to preserve it.
 
@@ -687,11 +687,11 @@ A reload also reads the files named by `api.tls.cert_file` and `api.tls.key_file
 
 Otherwise a reload compares only the settings in the config file. It does not notice new contents of `api.oidc.client_secret_file`, and environment variables keep the values they had when the process started.
 
-### Settings on the Admin page
+### Settings in the web UI
 
-The **Configuration** card on the **Admin** page groups settings under **Scanning**, **Discovery**, **Host Names** and **Data Retention**. The settings (`GET` and `PUT /api/v1/admin/settings`) are stored in the database, not in the config file. They are separate from the settings in this document and need no reload.
+The **Settings** page groups settings under **Scanning**, **Discovery**, **Host names** and **Data retention**. Everyone who can sign in can read them; changing them needs the admin role. The settings (`GET` and `PUT /api/v1/admin/settings`) are stored in the database, not in the config file. They are separate from the settings in this document and need no reload.
 
-**Host Names** sets the order in which name sources are tried for a host's display name (`identity.rank_order`). The default is `["cert","mdns","snmp","dns_zone","ptr"]`. A new order applies to the next request, in every list, sort and export. It ranks the sources and turns none off: sources left out of a value set through the API come last, in the default order. A custom name, then a hostname you typed, always win.
+**Host names** sets the order in which name sources are tried for a host's display name (`identity.rank_order`). The default is `["cert","mdns","snmp","dns_zone","ptr"]`. A new order applies to the next request, in every list, sort and export. It ranks the sources and turns none off: sources left out of a value set through the API come last, in the default order. A custom name, then a hostname you typed, always win.
 
 #### Data retention
 

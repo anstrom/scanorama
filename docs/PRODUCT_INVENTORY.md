@@ -786,7 +786,7 @@ See the [decision rules](#agreed-rules-for-operator-decisions) for hardware, OS 
 
 | Answer | Sources | Clearing the operator's value | Merging two hosts |
 | --- | --- | --- | --- |
-| Display name | Custom name, typed hostname, the [name sources](CONFIGURATION.md#settings-on-the-admin-page) in the saved order, hostname without a known source, address | The next source applies | The surviving host's names win, but a missing name is filled in and a typed hostname replaces a detected one |
+| Display name | Custom name, typed hostname, the [name sources](CONFIGURATION.md#settings-in-the-web-ui) in the saved order, hostname without a known source, address | The next source applies | The surviving host's names win, but a missing name is filled in and a typed hostname replaces a detected one |
 | OS | Set or confirmed by an operator, then the eligible OS evidence below | The eligible detection returns with its time, or the fields clear | Both pins stay live. The OS columns show the surviving host's pin, then the other host's pin, then the detection at the surviving address. |
 | Device type (role) | Manual or confirmed, inferred from current evidence | The type is inferred again | The operator's value wins, then the more complete one, then the surviving host's |
 | Hardware form (physical or virtual) | Operator's override, inferred on each read | Inferred again | The surviving host's override, then the other one |
