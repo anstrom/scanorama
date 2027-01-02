@@ -41,22 +41,12 @@ func (r *GroupRepository) CreateGroup(ctx context.Context, input CreateGroupInpu
 	columns := []string{"id", colName, colDescription, colCreatedAt, colUpdatedAt}
 	placeholders := []string{"$1", "$2", "$3", "$4", "$5"}
 	args := []interface{}{id, input.Name, input.Description, now, now}
-	argIndex := 6
 
 	if input.Color != "" {
 		columns = append(columns, "color")
-		placeholders = append(placeholders, fmt.Sprintf("$%d", argIndex))
+		placeholders = append(placeholders, "$6")
 		args = append(args, input.Color)
-		argIndex++
 	}
-
-	if input.FilterRule != nil {
-		columns = append(columns, "filter_rule")
-		placeholders = append(placeholders, fmt.Sprintf("$%d", argIndex))
-		args = append(args, *input.FilterRule)
-		argIndex++
-	}
-	_ = argIndex
 
 	// Column names are fixed in code; every value is bound as $N.
 	query := fmt.Sprintf( // nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
@@ -93,7 +83,6 @@ func (r *GroupRepository) GetGroup(ctx context.Context, id uuid.UUID) (*HostGrou
 			hg.id,
 			hg.name,
 			hg.description,
-			COALESCE(hg.filter_rule::text, 'null') AS filter_rule,
 			COALESCE(hg.color, '') AS color,
 			COUNT(hgm.host_id) AS member_count,
 			hg.created_at,
@@ -101,25 +90,21 @@ func (r *GroupRepository) GetGroup(ctx context.Context, id uuid.UUID) (*HostGrou
 		FROM host_groups hg
 		LEFT JOIN host_group_members hgm ON hg.id = hgm.group_id
 		WHERE hg.id = $1
-		GROUP BY hg.id, hg.name, hg.description, hg.filter_rule, hg.color, hg.created_at, hg.updated_at
+		GROUP BY hg.id, hg.name, hg.description, hg.color, hg.created_at, hg.updated_at
 	`
 	g := &HostGroup{}
-	var filterRuleJSON string
 	sqlText, args, err := r.groupCounts(ctx, query, id)
 	if err != nil {
 		return nil, err
 	}
 	err = r.db.QueryRowContext(ctx, sqlText, args...).Scan(
-		&g.ID, &g.Name, &g.Description, &filterRuleJSON, &g.Color, &g.MemberCount, &g.CreatedAt, &g.UpdatedAt,
+		&g.ID, &g.Name, &g.Description, &g.Color, &g.MemberCount, &g.CreatedAt, &g.UpdatedAt,
 	)
 	if err != nil {
 		if isNoRows(err) {
 			return nil, errors.ErrNotFoundWithID("group", id.String())
 		}
 		return nil, sanitizeDBError("get group", err)
-	}
-	if filterRuleJSON != colNullJSON && filterRuleJSON != "" {
-		g.FilterRule = JSONB(filterRuleJSON)
 	}
 	return g, nil
 }
@@ -131,14 +116,13 @@ func (r *GroupRepository) ListGroups(ctx context.Context) ([]*HostGroup, error) 
 			hg.id,
 			hg.name,
 			hg.description,
-			COALESCE(hg.filter_rule::text, 'null') AS filter_rule,
 			COALESCE(hg.color, '') AS color,
 			COUNT(hgm.host_id) AS member_count,
 			hg.created_at,
 			hg.updated_at
 		FROM host_groups hg
 		LEFT JOIN host_group_members hgm ON hg.id = hgm.group_id
-		GROUP BY hg.id, hg.name, hg.description, hg.filter_rule, hg.color, hg.created_at, hg.updated_at
+		GROUP BY hg.id, hg.name, hg.description, hg.color, hg.created_at, hg.updated_at
 		ORDER BY hg.name
 	`
 	sqlText, args, err := r.groupCounts(ctx, query)
@@ -158,14 +142,10 @@ func (r *GroupRepository) ListGroups(ctx context.Context) ([]*HostGroup, error) 
 	var groups []*HostGroup
 	for rows.Next() {
 		g := &HostGroup{}
-		var filterRuleJSON string
 		if err := rows.Scan(
-			&g.ID, &g.Name, &g.Description, &filterRuleJSON, &g.Color, &g.MemberCount, &g.CreatedAt, &g.UpdatedAt,
+			&g.ID, &g.Name, &g.Description, &g.Color, &g.MemberCount, &g.CreatedAt, &g.UpdatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan group row: %w", err)
-		}
-		if filterRuleJSON != colNullJSON && filterRuleJSON != "" {
-			g.FilterRule = JSONB(filterRuleJSON)
 		}
 		groups = append(groups, g)
 	}
@@ -206,14 +186,6 @@ func (r *GroupRepository) UpdateGroup(ctx context.Context, id uuid.UUID, input U
 	addStr("name", input.Name)
 	addStr(colDescription, input.Description)
 	addStr("color", input.Color)
-
-	if input.ClearFilter {
-		setParts = append(setParts, "filter_rule = NULL")
-	} else if input.FilterRule != nil {
-		setParts = append(setParts, fmt.Sprintf("filter_rule = $%d", argIndex))
-		args = append(args, *input.FilterRule)
-		argIndex++
-	}
 
 	if len(setParts) == 0 {
 		return nil, errors.NewScanError(errors.CodeValidation,

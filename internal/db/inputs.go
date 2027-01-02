@@ -247,7 +247,6 @@ func (in UpdateDiscoveryJobInput) statusGuard() string {
 type CreateGroupInput struct {
 	Name        string
 	Description string
-	FilterRule  *JSONB // optional stored FilterExpr (not enforced in v0.24)
 	Color       string // hex color, e.g. "#3b82f6"
 }
 
@@ -256,7 +255,5 @@ type CreateGroupInput struct {
 type UpdateGroupInput struct {
 	Name        *string
 	Description *string
-	FilterRule  *JSONB // set to non-nil to update; ignored unless ClearFilter is true or non-nil
-	ClearFilter bool   // when true, sets filter_rule to NULL regardless of FilterRule value
 	Color       *string
 }

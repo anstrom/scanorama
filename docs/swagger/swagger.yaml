@@ -628,8 +628,6 @@ definitions:
         type: string
       description:
         type: string
-      filter_rule:
-        type: object
       id:
         type: string
       member_count:
