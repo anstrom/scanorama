@@ -1,21 +1,26 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Search, X } from "lucide-react";
 import { isNotFound } from "../api/errors";
+import { useLocalRules } from "../api/hooks/use-local-rules";
 import { useCatalog, useCatalogProduct, useProductCounts, type CatalogProduct } from "../api/hooks/use-catalog";
 import { CatalogTable } from "./products/catalog-table";
 import { AddedByYou, HostCount } from "./products/product-parts";
 import { Recognition, ShortList } from "./products/recognition";
 import { LocalRules } from "./products/local-rules";
+import { addMakerLabel, isMakerProduct } from "./products/maker-draft";
+import { RuleDialog, type Change } from "./products/rule-dialog";
+import { ruleSaveNotice } from "./products/rule-errors";
 import { Diagnostics } from "./products/rule-results";
 import { showPagination } from "../lib/pagination";
-import { Button, PaginationBar, Skeleton } from "../components";
+import { Button, PaginationBar, Skeleton, useToast } from "../components";
 import { DetailDrawer } from "../components/detail-drawer";
 import { DataTable, SortTh, TableCard, TableHead, TableMessage, Td, Th } from "../components/data-table";
 import { authGeneration, useAuth } from "../lib/auth";
 import {
   groupByMaker, productCollator as collator, productKinds as kinds, searchCatalog, type CatalogOrder, type Maker,
 } from "../lib/product-catalog";
+import { useCan } from "../lib/permissions";
 import { searchProducts } from "../lib/product-search";
 import { controlStyles, tableStyles } from "../lib/table-styles";
 import { cn } from "../lib/utils";
@@ -36,7 +41,8 @@ function LocalLabel() {
   return <span className="ml-2 rounded bg-surface-raised px-1.5 py-0.5 text-xs text-text-secondary">Local</span>;
 }
 
-function ProductDetails({ id, close, products, selectLocal, count }: {
+function ProductDetails({ id, close, products, selectLocal, count, actions }: {
+  actions?: ReactNode;
   count?: number;
   id: string;
   close: () => void;
@@ -81,6 +87,7 @@ function ProductDetails({ id, close, products, selectLocal, count }: {
                 ? " on your network without an exact model" : " on your network")}</p>
             <Recognition paths={data.recognition} local={product.source !== "bundled"}
               nameOf={(productId) => products.find((p) => p.id === productId)?.name} />
+            {actions}
             <dl className="space-y-3 border-t border-border pt-3">
               {([
                 ["ID", <code>{product.id}</code>],
@@ -191,6 +198,20 @@ function CatalogView() {
   const page = Math.min(params.page ?? 1, totalPages);
   const pageRows = rows.slice((page - 1) * pageSize, page * pageSize);
 
+  // The form needs the saved rules, and whether this person can change them.
+  const mayAdd = signedIn && showAll;
+  const local = useLocalRules(signedIn && (showAll || !!selected?.startsWith("local-")));
+  const allowed = useCan("POST", "/local-rules/confirm");
+  const [change, setChange] = useState<Change>();
+  const { toast } = useToast();
+  const saveNotice = ruleSaveNotice({ failed: !!local.error, canSave: local.data?.can_save, allowed });
+  const makerRule = selected && local.data?.rules.find((r) => r.model_table && isMakerProduct(r.id, selected));
+  const addMaker = mayAdd && local.data && (
+    <Button variant="secondary" onClick={() => setChange({ action: "upsert", maker: true })}>
+      {addMakerLabel(saveNotice)}
+    </Button>
+  );
+
   function select(product: CatalogProduct) {
     if (product.source === "bundled") update({ id: product.id });
     else selectLocal(product.id);
@@ -209,7 +230,8 @@ function CatalogView() {
     </TableMessage>
   ) : !(showAll ? makers : rows).length ? (
     <TableMessage colSpan={columnCount}>
-      {data?.products.length ? "No entries match these filters." : "The product catalog is empty."}
+      <p>{data?.products.length ? "No entries match these filters." : "The product catalog is empty."}</p>
+      {search.trim() && addMaker && <div className="mt-2">{addMaker}</div>}
     </TableMessage>
   ) : undefined;
 
@@ -259,6 +281,7 @@ function CatalogView() {
             {showAll ? catalogSummary(makers) : `${rows.length} of ${data.products.length} products`}
           </span>
         )}
+        {addMaker}
         {signedIn && (
           <Button variant="secondary" aria-expanded={rulesOpen} onClick={() => setRulesOpen(!rulesOpen)}>
             Local rules
@@ -324,7 +347,27 @@ function CatalogView() {
       </TableCard>}
       {selected && (
         <ProductDetails id={selected} count={counts && (counts[selected] ?? 0)}
-          products={data?.products ?? []} selectLocal={selectLocal} close={closeDetails} />
+          products={data?.products ?? []} selectLocal={selectLocal} close={closeDetails}
+          actions={makerRule && (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" onClick={() => setChange({ action: "upsert", rule: makerRule, maker: true })}>
+                {saveNotice ? "Preview edit" : "Edit maker"}
+              </Button>
+              <Button variant="secondary" onClick={() => setChange({ action: "disable", rule_id: makerRule.id })}>
+                {saveNotice ? "Preview disabling" : "Disable"}
+              </Button>
+            </div>
+          )} />
+      )}
+      {change && local.data && (
+        <RuleDialog change={change} list={local.data} saveNotice={saveNotice} returnFocusTo="#catalog"
+          reload={() => local.refetch({ throwOnError: true })} onClose={(saved) => {
+            setChange(undefined);
+            if (!saved) return;
+            // A disabled maker and its models leave the catalog.
+            if (change.action === "disable") closeDetails();
+            toast.success(change.maker ? "Maker saved." : "Local rules saved.");
+          }} />
       )}
     </div>
   );

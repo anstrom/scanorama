@@ -16,7 +16,7 @@ or a session created from a key. With authentication disabled, the catalog and h
 | GET `/catalog/products/{id}` | Canonical product ID. Returns `{revision, product, rules, structured_rules, recognition}`. The `recognition` paths describe bundled matches and active local model tables. Each path requires all its conditions, with any one value per condition. A path with `model_table` reads a [list of model codes](MODEL_CODES.md): it names the `source` and `license` of the list, the `fallback` product for a code outside it and, if the pattern allows, an `example`. |
 | GET `/local-rules` | Reload files and return `{revision, rules, can_rollback, can_save, diagnostics, products}`. The required boolean `can_save` tells whether the server allows this caller to confirm. On a failed reload, show diagnostics alongside the last valid state. |
 | GET `/local-rules/hosts/{id}` | Host UUID. Returns `revision`, `identity`, `matches`, `candidates`, `shared`, `platform_products` and `user_decided`. |
-| POST `/local-rules/preview` | Send `revision`, `action` and optionally a `target_host` UUID. Include `rule` for `upsert`, `rule_id` for `enable` or `disable`, neither for `disable-all` or `rollback`. Returns the changes, impact, diagnostics, optional target, revision, action, `handle` and `expires_at`. |
+| POST `/local-rules/preview` | Send `revision`, `action` and optionally a `target_host` UUID. Include `rule` for `upsert`, `rule_id` for `enable` or `disable`, neither for `disable-all` or `rollback`. Returns the changes, impact, up to 100 affected `hosts` with the labels they show `before` and `after`, diagnostics, optional target, revision, action, `handle` and `expires_at`. |
 | POST `/local-rules/confirm` | Send `{"handle":"…"}` with the same credential within five minutes. Returns `{"revision":"…"}`. Each handle works once. |
 | POST `/catalog/contributions/preview` | Send a host UUID in `target`, plus `kind`, `vendor`, `product` and `confirmed_public_identity: true`. Returns a decision, reason, missing evidence, privacy notice and optional product ID, impact, local names and export. |
 
@@ -147,9 +147,26 @@ the platform are listed as possible ones.
 
 ### Match a family of models by code
 
-This made-up example recognizes Aster Works readers. Add it to `rules` in an administrator file, or send it as
-`rule` in an upsert preview. In the Products editor, enter `local-aster` in **Rule ID** and paste the JSON in
-the text box.
+If a maker puts a model code in the names of its devices, add the maker with its list of codes and models:
+
+1. Sign in, open **Products**, choose **All makes and models** and then **Add a maker**.
+2. Enter the maker and the product family. Scanorama offers the ones it knows. Models that you add to a family
+   it knows appear in that family.
+3. Choose where the code is: in the device's network name, or in the model that it reports over mDNS. Give an example,
+   such as `aster-r2b`, and the code in it, `r2b`. The form then says which names match. For names that an example
+   can't describe, choose **Edit pattern**.
+4. Set the network adapter maker if other makers could use similar names.
+5. Paste the codes and models, one pair on each line. A tab, a semicolon, a comma or spaces can separate them, but
+   use one kind for the whole list. Use a tab or a semicolon if the codes contain commas. The table below the list
+   shows how Scanorama reads it.
+6. Choose **Preview changes** to see which hosts change and what they would show. Then choose **Confirm and save**.
+
+To change the list later, choose **Edit maker** in the details of the family or one of its models, or **Edit** in
+**Local rules**. **Edit as text** there opens the JSON below. To stop using the list, choose **Disable**. A disabled
+list stays in **Local rules**, where you can enable it again. Local rules can't be deleted.
+
+The same list as JSON goes in `rules` in an administrator file, or in `rule` in an upsert preview. This made-up
+example recognizes Aster Works readers:
 
 ```json
 {
@@ -306,10 +323,11 @@ Lookup returns the same `identity` as the host page. With `target_host`, compare
 `target.after.identity` in the preview. Both use the same evidence and operator decisions. A rule can appear in
 `matches` even when stronger evidence wins. `user_decided` refers to the host’s device type.
 
-A preview evaluates all hosts and changes nothing. It counts the hosts that get another answer, another platform or
-possible product, or a product with other models. Confirming evaluates them again. If one of these counts or outcomes
-differs, for example because a scan found new evidence, nothing is saved and you need a new preview. New hosts that the
-change does not affect make no difference, and neither does it matter which hosts only have a new candidate.
+A preview evaluates all hosts and changes nothing. It lists the first 100 hosts that change, and counts the hosts that
+get another answer, another platform or possible product, or a product with other models. Confirming evaluates them
+again. If one of these counts or outcomes differs, for example because a scan found new evidence, nothing is saved and
+you need a new preview. New hosts that the change does not affect make no difference, and neither does it matter which
+hosts only have a new candidate.
 
 ## Files of the previous format
 

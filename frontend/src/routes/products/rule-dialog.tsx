@@ -1,18 +1,24 @@
 import { useEffect, useRef, useState } from "react";
-import { isConflict } from "../../api/errors";
+import { ApiError, isConflict } from "../../api/errors";
 import {
   useConfirmRules, usePreviewRules,
   type LocalRule, type RuleList, type RuleRequest, type TimedProposal,
 } from "../../api/hooks/use-local-rules";
+import type { HandlersErrorResponse } from "../../api/generated";
 import { Button } from "../../components";
 import { useDialogDismiss } from "../../hooks/use-dialog-dismiss";
 import { controlStyles } from "../../lib/table-styles";
 import { cn } from "../../lib/utils";
+import { MakerFields, type Attempt } from "./maker-fields";
+import { addMakerLabel, makerDraft, makerProblems, makerRuleId, makerTable, serverProblem } from "./maker-draft";
 import { ruleError } from "./rule-errors";
 import { RuleResults, RuleText } from "./rule-results";
 import { parseRuleDraft, ruleText } from "./rule-draft";
 
-export type Change = Pick<RuleRequest, "action" | "rule" | "rule_id">;
+export type Change = Pick<RuleRequest, "action" | "rule" | "rule_id"> & {
+  /** Edit a maker and its models in a form instead of as text. */
+  maker?: boolean;
+};
 
 const titles = {
   upsert: "New local rule",
@@ -128,11 +134,14 @@ export function RuleDialog({ change, list, hostId, saveNotice, reload, onClose, 
   returnFocusTo: string;
 }) {
   const { action, rule: original, rule_id } = change;
-  const title = original ? "Edit local rule" : titles[action];
+  const title = change.maker ? (original ? "Edit maker" : addMakerLabel(saveNotice))
+    : original ? "Edit local rule" : titles[action];
   // A disabled rule stays disabled on the server. Upsert rejects a disabled flag.
   const [rule, setRule] = useState<LocalRule>({
     id: original?.id ?? "", yaml: original ? ruleText(original) : "", override: original?.override,
   });
+  const [maker, setMaker] = useState(() => change.maker ? makerDraft(original?.model_table, list.products) : undefined);
+  const [attempt, setAttempt] = useState<Attempt>();
   const [proposal, setProposal] = useState<TimedProposal>();
   const [failure, setFailure] = useState("");
   const [reloadFailed, setReloadFailed] = useState(false);
@@ -169,7 +178,18 @@ export function RuleDialog({ change, list, hostId, saveNotice, reload, onClose, 
       } else {
         const request: RuleRequest = { revision: list.revision, action };
         if (hostId) request.target_host = hostId;
-        if (action === "upsert") {
+        if (maker) {
+          const problem = makerProblems(maker, list.products, original?.id).at(0);
+          if (problem) {
+            setAttempt({ draft: maker, problem });
+            return;
+          }
+          const taken = [...list.rules.map((r) => r.id), ...list.products.map((p) => p.product.id ?? "")];
+          request.rule = {
+            id: original?.id ?? makerRuleId(maker.maker, maker.family, taken),
+            model_table: makerTable(maker, list.products),
+          };
+        } else if (action === "upsert") {
           try {
             request.rule = parseRuleDraft(rule);
           } catch {
@@ -179,10 +199,14 @@ export function RuleDialog({ change, list, hostId, saveNotice, reload, onClose, 
         }
         if (rule_id) request.rule_id = rule_id;
         setProposal(await preview.mutateAsync(request));
+        setAttempt(undefined);
       }
     } catch (error) {
       setProposal(undefined);
-      setFailure(ruleError(error));
+      const rejected = error instanceof ApiError && (error.body as HandlersErrorResponse | null)?.rule_error;
+      const problem = maker && rejected && serverProblem(rejected, maker);
+      if (problem) setAttempt({ draft: maker, problem, fromServer: true });
+      else setFailure(ruleError(error));
       if (isConflict(error)) await reloadRules();
     } finally {
       submitting.current = false;
@@ -216,12 +240,14 @@ export function RuleDialog({ change, list, hostId, saveNotice, reload, onClose, 
         {proposal && !stale ? (
           <Review proposal={proposal} canSave={!saveNotice} busy={busy} confirm={() => void submit("confirm")} />
         ) : (
-          <form autoComplete="off" onSubmit={(e) => {
+          <form autoComplete="off" noValidate={!!maker} onSubmit={(e) => {
             e.preventDefault();
             if (!reloadFailed) void submit("preview");
           }}>
             <fieldset disabled={busy} className="min-w-0 space-y-3">
-              {action === "upsert" && (
+              {maker ? (
+                <MakerFields draft={maker} setDraft={setMaker} products={list.products} ownId={original?.id} attempt={attempt} />
+              ) : action === "upsert" && (
                 <RuleFields list={list} rule={rule} setRule={setRule} editing={!!original} />
               )}
               {duplicate && <p role="alert">This ID already exists. Choose another ID or edit the existing rule.</p>}

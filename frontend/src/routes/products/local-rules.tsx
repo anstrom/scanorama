@@ -5,7 +5,7 @@ import { useClientPagination } from "../../hooks/use-pagination";
 import { Button, PaginationBar, Skeleton, useToast } from "../../components";
 import { useCan } from "../../lib/permissions";
 import { RuleDialog, type Change } from "./rule-dialog";
-import { ruleError } from "./rule-errors";
+import { ruleError, ruleSaveNotice } from "./rule-errors";
 import { Diagnostics, HostRules, RuleText } from "./rule-results";
 
 function RulesForHost({ hostId, revision }: { hostId: string; revision: string }) {
@@ -29,10 +29,7 @@ export function LocalRules({ hostId }: { hostId?: string }) {
   const { toast } = useToast();
   const { rows, pagination } = useClientPagination(data?.rules ?? []);
   if (isLoading) return <Skeleton className="h-16 w-full" />;
-  const saveNotice = error ? "Could not refresh the rules. Reload before saving."
-    : data?.can_save ? undefined
-    : allowed ? "Saving rules is turned off on this server."
-    : "Your role can preview changes. Only an administrator can save them.";
+  const saveNotice = ruleSaveNotice({ failed: !!error, canSave: data?.can_save, allowed });
   const editLabel = saveNotice ? "Preview edit" : "Edit";
   const enableLabel = saveNotice ? "Preview enabling" : "Enable";
   const disableLabel = saveNotice ? "Preview disabling" : "Disable";
@@ -81,11 +78,17 @@ export function LocalRules({ hostId }: { hostId?: string }) {
                   </summary>
                   <RuleText rule={rule} />
                 </details>
-                <div className="flex gap-1">
+                <div className="flex flex-wrap gap-1">
                   <Button variant="ghost" aria-label={`${editLabel} ${rule.id}`}
-                    onClick={() => setChange({ action: "upsert", rule })}>
+                    onClick={() => setChange({ action: "upsert", rule, maker: !!rule.model_table })}>
                     {editLabel}
                   </Button>
+                  {rule.model_table && (
+                    <Button variant="ghost" aria-label={`${editLabel} as text ${rule.id}`}
+                      onClick={() => setChange({ action: "upsert", rule })}>
+                      {editLabel} as text
+                    </Button>
+                  )}
                   <Button variant="secondary" aria-label={`${rule.disabled ? enableLabel : disableLabel} ${rule.id}`}
                     onClick={() => setChange({ action: rule.disabled ? "enable" : "disable", rule_id: rule.id })}>
                     {rule.disabled ? enableLabel : disableLabel}

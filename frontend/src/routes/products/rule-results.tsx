@@ -21,7 +21,14 @@ export function Diagnostics({ items }: { items: RuleList["diagnostics"] }) {
 }
 
 export function RuleText({ rule }: { rule: LocalRule }) {
-  return (
+  return rule.model_table ? (
+    <details>
+      <summary className="cursor-pointer text-accent">
+        {rule.model_table.rows.length === 1 ? "1 code" : `${rule.model_table.rows.length} codes`} as text
+      </summary>
+      <pre className="mt-1 whitespace-pre-wrap rounded bg-surface-raised p-2">{ruleText(rule)}</pre>
+    </details>
+  ) : (
     <div className="space-y-1">
       {rule.override && (
         <p>Overrides {rule.override.target_id} · Version <code>{rule.override.target_version}</code></p>
@@ -103,6 +110,53 @@ function HostResult({ decision }: { decision: Decision }) {
   );
 }
 
+function AffectedHosts({ hosts, total }: { hosts: Proposal["hosts"]; total: number }) {
+  if (!hosts.length) return null;
+  const labels = (values: string[]) => values.join(", ") || <span className="text-text-muted">Nothing</span>;
+  return (
+    <div className="space-y-1">
+      <h3 className="font-medium">What these hosts show</h3>
+      <div role="region" aria-label="What these hosts show" tabIndex={0}
+        className="relative max-h-60 overflow-auto rounded border border-border">
+        <table className="w-full text-left">
+          <thead className="sticky top-0 bg-surface-raised">
+            <tr>{["Host", "Now", "After saving"].map((name) => (
+              <th key={name} className="px-2 py-1 font-medium">{name}</th>
+            ))}</tr>
+          </thead>
+          <tbody>
+            {hosts.map((host) => (
+              <tr key={host.host_id} className="border-t border-border/50 align-top">
+                <td className="px-2 py-1">
+                  {host.display_name || host.ip_address}
+                  {!!host.display_name && host.display_name !== host.ip_address && (
+                    <span className="block text-text-muted">{host.ip_address}</span>
+                  )}
+                </td>
+                <td className="px-2 py-1">{labels(host.before)}</td>
+                <td className="px-2 py-1">{labels(host.after)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {total > hosts.length && <p>The first {hosts.length} of {total} affected hosts are listed.</p>}
+    </div>
+  );
+}
+
+function ChangedRule({ change }: { change: Proposal["changes"][number] }) {
+  return (["before", "after"] as const).map((side) => {
+    const rule = change[side];
+    return (
+      <div key={side}>
+        <p className="mb-1">{side === "before" ? "Before" : "After"} · {!rule ? "Absent" : rule.disabled ? "Disabled" : "Enabled"}</p>
+        {rule && <RuleText rule={rule} />}
+      </div>
+    );
+  });
+}
+
 export function RuleResults({ proposal }: { proposal: Proposal }) {
   const { changes, diagnostics, impact, target } = proposal;
   return (
@@ -110,8 +164,10 @@ export function RuleResults({ proposal }: { proposal: Proposal }) {
       <div className="space-y-1 rounded border border-accent/30 bg-accent/5 p-3">
         <h3 className="font-medium">{impact.affected} of {impact.evaluated} hosts affected</h3>
         {target && <p>Other hosts affected · {impact.unrelated_affected}</p>}
-        <p>Affected hosts with a user-set device type · {impact.user_decided_affected}</p>
-        <p>Hosts with new candidates · {impact.new_candidates}</p>
+        {impact.user_decided_affected > 0 && (
+          <p>Affected hosts with a user-set device type · {impact.user_decided_affected}</p>
+        )}
+        {impact.new_candidates > 0 && <p>Hosts with new candidates · {impact.new_candidates}</p>}
         {target && (
           <div className="space-y-1 border-t border-border pt-2">
             <p className="font-medium">This host{target.user_decided && " · User-set device type"}</p>
@@ -122,20 +178,19 @@ export function RuleResults({ proposal }: { proposal: Proposal }) {
           </div>
         )}
       </div>
+      <AffectedHosts hosts={proposal.hosts} total={impact.affected} />
       <Diagnostics items={diagnostics} />
       {!changes.length && <p>No rules would change.</p>}
-      {changes.map((change, index) => (
+      {changes.map((change, index) => (change.after ?? change.before)?.model_table ? (
+        // People add a maker in a form, so the rule behind it is a detail.
+        <details key={index}>
+          <summary className="cursor-pointer text-accent">Local rule {change.id}</summary>
+          <div className="mt-2"><ChangedRule change={change} /></div>
+        </details>
+      ) : (
         <div key={index} className="space-y-2">
           <h3 className="font-medium">{change.id}</h3>
-          {(["before", "after"] as const).map((side) => {
-            const rule = change[side];
-            return (
-              <div key={side}>
-                <p className="mb-1">{side === "before" ? "Before" : "After"} · {!rule ? "Absent" : rule.disabled ? "Disabled" : "Enabled"}</p>
-                {rule && <RuleText rule={rule} />}
-              </div>
-            );
-          })}
+          <ChangedRule change={change} />
         </div>
       ))}
     </div>
