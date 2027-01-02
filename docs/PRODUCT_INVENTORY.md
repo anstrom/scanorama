@@ -235,6 +235,11 @@ are high.
 OS detection includes known open TCP ports on the address alongside its
 configured ports.
 
+Smart Scan renews an OS detection after 21 days of the default 30-day evidence
+window. An OS you set or confirm stays known. A default schedule includes hosts
+whose OS detection is missing or due, even when their scores are high. If you set
+a score threshold, the schedule keeps your score and staleness filters.
+
 Smart Scan chooses the next check after the host's running checks finish. Full
 TCP scans and timing samples run in the background and don't hold it back.
 
