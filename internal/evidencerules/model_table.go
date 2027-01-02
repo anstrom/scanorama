@@ -100,7 +100,9 @@ type compiledModelTable struct {
 func (b *bundle) decodeModelTable(entry *LocalRule, source Source) (definition, error) {
 	data := entry.ModelTable
 	if entry.YAML != "" || entry.Override != nil {
-		return definition{}, &RuleValidation{Field: "model_table", Message: "use a model table by itself"}
+		return definition{}, &RuleValidation{
+			Field: "model_table", Message: "leave out yaml and override in a rule with a model list",
+		}
 	}
 	signal, err := data.validate(entry.ID)
 	if err != nil {
@@ -108,7 +110,10 @@ func (b *bundle) decodeModelTable(entry *LocalRule, source Source) (definition, 
 	}
 	encoded, err := json.Marshal(data)
 	if err != nil || len(encoded)+len(entry.ID) > maxTableBytes {
-		return definition{}, &RuleValidation{Field: "model_table", Message: "a table entry can have at most 256 KiB"}
+		return definition{}, &RuleValidation{
+			Field:   "model_table",
+			Message: "the list is too large; use fewer rows or shorter names (at most 256 KiB in total)",
+		}
 	}
 	def := definition{id: entry.ID, source: source}
 	family, err := b.tableFamily(entry.ID, source, data)
@@ -135,7 +140,7 @@ func (d *LocalModelTable) validate(id string) (Signal, error) {
 	case modelMDNSDevice:
 		signal = SignalMDNSModel
 	default:
-		return "", &RuleValidation{Field: "input", Message: "choose network_name or mdns.device"}
+		return "", &RuleValidation{Field: "input", Message: "choose where the code is: network_name or mdns.device"}
 	}
 	switch {
 	case len(id) > maxTableIDBytes:
@@ -153,7 +158,8 @@ func (d *LocalModelTable) validate(id string) (Signal, error) {
 	}
 	if _, err := compileExpression(d.Pattern); err != nil {
 		return "", &RuleValidation{
-			Field: tablePatternField, Message: "use a valid regular expression without large repetitions",
+			Field:   tablePatternField,
+			Message: "the pattern has a mistake or repeats a part too often; check its brackets and repeat counts",
 		}
 	}
 	return signal, nil
@@ -165,7 +171,8 @@ func (b *bundle) tableFamily(id string, source Source, data *LocalModelTable) (*
 		if !ok || entry.Product.Kind != productcatalog.Hardware || entry.Product.Model != "" ||
 			data.Family != "" || data.Vendor != "" {
 			return nil, &RuleValidation{
-				Field: "family_id", Message: "choose a bundled hardware family without a new name or vendor",
+				Field:   "family_id",
+				Message: "choose a device family that comes with Scanorama, and leave out family and vendor",
 			}
 		}
 		return &entry.Product, nil
@@ -242,8 +249,9 @@ func (t *compiledModelTable) compileMatcher(
 		return &RuleValidation{Field: tableSourceField, Message: "use an HTTPS URL for the source"}
 	default:
 		return &RuleValidation{
-			Field:   tablePatternField,
-			Message: "start the pattern with ^, end it with $ and use one nonempty named code capture",
+			Field: tablePatternField,
+			Message: "start the pattern with ^, end it with $ and mark the code once with (?P<code>...), " +
+				"where it has at least one character",
 		}
 	}
 }
