@@ -4,7 +4,7 @@ import { useWorkers } from "../../api/hooks/use-system";
 import { StatusBadge, PaginationBar, Skeleton } from "../../components";
 import { formatJobDuration, formatRelativeTime } from "../../lib/utils";
 
-// ── Section 2 — Workers table ──────────────────────────────────────────────────
+// ── Workers table ──────────────────────────────────────────────────
 
 interface WorkerInfo {
   id: string;

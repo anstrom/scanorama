@@ -116,6 +116,7 @@ function LogEntryRow({ entry, rowKey, expanded, onToggle }: LogEntryRowProps) {
 
 // ── Main component ─────────────────────────────────────────────────────────────────────────────
 
+/** Fills the height of a flex column; its entries scroll inside it. */
 export function LogViewer() {
   const [selectedLevels, setSelectedLevels] = useState<Set<LogLevel>>(new Set());
   const [searchInput, setSearchInput] = useState("");
@@ -290,7 +291,7 @@ export function LogViewer() {
   // ── Render ────────────────────────────────────────────────────────────────────────────────────
 
   return (
-    <div className="space-y-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-2">
         {/* Level filter pills */}
@@ -392,7 +393,7 @@ export function LogViewer() {
       {/* Log entries list */}
       <div
         ref={listRef}
-        className="max-h-96 overflow-y-auto rounded border border-border bg-background font-mono text-xs"
+        className="min-h-0 flex-1 overflow-y-auto rounded border border-border bg-background font-mono text-xs"
       >
         {/* Loading skeleton */}
         {isLoading && !isLive && (
