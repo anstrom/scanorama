@@ -1514,7 +1514,7 @@ func networkLookupError(networkID string, err error) error {
 }
 
 // registeredNetworkFlags looks up the registered network whose CIDR is cidr
-// (normalised, so host bits are ignored) and returns its flags. found is
+// (normalized, so host bits are ignored) and returns its flags. found is
 // false when no registered network has that CIDR.
 func (s *Scheduler) registeredNetworkFlags(
 	ctx context.Context, cidr string,
