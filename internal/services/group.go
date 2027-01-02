@@ -13,7 +13,7 @@ import (
 	"github.com/anstrom/scanorama/internal/errors"
 )
 
-// Column limits of host_groups (migration 008): name VARCHAR(100), color VARCHAR(7).
+// Length limits for the name and color columns in host_groups.
 const (
 	maxGroupNameLength  = 100
 	maxGroupColorLength = 7

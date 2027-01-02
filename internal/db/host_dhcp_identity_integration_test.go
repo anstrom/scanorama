@@ -284,7 +284,7 @@ func TestMergeHosts_KeepsHandTypedHostname(t *testing.T) {
 		manual  = name{"typed.example", "manual"}
 		manual2 = name{"typed-too.example", "manual"}
 		// NULL means the origin is not known: UpsertForScan and CreateOrUpdate store
-		// names without a source, and migration 083 reset the source of older ones.
+		// names without a source.
 		unknown = name{"unknown.example", nil}
 		// A source says nothing without a name.
 		empty       = name{"", nil}

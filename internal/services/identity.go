@@ -43,7 +43,7 @@ const (
 )
 
 // DefaultIdentityRankOrder matches the seeded identity.rank_order setting
-// (migrations 027, 068 and 070). IdentityRanking.Order gives the saved order
+// in 001_baseline.sql. IdentityRanking.Order gives the saved order
 // and falls back to this one.
 //
 // A certificate name that DNS resolves to the host comes first: the host

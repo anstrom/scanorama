@@ -1,5 +1,5 @@
 // Package db — LISTEN for host status changes announced by the
-// track_host_status_change trigger (migration 037).
+// track_host_status_change trigger.
 package db
 
 import (

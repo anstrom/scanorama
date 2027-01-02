@@ -20,7 +20,7 @@ import (
 )
 
 // evidenceAt names the SQL expressions for one observed value: the endpoint it
-// was read from, the period of that address (see address_periods in migration 102),
+// was read from, the period of that address (see address_periods),
 // the MAC its host had then (NULL when unknown), and the time.
 //
 // Leave transport and port empty only for evidence that never belongs to a port
@@ -37,7 +37,7 @@ func (e evidenceAt) inPeriod(periodExpr string) evidenceAt {
 	return e
 }
 
-// originAt is the evidence whose origin (migration 102) is in column.
+// originAt is the evidence whose saved origin is in column.
 func originAt(column, transport, port string) evidenceAt {
 	return evidenceAt{
 		address: "(" + column + ").address", mac: "(" + column + ").mac",

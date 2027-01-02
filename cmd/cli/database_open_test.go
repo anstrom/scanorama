@@ -11,8 +11,8 @@ import (
 )
 
 // db.Connect opens the database without its migrations. A command that reads or
-// writes inventory must use db.ConnectAndMigrate: before migration 084, stored
-// host tags are not in the form the repositories compare with.
+// writes inventory must use db.ConnectAndMigrate: the repositories compare
+// stored host tags in their normalized form.
 func TestOnlyKnownCommandsOpenAnUnmigratedDatabase(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	require.NoError(t, err)

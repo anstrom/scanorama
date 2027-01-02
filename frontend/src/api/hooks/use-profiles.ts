@@ -15,8 +15,6 @@ import { ApiError } from "../errors";
 type CreateProfileRequest = HandlersNewProfileRequest;
 type UpdateProfileRequest = HandlersProfileRequest;
 
-// ProfileStats is fetched from the stats endpoint which is not yet in the
-// auto-generated types (regenerated after `make docs`).
 export interface ProfileStats {
   profile_id: string;
   total_scans: number;

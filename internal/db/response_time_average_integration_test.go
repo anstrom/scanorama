@@ -160,7 +160,7 @@ func TestMergeHosts_CombinesResponseTimes(t *testing.T) {
 		Sum   int64 `db:"response_time_sum_ms"`
 	}
 	ms := func(v int) *int { return &v }
-	// older is what a host measured only before migration 082 has.
+	// older represents a host with response time summaries but no count or sum.
 	older := func(minMS, maxMS, avgMS int) *stats {
 		return &stats{Last: ms(maxMS), Min: ms(minMS), Max: ms(maxMS), Avg: ms(avgMS)}
 	}

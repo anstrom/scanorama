@@ -13,7 +13,7 @@ import (
 )
 
 // enrichment_host locks and returns the host only if it still holds the
-// probed address without a pending MAC conflict (migration 086).
+// probed address without a pending MAC conflict.
 const checkProbeHost = "SELECT 1 FROM enrichment_host($1, $2)"
 
 // withHeldHost supplies the host ID to INSERT ... SELECT ... FROM held.
@@ -65,7 +65,7 @@ func observationTime(observed, now time.Time) *time.Time {
 }
 
 // evidenceOwner is the one ownership check of every write of evidence and port
-// states (evidence_owner in migration 102). With the arguments of evidenceArgs it
+// states (evidence_owner). With the arguments of evidenceArgs it
 // locks the host that what was read belongs to, and returns it with the origin to
 // store. No row means that the read is not the host's.
 const evidenceOwner = "evidence_owner($2::inet, $3::pg_snapshot, $5::timestamptz, $1::uuid, $4::macaddr)"

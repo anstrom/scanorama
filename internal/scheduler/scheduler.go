@@ -1543,7 +1543,6 @@ func (s *Scheduler) cidrDiscoveryAllowed(ctx context.Context, cidr string) (bool
 	return !found || isActive, nil
 }
 
-// storeJobInMemory stores the job in the scheduler's memory.
 // storeJobInMemory stores a job in the in-memory map.
 // IMPORTANT: This function must be called with s.mu held by the caller.
 func (s *Scheduler) storeJobInMemory(job *db.ScheduledJob, cronID cron.EntryID) {

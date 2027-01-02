@@ -16,7 +16,7 @@ import (
 )
 
 // Type is a host device type. The set is fixed and mirrored by the CHECK
-// constraint in migration 007_virtual_machine.sql.
+// constraint on hosts.device_type.
 type Type string
 
 // The device types. Unknown is assigned when no type scores above Threshold.

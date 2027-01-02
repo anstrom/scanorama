@@ -653,7 +653,7 @@ func (r *BannerRepository) ExtendedProbeStatus(
 // MarkExtendedProbeDone records that extended protocol probing has been
 // attempted for the given host/port pair at ip, by read. Inserts a minimal row if
 // none exists; otherwise sets extended_probe_done = true on the existing row. A new
-// period of the address clears it (migration 102).
+// period of the address clears it.
 func (r *BannerRepository) MarkExtendedProbeDone(
 	ctx context.Context, hostID uuid.UUID, ip string, port int, read EvidenceRead,
 ) (bool, error) {

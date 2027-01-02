@@ -28,8 +28,8 @@ func NormalizeHostTag(tag string) string {
 
 // NormalizeHostTags normalizes each tag and drops blank and repeated ones,
 // keeping the order. It is the only rule for host tags: every HostRepository
-// method that takes tags from a caller applies it, and migration 084 applied
-// it to the tags stored before. SQL therefore only compares tags exactly; it
+// method that takes tags from a caller applies it before storage.
+// SQL therefore compares tags exactly. It
 // must not fold or trim them, as lower() depends on the database's locale. The
 // result is never nil: the tags column refuses NULL.
 func NormalizeHostTags(tags []string) []string {

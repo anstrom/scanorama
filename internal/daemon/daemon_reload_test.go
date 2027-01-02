@@ -81,9 +81,8 @@ func TestInitAPIServer_Disabled_ReturnsNil(t *testing.T) {
 	assert.Nil(t, d.apiServer, "apiServer must remain nil when API is disabled")
 }
 
-// With the API disabled no api.Server looks after device types, so the daemon must:
-// migration 053 clears inferred types and relies on the backfill, and inferred types
-// follow their evidence.
+// With the API disabled, the daemon still has to backfill inferred device
+// types and keep them in sync with their evidence.
 func TestInitAPIServer_Disabled_KeepsDeviceTypes(t *testing.T) {
 	sqlDB, mock, err := sqlmock.New()
 	require.NoError(t, err)

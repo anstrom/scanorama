@@ -210,7 +210,7 @@ func (r *HostRepository) HeldByMACConflict(ctx context.Context, hostID uuid.UUID
 // returns the host so callers can link port results without another SELECT.
 //
 // seenMAC is the MAC that answered the scan, empty when the scan saw none. It
-// decides as in discovery (scan_sighting_owner, migration 102). A host without a MAC
+// decides as in discovery (scan_sighting_owner). A host without a MAC
 // learns it. One that is neither the host's own nor a known one is another device's:
 // nothing is written to the host, ErrHostHeld is returned, and a local scan raises a
 // MAC conflict for the operator. A host with a pending MAC conflict is updated only
@@ -1358,7 +1358,6 @@ var getHostQuery = `
 		WHERE h.id = $1
 	`
 
-// GetHost retrieves a host by ID.
 // hostScanVars holds the nullable scan variables for a single hosts row.
 // Grouping them in a struct keeps GetHost under the funlen limit and allows
 // the field-assignment logic to live in the applyHostScanVars helper.
@@ -1419,6 +1418,7 @@ func applyHostScanVars(host *Host, vars hostScanVars) {
 	assignStringPtr(&host.MACSource, vars.macSource)
 }
 
+// GetHost retrieves a host by ID.
 func (r *HostRepository) GetHost(ctx context.Context, id uuid.UUID) (*Host, error) {
 	ctx, release, err := r.db.knowledgeInventory(ctx)
 	if err != nil {
