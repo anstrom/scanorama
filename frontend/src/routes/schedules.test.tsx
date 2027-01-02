@@ -24,18 +24,6 @@ vi.mock("../components/toast-provider", () => ({
 }));
 
 vi.mock("../components/create-schedule-modal", () => ({
-  CreateScheduleModal: ({
-    onClose,
-  }: {
-    onClose: () => void;
-    onCreated?: () => void;
-  }) => (
-    <div role="dialog" aria-label="Create Schedule">
-      <button type="button" onClick={onClose}>
-        Close modal
-      </button>
-    </div>
-  ),
   ScheduleFormModal: ({ onClose }: { onClose: () => void; mode?: string }) => (
     <div role="dialog" aria-label="Schedule Form">
       <button type="button" onClick={onClose}>
