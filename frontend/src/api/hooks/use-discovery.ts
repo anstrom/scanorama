@@ -203,12 +203,10 @@ export function useRerunDiscovery() {
     mutationFn: async (job: {
       networks?: string[];
       method?: string;
-      name?: string;
     }) => {
       const { data: created, error: createError } = await createDiscoveryJob({
             networks: job.networks ?? [],
             method: (job.method ?? "tcp") as DiscoveryMethod,
-            name: job.name ? `${job.name} (rerun)` : undefined,
           });
       if (createError) {
         const apiError = createError as { message?: string; error?: string };

@@ -843,7 +843,6 @@ vi.stubGlobal("fetch", mockFetch);
 const mockDiscoveryJobs = [
   {
     id: "job-1",
-    name: "Office LAN Discovery",
     networks: ["192.168.1.0/24"],
     method: "ping",
     status: "completed",

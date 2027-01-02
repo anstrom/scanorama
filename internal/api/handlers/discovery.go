@@ -30,8 +30,7 @@ import (
 
 // Validation constants.
 const (
-	maxDiscoveryNameLength = 255
-	maxDescriptionLength   = 255
+	maxDescriptionLength = 255
 
 	// Reasons recorded on a discovery job that ends without running to the end.
 	discoveryStoppedByUser       = db.DiscoveryStoppedByUser
@@ -229,8 +228,6 @@ func (j *discoveryJob) Execute(workerCtx context.Context) error {
 
 // DiscoveryRequest represents a discovery job creation request.
 type DiscoveryRequest struct {
-	// Name is accepted and ignored: discovery jobs have no name.
-	Name string `json:"name,omitempty" validate:"max=255"`
 	// Networks holds the one network to discover, as a CIDR or a single IP.
 	// More than one entry is rejected with 400.
 	Networks []string `json:"networks" validate:"required,min=1,max=1"`
@@ -245,7 +242,6 @@ type DiscoveryRequest struct {
 // DiscoveryResponse represents a discovery job response.
 type DiscoveryResponse struct {
 	ID       uuid.UUID `json:"id"`
-	Name     string    `json:"name"`
 	Networks []string  `json:"networks"`
 	// NetworkID is the saved network the job belongs to; omitted when none.
 	NetworkID *uuid.UUID `json:"network_id,omitempty"`
@@ -373,8 +369,7 @@ func (h *DiscoveryHandler) CreateDiscoveryJob(w http.ResponseWriter, r *http.Req
 
 	h.logger.Info("Discovery job created successfully",
 		"request_id", requestID,
-		"job_id", response.ID,
-		"job_name", response.Name)
+		"job_id", response.ID)
 
 	writeJSON(w, r, http.StatusCreated, response)
 
@@ -752,9 +747,6 @@ func (h *DiscoveryHandler) validateDiscoveryRequest(req *DiscoveryRequest) error
 }
 
 func (h *DiscoveryHandler) validateBasicFields(req *DiscoveryRequest) error {
-	if utf8.RuneCountInString(req.Name) > maxDiscoveryNameLength {
-		return fmt.Errorf("discovery job name too long (max %d characters)", maxDiscoveryNameLength)
-	}
 	if len(req.Networks) == 0 {
 		return fmt.Errorf("at least one network is required")
 	}

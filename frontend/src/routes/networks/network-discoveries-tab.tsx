@@ -55,7 +55,6 @@ export function NetworkDiscoveriesTab({ network }: NetworkDiscoveriesTabProps) {
       {
         networks: job.networks ?? [],
         method: job.method ?? "tcp",
-        name: job.name ?? undefined,
       },
       {
         onSuccess: () => toast.success("Discovery restarted"),

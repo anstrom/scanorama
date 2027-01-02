@@ -60,7 +60,6 @@ const mockPagination = {
 const mockJobs = [
   {
     id: "job-1",
-    name: "Office LAN Discovery",
     networks: ["192.168.1.0/24"],
     method: "ping" as const,
     status: "completed" as const,
@@ -70,7 +69,6 @@ const mockJobs = [
   },
   {
     id: "job-2",
-    name: "DMZ Discovery",
     networks: ["10.0.0.0/8"],
     method: "icmp" as const,
     status: "running" as const,
@@ -105,8 +103,8 @@ describe("useDiscoveryJobs", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(result.current.data?.data).toHaveLength(2);
-    expect(result.current.data?.data?.[0].name).toBe("Office LAN Discovery");
-    expect(result.current.data?.data?.[1].name).toBe("DMZ Discovery");
+    expect(result.current.data?.data?.[0].networks).toEqual(["192.168.1.0/24"]);
+    expect(result.current.data?.data?.[1].networks).toEqual(["10.0.0.0/8"]);
     expect(result.current.data?.pagination?.total_items).toBe(2);
     expect(result.current.data?.pagination?.total_pages).toBe(1);
   });
@@ -198,7 +196,7 @@ describe("useDiscoveryJob", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(result.current.data?.id).toBe("job-1");
-    expect(result.current.data?.name).toBe("Office LAN Discovery");
+    expect(result.current.data?.networks).toEqual(["192.168.1.0/24"]);
     expect(result.current.data?.networks).toEqual(["192.168.1.0/24"]);
   });
 
@@ -254,21 +252,19 @@ describe("useCreateDiscoveryJob", () => {
     let created: typeof mockJob | undefined;
     await actHook(async () => {
       created = (await result.current.mutateAsync({
-        name: "Office LAN Discovery",
         networks: ["192.168.1.0/24"],
         method: "ping",
       })) as typeof mockJob;
     });
 
     expect(created?.id).toBe("job-1");
-    expect(created?.name).toBe("Office LAN Discovery");
+    expect(created?.networks).toEqual(["192.168.1.0/24"]);
   });
 
   it("calls api.POST with /discovery and the request body", async () => {
     mockPost.mockResolvedValue(okPost(mockJob));
 
     const body = {
-      name: "DMZ Scan",
       networks: ["10.0.0.0/8"],
       method: "icmp" as const,
     };
@@ -336,7 +332,6 @@ describe("useCreateDiscoveryJob", () => {
 
     await actHook(async () => {
       await result.current.mutateAsync({
-        name: "Office LAN Discovery",
         networks: ["192.168.1.0/24"],
         method: "ping",
       });
@@ -577,7 +572,6 @@ describe("useRerunDiscovery", () => {
       data = (await result.current.mutateAsync({
         networks: ["192.168.1.0/24"],
         method: "ping",
-        name: "Office LAN Discovery",
       })) as typeof created;
     });
 
@@ -604,29 +598,6 @@ describe("useRerunDiscovery", () => {
     expect(mockPost).toHaveBeenNthCalledWith(
       2,
       "/discovery/job-new/start",
-    );
-  });
-
-  it("appends ' (rerun)' to the job name", async () => {
-    const created = { ...mockJob, id: "job-new" };
-    mockPost
-      .mockResolvedValueOnce(okPost(created))
-      .mockResolvedValueOnce(okPost(created));
-
-    const { result, actHook } = renderHookWithQuery(() => useRerunDiscovery());
-    await actHook(async () => {
-      await result.current.mutateAsync({
-        networks: ["192.168.1.0/24"],
-        name: "My Job",
-      });
-    });
-
-    expect(mockPost).toHaveBeenNthCalledWith(
-      1,
-      "/discovery",
-      expect.objectContaining({
-        body: expect.objectContaining({ name: "My Job (rerun)" }),
-      }),
     );
   });
 

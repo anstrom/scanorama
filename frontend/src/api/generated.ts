@@ -1614,11 +1614,6 @@ export interface HandlersDiscoveryRequest {
      * is accepted as an alias for tcp and stored as tcp.
      */
   method: HandlersDiscoveryRequestMethod;
-  /**
-     * Name is accepted and ignored: discovery jobs have no name.
-     * @maxLength 255
-     */
-  name?: string;
   /** NetworkID links the job to a saved network. */
   network_id?: string;
   /**
@@ -1650,7 +1645,6 @@ export interface HandlersDiscoveryResponse {
      */
   last_error?: string;
   method?: HandlersDiscoveryResponseMethod;
-  name?: string;
   /** NetworkID is the saved network the job belongs to; omitted when none. */
   network_id?: string;
   networks?: string[];
