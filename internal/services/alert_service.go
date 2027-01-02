@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anstrom/scanorama/internal/db"
+	apierrors "github.com/anstrom/scanorama/internal/errors"
 )
 
 const (
@@ -239,17 +240,17 @@ func validateAlertTrigger(trigger string) error {
 	case db.AlertTriggerOnline, db.AlertTriggerOffline, db.AlertTriggerBoth:
 		return nil
 	default:
-		return fmt.Errorf("trigger must be one of: online, offline, both")
+		return apierrors.NewScanError(apierrors.CodeValidation, "trigger must be one of: online, offline, both")
 	}
 }
 
 // validateAlertChannelURL checks that the URL is non-empty and http/https.
 func validateAlertChannelURL(url string) error {
 	if url == "" {
-		return fmt.Errorf("channel_url is required")
+		return apierrors.NewScanError(apierrors.CodeValidation, "channel_url is required")
 	}
 	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
-		return fmt.Errorf("channel_url must start with http:// or https://")
+		return apierrors.NewScanError(apierrors.CodeValidation, "channel_url must start with http:// or https://")
 	}
 	return nil
 }
@@ -264,7 +265,7 @@ func validateAlertTarget(hostID *uuid.UUID, tag *string) error {
 		count++
 	}
 	if count != 1 {
-		return fmt.Errorf("exactly one of host_id or tag must be set")
+		return apierrors.NewScanError(apierrors.CodeValidation, "exactly one of host_id or tag must be set")
 	}
 	return nil
 }
