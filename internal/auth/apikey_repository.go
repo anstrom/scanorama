@@ -23,11 +23,6 @@ const (
 	updateFieldName      = "name"
 	updateFieldNotes     = "notes"
 	updateFieldExpiresAt = "expires_at"
-	statsKeyTotalKeys    = "total_keys"
-	statsKeyActiveKeys   = "active_keys"
-	statsKeyRevokedKeys  = "revoked_keys"
-	statsKeyExpiredKeys  = "expired_keys"
-	statsKeyUsedKeys     = "used_keys"
 )
 
 // ErrAPIKeyAlreadyRevoked means that a key to revoke had been revoked before.

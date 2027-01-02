@@ -30,17 +30,11 @@ import (
 )
 
 const (
-	responseKeyStatus  = "status"
-	responseKeyMessage = "message"
-	responseKeyTS      = "timestamp"
-	responseKeyID      = "id"
-	responseKeyReqID   = "request_id"
-	responseKeyTotal   = "total"
-	statusDelivered    = "delivered"
-	statusStarted      = "started"
-	statusStopped      = "stopped"
-	statusSuccess      = "success"
-	statusUnknown      = "unknown"
+	responseKeyStatus = "status"
+	responseKeyTotal  = "total"
+	statusDelivered   = "delivered"
+	statusStopped     = "stopped"
+	statusSuccess     = "success"
 )
 
 // statusClientClosedRequest is nginx's 499: the client went away before the

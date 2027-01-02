@@ -797,11 +797,9 @@ func DiscoveryJobMethod(method string) (string, error) {
 
 // ScanTiming constants.
 const (
-	ScanTimingParanoid   = "paranoid"
 	ScanTimingPolite     = "polite"
 	ScanTimingNormal     = "normal"
 	ScanTimingAggressive = "aggressive"
-	ScanTimingInsane     = "insane"
 )
 
 // HostStatus constants.

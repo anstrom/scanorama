@@ -45,7 +45,6 @@ const (
 	maxOSInfoLength    = 100
 	maxOSNameLength    = 120 // the label limit for OS decisions
 	maxOSVersionLength = 100
-	maxServicesLength  = 100
 	maxHostTagLength   = db.MaxHostTagLength
 )
 

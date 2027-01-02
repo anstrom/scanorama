@@ -483,25 +483,10 @@ func parseTargets(targets string) []string {
 
 	for _, part := range parts {
 		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-
-		// Handle range notation (e.g., "192.168.1.1-10")
-		if strings.Contains(part, "-") && strings.Count(part, ".") >= 3 {
-			// This is an IP range, expand it
-			expanded := expandIPRange(part)
-			result = append(result, expanded...)
-		} else {
+		if part != "" {
 			result = append(result, part)
 		}
 	}
 
 	return result
-}
-
-func expandIPRange(ipRange string) []string {
-	// Simple implementation for IP ranges like "192.168.1.1-10"
-	// For now, just return the original range - the scan engine should handle expansion
-	return []string{ipRange}
 }

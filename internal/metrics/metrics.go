@@ -8,12 +8,6 @@ import "time"
 // MetricType and Metric kept for compatibility with existing interfaces/tests.
 type MetricType string
 
-const (
-	TypeCounter   MetricType = "counter"
-	TypeGauge     MetricType = "gauge"
-	TypeHistogram MetricType = "histogram"
-)
-
 type Labels map[string]string
 
 type Metric struct {
@@ -38,9 +32,8 @@ func (r *Registry) Reset()                                              {}
 
 // Legacy label keys kept for compatibility.
 const (
-	LabelScanType  = "scan_type"
-	LabelNetwork   = "network"
-	LabelMethod    = "method"
-	LabelStatus    = "status"
-	LabelOperation = "operation"
+	LabelScanType = "scan_type"
+	LabelNetwork  = "network"
+	LabelMethod   = "method"
+	LabelStatus   = "status"
 )

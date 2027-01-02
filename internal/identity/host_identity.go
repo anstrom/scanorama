@@ -44,7 +44,6 @@ const (
 type SupportState string
 
 const (
-	SupportSupported   SupportState = "supported"
 	SupportEnded       SupportState = "ended"
 	SupportUnknown     SupportState = "unknown"
 	SupportNeedsReview SupportState = "needs-review"

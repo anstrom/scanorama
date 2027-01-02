@@ -34,11 +34,7 @@ const (
 	minTimeoutSeconds           = 60
 	nmapDefaultPortCount        = 1000 // ports nmap scans when -p is not given
 	minTimeoutSecondsScripted   = 300  // aggressive/comprehensive run NSE scripts
-	mediumTimeoutSeconds        = 300
 	maxConcurrency              = 20
-	ipv6CIDRBits                = 128
-	defaultTargetCapacity       = 10
-	nullMethodValue             = "NULL"
 	scanTypeConnect             = "connect"
 	scanTypeSYN                 = "syn"
 	scanTypeACK                 = "ack"

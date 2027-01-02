@@ -17,9 +17,8 @@ const (
 	logDirPerm  = 0750
 	logFilePerm = 0600
 
-	componentDB     = "database"
-	componentDaemon = "daemon"
-	attrKeyError    = "error"
+	componentDB  = "database"
+	attrKeyError = "error"
 )
 
 // LogLevel represents the available log levels.
