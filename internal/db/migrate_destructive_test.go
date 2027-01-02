@@ -26,6 +26,15 @@ func TestNewMigrationsKeepData(t *testing.T) {
 		},
 	}
 
+	// Columns dropped before v1.0 because nothing used them.
+	allowedColumnDrops := map[string][]string{
+		"023_drop_knowledge_score.sql": {"ALTER TABLE hosts DROP COLUMN knowledge_score;"},
+		"030_drop_unused_group_settings.sql": {
+			"ALTER TABLE alert_rules DROP COLUMN group_id;", // #2475
+			"ALTER TABLE host_groups DROP COLUMN filter_rule;",
+		},
+	}
+
 	m := NewMigrator(nil)
 	files, err := m.getMigrationFiles()
 	require.NoError(t, err)
@@ -35,9 +44,11 @@ func TestNewMigrationsKeepData(t *testing.T) {
 		}
 		content, err := fs.ReadFile(m.files, file)
 		require.NoError(t, err)
-		if file == "023_drop_knowledge_score.sql" {
-			require.Contains(t, string(content), "ALTER TABLE hosts DROP COLUMN knowledge_score;")
-			assert.Equal(t, []string{"DROP COLUMN"}, destructiveChanges(string(content)))
+		if drops := allowedColumnDrops[file]; drops != nil {
+			for _, drop := range drops {
+				require.Contains(t, string(content), drop)
+			}
+			assert.Equal(t, slices.Repeat([]string{"DROP COLUMN"}, len(drops)), destructiveChanges(string(content)))
 			continue
 		}
 		assert.Equalf(t, allowedDestructive[file], destructiveChanges(string(content)),
