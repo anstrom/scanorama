@@ -6,7 +6,6 @@ package services
 
 import (
 	"net"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -270,9 +269,7 @@ func observedFrom(in IdentityInputs, source Source) []NameCandidate {
 		if in.Floating || name.Name == "" || name.Source != string(source) {
 			return nil
 		}
-		if slices.ContainsFunc(mdnsCandidates(in), func(c NameCandidate) bool {
-			return c.Usable && nameKey(c.Name) == nameKey(name.Name)
-		}) {
+		if name.DuplicatesMDNS(in.MDNSName) {
 			return nil
 		}
 		return []NameCandidate{{Name: name.Name, Source: source, Usable: true, ObservedAt: name.ObservedAt}}

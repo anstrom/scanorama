@@ -56,7 +56,9 @@ func TestLocalRuleReportProducts(t *testing.T) {
 
 	own, ok := reports.Products("local-hifi")
 	require.True(t, ok)
-	assert.Equal(t, identity.ProductInfo{Kind: productcatalog.Hardware, Name: "Sample Hi-Fi", Private: true}, own)
+	assert.Equal(t, identity.ProductInfo{
+		Kind: productcatalog.Hardware, Name: "Sample Hi-Fi", Vendor: "Example Labs", Private: true,
+	}, own)
 	overridden, ok := reports.Products("synology-dsm")
 	require.True(t, ok)
 	assert.True(t, overridden.Overridden)

@@ -510,6 +510,11 @@ curl -s "http://localhost:8080/api/v1/scans/$SCAN_ID/results?limit=50" \
 serialize as base64url in `?filter=` for shareable links, and up to 20 named presets can be saved
 in `localStorage`.
 
+The `search` parameter matches IP addresses, any name the host can be shown under, and the
+name or maker of the hardware shown in the Device column. Global search uses the same host
+matches. The `vendor` parameter matches either the network adapter vendor or the maker of the
+shown hardware. Both parameters match case-insensitive substrings.
+
 - **Fields:** `status`, `os_family`, `vendor`, `hostname`, `response_time_ms`, `first_seen`,
   `last_seen`, `open_port`, `scan_count`, `knowledge_score`, and `missing` (`name`, `os`, `device_type` or `mac`)
 - **Operators:** `is`, `is_not`, `contains` (text), `gt`, `lt`, `between` (numeric/date)

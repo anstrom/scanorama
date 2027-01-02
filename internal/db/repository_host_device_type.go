@@ -601,7 +601,7 @@ func (r *HostRepository) listHostIDs(
 	if filters == nil {
 		filters = &HostFilters{}
 	}
-	if filters.Expr.needsKnowledgeScore() {
+	if filters.Search != "" || filters.Vendor != "" || filters.Expr.needsKnowledgeScore() {
 		read, release, err := r.db.knowledgeInventory(ctx)
 		if err != nil {
 			return nil, err

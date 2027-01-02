@@ -10,6 +10,7 @@ import (
 
 	"github.com/anstrom/scanorama/internal/capability"
 	"github.com/anstrom/scanorama/internal/enrichment/probe"
+	"github.com/anstrom/scanorama/internal/hostname"
 	"github.com/anstrom/scanorama/internal/structured"
 )
 
@@ -36,8 +37,20 @@ type DeviceReportedName struct {
 	ObservedAt   time.Time
 }
 
+// DuplicatesMDNS reports whether mDNS already supplies this device name.
+func (n DeviceReportedName) DuplicatesMDNS(mdns *string) bool {
+	if mdns == nil || !strings.HasSuffix(strings.ToLower(strings.TrimSpace(*mdns)), ".local") {
+		return false
+	}
+	key := func(name string) string {
+		return strings.TrimSuffix(hostname.StripMDNSSuffix(strings.TrimSpace(name)), ".")
+	}
+	return strings.EqualFold(key(*mdns), key(n.Name))
+}
+
 var currentDeviceNameSQL = currentPluginQuery(
-	"o.host_id=ANY($1::uuid[]) AND o.source IN ('"+capability.CastInfo+"','"+capability.AirPlayInfo+"')",
+	"($1::uuid[] IS NULL OR o.host_id=ANY($1::uuid[])) AND o.source IN ('"+
+		capability.CastInfo+"','"+capability.AirPlayInfo+"')",
 ) + " AND NOT hosts.is_vip AND (hosts.kubernetes_role IN ('" +
 	clusterAddress + "','" + serviceAddress + "')) IS NOT TRUE"
 
@@ -65,7 +78,7 @@ func deviceReportedName(batch []probe.Observation) DeviceReportedName {
 		if !ok || reply.Fields["name"] == "" {
 			continue
 		}
-		text := reply.Fields["name"]
+		text := strings.TrimSpace(reply.Fields["name"])
 		if name.Name != "" && !strings.EqualFold(name.Name, text) {
 			return DeviceReportedName{}
 		}

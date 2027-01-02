@@ -132,7 +132,8 @@ func ruleProductLookup(catalog *evidencerules.Catalog) identity.ProductLookup {
 		return identity.ProductInfo{
 			OSProduct: entry.Product.OSProduct,
 			Model:     entry.Product.Model != "",
-			Kind:      entry.Product.Kind, Name: entry.Product.Name, Parent: entry.Product.Relations.Parent,
+			Kind:      entry.Product.Kind, Name: entry.Product.Name, Vendor: entry.Product.Vendor,
+			Parent:          entry.Product.Relations.Parent,
 			OSApplicability: entry.Product.OSApplicability, OSPlatform: entry.Product.OSPlatform,
 			FirmwareVersion: entry.Product.FirmwareVersion,
 			Private:         entry.Source != evidencerules.SourceBundled, Overridden: entry.OverriddenBy != "",

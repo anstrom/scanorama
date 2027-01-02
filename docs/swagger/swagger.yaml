@@ -9279,13 +9279,13 @@ paths:
         in: query
         name: slow_targets
         type: string
-      - description: Filter by vendor, case-insensitive substring
+      - description: Filter by network adapter vendor or shown hardware maker, case-insensitive
+          substring
         in: query
         name: vendor
         type: string
-      - description: 'Search IP address and every name a host can be shown under:
-          custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records
-          and CNAME aliases) and certificate names that DNS resolves to the host'
+      - description: Search by IP address, any name the host can be shown under, or
+          the name or maker of the shown hardware
         in: query
         name: search
         type: string
@@ -10716,14 +10716,13 @@ paths:
         in: query
         name: network
         type: string
-      - description: 'With all_matching: filter by vendor'
+      - description: 'With all_matching: filter by network adapter vendor or shown
+          hardware maker'
         in: query
         name: vendor
         type: string
-      - description: 'With all_matching: search IP address and every name a host can
-          be shown under: custom name, stored hostname, mDNS, SNMP and PTR names,
-          DNS zone names (records and CNAME aliases) and certificate names that DNS
-          resolves to the host'
+      - description: 'With all_matching: search by IP address, any name the host can
+          be shown under, or the name or maker of the shown hardware'
         in: query
         name: search
         type: string
@@ -10857,14 +10856,13 @@ paths:
         in: query
         name: network
         type: string
-      - description: 'With all_matching: filter by vendor'
+      - description: 'With all_matching: filter by network adapter vendor or shown
+          hardware maker'
         in: query
         name: vendor
         type: string
-      - description: 'With all_matching: search IP address and every name a host can
-          be shown under: custom name, stored hostname, mDNS, SNMP and PTR names,
-          DNS zone names (records and CNAME aliases) and certificate names that DNS
-          resolves to the host'
+      - description: 'With all_matching: search by IP address, any name the host can
+          be shown under, or the name or maker of the shown hardware'
         in: query
         name: search
         type: string
@@ -11090,13 +11088,13 @@ paths:
         in: query
         name: slow_targets
         type: string
-      - description: Filter by vendor, case-insensitive substring
+      - description: Filter by network adapter vendor or shown hardware maker, case-insensitive
+          substring
         in: query
         name: vendor
         type: string
-      - description: 'Search IP address and every name a host can be shown under:
-          custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records
-          and CNAME aliases) and certificate names that DNS resolves to the host'
+      - description: Search by IP address, any name the host can be shown under, or
+          the name or maker of the shown hardware
         in: query
         name: search
         type: string
@@ -11250,13 +11248,13 @@ paths:
         in: query
         name: network
         type: string
-      - description: Filter by vendor, case-insensitive substring
+      - description: Filter by network adapter vendor or shown hardware maker, case-insensitive
+          substring
         in: query
         name: vendor
         type: string
-      - description: 'Search IP address and every name a host can be shown under:
-          custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records
-          and CNAME aliases) and certificate names that DNS resolves to the host'
+      - description: Search by IP address, any name the host can be shown under, or
+          the name or maker of the shown hardware
         in: query
         name: search
         type: string
@@ -11345,13 +11343,13 @@ paths:
         in: query
         name: exclude_vacated
         type: boolean
-      - description: Filter by vendor, case-insensitive substring
+      - description: Filter by network adapter vendor or shown hardware maker, case-insensitive
+          substring
         in: query
         name: vendor
         type: string
-      - description: 'Search IP address and every name a host can be shown under:
-          custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records
-          and CNAME aliases) and certificate names that DNS resolves to the host'
+      - description: Search by IP address, any name the host can be shown under, or
+          the name or maker of the shown hardware
         in: query
         name: search
         type: string
@@ -14291,8 +14289,8 @@ paths:
   /search:
     get:
       description: |-
-        Search across hosts (by IP address or any name they can be shown under), networks (by name/CIDR),
-        scans (by target), and profiles (by name) in a single request.
+        Search hosts by IP address, displayed names, or the name or maker of their shown hardware.
+        Also searches networks (by name/CIDR), scans (by target), and profiles (by name).
         q must be 2–100 characters. Results are grouped by entity type.
       operationId: globalSearch
       parameters:
@@ -15232,14 +15230,13 @@ paths:
         in: query
         name: network
         type: string
-      - description: 'With all_matching: filter by vendor'
+      - description: 'With all_matching: filter by network adapter vendor or shown
+          hardware maker'
         in: query
         name: vendor
         type: string
-      - description: 'With all_matching: search IP address and every name a host can
-          be shown under: custom name, stored hostname, mDNS, SNMP and PTR names,
-          DNS zone names (records and CNAME aliases) and certificate names that DNS
-          resolves to the host'
+      - description: 'With all_matching: search by IP address, any name the host can
+          be shown under, or the name or maker of the shown hardware'
         in: query
         name: search
         type: string

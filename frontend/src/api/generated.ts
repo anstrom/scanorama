@@ -3960,9 +3960,9 @@ export type ListHostsParams = {
   slow_scan_id?: string;
   /** Show slow hosts among these comma-separated IPs, CIDRs or inventory names */
   slow_targets?: string;
-  /** Filter by vendor, case-insensitive substring */
+  /** Filter by network adapter vendor or shown hardware maker, case-insensitive substring */
   vendor?: string;
-  /** Search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host */
+  /** Search by IP address, any name the host can be shown under, or the name or maker of the shown hardware */
   search?: string;
   /** Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column returns 400; last_port_scan counts a host never scanned as the oldest */
   sort_by?: ListHostsSortBy;
@@ -4006,9 +4006,9 @@ export type BulkSetHostDeviceTypeParams = {
   product?: string;
   /** With all_matching: filter by IP address or CIDR range */
   network?: string;
-  /** With all_matching: filter by vendor */
+  /** With all_matching: filter by network adapter vendor or shown hardware maker */
   vendor?: string;
-  /** With all_matching: search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host */
+  /** With all_matching: search by IP address, any name the host can be shown under, or the name or maker of the shown hardware */
   search?: string;
   /** With all_matching: select slow hosts among the targets of a stored scan */
   slow_scan_id?: string;
@@ -4044,9 +4044,9 @@ export type BulkSetHostOSParams = {
   product?: string;
   /** With all_matching: filter by IP address or CIDR range */
   network?: string;
-  /** With all_matching: filter by vendor */
+  /** With all_matching: filter by network adapter vendor or shown hardware maker */
   vendor?: string;
-  /** With all_matching: search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host */
+  /** With all_matching: search by IP address, any name the host can be shown under, or the name or maker of the shown hardware */
   search?: string;
   /** With all_matching: select slow hosts among the targets of a stored scan */
   slow_scan_id?: string;
@@ -4095,9 +4095,9 @@ export type GetHostCoverageParams = {
   slow_scan_id?: string;
   /** Count slow hosts among these comma-separated IPs, CIDRs or inventory names */
   slow_targets?: string;
-  /** Filter by vendor, case-insensitive substring */
+  /** Filter by network adapter vendor or shown hardware maker, case-insensitive substring */
   vendor?: string;
-  /** Search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host */
+  /** Search by IP address, any name the host can be shown under, or the name or maker of the shown hardware */
   search?: string;
   /** Structured filter expression, JSON-encoded */
   filter?: string;
@@ -4134,9 +4134,9 @@ export type ReclassifyAllHostDeviceTypesParams = {
   product?: string;
   /** Filter by IP address or CIDR range */
   network?: string;
-  /** Filter by vendor, case-insensitive substring */
+  /** Filter by network adapter vendor or shown hardware maker, case-insensitive substring */
   vendor?: string;
-  /** Search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host */
+  /** Search by IP address, any name the host can be shown under, or the name or maker of the shown hardware */
   search?: string;
   /** Structured filter expression, JSON-encoded */
   filter?: string;
@@ -4158,9 +4158,9 @@ export type ExportHostsParams = {
   network?: string;
   /** Leave out hosts whose last known address another host holds */
   exclude_vacated?: boolean;
-  /** Filter by vendor, case-insensitive substring */
+  /** Filter by network adapter vendor or shown hardware maker, case-insensitive substring */
   vendor?: string;
-  /** Search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host */
+  /** Search by IP address, any name the host can be shown under, or the name or maker of the shown hardware */
   search?: string;
   /** Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column returns 400; last_port_scan counts a host never scanned as the oldest */
   sort_by?: ExportHostsSortBy;
@@ -4605,9 +4605,9 @@ export type TriggerSmartScanFilteredParams = {
   product?: string;
   /** With all_matching: filter by IP address or CIDR range */
   network?: string;
-  /** With all_matching: filter by vendor */
+  /** With all_matching: filter by network adapter vendor or shown hardware maker */
   vendor?: string;
-  /** With all_matching: search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host */
+  /** With all_matching: search by IP address, any name the host can be shown under, or the name or maker of the shown hardware */
   search?: string;
   /** With all_matching: select slow hosts among the targets of a stored scan */
   slow_scan_id?: string;
@@ -7004,8 +7004,8 @@ export const updateSmartScanSchedule = (
     }
 
 /**
- * Search across hosts (by IP address or any name they can be shown under), networks (by name/CIDR),
- * scans (by target), and profiles (by name) in a single request.
+ * Search hosts by IP address, displayed names, or the name or maker of their shown hardware.
+ * Also searches networks (by name/CIDR), scans (by target), and profiles (by name).
  * q must be 2–100 characters. Results are grouped by entity type.
  * @summary Unified cross-entity search
  */
