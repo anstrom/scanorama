@@ -30,6 +30,7 @@ import {
 import { useHostNetworks } from "../../api/hooks/use-host-networks";
 import { useToast } from "../../components/toast-provider";
 import { StatusBadge, Skeleton } from "../../components";
+import { jobStatus } from "../../lib/job-status";
 import { formatRelativeTime, shownPageCount } from "../../lib/utils";
 import { usePageClamp } from "../../hooks/use-page-clamp";
 import { cn, formatTargets } from "../../lib/utils";
@@ -700,7 +701,7 @@ export function HostDetailPanel({
                               }}
                               className="shrink-0 accent-accent disabled:opacity-30"
                             />
-                            <StatusBadge status={scan.status ?? "unknown"} />
+                            <StatusBadge status={jobStatus(scan)} />
                             <div className="min-w-0">
                               <Link
                                 to="/scans"

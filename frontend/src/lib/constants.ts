@@ -15,11 +15,11 @@ export const STATUS_BG_COLORS = {
   failed: "bg-danger/15 text-danger",
   error: "bg-danger/15 text-danger",
   cancelled: "bg-danger/15 text-danger",
-  stopped: "bg-danger/15 text-danger",
   disconnected: "bg-danger/15 text-danger",
 
   unknown: "bg-text-muted/15 text-text-muted",
   filtered: "bg-text-muted/15 text-text-muted",
+  stopped: "bg-text-muted/15 text-text-muted",
   closed: "bg-text-muted/15 text-text-muted",
   inactive: "bg-text-muted/15 text-text-muted",
   "not configured": "bg-text-muted/15 text-text-muted",

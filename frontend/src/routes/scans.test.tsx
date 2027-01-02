@@ -274,6 +274,7 @@ describe("ScansPage", () => {
       "running",
       "completed",
       "failed",
+      "stopped",
     ]);
   });
 
@@ -620,6 +621,25 @@ describe("ScansPage", () => {
     expect(details().textContent).not.toBe(first);
     // The first scan's delete confirmation does not carry over.
     expect(within(details()).queryByRole("button", confirm)).toBeNull();
+  });
+
+  it("labels a stopped scan and keeps it apart from failed ones in the filter", async () => {
+    mockUseScans.mockReturnValue(makeUseScansResult({
+      data: {
+        data: [{ ...mockScans[0], status: "failed", stopped: true, error_message: "stopped by user" }],
+        pagination: { total_items: 1, total_pages: 1 },
+      },
+    } as never));
+    render(<ScansPage />);
+    expect(screen.getByText("stopped")).toBeInTheDocument();
+    expect(screen.queryByText("failed")).not.toBeInTheDocument();
+
+    const filter = screen.getByLabelText("Filter by status");
+    await userEvent.selectOptions(filter, "stopped");
+    expect(mockUseScans).toHaveBeenLastCalledWith(expect.objectContaining({ stopped: true }));
+    expect(mockUseScans.mock.lastCall![0]).not.toHaveProperty("status");
+    await userEvent.selectOptions(filter, "failed");
+    expect(mockUseScans).toHaveBeenLastCalledWith(expect.objectContaining({ status: "failed", stopped: false }));
   });
 
   it("restores status, page and panel on reload and through history", async () => {

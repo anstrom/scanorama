@@ -133,6 +133,31 @@ func TestScanHandler_ListScans_PassesSourceSearchFilters(t *testing.T) {
 	assert.Equal(t, "[]", gjsonData(t, w.Body.Bytes()))
 }
 
+func TestScanHandler_ListScans_Stopped(t *testing.T) {
+	yes, no := true, false
+	for query, want := range map[string]*bool{"": nil, "?stopped=true": &yes, "?stopped=false": &no} {
+		t.Run(query, func(t *testing.T) {
+			h, store, ctrl := newScanHandlerWithMock(t)
+			defer ctrl.Finish()
+			reason, failure := "stopped by user", "timed out"
+			store.EXPECT().ListScans(gomock.Any(), db.ScanFilters{Stopped: want}, 0, gomock.Any()).Return([]*db.Scan{
+				{Status: "failed", ErrorMessage: &reason}, {Status: "failed", ErrorMessage: &failure},
+			}, int64(2), nil)
+
+			w := httptest.NewRecorder()
+			h.ListScans(w, httptest.NewRequest(http.MethodGet, "/api/v1/scans"+query, nil))
+
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var rows []map[string]any
+			require.NoError(t, json.Unmarshal([]byte(gjsonData(t, w.Body.Bytes())), &rows))
+			require.Len(t, rows, 2)
+			assert.Equal(t, true, rows[0]["stopped"])
+			assert.Equal(t, "failed", rows[0]["status"])
+			assert.Equal(t, false, rows[1]["stopped"])
+		})
+	}
+}
+
 // gjsonData returns the raw "data" member of a list response.
 func gjsonData(t *testing.T, body []byte) string {
 	t.Helper()
@@ -158,6 +183,7 @@ func TestScanHandler_ListScans_RejectsBadSourceParams(t *testing.T) {
 		"unknown source":         {"source=bogus", `unknown source "bogus"`},
 		"non-boolean hide":       {"hide_automatic=maybe", `invalid hide_automatic "maybe"`},
 		"non-boolean unresolved": {"unresolved=maybe", `invalid unresolved "maybe"`},
+		"non-boolean stopped":    {"stopped=maybe", `invalid stopped "maybe"`},
 		"search over the limit":  {"search=" + strings.Repeat("a", maxScanSearchLength+1), "search too long"},
 	} {
 		for _, path := range []string{"/api/v1/scans", "/api/v1/scans/export"} {

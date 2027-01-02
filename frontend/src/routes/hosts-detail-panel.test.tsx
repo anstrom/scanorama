@@ -886,6 +886,23 @@ describe("HostsPage", () => {
       expect(cell).toHaveAttribute("title", targets.join(", "));
     });
 
+    it("labels a scan the user stopped as stopped, not failed", async () => {
+      mockUseHostScans.mockReturnValue({
+        data: {
+          data: [{
+            id: "scan-stopped", name: "Host scan", scan_type: "connect", status: "failed", stopped: true,
+            targets: ["192.168.1.1"], created_at: new Date().toISOString(),
+          }],
+          pagination: { page: 1, page_size: 5, total_items: 1, total_pages: 1 },
+        },
+        isLoading: false,
+      } as unknown as ReturnType<typeof useHostScans>);
+
+      const panel = await openPanel(history);
+      expect(within(panel).getByText("stopped")).toBeInTheDocument();
+      expect(within(panel).queryByText("failed")).not.toBeInTheDocument();
+    });
+
     it("keeps the panel refreshing while one of its scans is pending", async () => {
       mockUseHostScans.mockReturnValue({
         data: {

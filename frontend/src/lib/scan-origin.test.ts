@@ -44,6 +44,12 @@ describe("scanResultSummary", () => {
     expect(scanResultSummary({ status: "failed" })?.text).toBe("Failed");
   });
 
+  it("does not show a stopped scan as an error", () => {
+    expect(
+      scanResultSummary({ status: "failed", stopped: true, error_message: "stopped by user" }),
+    ).toEqual({ text: "stopped by user", tone: "default" });
+  });
+
   it.each(["pending", "running"] as const)("has no result while %s", (status) => {
     expect(scanResultSummary({ status, hosts_up: 1 })).toBeNull();
   });

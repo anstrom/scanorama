@@ -40,7 +40,7 @@ const homeRoute = createRoute({
 const scansSearchSchema = z.object({
   size: pageSizeParam,
   page: z.coerce.number().int().positive().optional().catch(undefined),
-  status: z.enum(["pending", "running", "completed", "failed"]).optional().catch(undefined),
+  status: z.enum(["pending", "running", "completed", "failed", "stopped"]).optional().catch(undefined),
   scan: z.string().uuid().optional().catch(undefined),
 });
 

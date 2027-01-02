@@ -1205,6 +1205,7 @@ func discoveryJobToResponse(job *db.DiscoveryJob) DiscoveryResponse {
 		Method:     job.Method,
 		Enabled:    job.Status != db.DiscoveryJobStatusFailed,
 		Status:     job.Status,
+		Stopped:    job.Stopped(),
 		HostsFound: job.HostsDiscovered,
 		CreatedAt:  job.CreatedAt,
 		UpdatedAt:  job.CreatedAt,

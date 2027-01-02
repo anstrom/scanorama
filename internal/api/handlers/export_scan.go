@@ -27,6 +27,7 @@ import (
 //	@Param	profile_id  query  string  false  "Filter by profile ID"
 //	@Param	source      query  string  false  "Only scans started by this source" Enums(api,auto,scheduled,remote)
 //	@Param	hide_automatic query bool false "Leave out scans queued by the smart-scan follow-up (auto) or by a schedule; a smart scan started through the API still lists" default(false)
+//	@Param	stopped     query  bool    false  "true: only scans that were stopped on request; false: leave them out. Their status is failed"
 //	@Param	search      query  string  false  "Match a scan's name or targets, case-insensitively"
 //	@Param	sort_by     query  string  false  "Sort column; without it, scans sort by created_at descending" Enums(status,created_at,started_at,completed_at,duration,scan_type)
 //	@Param	sort_order  query  string  false  "Sort direction, applied with sort_by" Enums(asc,desc) default(asc)

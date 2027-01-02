@@ -1198,6 +1198,20 @@ describe("NetworksPage — discovery job errors", () => {
     expect(screen.getByText("nmap exited with status 1")).toBeInTheDocument();
   });
 
+  it("labels a discovery the user stopped as stopped in the table and the Discoveries tab", async () => {
+    const data = {
+      data: [{ ...failedJob, stopped: true, last_error: "stopped by user" }], pagination: onePage,
+    };
+    mockUseDiscoveryJobs.mockReturnValue(makeUseDiscoveryJobsResult({ data }));
+    mockUseNetworkDiscoveryJobs.mockReturnValue(makeUseNetworkDiscoveryJobsResult({ data }));
+    render(<NetworksPage />);
+    expect(screen.getByText("stopped")).toBeInTheDocument();
+    const panel = await openDiscoveriesTab("Office LAN");
+    expect(within(panel).getByText("stopped")).toBeInTheDocument();
+    expect(screen.queryByText("failed")).not.toBeInTheDocument();
+    expect(screen.queryByText("stopped by user")).not.toBeInTheDocument();
+  });
+
   it("shows a failed job's last_error in a network's Discoveries tab", async () => {
     mockUseNetworkDiscoveryJobs.mockReturnValue(
       makeUseNetworkDiscoveryJobsResult({

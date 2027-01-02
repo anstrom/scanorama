@@ -8,6 +8,7 @@ import {
   useRerunDiscovery,
 } from "../../api/hooks/use-discovery";
 import { PaginationBar, StatusBadge } from "../../components";
+import { jobStatus } from "../../lib/job-status";
 import { TableMessage } from "../../components/data-table";
 import { CreateDiscoveryModal } from "../../components/create-discovery-modal";
 import { DiscoveryJobError } from "../../components/discovery-job-error";
@@ -185,9 +186,9 @@ export function DiscoverySection() {
                         />
                       </td>
                       <td className="py-2.5 pr-4">
-                        <StatusBadge status={job.status ?? "unknown"} />
+                        <StatusBadge status={jobStatus(job)} />
                         <DiscoveryJobError
-                          error={job.last_error}
+                          error={job.stopped ? undefined : job.last_error}
                           className="mt-1"
                         />
                       </td>

@@ -144,6 +144,18 @@ describe("ScanDetailPanel per role", () => {
 vi.mock("../api/hooks/use-slow-targets", () => ({ useSlowTargets: vi.fn() }));
 import { useSlowTargets } from "../api/hooks/use-slow-targets";
 
+describe("Stopped scan", () => {
+  it("reads as stopped, with the reason not shown as an error", () => {
+    render(<ScanDetailPanel
+      scan={makeScan({ status: "failed", stopped: true, error_message: "stopped by user" })}
+      onClose={vi.fn()} />);
+    expect(screen.getByText("stopped")).toBeInTheDocument();
+    expect(screen.queryByText("failed")).not.toBeInTheDocument();
+    expect(screen.getByText("stopped by user")).not.toHaveClass("text-danger");
+    expect(screen.queryByText("Error")).not.toBeInTheDocument();
+  });
+});
+
 describe("Timeout review", () => {
   const scan = makeScan({ status: "failed", error_message: "scan operation timed out" });
   it("shows measured candidates without claiming a cause", () => {

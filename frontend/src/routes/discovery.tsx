@@ -21,6 +21,7 @@ import type {
   DiscoveryCompareDiff,
 } from "../api/hooks/use-discovery";
 import { StatusBadge, Skeleton, PaginationBar } from "../components";
+import { jobStatus } from "../lib/job-status";
 import { TableMessage } from "../components/data-table";
 import { CreateDiscoveryModal } from "../components/create-discovery-modal";
 import { DiscoveryJobError } from "../components/discovery-job-error";
@@ -266,7 +267,7 @@ function DiscoveryDetailPanel({
             <p className="text-xs font-mono text-text-secondary">
               {job.networks?.join(", ") ?? "—"}
             </p>
-            <StatusBadge status={job.status ?? "unknown"} />
+            <StatusBadge status={jobStatus(job)} />
           </div>
           <button
             type="button"
@@ -333,7 +334,7 @@ function DiscoveryDetailPanel({
               )}
 
               {/* Why a failed job ended */}
-              {job.last_error && (
+              {job.last_error && !job.stopped && (
                 <section>
                   <h3 className="text-xs font-medium text-text-primary mb-2">
                     Error
@@ -360,7 +361,7 @@ function DiscoveryDetailPanel({
                         : undefined
                     }
                   />
-                  <MetaRow label="Status" value={job.status} />
+                  <MetaRow label="Status" value={jobStatus(job)} />
                   {job.remote && (
                     <MetaRow label="Run by" value={REMOTE_DISCOVERY_HINT} />
                   )}
@@ -802,9 +803,9 @@ export function DiscoveryPage() {
                         />
                       </td>
                       <td className="py-3 pr-4">
-                        <StatusBadge status={job.status ?? "unknown"} />
+                        <StatusBadge status={jobStatus(job)} />
                         <DiscoveryJobError
-                          error={job.last_error}
+                          error={job.stopped ? undefined : job.last_error}
                           className="mt-1"
                         />
                       </td>
