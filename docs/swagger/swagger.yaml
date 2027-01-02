@@ -14333,7 +14333,7 @@ paths:
         it carries: cleartext (unencrypted remote access or file transfer), database
         (a port in the catalog's database category), single_host (the service name runs
         on one host), new (first seen open within new_days on a host that was scanned
-        before) and version_spread (the product runs in three or more versions).
+        before) and version_spread (the product runs in more than one version).
         new cannot tell a port that opened from one an earlier, narrower scan did not
         cover, so widening a scan profile also marks the ports it adds.
         Counts and signals are computed inside network_id, port and protocol.

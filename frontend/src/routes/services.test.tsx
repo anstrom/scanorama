@@ -558,6 +558,18 @@ describe("ServicesPage", () => {
     expect(screen.getByRole("status")).toHaveTextContent("");
   });
 
+  it("explains the version spread label with the rule of its list", async () => {
+    mockUseServiceSummary.mockReturnValue(summaryResult({
+      data: { ...SUMMARY, version_spread: [{ ...SUMMARY.version_spread[0], host_count: 1 }] },
+    }));
+    await renderServices();
+    const strip = screen.getByRole("region", { name: "Version spread" });
+    expect(strip).toHaveTextContent("3 versions on 1 host");
+    expect(strip).not.toHaveTextContent("1 hosts");
+    expect(strip).toHaveTextContent("more than one version");
+    expect(screen.getByText("Products that run in more than one version.")).toBeInTheDocument();
+  });
+
   it("does not clear the version spread attention filter on a drill-down", async () => {
     vi.useFakeTimers();
     await renderServices();
@@ -1065,7 +1077,7 @@ describe("ServicesPage URL state", () => {
     const help = screen.getByText("What do these labels mean?").closest("details")!;
     expect(within(help).getByText(/telnet, ftp, tftp, rlogin, rsh, rexec and VNC/)).toBeInTheDocument();
     expect(within(help).getByText(/exactly one host/)).toBeInTheDocument();
-    expect(within(help).getByText(/Products that run in three or more versions/)).toBeInTheDocument();
+    expect(within(help).getByText(/Products that run in more than one version/)).toBeInTheDocument();
     for (const label of ["Cleartext access", "Databases", "Single host", "New in 7 days", "Version spread"]) {
       expect(within(help).getByText(label)).toBeInTheDocument();
     }

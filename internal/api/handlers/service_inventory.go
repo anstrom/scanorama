@@ -154,7 +154,7 @@ func parseServiceListFilters(r *http.Request) (*db.ServiceListFilters, error) {
 //	@Description	it carries: cleartext (unencrypted remote access or file transfer), database
 //	@Description	(a port in the catalog's database category), single_host (the service name runs
 //	@Description	on one host), new (first seen open within new_days on a host that was scanned
-//	@Description	before) and version_spread (the product runs in three or more versions).
+//	@Description	before) and version_spread (the product runs in more than one version).
 //	@Description	new cannot tell a port that opened from one an earlier, narrower scan did not
 //	@Description	cover, so widening a scan profile also marks the ports it adds.
 //	@Description	Counts and signals are computed inside network_id, port and protocol.

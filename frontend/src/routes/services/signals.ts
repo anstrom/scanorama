@@ -42,7 +42,7 @@ export const SIGNALS: SignalMeta[] = [
   {
     id: "version_spread",
     label: "Version spread",
-    description: "Products that run in three or more versions.",
+    description: "Products that run in more than one version.",
     tone: "bg-text-muted/15 text-text-secondary",
   },
 ];

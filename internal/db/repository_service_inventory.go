@@ -37,15 +37,13 @@ const (
 
 const (
 	// ServiceVersionSpreadThreshold is how many distinct versions of one
-	// product raise the version_spread signal.
-	ServiceVersionSpreadThreshold = 3
+	// product raise the version_spread signal and list it in a summary's
+	// version spread.
+	ServiceVersionSpreadThreshold = 2
 	// DefaultServiceNewDays is the default look-back window of the new signal.
 	DefaultServiceNewDays = 7
 	// maxServiceVersionSpreads caps the products in a summary's version spread.
 	maxServiceVersionSpreads = 20
-	// minSpreadVersions is how many versions a product needs to be listed in
-	// the summary's version spread.
-	minSpreadVersions = 2
 )
 
 // ServiceSignals lists the valid attention filter values.
@@ -911,8 +909,8 @@ func (r *ServiceInventoryRepository) GetServiceSummary(
 	return s, nil
 }
 
-// versionSpread returns the products seen in at least minSpreadVersions
-// versions, the widest spread first, each with its versions oldest first.
+// versionSpread returns the products that carry the version_spread signal, the
+// widest spread first, each with its versions oldest first.
 func (r *ServiceInventoryRepository) versionSpread(
 	ctx context.Context, scope ServiceScope,
 ) ([]ServiceVersionSpread, error) {
@@ -967,13 +965,13 @@ func (r *ServiceInventoryRepository) versionSpread(
 	return widestSpreads(spreads), nil
 }
 
-// widestSpreads keeps the products with at least minSpreadVersions versions,
-// orders each product's versions oldest first and the products by version
-// count, and caps the list at maxServiceVersionSpreads.
+// widestSpreads keeps the products with enough versions for a spread, orders
+// each product's versions oldest first and the products by version count, and
+// caps the list at maxServiceVersionSpreads.
 func widestSpreads(spreads []ServiceVersionSpread) []ServiceVersionSpread {
 	out := make([]ServiceVersionSpread, 0, len(spreads))
 	for _, s := range spreads {
-		if len(s.Versions) < minSpreadVersions {
+		if len(s.Versions) < ServiceVersionSpreadThreshold {
 			continue
 		}
 		sort.SliceStable(s.Versions, func(i, j int) bool {

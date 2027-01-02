@@ -30,6 +30,7 @@ import { ExportButton } from "../components/export-button";
 import { openPortsHostsFilter } from "../lib/filter-expr";
 import { showPagination } from "../lib/pagination";
 import { useUrlText } from "../lib/url-state";
+import { hostCount } from "./hosts/host-count";
 import { FilterChips, SignalBadge, SignalHelp, type FilterChip } from "./services/signal-parts";
 import {
   DEFAULT_SERVICE_ORDER,
@@ -337,8 +338,7 @@ function VersionSpreadStrip({
               <span className="w-56 shrink-0 truncate">
                 <span className="font-medium text-text-primary">{s.product}</span>
                 <span className="ml-1.5 text-text-muted">
-                  {s.service} · {versions.length} versions on {s.host_count ?? 0}{" "}
-                  hosts
+                  {s.service} · {versions.length} versions on {hostCount(s.host_count ?? 0)}
                 </span>
               </span>
               <span className="flex flex-wrap gap-1">
