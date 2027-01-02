@@ -344,6 +344,19 @@ describe("SmartScanPanel after the run", () => {
   });
 });
 
+describe("SmartScanPanel for a past run", () => {
+  it("offers no Stop, and leaves for the new run after Scan again", async () => {
+    const onRunStarted = vi.fn();
+    mockRun(smartRun({ id: "run-0", state: "done", finished_at: FINISHED }));
+    render(<SmartScanPanel host={host} runId="run-0" onRunStarted={onRunStarted} onClose={onClose} onScanStarted={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    expect(screen.getByRole("dialog")).toHaveTextContent("Finished in");
+    await userEvent.click(screen.getByRole("button", { name: "Scan again" }));
+    expect(start).toHaveBeenCalledWith("host-1");
+    expect(onRunStarted).toHaveBeenCalledOnce();
+  });
+});
+
 describe("SmartScanPanel without a run", () => {
   it("shows a skeleton while loading", () => {
     renderPanel(undefined, { isLoading: true });
@@ -353,6 +366,14 @@ describe("SmartScanPanel without a run", () => {
   it("says a host has no run", () => {
     renderPanel(null);
     expect(screen.getByText("This host has no Smart Scan yet.")).toBeInTheDocument();
+  });
+
+  it("says that the report of a given run is gone", () => {
+    mockRun(null);
+    render(<SmartScanPanel host={host} runId="run-0" onClose={onClose} onScanStarted={vi.fn()} />);
+    expect(useSmartScanRun).toHaveBeenCalledWith("host-1", "run-0");
+    expect(screen.getByText("The report of this Smart Scan is no longer stored.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /stop|try again/i })).toBeNull();
   });
 
   it("offers another try when loading failed", async () => {

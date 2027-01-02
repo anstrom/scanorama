@@ -24,24 +24,3 @@ export function scanOrigin(scan: Pick<Scan, "source" | "network_id">): ScanOrigi
   if (scan.source === "remote") return "remote";
   return scan.network_id ? "network" : "manual";
 }
-
-/** The result of a scan in a few words, or null when it has none yet. */
-export function scanResultSummary(
-  scan: Pick<Scan, "status" | "stopped" | "hosts_up" | "open_ports" | "error_message">,
-): { text: string; tone: "default" | "danger" } | null {
-  if (scan.stopped) {
-    return { text: scan.error_message || "Stopped", tone: "default" };
-  }
-  if (scan.status === "failed") {
-    return { text: scan.error_message || "Failed", tone: "danger" };
-  }
-  if (scan.status !== "completed") return null;
-  const parts: string[] = [];
-  if (scan.hosts_up != null) {
-    parts.push(`${scan.hosts_up} ${scan.hosts_up === 1 ? "host" : "hosts"} up`);
-  }
-  if (scan.open_ports != null) {
-    parts.push(`${scan.open_ports} open`);
-  }
-  return parts.length > 0 ? { text: parts.join(" · "), tone: "default" } : null;
-}

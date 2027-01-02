@@ -14,13 +14,18 @@ import { ACTIVE_SCAN_POLL_MS } from "./use-scans";
 
 export type SmartScanRun = ServicesSmartRunResponse;
 
-const runKey = (hostId: string) => ["smart-scan", "run", hostId];
+// The key without a run covers the keys of all the host's runs.
+const runKey = (hostId: string, runId?: string) => ["smart-scan", "run", hostId, ...(runId ? [runId] : [])];
 
 const isRunning = (run: SmartScanRun | null | undefined) => run?.state === "running";
 
-/** The host's current or latest run; null when it never had one. */
-async function fetchRun(hostId: string): Promise<SmartScanRun | null> {
-  const { data, error, response } = await getSmartScanRun(hostId);
+/**
+ * The given run, else the host's current or latest one; null when the host
+ * never had one or the report of the given one is no longer stored.
+ */
+async function fetchRun(hostId: string, runId?: string): Promise<SmartScanRun | null> {
+  const { data, error, response } = await (runId ? getSmartScanRun(hostId, { run_id: runId }) : getSmartScanRun(hostId));
+  if (runId && response.status === 404) return null;
   if (error) throw new ApiError(response.status, error);
   return data ?? null;
 }
@@ -29,17 +34,19 @@ async function fetchRun(hostId: string): Promise<SmartScanRun | null> {
 async function storeRun(queryClient: QueryClient, hostId: string, run: SmartScanRun) {
   await queryClient.cancelQueries({ queryKey: runKey(hostId) });
   queryClient.setQueryData(runKey(hostId), run);
+  queryClient.setQueryData(runKey(hostId, run.id), run);
 }
 
 /**
- * Follows the host's current or latest full Smart Scan, polling while it runs.
+ * Follows the given full Smart Scan of a host, else its current or latest one,
+ * polling while it runs.
  * Fetches it on every mount: another session may have started one since.
  */
-export function useSmartScanRun(hostId: string) {
+export function useSmartScanRun(hostId: string, runId?: string) {
   const paused = usePollingPaused();
   return useQuery({
-    queryKey: runKey(hostId),
-    queryFn: () => fetchRun(hostId),
+    queryKey: runKey(hostId, runId),
+    queryFn: () => fetchRun(hostId, runId),
     enabled: !!hostId,
     refetchOnMount: "always",
     refetchInterval: paused

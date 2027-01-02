@@ -6,8 +6,10 @@ import type { HostResponse } from "./types";
 /** What is docked beside a host's panel. */
 export interface HostScan {
   hostId: string;
-  /** Null shows the host's Smart Scan run instead of a single scan. */
+  /** Null shows a Smart Scan run of the host instead of a single scan. */
   scanId: string | null;
+  /** The Smart Scan run to show; the latest one without it. */
+  runId?: string;
   owners?: Record<string, string>;
 }
 
@@ -22,6 +24,8 @@ export function DockedScan({ host, scan, onChange, onScanAgain }: {
     return (
       <SmartScanPanel
         host={host}
+        runId={scan.runId}
+        onRunStarted={() => { if (scan.runId) onChange({ hostId: scan.hostId, scanId: null }); }}
         onClose={() => onChange(null)}
         onScanStarted={(scanId) => onChange({ ...scan, scanId, owners: hostOwner(host.ip_address, host.id) })}
       />

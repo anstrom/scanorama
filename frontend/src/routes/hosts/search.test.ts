@@ -18,6 +18,8 @@ describe("hostsSearchSchema", () => {
   it("accepts every param", () => {
     const all = {
       hostId: UUID,
+      run: UUID,
+      scan: UUID,
       certPort: 443,
       filter: serializeFilter({ op: "AND", conditions: [{ field: "status", cmp: "is", value: "up" }] }),
       q: "router",
@@ -42,6 +44,8 @@ describe("hostsSearchSchema", () => {
     expect(
       parse({
         hostId: "nope",
+        run: "nope",
+        scan: "nope",
         certPort: 99999,
         status: "sideways",
         scanning: "invalid",

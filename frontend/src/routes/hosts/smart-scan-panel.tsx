@@ -111,20 +111,24 @@ function RunReport({ run }: { run: SmartScanRun }) {
 }
 
 /**
- * The host's current or latest full Smart Scan, docked beside the host panel.
+ * The given full Smart Scan of a host, else its current or latest one, docked
+ * beside the host panel.
  * Closing it leaves the run going.
  */
-export function SmartScanPanel({ host, onClose, onScanStarted }: {
+export function SmartScanPanel({ host, runId, onRunStarted, onClose, onScanStarted }: {
   host: Partial<HostResponse>;
+  runId?: string;
+  /** Another run was started from the panel, so the latest one is to be shown. */
+  onRunStarted?: () => void;
   onClose: () => void;
   /** A separate scan was started from the panel; receives its ID. */
   onScanStarted: (scanId: string) => void;
 }) {
   const hostId = host.id ?? "";
   const { data: full } = useHost(hostId);
-  const { data: run, isLoading, isError, error, refetch } = useSmartScanRun(hostId);
+  const { data: run, isLoading, isError, error, refetch } = useSmartScanRun(hostId, runId);
   const { mutateAsync: stopRun, isPending: isStopping } = useStopSmartScanRun();
-  const smartScan = useSmartScanStart(hostId);
+  const smartScan = useSmartScanStart(hostId, onRunStarted);
   const docked = useMediaQuery(BESIDE_HOST_PANEL_QUERY);
   const dismissProps = useDialogDismiss(onClose, { trapFocus: !docked });
   const { toast } = useToast();
@@ -196,7 +200,11 @@ export function SmartScanPanel({ host, onClose, onScanStarted }: {
               <Skeleton className="h-4 w-40" />
               <Skeleton className="h-32 w-full" />
             </div>
-          ) : !isError && <p className="text-text-secondary">This host has no Smart Scan yet.</p>}
+          ) : !isError && (
+            <p className="text-text-secondary">
+              {runId ? "The report of this Smart Scan is no longer stored." : "This host has no Smart Scan yet."}
+            </p>
+          )}
         {run && !running && h.ip_address && !h.ip_vacated && (
           <FullTCPScan hostId={hostId} address={h.ip_address} onStarted={onScanStarted} />
         )}
