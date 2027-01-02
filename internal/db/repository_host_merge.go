@@ -228,6 +228,7 @@ func mergeHostChildTables(
 				SELECT group_id, $1 FROM host_group_members WHERE host_id = $2
 				ON CONFLICT DO NOTHING`,
 		},
+		{name: "merge Smart Scans", query: `UPDATE smart_scans SET host_id = $1 WHERE host_id = $2`},
 		{name: "merge dns records", query: `UPDATE host_dns_records SET host_id = $1 WHERE host_id = $2`},
 		{name: "merge status events", query: `UPDATE host_status_events SET host_id = $1 WHERE host_id = $2`},
 		{name: "merge timeout events", query: `UPDATE host_timeout_events SET host_id = $1 WHERE host_id = $2`},

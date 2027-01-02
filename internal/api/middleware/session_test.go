@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anstrom/scanorama/internal/auth"
+	"github.com/anstrom/scanorama/internal/db"
 )
 
 // memSessions is an in-memory auth.SessionStore.
@@ -35,6 +36,7 @@ func (m *memSessions) CreateSession(_ context.Context, h string, c auth.Credenti
 		s.OIDCIssuer = sql.NullString{String: c.OIDC.Issuer, Valid: true}
 		s.OIDCSubject = sql.NullString{String: c.OIDC.Subject, Valid: true}
 		s.Role = sql.NullString{String: c.OIDC.Role, Valid: true}
+		s.DisplayName = sql.NullString{String: c.OIDC.DisplayName, Valid: true}
 	} else {
 		s.ConfigKeyHash = sql.NullString{String: c.ConfigKeyHash, Valid: true}
 	}
@@ -344,4 +346,42 @@ func TestAuthenticationWith_OIDCEndpointsArePublic(t *testing.T) {
 		h.ServeHTTP(w, req)
 		assert.Equal(t, http.StatusOK, w.Code, path)
 	}
+}
+
+func TestAuthenticationWith_RecordsWhoStartsScans(t *testing.T) {
+	const issuer = "https://idp.example.test"
+	a := auth.NewAuthenticatorWith(true, []string{"cfg-key"}, nil, &memSessions{byHash: map[string]*auth.Session{}}).
+		WithOIDCIssuer(issuer)
+	var starter *db.Starter
+	h := AuthenticationWith(a, createTestLogger())(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		starter = db.StarterFrom(r.Context())
+	}))
+	get := func(token, key string) db.Starter {
+		t.Helper()
+		starter = nil
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts", http.NoBody)
+		if token != "" {
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: token})
+		}
+		req.Header.Set("X-API-Key", key)
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		require.NotNil(t, starter)
+		return *starter
+	}
+	login := func(subject string) string {
+		token, _, err := a.LoginOIDC(context.Background(), auth.OIDCIdentity{
+			Issuer: issuer, Subject: subject, DisplayName: "Example User", Role: auth.RoleAdmin}, time.Hour)
+		require.NoError(t, err)
+		return token
+	}
+
+	first := get(login("one"), "")
+	assert.Equal(t, db.StarterUser, first.Kind)
+	assert.Equal(t, "Example User", first.Name)
+	assert.Equal(t, first, get(login("one"), ""), "every session of a user is the same user")
+	assert.NotEqual(t, first.ID, get(login("two"), "").ID)
+	key := get("", "cfg-key")
+	assert.Equal(t, db.StarterAPIKey, key.Kind)
+	assert.NotEmpty(t, key.ID)
+	assert.NotContains(t, key.ID, "cfg-key", "the key itself is never recorded")
 }

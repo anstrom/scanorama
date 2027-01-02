@@ -227,7 +227,7 @@ type runFaultStore struct {
 	saves, checks int
 }
 
-func (f *runFaultStore) Save(ctx context.Context, run uuid.UUID, state string, report []byte) error {
+func (f *runFaultStore) Save(ctx context.Context, run uuid.UUID, state string, report []byte, silent bool) error {
 	f.saves++
 	if f.saves == 1 {
 		return fmt.Errorf("temporary write failure")
@@ -235,7 +235,7 @@ func (f *runFaultStore) Save(ctx context.Context, run uuid.UUID, state string, r
 	if f.smartRunStore == nil {
 		return nil
 	}
-	return f.smartRunStore.Save(ctx, run, state, report)
+	return f.smartRunStore.Save(ctx, run, state, report, silent)
 }
 
 func (f *runFaultStore) CheckOutcomes(ctx context.Context, job uuid.UUID) (map[string]string, error) {

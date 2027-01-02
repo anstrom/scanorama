@@ -359,6 +359,8 @@ type ScanJob struct {
 	StageAddress     *string    `db:"stage_address" json:"-"`
 	AddressPeriod    *int64     `db:"address_period" json:"-"`
 	StagePorts       *string    `db:"stage_ports" json:"-"`
+	SmartScanID      *uuid.UUID `db:"smart_scan_id" json:"-"`
+	StartedBy        *Starter   `db:"started_by" json:"-"`
 }
 
 // OSFingerprint represents OS detection information.

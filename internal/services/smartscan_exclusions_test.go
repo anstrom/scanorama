@@ -124,7 +124,7 @@ func TestReEvaluateHosts_DoesNotAutoQueueExcludedHosts(t *testing.T) {
 	}, "10.0.1.0/24")
 	svc.WithAutoProgression(0, 0)
 
-	svc.ReEvaluateHosts(nil, []uuid.UUID{excludedHost.ID})
+	svc.ReEvaluateHosts(nil, []uuid.UUID{excludedHost.ID}, nil)
 }
 
 func TestQueueIdentityEnrichment_RefusesExcludedHost(t *testing.T) {

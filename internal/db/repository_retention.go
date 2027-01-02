@@ -321,8 +321,16 @@ const deleteEmptiedJobsSQL = `
 		FOR UPDATE OF j SKIP LOCKED
 	)`
 
+// deleteEmptiedSmartScansSQL deletes the Smart Scans whose scans are all gone.
+// A day keeps one whose first scan is not stored yet.
+const deleteEmptiedSmartScansSQL = `
+	DELETE FROM smart_scans s
+	WHERE s.state IS DISTINCT FROM 'running' AND s.created_at < NOW() - INTERVAL '1 day'
+	  AND NOT EXISTS (SELECT 1 FROM scan_jobs j WHERE j.smart_scan_id = s.id)`
+
 // DeleteEmptiedJobs deletes one batch of finished scans without results. more
-// reports whether the batch was full.
+// reports whether the batch was full. After the last batch, the Smart Scans left
+// without scans go too.
 func (r *RetentionRepository) DeleteEmptiedJobs(
 	ctx context.Context, limits RetentionLimits,
 ) (deleted int, more bool, err error) {
@@ -338,7 +346,13 @@ func (r *RetentionRepository) DeleteEmptiedJobs(
 	if err != nil {
 		return 0, false, fmt.Errorf("count deleted scans: %w", err)
 	}
-	return int(n), n == retentionRowsPerBatch, nil
+	if n == retentionRowsPerBatch {
+		return int(n), true, nil
+	}
+	if _, err := r.db.ExecContext(ctx, deleteEmptiedSmartScansSQL); err != nil {
+		return int(n), false, sanitizeDBError("delete emptied Smart Scans", err)
+	}
+	return int(n), false, nil
 }
 
 // Use the same expiration test for a discovery and the events its diff reads.

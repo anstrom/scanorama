@@ -142,7 +142,7 @@ func (s *RefreshService) Start(ctx context.Context, id *uuid.UUID) (RefreshStatu
 	if err := s.canStart(); err != nil {
 		return RefreshStatus{}, err
 	}
-	run, cancel := context.WithTimeout(s.server, refreshTimeout)
+	run, cancel := context.WithTimeout(db.WithStarter(s.server, db.StarterFrom(ctx)), refreshTimeout)
 	s.cancel = cancel
 	s.done = make(chan struct{})
 	now := time.Now().UTC()

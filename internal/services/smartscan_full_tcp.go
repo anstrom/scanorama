@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/devicetype"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
@@ -47,14 +49,16 @@ var fragileFullTCPDeviceTypes = map[devicetype.Type]bool{
 // maybeAutoQueueFullTCP queues a full TCP scan for an eligible host. A host that
 // lacks a usable timing sample gets a plain port scan first, once per cooldown:
 // OS and service detection give none, so it would otherwise never qualify.
+// follows is the scan that called for it, if any.
 func (s *scanPlan) maybeAutoQueueFullTCP(
-	ctx context.Context, host *db.Host, excluded db.ExclusionList,
+	ctx context.Context, host *db.Host, excluded db.ExclusionList, follows *uuid.UUID,
 ) {
 	if !s.readBoolSetting(ctx, SettingAutoFullTCP, false) {
 		return
 	}
 	stage := s.evaluateFullTCP(ctx, host, excluded, db.ScanRequest{Intent: db.IntentAuto})
 	if stage.Stage != stageSkip {
+		stage.follows = follows
 		s.autoQueueStageWithWindow(ctx, host, stage, s.fullTCPCooldown(ctx))
 	}
 }

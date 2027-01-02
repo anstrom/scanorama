@@ -34,17 +34,18 @@ func (r *ScanJobRepository) Create(ctx context.Context, job *ScanJob) error {
 	query := `
 		INSERT INTO scan_jobs (
 			id, network_id, status, created_at,
-			started_at, completed_at, scan_stats, execution_details, source
+			started_at, completed_at, scan_stats, execution_details, source, started_by
 		)
 		VALUES (
 			:id, :network_id, :status, COALESCE(CAST(:started_at AS timestamptz), NOW()),
-			:started_at, :completed_at, :scan_stats, :execution_details, :source
+			:started_at, :completed_at, :scan_stats, :execution_details, :source, :started_by
 		)
 		RETURNING created_at`
 
 	if job.ID == uuid.Nil {
 		job.ID = uuid.New()
 	}
+	job.StartedBy = StarterFrom(ctx)
 
 	rows, err := r.db.NamedQueryContext(ctx, query, job)
 	if err != nil {
@@ -71,14 +72,15 @@ func (r *ScanJobRepository) Create(ctx context.Context, job *ScanJob) error {
 // A job that already ended is left as it is.
 func (r *ScanJobRepository) RecordFailed(ctx context.Context, job *ScanJob) error {
 	job.Status = ScanJobStatusFailed
+	job.StartedBy = StarterFrom(ctx)
 	_, err := r.db.NamedExecContext(ctx, `
 		INSERT INTO scan_jobs (
 			id, network_id, status, created_at,
-			started_at, completed_at, error_message, execution_details, source
+			started_at, completed_at, error_message, execution_details, source, started_by
 		)
 		VALUES (
 			:id, :network_id, :status, :started_at,
-			:started_at, :completed_at, :error_message, :execution_details, :source
+			:started_at, :completed_at, :error_message, :execution_details, :source, :started_by
 		)
 		ON CONFLICT (id) DO UPDATE SET
 			status        = EXCLUDED.status,

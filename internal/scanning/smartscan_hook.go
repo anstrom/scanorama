@@ -30,8 +30,9 @@ func callAlertEvaluator() {
 	}
 }
 
-// postScanHookFn is the type for post-scan hook callbacks.
-type postScanHookFn func(database *db.DB, hostIDs []uuid.UUID)
+// postScanHookFn is the type for post-scan hook callbacks. scan is the scan
+// job that stored the results; nil when there is none to follow up.
+type postScanHookFn func(database *db.DB, hostIDs []uuid.UUID, scan *uuid.UUID)
 
 var (
 	postScanHookMu   sync.RWMutex
@@ -49,16 +50,16 @@ func SetPostScanHook(fn postScanHookFn) {
 
 // callPostScanHook invokes the registered hook if one is set.
 // Safe for concurrent use from multiple goroutines.
-func callPostScanHook(database *db.DB, hostIDs []uuid.UUID) {
+func callPostScanHook(database *db.DB, hostIDs []uuid.UUID, scan *uuid.UUID) {
 	postScanHookMu.RLock()
 	fn := postScanHookFunc
 	postScanHookMu.RUnlock()
 	if fn != nil {
-		fn(database, hostIDs)
+		fn(database, hostIDs, scan)
 	}
 }
 
 // NotifySmartRunFinished calls the inventory hook once the run's stages have ended.
 func NotifySmartRunFinished(database *db.DB, host uuid.UUID) {
-	callPostScanHook(database, []uuid.UUID{host})
+	callPostScanHook(database, []uuid.UUID{host}, nil)
 }

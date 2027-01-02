@@ -32,7 +32,7 @@ func TestSmartRunOrdersJobsAndContinuesAfterFailure(t *testing.T) {
 	defer svc.Shutdown(ctx)
 	svc.store = &runFaultStore{smartRunStore: svc.store}
 	workDone := make(chan uuid.UUID, 2)
-	scanning.SetPostScanHook(func(_ *db.DB, ids []uuid.UUID) {
+	scanning.SetPostScanHook(func(_ *db.DB, ids []uuid.UUID, _ *uuid.UUID) {
 		for _, id := range ids {
 			workDone <- id
 		}
@@ -41,7 +41,8 @@ func TestSmartRunOrdersJobsAndContinuesAfterFailure(t *testing.T) {
 	readFault := &slowRunHost{smartHostRepository: smart.hostRepo}
 	smart.hostRepo = readFault
 
-	active, err := svc.Start(ctx, host)
+	starter := &db.Starter{Kind: db.StarterUser, ID: "one", Name: "Example User"}
+	active, err := svc.Start(db.WithStarter(ctx, starter), host)
 	require.NoError(t, err)
 	assert.Equal(t, db.RunRunning, active.State)
 	readFault.until.Store(time.Now().Add(3 * time.Second).UnixNano())
@@ -64,6 +65,9 @@ func TestSmartRunOrdersJobsAndContinuesAfterFailure(t *testing.T) {
 		var linked uuid.UUID
 		err := inv.db.GetContext(ctx, &linked, "SELECT run_id FROM smart_scan_run_steps WHERE scan_id=$1", id)
 		require.NoError(t, err)
+		assert.Equal(t, active.ID, linked)
+		require.NoError(t, inv.db.GetContext(ctx, &linked,
+			"SELECT smart_scan_id FROM scan_jobs WHERE id=$1 AND started_by->>'name'=$2", id, starter.Name))
 		assert.Equal(t, active.ID, linked)
 		if i == 0 {
 			require.NoError(t, dispatch.repo.StopScan(ctx, id, "fixture failure"))
@@ -180,6 +184,11 @@ func TestSmartRunStopRestartAndHostDeletion(t *testing.T) {
 	restarted, err := svc.Latest(ctx, host)
 	require.NoError(t, err)
 	assert.Equal(t, db.RunInterrupted, restarted.State)
+	asked, err := svc.Get(ctx, host, restarted.ID)
+	require.NoError(t, err)
+	assert.Equal(t, restarted, asked)
+	_, err = svc.Get(ctx, host, uuid.New())
+	require.True(t, apierrors.IsNotFound(err))
 	scan, err = dispatch.repo.GetScan(ctx, pending.ID)
 	require.NoError(t, err)
 	assert.Equal(t, db.ScanJobStatusFailed, scan.Status)
@@ -269,7 +278,7 @@ func TestSmartRunRetainsFiveAndRecoversOrphan(t *testing.T) {
 		run := db.SmartRun{ID: uuid.New(), HostID: host, Address: address, Report: []byte(`{"stages":[]}`)}
 		require.NoError(t, svc.store.Start(ctx, &run))
 		if i < 6 {
-			require.NoError(t, svc.store.Save(ctx, run.ID, db.RunDone, run.Report))
+			require.NoError(t, svc.store.Save(ctx, run.ID, db.RunDone, run.Report, false))
 		}
 	}
 	stopped, err := svc.Latest(ctx, host)
@@ -294,7 +303,7 @@ func TestSmartRunKeepsStagesStoredBeforeTheStoppedState(t *testing.T) {
 		"stages":[{"id":"port_expansion","state":"failed","result":"The check did not finish."},
 		{"id":"service_scan","state":"skipped","reason":"The check did not start before the run ended."}]}`)}
 	require.NoError(t, svc.store.Start(ctx, &run))
-	require.NoError(t, svc.store.Save(ctx, run.ID, db.RunStopped, run.Report))
+	require.NoError(t, svc.store.Save(ctx, run.ID, db.RunStopped, run.Report, false))
 	stored, err := svc.Latest(ctx, host)
 	require.NoError(t, err)
 	require.Len(t, stored.Stages, 2)
@@ -336,7 +345,7 @@ func TestSmartRunExplainsChecksCutOffByATimeout(t *testing.T) {
 		stage := &ScanStage{Stage: d.Stage, variant: d.Variant, runOptions: options}
 		require.NoError(t, svc.recordStep(ctx, &report, step, stage, job.ID,
 			fmt.Errorf("scan finished in state %q", db.ScanJobStatusFailed), runFacts{}, runFacts{}))
-		require.NoError(t, svc.store.Save(ctx, run.ID, db.RunDone, run.Report))
+		require.NoError(t, svc.store.Save(ctx, run.ID, db.RunDone, run.Report, false))
 		return &report
 	}
 	timedOut := map[string]string{scanning.RunCheckTimedOut: "true"}

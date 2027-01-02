@@ -4,6 +4,7 @@
 package middleware
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -235,8 +236,10 @@ func authenticateKey(
 			"remote_addr", getClientIP(r))
 		// Store key info in context for potential use by handlers
 		r = r.WithContext(context.WithValue(r.Context(), APIKeyInfoKey, cred.APIKey))
+		r = withStarter(r, db.StarterAPIKey, auth.IdentityOf("key", cred.APIKey.ID), cred.APIKey.Name)
 	} else {
 		r = r.WithContext(context.WithValue(r.Context(), ConfigKeyIDKey, cred.ConfigKeyHash))
+		r = withStarter(r, db.StarterAPIKey, auth.IdentityOf("config-key", cred.ConfigKeyHash), "")
 		logger.Debug("API request authenticated via config",
 			"request_id", GetRequestID(r),
 			"path", r.URL.Path,
@@ -286,7 +289,13 @@ func authenticateSession(
 			"Signed in as "+info.Role)
 		return
 	}
+	r = withStarter(r, db.StarterUser, info.Identity, cmp.Or(info.DisplayName, info.Username))
 	next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), SessionInfoKey, info)))
+}
+
+// withStarter makes the scans the request creates record who started them.
+func withStarter(r *http.Request, kind, id, name string) *http.Request {
+	return r.WithContext(db.WithStarter(r.Context(), &db.Starter{Kind: kind, ID: id, Name: name}))
 }
 
 // crossOriginUnsafe reports a state-changing request sent from another origin.

@@ -23,6 +23,7 @@ import (
 // mockSmartScanBatcher implements smartScanBatcher for unit tests.
 // It records the last BatchFilter received by QueueBatch.
 type mockSmartScanBatcher struct {
+	starter      *db.Starter
 	queueBatchFn func(ctx context.Context, filter services.BatchFilter) (*services.BatchResult, error)
 	lastFilter   services.BatchFilter
 }
@@ -31,6 +32,7 @@ func (m *mockSmartScanBatcher) QueueBatch(
 	ctx context.Context, filter services.BatchFilter,
 ) (*services.BatchResult, error) {
 	m.lastFilter = filter
+	m.starter = db.StarterFrom(ctx)
 	if m.queueBatchFn != nil {
 		return m.queueBatchFn(ctx, filter)
 	}
@@ -124,6 +126,7 @@ func TestExecuteSmartScanJob_PassesCorrectBatchFilter(t *testing.T) {
 	s.executeSmartScanJob(jobID, config)
 
 	assert.Equal(t, db.ScanSourceScheduled, batcher.lastFilter.Source)
+	assert.Equal(t, &db.Starter{Kind: db.StarterSchedule, ID: jobID.String(), Name: "ss-filter"}, batcher.starter)
 	assert.Equal(t, 65, batcher.lastFilter.ScoreThreshold)
 	assert.False(t, batcher.lastFilter.FillGaps)
 	assert.Equal(t, 48, batcher.lastFilter.MaxStalenessHours)

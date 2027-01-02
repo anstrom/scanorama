@@ -594,6 +594,11 @@ func (s *Scheduler) runDiscoveryJob(name string, config DiscoveryJobConfig) runO
 	return runSucceeded()
 }
 
+// scheduleStarter makes the scans of a run record the schedule that started them.
+func scheduleStarter(ctx context.Context, jobID uuid.UUID, job *ScheduledJob) context.Context {
+	return db.WithStarter(ctx, &db.Starter{Kind: db.StarterSchedule, ID: jobID.String(), Name: job.Config.Name})
+}
+
 // executeScanJob executes a scan job.
 func (s *Scheduler) executeScanJob(jobID uuid.UUID, config *ScanJobConfig) {
 	defer func() {
@@ -620,7 +625,7 @@ func (s *Scheduler) executeScanJob(jobID uuid.UUID, config *ScanJobConfig) {
 	outcome := runFailed(errRunAborted)
 	defer func() { s.updateJobLastRun(ctx, jobID, startTime, outcome) }()
 
-	outcome = s.runScanJob(s.lifetimeContext(), job.Config.Name, config)
+	outcome = s.runScanJob(scheduleStarter(s.lifetimeContext(), jobID, job), job.Config.Name, config)
 	logging.Info("Scan job finished", logSchedule, job.Config.Name, logScheduleID, jobID,
 		logStatus, outcome.status, logDuration, time.Since(startTime).Round(time.Millisecond))
 }
@@ -1338,12 +1343,14 @@ func (s *Scheduler) executeSmartScanJob(jobID uuid.UUID, config SmartScanJobConf
 		defer func() { s.updateJobLastRun(context.Background(), jobID, job.LastRun, outcome) }()
 	}
 
-	outcome = s.runSmartScanJob(jobID, config)
+	outcome = s.runSmartScanJob(scheduleStarter(s.ctx, jobID, job), jobID, config)
 }
 
 // runSmartScanJob queues one batch of smart scans and returns how it went.
-func (s *Scheduler) runSmartScanJob(jobID uuid.UUID, config SmartScanJobConfig) runOutcome {
-	ctx, cancel := context.WithTimeout(s.ctx, smartScanJobTimeout)
+func (s *Scheduler) runSmartScanJob(
+	ctx context.Context, jobID uuid.UUID, config SmartScanJobConfig,
+) runOutcome {
+	ctx, cancel := context.WithTimeout(ctx, smartScanJobTimeout)
 	defer cancel()
 
 	if config.NetworkCIDR != "" {

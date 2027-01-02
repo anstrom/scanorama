@@ -150,7 +150,7 @@ func TestReEvaluateHosts_DoesNotAutoQueueVacatedHosts(t *testing.T) {
 		return fastTiming(), nil
 	}
 
-	svc.ReEvaluateHosts(nil, []uuid.UUID{vacated.ID, other.ID})
+	svc.ReEvaluateHosts(nil, []uuid.UUID{vacated.ID, other.ID}, nil)
 
 	assert.Equal(t, []string{"Smart Scan: 192.0.2.12 [port_expansion]"}, jobs.queued(),
 		"neither the next stage nor a full TCP scan runs for the host that left")

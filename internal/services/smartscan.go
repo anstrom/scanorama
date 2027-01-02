@@ -57,6 +57,10 @@ type ScanStage struct {
 	runOptions *db.ScanRunOptions
 	variant    string
 	period     int64
+	// smartScan is the Smart Scan the stage is a step of, and follows the scan
+	// whose Smart Scan it continues; see db.CreateScanInput.
+	smartScan *uuid.UUID
+	follows   *uuid.UUID
 }
 
 // SuggestionGroup aggregates hosts that share the same knowledge gap.
@@ -990,8 +994,9 @@ func (s *SmartScanService) queueBatchStage(
 }
 
 // ReEvaluateHosts refreshes device types and evaluates each host's next scan
-// stage. With auto-progression enabled it queues that stage.
-func (s *SmartScanService) ReEvaluateHosts(_ *db.DB, hostIDs []uuid.UUID) {
+// stage. With auto-progression enabled it queues that stage, as the next step of
+// the Smart Scan that scan was part of, if any.
+func (s *SmartScanService) ReEvaluateHosts(_ *db.DB, hostIDs []uuid.UUID, scan *uuid.UUID) {
 	limit := 2*time.Minute + time.Duration(len(hostIDs))*reEvaluationTimePerHost
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
@@ -1026,11 +1031,12 @@ func (s *SmartScanService) ReEvaluateHosts(_ *db.DB, hostIDs []uuid.UUID) {
 			continue
 		}
 		if stage.Stage != stageSkip {
+			stage.follows = scan
 			if s.autoQueueStage(ctx, host, stage) || s.inFlight(ctx, stage.key(host.IPAddress.String())) {
 				continue
 			}
 		}
-		plan.maybeAutoQueueFullTCP(ctx, host, excluded)
+		plan.maybeAutoQueueFullTCP(ctx, host, excluded, scan)
 	}
 }
 
@@ -1315,6 +1321,8 @@ func (s *SmartScanService) createAndQueueScan(
 		ProfileID:   stage.ProfileID,
 		RunOptions:  stage.runOptions,
 		Source:      &src,
+		SmartScanID: stage.smartScan,
+		FollowsScan: stage.follows,
 	}
 
 	if err := scanning.ValidatePortSpecForScan(input.ScanType, input.Ports); err != nil {

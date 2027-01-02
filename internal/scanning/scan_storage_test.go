@@ -70,7 +70,7 @@ func TestRunScanWithContext_PortWriteFailureKeepsOtherHosts(t *testing.T) {
 	)
 
 	calls := make(chan []uuid.UUID, 1)
-	SetPostScanHook(func(gotDB *db.DB, ids []uuid.UUID) {
+	SetPostScanHook(func(gotDB *db.DB, ids []uuid.UUID, _ *uuid.UUID) {
 		if gotDB == database {
 			calls <- ids
 		}

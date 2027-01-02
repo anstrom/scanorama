@@ -293,7 +293,7 @@ func TestRunScanWithContext_FailureRecordReusesJobID(t *testing.T) {
 	ids := &jobIDs{}
 	other := sqlmock.AnyArg()
 	args := func(status string) []driver.Value {
-		return []driver.Value{ids, other, status, other, other, other, other, other, other}
+		return []driver.Value{ids, other, status, other, other, other, other, other, other, other}
 	}
 	mock.ExpectQuery("INSERT INTO scan_jobs").WithArgs(args(db.ScanJobStatusRunning)...).
 		WillReturnError(stderrors.New("connection reset"))

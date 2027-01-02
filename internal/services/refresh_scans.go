@@ -44,6 +44,12 @@ type refreshAttempt struct {
 	db.StageKey
 }
 
+type refreshTarget struct {
+	host    uuid.UUID
+	address string
+	period  int64
+}
+
 // joinScans waits for jobs from other producers and their automatic
 // follow-ups before evaluating the next stage.
 func (s *RefreshService) joinScans(ctx context.Context, ids []uuid.UUID) error {
@@ -63,6 +69,9 @@ func (s *RefreshService) joinScans(ctx context.Context, ids []uuid.UUID) error {
 // A new pass always reloads the evidence after the previous jobs settle.
 func (s *RefreshService) scanBatch(ctx context.Context, ids []uuid.UUID, since time.Time) error {
 	tried := make(map[refreshAttempt]bool)
+	// Everything this refresh scans on a host is one Smart Scan, as long as the
+	// host keeps its address.
+	smartScans := make(map[refreshTarget]*uuid.UUID)
 	for len(ids) > 0 {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -85,6 +94,11 @@ func (s *RefreshService) scanBatch(ctx context.Context, ids []uuid.UUID, since t
 				continue
 			}
 			tried[key] = true
+			target := refreshTarget{key.host, key.Address, key.Period}
+			if smartScans[target] == nil {
+				smartScans[target] = new(uuid.New())
+			}
+			step.stage.smartScan = smartScans[target]
 			id, err := s.queue(ctx, step, since)
 			if err != nil {
 				if ctx.Err() != nil {

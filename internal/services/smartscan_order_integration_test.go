@@ -247,7 +247,7 @@ func TestAutomaticFollowUpsReachTheOSScan(t *testing.T) {
 	id := s.host("192.0.2.1")
 	var stages []string
 	for range 2 * AutoProgressDefaultMaxPerWindow {
-		svc.ReEvaluateHosts(nil, []uuid.UUID{id})
+		svc.ReEvaluateHosts(nil, []uuid.UUID{id}, nil)
 		var stage string
 		err := s.db.QueryRowContext(t.Context(),
 			"SELECT smart_stage FROM scan_jobs WHERE status IN ('pending','running')").Scan(&stage)
@@ -267,4 +267,62 @@ func TestAutomaticFollowUpsReachTheOSScan(t *testing.T) {
 	}
 	assert.Equal(t, []string{stagePortExpansion, stageServiceScan, stageIdentityEnrichment,
 		stageDeviceIdentification, stageOSDetection}, stages)
+}
+
+// The port scan that measures the host's speed and the full TCP scan after it
+// belong to the Smart Scan that called for them.
+func TestFullTCPContinuesTheSmartScan(t *testing.T) {
+	s := newStoredInventory(t)
+	ctx := t.Context()
+	svc := NewSmartScanService(s.db, nil, stubEnqueuer{}, discardLogger()).WithAutoProgression(0, 0)
+	svc.settingsRepo = &fakeSettingsReader{bools: map[string]bool{SettingAutoFullTCP: true}}
+	timing := db.HostFullTCPTiming{}
+	svc.fullTCPTimingFn = func(context.Context, uuid.UUID) (db.HostFullTCPTiming, error) { return timing, nil }
+	id := s.host("192.0.2.10")
+	s.exec("UPDATE hosts SET custom_name='fixture' WHERE id=$1", id)
+	s.port(id, "open", time.Now())
+	last, _, err := svc.QueueSmartScan(ctx, id)
+	require.NoError(t, err)
+
+	var stages []string
+	for range 8 {
+		s.exec("UPDATE scan_jobs SET status='completed', started_at=created_at, completed_at=NOW() WHERE id=$1", last)
+		svc.ReEvaluateHosts(nil, []uuid.UUID{id}, &last)
+		var stage string
+		err := s.db.QueryRowContext(ctx,
+			"SELECT id, smart_stage FROM scan_jobs WHERE status='pending'").Scan(&last, &stage)
+		if errors.Is(err, sql.ErrNoRows) {
+			break
+		}
+		require.NoError(t, err)
+		stages = append(stages, stage)
+		if stage == stageTimingSample {
+			timing = fastTiming()
+		}
+	}
+	require.GreaterOrEqual(t, len(stages), 2, stages)
+	assert.Equal(t, []string{stageTimingSample, stageFullTCP}, stages[len(stages)-2:])
+	var smartScans int
+	require.NoError(t, s.db.QueryRowContext(ctx,
+		"SELECT COUNT(DISTINCT smart_scan_id) FROM scan_jobs").Scan(&smartScans))
+	assert.Equal(t, 1, smartScans)
+}
+
+// An automatic follow-up continues the Smart Scan whose scan called for it.
+func TestFollowUpContinuesTheSmartScan(t *testing.T) {
+	s := newStoredInventory(t)
+	ctx := t.Context()
+	svc := NewSmartScanService(s.db, nil, stubEnqueuer{}, discardLogger()).WithAutoProgression(0, 0)
+	id := s.host("192.0.2.9")
+	first, _, err := svc.QueueSmartScan(ctx, id)
+	require.NoError(t, err)
+	s.exec("UPDATE scan_jobs SET status='completed', started_at=created_at, completed_at=NOW() WHERE id=$1", first)
+	s.port(id, "open", time.Now())
+	svc.ReEvaluateHosts(nil, []uuid.UUID{id}, &first)
+
+	var steps, smartScans int
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT COUNT(*), COUNT(DISTINCT smart_scan_id)
+		FROM scan_jobs WHERE smart_stage IS NOT NULL`).Scan(&steps, &smartScans))
+	assert.Equal(t, 2, steps)
+	assert.Equal(t, 1, smartScans)
 }

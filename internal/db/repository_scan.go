@@ -286,7 +286,7 @@ func processScanRow(rows interface{ Scan(...any) error }, extra ...any) (*Scan, 
 	return scan, nil
 }
 
-// ListScans retrieves scans with filtering and pagination.
+// validScanSortColumns maps the columns a list sorts by to SQL.
 var validScanSortColumns = map[string]string{
 	colStatus:      "sj.status",
 	colCreatedAt:   "sj.created_at",
@@ -296,10 +296,8 @@ var validScanSortColumns = map[string]string{
 	colScanType:    "COALESCE(sj.execution_details->>'scan_type', sp.scan_type, n.scan_type, '')",
 }
 
-func (r *ScanRepository) ListScans(
-	ctx context.Context, filters ScanFilters, offset, limit int,
-) ([]*Scan, int64, error) {
-	baseQuery := `
+// scanListSelect selects what processScanRow reads, without any condition.
+const scanListSelect = `
 		SELECT
 			sj.id,
 			COALESCE(sj.execution_details->>'name', n.name, '')           AS name,
@@ -314,12 +312,16 @@ func (r *ScanRepository) ListScans(
 			sj.completed_at,
 			sj.error_message,
 			sj.execution_details::text                                     AS execution_details,` +
-		scanOriginResultColumns + `
+	scanOriginResultColumns + `
 		FROM scan_jobs sj
 		LEFT JOIN networks n ON sj.network_id = n.id
 		LEFT JOIN scan_profiles sp ON sj.profile_id = sp.id
 	`
 
+// ListScans retrieves scans with filtering and pagination.
+func (r *ScanRepository) ListScans(
+	ctx context.Context, filters ScanFilters, offset, limit int,
+) ([]*Scan, int64, error) {
 	whereClause, args := buildScanFilters(filters)
 
 	total, err := r.getScanCount(ctx, whereClause, args)
@@ -339,7 +341,7 @@ func (r *ScanRepository) ListScans(
 		}
 	}
 	listQuery := fmt.Sprintf("%s %s%s LIMIT $%d OFFSET $%d",
-		baseQuery, whereClause, orderByClause, argIndex+1, argIndex+2)
+		scanListSelect, whereClause, orderByClause, argIndex+1, argIndex+2)
 	args = append(args, limit, offset)
 
 	rows, err := r.db.QueryContext(ctx, listQuery, args...)
@@ -414,7 +416,7 @@ func (d RunDetails) JSON() (JSONB, error) {
 // The full target list is always stored in execution_details["scan_targets"],
 // so GetScan returns every target instead of only the network CIDR.
 func createScanJob(ctx context.Context, tx *sql.Tx, jobID uuid.UUID, networkID *uuid.UUID,
-	now time.Time, input *CreateScanInput) error {
+	now time.Time, input *CreateScanInput, smartScan *uuid.UUID, starter *Starter) error {
 	details := map[string]interface{}{
 		colOSDetection: input.OSDetection,
 		"name":         input.Name,
@@ -450,11 +452,11 @@ func createScanJob(ctx context.Context, tx *sql.Tx, jobID uuid.UUID, networkID *
 	key := input.Smart
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO scan_jobs (id, network_id, profile_id, status, created_at, execution_details, source,
-			smart_stage, stage_variant, stage_address, address_period)
+			smart_stage, stage_variant, stage_address, address_period, smart_scan_id, started_by)
 		VALUES ($1, $2, $3, 'pending', $4, $5, $6, NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, '')::inet,
-			CASE WHEN $7 <> '' THEN $10::bigint END)
+			CASE WHEN $7 <> '' THEN $10::bigint END, $11, $12)
 	`, jobID, networkIDArg, input.ProfileID, now, string(execDetailsJSON), input.Source,
-		key.Stage, key.Variant, key.Address, key.Period)
+		key.Stage, key.Variant, key.Address, key.Period, smartScan, starter)
 	if err != nil {
 		return sanitizeDBError("create scan job", err)
 	}
@@ -510,7 +512,12 @@ func (r *ScanRepository) CreateScan(ctx context.Context, input CreateScanInput) 
 	// creates a networks row, and deleting a network never cancels ad-hoc scans.
 	networkID := input.NetworkID
 
-	if err := createScanJob(ctx, tx, jobID, networkID, now, &input); err != nil {
+	starter := StarterFrom(ctx)
+	smartScan, err := joinSmartScan(ctx, tx, &input, starter)
+	if err != nil {
+		return nil, err
+	}
+	if err := createScanJob(ctx, tx, jobID, networkID, now, &input, smartScan, starter); err != nil {
 		return nil, err
 	}
 
@@ -808,8 +815,18 @@ func (r *ScanRepository) DeleteScan(ctx context.Context, id uuid.UUID) error {
 		return errors.ErrConflictWithReason("scan", "cannot delete a running scan; stop it first")
 	}
 
-	if _, err = tx.ExecContext(ctx, "DELETE FROM scan_jobs WHERE id = $1", id); err != nil {
+	var smartScan uuid.NullUUID
+	if err = tx.QueryRowContext(ctx,
+		"DELETE FROM scan_jobs WHERE id = $1 RETURNING smart_scan_id", id).Scan(&smartScan); err != nil {
 		return sanitizeDBError("delete scan job", err)
+	}
+	if smartScan.Valid {
+		// A Smart Scan goes with its last scan.
+		if _, err = tx.ExecContext(ctx, `
+			DELETE FROM smart_scans s WHERE id = $1 AND state IS DISTINCT FROM 'running'
+			AND NOT EXISTS (SELECT 1 FROM scan_jobs j WHERE j.smart_scan_id = s.id)`, smartScan); err != nil {
+			return sanitizeDBError("delete emptied Smart Scan", err)
+		}
 	}
 
 	if err = tx.Commit(); err != nil {

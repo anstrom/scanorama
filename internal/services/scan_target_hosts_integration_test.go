@@ -84,7 +84,7 @@ func TestQueuedHostOwnershipAfterRestart(t *testing.T) {
 	enriched := make(chan []uuid.UUID, 1)
 	useRealNmap := os.Getenv(nmapexec.RealNmapEnv) == "1"
 	if useRealNmap {
-		scanning.SetPostScanHook(func(source *db.DB, hosts []uuid.UUID) {
+		scanning.SetPostScanHook(func(source *db.DB, hosts []uuid.UUID, _ *uuid.UUID) {
 			if source == database {
 				enriched <- hosts
 			}
