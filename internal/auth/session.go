@@ -50,7 +50,7 @@ var (
 	ErrStoreUnavailable = errors.New("credential store unavailable")
 	// ErrSessionNotFound means no live session has the given token or id.
 	ErrSessionNotFound = errors.New("session not found")
-	// ErrUnknownRole means an OIDC identity carries a role that is not one of
+	// ErrUnknownRole means a credential carries a role that is not one of
 	// RoleAdmin, RoleOperator or RoleReadonly.
 	ErrUnknownRole = errors.New("unknown role")
 )
@@ -67,6 +67,7 @@ const (
 type Credential struct {
 	APIKey        *APIKeyInfo
 	ConfigKeyHash string
+	Role          string
 	OIDC          *OIDCIdentity
 }
 
@@ -91,19 +92,18 @@ type Session struct {
 	OIDCSubject   sql.NullString
 	DisplayName   sql.NullString
 	Username      sql.NullString
-	Role          sql.NullString
+	Role          sql.NullString // OIDC role or the current role joined from api_keys
 	CreatedAt     time.Time
 	ExpiresAt     time.Time
 }
 
-// SessionInfo describes a live web UI session: who it belongs to and, for an
-// OIDC session, the role that limits what it may do. Role is empty for API
-// key sessions, which keep the key's unrestricted access.
+// SessionInfo describes a live web UI session and the role that limits it.
 type SessionInfo struct {
 	ID          string `json:"id"`
 	Method      string `json:"auth_method"`
 	DisplayName string `json:"display_name"`
-	Role        string `json:"role,omitempty"`
+	Role        string `json:"role" enums:"admin,operator,readonly"`
+	APIKeyID    string `json:"-"`
 	// Subject and Username identify an OIDC user (empty for API keys).
 	Subject  string `json:"oidc_subject,omitempty"`
 	Username string `json:"preferred_username,omitempty"`
@@ -232,15 +232,18 @@ func (a *Authenticator) ValidateKey(ctx context.Context, apiKey string) (Credent
 	if a.keys != nil {
 		info, err := a.keys.ValidateAPIKey(ctx, apiKey)
 		if err == nil {
-			return Credential{APIKey: info}, nil
+			if info == nil || !IsSessionRole(info.Role) {
+				return Credential{}, ErrInvalidCredentials
+			}
+			return Credential{APIKey: info, Role: info.Role}, nil
 		}
 		if !errors.Is(err, ErrInvalidCredentials) {
 			invalid = fmt.Errorf("validate API key: %w: %w", ErrStoreUnavailable, err)
 		}
 	}
 	for _, k := range a.configKeys {
-		if subtle.ConstantTimeCompare([]byte(k.key), []byte(apiKey)) == 1 {
-			return Credential{ConfigKeyHash: k.id}, nil
+		if k.id != "" && subtle.ConstantTimeCompare([]byte(k.key), []byte(apiKey)) == 1 {
+			return Credential{ConfigKeyHash: k.id, Role: RoleAdmin}, nil
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -267,9 +270,6 @@ func (a *Authenticator) Login(ctx context.Context, apiKey string, ttl time.Durat
 	cred, err := a.ValidateKey(ctx, apiKey)
 	if err != nil {
 		return "", time.Time{}, err
-	}
-	if cred.APIKey == nil && cred.ConfigKeyHash == "" {
-		return "", time.Time{}, fmt.Errorf("config key cannot start web sessions")
 	}
 	return a.createSession(ctx, cred, ttl)
 }
@@ -359,10 +359,16 @@ func (a *Authenticator) sessionInfo(s *Session) (SessionInfo, bool) {
 		if _, ok := a.configKeyIDs[s.ConfigKeyHash.String]; !ok {
 			return info, false
 		}
+		info.Role = RoleAdmin
 		info.DisplayName = "Config API key"
 		info.Identity = IdentityOf("config-key", s.ConfigKeyHash.String)
 		return info, true
 	case s.APIKeyID.Valid:
+		if !s.Role.Valid || !IsSessionRole(s.Role.String) {
+			return info, false
+		}
+		info.Role = s.Role.String
+		info.APIKeyID = s.APIKeyID.String
 		info.DisplayName = s.APIKeyName.String
 		info.Identity = IdentityOf("key", s.APIKeyID.String)
 		return info, true

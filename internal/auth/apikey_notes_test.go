@@ -24,7 +24,7 @@ func TestAPIKeyRepositoryRefusesUnstorableNotes(t *testing.T) {
 			repo, mock, cleanup := newMockRepo(t)
 			defer cleanup()
 
-			generatedKey, err := GenerateAPIKey("Unstorable notes")
+			generatedKey, err := GenerateAPIKey("Unstorable notes", RoleAdmin)
 			require.NoError(t, err)
 			generatedKey.KeyInfo.Notes = notes
 
@@ -47,10 +47,11 @@ func TestAPIKeyRepositoryStoresMultilineNotes(t *testing.T) {
 
 	const id, notes = "12345678-1234-1234-1234-123456789abc", "first line\nsecond line"
 	mock.ExpectExec("UPDATE").
-		WithArgs(notes, sqlmock.AnyArg(), id).
+		WithArgs(nil, notes, nil, false, nil, sqlmock.AnyArg(), id, true).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows(apiKeyColumns).
-		AddRow(id, "Name", "sk_aaaaaaaa...", time.Now(), time.Now(), nil, nil, true, 0, nil, nil, notes, nil))
+		AddRow(id, "Name", "sk_aaaaaaaa...", time.Now(), time.Now(), nil, nil, true, 0,
+			nil, nil, notes, nil, RoleAdmin))
 
 	key, err := repo.UpdateAPIKey(id, map[string]interface{}{"notes": notes})
 

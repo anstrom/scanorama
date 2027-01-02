@@ -182,12 +182,21 @@ func AuthenticationWith(a *auth.Authenticator, logger *slog.Logger) func(http.Ha
 
 			logger.Warn("API request without authentication",
 				"request_id", GetRequestID(r),
-				"path", r.URL.Path,
+				"path", SafeRequestPath(r),
 				"remote_addr", getClientIP(r))
 			writeAuthError(w, r, http.StatusUnauthorized, "Authentication required",
 				"Provide API key in X-API-Key header or Authorization: Bearer <key>")
 		})
 	}
+}
+
+// SafeRequestPath conceals the identifier on API key management requests.
+func SafeRequestPath(r *http.Request) string {
+	const keyPath = apiPrefixV1 + "/apikeys/"
+	if strings.HasPrefix(r.URL.Path, keyPath) {
+		return keyPath + "{id}"
+	}
+	return r.URL.Path
 }
 
 // isPublicPath reports paths that never require authentication. The session
@@ -222,15 +231,18 @@ func authenticateKey(
 	if err != nil {
 		logger.Warn("API request with invalid key",
 			"request_id", GetRequestID(r),
-			"path", r.URL.Path,
+			"path", SafeRequestPath(r),
 			"remote_addr", getClientIP(r))
 		writeAuthError(w, r, http.StatusUnauthorized, "Authentication failed: Invalid API key", "")
+		return
+	}
+	if !allowRole(logger, w, r, cred.Role) {
 		return
 	}
 	if cred.APIKey != nil {
 		logger.Debug("API request authenticated via database",
 			"request_id", GetRequestID(r),
-			"path", r.URL.Path,
+			"path", SafeRequestPath(r),
 			"key_id", cred.APIKey.ID,
 			"key_name", cred.APIKey.Name,
 			"remote_addr", getClientIP(r))
@@ -242,7 +254,7 @@ func authenticateKey(
 		r = withStarter(r, db.StarterAPIKey, auth.IdentityOf("config-key", cred.ConfigKeyHash), "")
 		logger.Debug("API request authenticated via config",
 			"request_id", GetRequestID(r),
-			"path", r.URL.Path,
+			"path", SafeRequestPath(r),
 			"remote_addr", getClientIP(r))
 	}
 	next.ServeHTTP(w, r)
@@ -260,7 +272,7 @@ func authenticateSession(
 	if err != nil {
 		logger.Info("API request with invalid or expired session",
 			"request_id", GetRequestID(r),
-			"path", r.URL.Path,
+			"path", SafeRequestPath(r),
 			"remote_addr", getClientIP(r))
 		writeAuthError(w, r, http.StatusUnauthorized, "Session expired or invalid", "Sign in again")
 		return
@@ -270,27 +282,43 @@ func authenticateSession(
 	if crossOriginUnsafe(r) {
 		logger.Warn("Cross-origin request with session cookie rejected",
 			"request_id", GetRequestID(r),
-			"path", r.URL.Path,
+			"path", SafeRequestPath(r),
 			"origin", r.Header.Get("Origin"),
 			"remote_addr", getClientIP(r))
 		writeAuthError(w, r, http.StatusForbidden, "Cross-origin request rejected", "")
 		return
 	}
-	// OIDC sessions carry a role and get exactly its permissions; API key
-	// sessions carry none and keep the key's unrestricted access.
-	if info.Role != "" && !auth.RoleAllows(info.Role, r.Method, strings.TrimPrefix(r.URL.Path, apiPrefixV1)) {
-		logger.Warn("Request denied by session role",
-			"request_id", GetRequestID(r),
-			"method", r.Method,
-			"path", r.URL.Path,
-			"role", info.Role,
-			"remote_addr", getClientIP(r))
-		writeAuthError(w, r, http.StatusForbidden, "Your role does not allow this action",
-			"Signed in as "+info.Role)
+	if !allowRole(logger, w, r, info.Role) {
 		return
 	}
 	r = withStarter(r, db.StarterUser, info.Identity, cmp.Or(info.DisplayName, info.Username))
 	next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), SessionInfoKey, info)))
+}
+
+func allowRole(logger *slog.Logger, w http.ResponseWriter, r *http.Request, role string) bool {
+	if auth.RoleAllows(role, r.Method, strings.TrimPrefix(r.URL.Path, apiPrefixV1)) {
+		return true
+	}
+	logger.Warn("Request denied by role",
+		"request_id", GetRequestID(r),
+		"method", r.Method,
+		"path", SafeRequestPath(r),
+		"role", role,
+		"remote_addr", getClientIP(r))
+	writeAuthError(w, r, http.StatusForbidden, "Your role does not allow this action", "Signed in as "+role)
+	return false
+}
+
+// CallerAPIKeyID returns the database key that authenticated the caller
+// directly or started the caller's session.
+func CallerAPIKeyID(ctx context.Context) string {
+	if key, ok := ctx.Value(APIKeyInfoKey).(*auth.APIKeyInfo); ok && key != nil {
+		return key.ID
+	}
+	if session, ok := ctx.Value(SessionInfoKey).(*auth.SessionInfo); ok && session != nil {
+		return session.APIKeyID
+	}
+	return ""
 }
 
 // withStarter makes the scans the request creates record who started them.
@@ -369,14 +397,14 @@ func writeAuthUnchecked(logger *slog.Logger, w http.ResponseWriter, r *http.Requ
 	if r.Context().Err() != nil {
 		logger.Debug("API request ended before its credentials were checked",
 			"request_id", GetRequestID(r),
-			"path", r.URL.Path,
+			"path", SafeRequestPath(r),
 			"error", err)
 		w.WriteHeader(statusClientClosedRequest)
 		return
 	}
 	logger.Error("API request credentials could not be checked",
 		"request_id", GetRequestID(r),
-		"path", r.URL.Path,
+		"path", SafeRequestPath(r),
 		"remote_addr", getClientIP(r),
 		"error", err)
 	writeAuthError(w, r, http.StatusServiceUnavailable, "Credentials could not be checked",
@@ -444,7 +472,7 @@ func RateLimit(requests int, window time.Duration, logger *slog.Logger) func(htt
 				logger.Warn("Rate limit exceeded",
 					"request_id", GetRequestID(r),
 					"client_ip", clientIP,
-					"path", r.URL.Path,
+					"path", SafeRequestPath(r),
 					"limit", requests,
 					"window", window)
 

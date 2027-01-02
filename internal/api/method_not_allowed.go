@@ -51,7 +51,8 @@ func (s *Server) apiNotFoundHandler() http.Handler {
 			s.writeMethodNotAllowed(w, r, allowed)
 			return
 		}
-		apihandlers.WriteError(w, r, http.StatusNotFound, fmt.Errorf("no API route for %s", r.URL.Path))
+		apihandlers.WriteError(w, r, http.StatusNotFound,
+			fmt.Errorf("no API route for %s", middleware.SafeRequestPath(r)))
 	}))
 }
 
@@ -61,13 +62,13 @@ func (s *Server) apiNotFoundHandler() http.Handler {
 func (s *Server) writeMethodNotAllowed(w http.ResponseWriter, r *http.Request, allowed []string) {
 	requestID := requestid.FromContext(r.Context())
 	s.logger.Debug("Method not allowed",
-		"request_id", requestID, "method", r.Method, "path", r.URL.Path, "allow", allowed)
+		"request_id", requestID, "method", r.Method, "path", middleware.SafeRequestPath(r), "allow", allowed)
 
 	if len(allowed) > 0 {
 		w.Header().Set("Allow", strings.Join(allowed, ", "))
 	}
 	apihandlers.WriteError(w, r, http.StatusMethodNotAllowed,
-		fmt.Errorf("method %s not allowed on %s", r.Method, r.URL.Path))
+		fmt.Errorf("method %s not allowed on %s", r.Method, middleware.SafeRequestPath(r)))
 }
 
 // allowedMethods lists, sorted, the methods of every route whose other

@@ -66,9 +66,8 @@ type SessionUser struct {
 	DisplayName string `json:"display_name"`
 	// AuthMethod is how the session was created: api_key or oidc.
 	AuthMethod string `json:"auth_method" enums:"api_key,oidc"`
-	// Role is the OIDC user's role (admin, operator, readonly). Empty for API
-	// key sessions, which are not limited by a role.
-	Role string `json:"role,omitempty" enums:"admin,operator,readonly"`
+	// Role is the current role (admin, operator, readonly).
+	Role string `json:"role" binding:"required" enums:"admin,operator,readonly"`
 }
 
 // CreateSessionRequest is the body for POST /api/v1/auth/session.
@@ -90,6 +89,7 @@ type CreateSessionRequest struct {
 //	@Router	/auth/session [get]
 //	@ID	getAuthSession
 func (h *AuthSessionHandler) GetSession(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	resp := AuthSessionResponse{AuthEnabled: h.auth.Enabled()}
 	if resp.AuthEnabled {
 		resp.OIDCEnabled = h.oidcLabel != ""
@@ -98,8 +98,10 @@ func (h *AuthSessionHandler) GetSession(w http.ResponseWriter, r *http.Request) 
 			info, err := h.auth.Session(r.Context(), c.Value)
 			switch {
 			case err == nil:
-				resp.Authenticated = true
-				resp.User = &SessionUser{DisplayName: info.DisplayName, AuthMethod: info.Method, Role: info.Role}
+				if info != nil && auth.IsSessionRole(info.Role) {
+					resp.Authenticated = true
+					resp.User = &SessionUser{DisplayName: info.DisplayName, AuthMethod: info.Method, Role: info.Role}
+				}
 			case clientCanceled(r.Context(), err):
 				w.WriteHeader(statusClientClosedRequest)
 				return

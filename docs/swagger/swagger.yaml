@@ -1754,6 +1754,18 @@ definitions:
     - products
     - source
     type: object
+  handlers.APIKeysResponse:
+    properties:
+      config_key_count:
+        type: integer
+      keys:
+        items:
+          $ref: '#/definitions/handlers.ManagedAPIKey'
+        type: array
+    required:
+    - config_key_count
+    - keys
+    type: object
   handlers.ActivityEvent:
     properties:
       data:
@@ -2025,6 +2037,24 @@ definitions:
     required:
     - name
     type: object
+  handlers.CreateAPIKeyRequest:
+    properties:
+      expires_at:
+        type: string
+      name:
+        type: string
+      notes:
+        type: string
+      role:
+        enum:
+        - admin
+        - operator
+        - readonly
+        type: string
+    required:
+    - name
+    - role
+    type: object
   handlers.CreateExclusionRequest:
     properties:
       excluded_cidr:
@@ -2074,6 +2104,16 @@ definitions:
         type: string
       remember:
         type: boolean
+    type: object
+  handlers.CreatedAPIKeyResponse:
+    properties:
+      key:
+        type: string
+      key_info:
+        $ref: '#/definitions/handlers.ManagedAPIKey'
+    required:
+    - key
+    - key_info
     type: object
   handlers.CustomNameRequest:
     properties:
@@ -3269,6 +3309,44 @@ definitions:
       pagination:
         $ref: '#/definitions/handlers.PaginationMeta'
     type: object
+  handlers.ManagedAPIKey:
+    properties:
+      created_at:
+        type: string
+      expires_at:
+        type: string
+      id:
+        format: uuid
+        type: string
+      key_prefix:
+        type: string
+      last_used_at:
+        type: string
+      name:
+        type: string
+      notes:
+        type: string
+      role:
+        enum:
+        - admin
+        - operator
+        - readonly
+        type: string
+      state:
+        enum:
+        - Active
+        - Expired
+        - Revoked
+        - Inactive
+        type: string
+    required:
+    - created_at
+    - id
+    - key_prefix
+    - name
+    - role
+    - state
+    type: object
   handlers.MergeHostRequest:
     properties:
       source_host_id:
@@ -4296,14 +4374,14 @@ definitions:
         description: DisplayName is the OIDC user's name, or the API key's name.
         type: string
       role:
-        description: |-
-          Role is the OIDC user's role (admin, operator, readonly). Empty for API
-          key sessions, which are not limited by a role.
+        description: Role is the current role (admin, operator, readonly).
         enum:
         - admin
         - operator
         - readonly
         type: string
+    required:
+    - role
     type: object
   handlers.SignInConnection:
     properties:
@@ -4477,6 +4555,19 @@ definitions:
         - normal
         - aggressive
         - insane
+        type: string
+    type: object
+  handlers.UpdateAPIKeyRequest:
+    properties:
+      name:
+        type: string
+      notes:
+        type: string
+      role:
+        enum:
+        - admin
+        - operator
+        - readonly
         type: string
     type: object
   handlers.UpdateNetworkRequest:
@@ -7592,6 +7683,193 @@ paths:
       summary: Update an alert rule
       tags:
       - Alerts
+  /apikeys:
+    get:
+      operationId: listAPIKeys
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.APIKeysResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List API keys
+      tags:
+      - Auth
+    post:
+      consumes:
+      - application/json
+      description: Returns the full key once. The response must not be cached.
+      operationId: createAPIKey
+      parameters:
+      - description: API key metadata
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.CreateAPIKeyRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          headers:
+            Cache-Control:
+              description: no-store
+              type: string
+          schema:
+            $ref: '#/definitions/handlers.CreatedAPIKeyResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Create an API key
+      tags:
+      - Auth
+  /apikeys/{id}:
+    delete:
+      operationId: revokeAPIKey
+      parameters:
+      - description: API key ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Revoke an API key
+      tags:
+      - Auth
+    put:
+      consumes:
+      - application/json
+      description: Updates only the fields supplied in the request.
+      operationId: updateAPIKey
+      parameters:
+      - description: API key ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: API key metadata
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.UpdateAPIKeyRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ManagedAPIKey'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Edit an API key
+      tags:
+      - Auth
   /auth/oidc/callback:
     get:
       description: |-

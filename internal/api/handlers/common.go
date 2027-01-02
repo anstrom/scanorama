@@ -21,6 +21,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 
+	"github.com/anstrom/scanorama/internal/api/middleware"
 	"github.com/anstrom/scanorama/internal/api/requestid"
 	appcrypto "github.com/anstrom/scanorama/internal/crypto"
 	"github.com/anstrom/scanorama/internal/db"
@@ -205,7 +206,7 @@ func writeJSON(w http.ResponseWriter, r *http.Request, statusCode int, data inte
 		slog.Error("Failed to write JSON response",
 			"request_id", getRequestIDFromContext(r.Context()),
 			"method", r.Method,
-			"path", r.URL.Path,
+			"path", middleware.SafeRequestPath(r),
 			"error", err)
 	}
 }

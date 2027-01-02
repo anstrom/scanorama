@@ -15,7 +15,7 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, statusCode i
 	s.logger.Error("API error",
 		"request_id", requestid.FromContext(r.Context()),
 		"method", r.Method,
-		"path", r.URL.Path,
+		"path", middleware.SafeRequestPath(r),
 		"status", statusCode,
 		"error", err,
 		"remote_addr", r.RemoteAddr,
@@ -31,7 +31,7 @@ func (s *Server) WriteJSON(w http.ResponseWriter, r *http.Request, statusCode in
 		s.logger.Error("Failed to write JSON response",
 			"request_id", requestid.FromContext(r.Context()),
 			"error", err,
-			"path", r.URL.Path,
+			"path", middleware.SafeRequestPath(r),
 			"method", r.Method)
 	}
 }

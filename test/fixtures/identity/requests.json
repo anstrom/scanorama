@@ -2514,7 +2514,7 @@
     },
     {
       "name": "api-key-write",
-      "rule": "An API key carries no role and may write.",
+      "rule": "A config API key has the admin role and may write.",
       "now": "2026-01-13T12:00:00Z",
       "host": "device",
       "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],
@@ -2699,7 +2699,7 @@
     },
     {
       "name": "api-key-session",
-      "rule": "A session that was created from an API key carries no role either and may write.",
+      "rule": "A session created from a config API key has the admin role and may write.",
       "now": "2026-01-13T12:00:00Z",
       "host": "device",
       "hosts": [{"id": "device", "address": "192.0.2.10", "form": "physical", "virtual_address": false}],

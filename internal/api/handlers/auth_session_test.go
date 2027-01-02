@@ -34,7 +34,7 @@ func (m *mockSessionAuthenticator) Session(ctx context.Context, token string) (*
 	if !m.validateSessionFn(ctx, token) {
 		return nil, auth.ErrSessionNotFound
 	}
-	return &auth.SessionInfo{Method: auth.SessionMethodAPIKey, DisplayName: "ui"}, nil
+	return &auth.SessionInfo{Method: auth.SessionMethodAPIKey, DisplayName: "ui", Role: auth.RoleOperator}, nil
 }
 func (m *mockSessionAuthenticator) Login(
 	ctx context.Context, apiKey string, ttl time.Duration,
@@ -85,6 +85,10 @@ func TestAuthSession_GetSession(t *testing.T) {
 		raw := decodeRaw(t, w)
 		assert.Equal(t, true, raw["auth_enabled"])
 		assert.Equal(t, true, raw["authenticated"])
+		user, ok := raw["user"].(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, "operator", user["role"])
+		assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 	})
 
 	t.Run("no cookie", func(t *testing.T) {

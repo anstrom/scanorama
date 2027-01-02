@@ -1265,6 +1265,25 @@ export interface EvidencerulesSharedMatch {
   source: string;
 }
 
+export type HandlersManagedAPIKeyRole = 'admin' | 'operator' | 'readonly';
+export type HandlersManagedAPIKeyState = 'Active' | 'Expired' | 'Revoked' | 'Inactive';
+export interface HandlersManagedAPIKey {
+  created_at: string;
+  expires_at?: string;
+  id: string;
+  key_prefix: string;
+  last_used_at?: string;
+  name: string;
+  notes?: string;
+  role: HandlersManagedAPIKeyRole;
+  state: HandlersManagedAPIKeyState;
+}
+
+export interface HandlersAPIKeysResponse {
+  config_key_count: number;
+  keys: HandlersManagedAPIKey[];
+}
+
 export type HandlersActivityEventType = 'scan_update' | 'discovery_update' | 'host_status_change';
 /**
  * scan_update and discovery_update
@@ -1342,8 +1361,7 @@ export interface HandlersApplicableExclusionsResponse {
  */
 export type HandlersSessionUserAuthMethod = 'api_key' | 'oidc';
 /**
- * Role is the OIDC user's role (admin, operator, readonly). Empty for API
- * key sessions, which are not limited by a role.
+ * Role is the current role (admin, operator, readonly).
  */
 export type HandlersSessionUserRole = 'admin' | 'operator' | 'readonly';
 export interface HandlersSessionUser {
@@ -1351,11 +1369,8 @@ export interface HandlersSessionUser {
   auth_method?: HandlersSessionUserAuthMethod;
   /** DisplayName is the OIDC user's name, or the API key's name. */
   display_name?: string;
-  /**
-     * Role is the OIDC user's role (admin, operator, readonly). Empty for API
-     * key sessions, which are not limited by a role.
-     */
-  role?: HandlersSessionUserRole;
+  /** Role is the current role (admin, operator, readonly). */
+  role: HandlersSessionUserRole;
 }
 
 export interface HandlersAuthSessionResponse {
@@ -1467,6 +1482,14 @@ export interface HandlersCloneProfileRequest {
   name: string;
 }
 
+export type HandlersCreateAPIKeyRequestRole = 'admin' | 'operator' | 'readonly';
+export interface HandlersCreateAPIKeyRequest {
+  expires_at?: string;
+  name: string;
+  notes?: string;
+  role: HandlersCreateAPIKeyRequestRole;
+}
+
 export interface HandlersCreateExclusionRequest {
   excluded_cidr: string;
   reason?: string;
@@ -1498,6 +1521,11 @@ export interface HandlersCreateNetworkRequest {
 export interface HandlersCreateSessionRequest {
   api_key?: string;
   remember?: boolean;
+}
+
+export interface HandlersCreatedAPIKeyResponse {
+  key: string;
+  key_info: HandlersManagedAPIKey;
 }
 
 export interface HandlersCustomNameRequest {
@@ -2924,6 +2952,13 @@ export interface HandlersStatsSummaryResponse {
 
 export interface HandlersTagListResponse {
   tags?: string[];
+}
+
+export type HandlersUpdateAPIKeyRequestRole = 'admin' | 'operator' | 'readonly';
+export interface HandlersUpdateAPIKeyRequest {
+  name?: string;
+  notes?: string;
+  role?: HandlersUpdateAPIKeyRequestRole;
 }
 
 /**
@@ -4960,6 +4995,61 @@ export const updateAlertRule = (
       {url: `/alerts/${encodeURIComponent(String(id))}`, method: 'PATCH',
       headers: {'Content-Type': 'application/json', },
       data: handlersUpdateAlertRuleRequest
+    },
+      options);
+    }
+
+/**
+ * @summary List API keys
+ */
+export const listAPIKeys = (
+
+ options?: SecondParameter<typeof request<HandlersAPIKeysResponse>>,) => {
+      return request<HandlersAPIKeysResponse>(
+      {url: `/apikeys`, method: 'GET'
+    },
+      options);
+    }
+
+/**
+ * Returns the full key once. The response must not be cached.
+ * @summary Create an API key
+ */
+export const createAPIKey = (
+    handlersCreateAPIKeyRequest: HandlersCreateAPIKeyRequest,
+ options?: SecondParameter<typeof request<HandlersCreatedAPIKeyResponse>>,) => {
+      return request<HandlersCreatedAPIKeyResponse>(
+      {url: `/apikeys`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: handlersCreateAPIKeyRequest
+    },
+      options);
+    }
+
+/**
+ * Updates only the fields supplied in the request.
+ * @summary Edit an API key
+ */
+export const updateAPIKey = (
+    id: string,
+    handlersUpdateAPIKeyRequest: HandlersUpdateAPIKeyRequest,
+ options?: SecondParameter<typeof request<HandlersManagedAPIKey>>,) => {
+      return request<HandlersManagedAPIKey>(
+      {url: `/apikeys/${encodeURIComponent(String(id))}`, method: 'PUT',
+      headers: {'Content-Type': 'application/json', },
+      data: handlersUpdateAPIKeyRequest
+    },
+      options);
+    }
+
+/**
+ * @summary Revoke an API key
+ */
+export const revokeAPIKey = (
+    id: string,
+ options?: SecondParameter<typeof request<void>>,) => {
+      return request<void>(
+      {url: `/apikeys/${encodeURIComponent(String(id))}`, method: 'DELETE'
     },
       options);
     }
@@ -7515,6 +7605,10 @@ export type CreateAlertRuleResult = NonNullable<Awaited<ReturnType<typeof create
 export type GetAlertRuleResult = NonNullable<Awaited<ReturnType<typeof getAlertRule>>>
 export type DeleteAlertRuleResult = NonNullable<Awaited<ReturnType<typeof deleteAlertRule>>>
 export type UpdateAlertRuleResult = NonNullable<Awaited<ReturnType<typeof updateAlertRule>>>
+export type ListAPIKeysResult = NonNullable<Awaited<ReturnType<typeof listAPIKeys>>>
+export type CreateAPIKeyResult = NonNullable<Awaited<ReturnType<typeof createAPIKey>>>
+export type UpdateAPIKeyResult = NonNullable<Awaited<ReturnType<typeof updateAPIKey>>>
+export type RevokeAPIKeyResult = NonNullable<Awaited<ReturnType<typeof revokeAPIKey>>>
 export type CompleteOIDCLoginResult = NonNullable<Awaited<ReturnType<typeof completeOIDCLogin>>>
 export type StartOIDCLoginResult = NonNullable<Awaited<ReturnType<typeof startOIDCLogin>>>
 export type GetAuthSessionResult = NonNullable<Awaited<ReturnType<typeof getAuthSession>>>

@@ -28,7 +28,7 @@ func TestAPIKeyUpdatesName(t *testing.T) {
 	} {
 		t.Run(label, func(t *testing.T) {
 			setAPIKeyUpdateFlags(t, name, "notes")
-			updates, err := apiKeyUpdates(true)
+			updates, err := apiKeyUpdates(true, false)
 			require.ErrorContains(t, err, "invalid key name")
 			assert.Nil(t, updates)
 		})
@@ -37,14 +37,14 @@ func TestAPIKeyUpdatesName(t *testing.T) {
 	t.Run("longest name", func(t *testing.T) {
 		name := strings.Repeat("ø", auth.MaxAPIKeyNameLength)
 		setAPIKeyUpdateFlags(t, name, "")
-		updates, err := apiKeyUpdates(true)
+		updates, err := apiKeyUpdates(true, false)
 		require.NoError(t, err)
 		assert.Equal(t, map[string]any{"name": name}, updates)
 	})
 
 	t.Run("omitted name", func(t *testing.T) {
 		setAPIKeyUpdateFlags(t, "", "notes")
-		updates, err := apiKeyUpdates(false)
+		updates, err := apiKeyUpdates(false, false)
 		require.NoError(t, err)
 		assert.Equal(t, map[string]any{"notes": "notes"}, updates)
 	})
@@ -55,7 +55,7 @@ func TestExecuteUpdateAPIKeyInvalidName(t *testing.T) {
 	key, _ := createCLITestKey(t, database, "update name")
 
 	setAPIKeyUpdateFlags(t, "CLI\nname", "must not be stored")
-	output, err := captureCLIOutput(t, func() error { return executeUpdateAPIKey(key.ID, true) })
+	output, err := captureCLIOutput(t, func() error { return executeUpdateAPIKey(key.ID, true, false) })
 	require.ErrorContains(t, err, "invalid key name")
 	assert.Empty(t, output)
 
@@ -73,7 +73,7 @@ func TestAPIKeyUpdateEmptyName(t *testing.T) {
 		t.Run(label, func(t *testing.T) {
 			t.Cleanup(resetFlags)
 			require.NoError(t, apiKeysUpdateCmd.ParseFlags(args))
-			updates, err := apiKeyUpdates(apiKeysUpdateCmd.Flags().Changed("name"))
+			updates, err := apiKeyUpdates(apiKeysUpdateCmd.Flags().Changed("name"), false)
 			require.ErrorContains(t, err, "invalid key name: key name cannot be empty")
 			assert.Nil(t, updates)
 		})

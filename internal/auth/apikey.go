@@ -40,6 +40,7 @@ const (
 // APIKeyInfo contains metadata about an API key
 type APIKeyInfo struct {
 	ID         string     `json:"id" db:"id"`
+	Role       string     `json:"role" db:"role" enums:"admin,operator,readonly"`
 	Name       string     `json:"name" db:"name" validate:"required,min=1,max=255"`
 	KeyPrefix  string     `json:"key_prefix" db:"key_prefix"`
 	CreatedAt  time.Time  `json:"created_at" db:"created_at"`
@@ -62,10 +63,14 @@ type GeneratedAPIKey struct {
 	KeyPrefix string     `json:"key_prefix"` // Display-safe prefix
 }
 
-// GenerateAPIKey creates a new API key with the specified name
-func GenerateAPIKey(name string) (*GeneratedAPIKey, error) {
+// GenerateAPIKey creates a new API key with the specified name and role.
+func GenerateAPIKey(name, role string) (*GeneratedAPIKey, error) {
 	if err := ValidateKeyName(name); err != nil {
 		return nil, fmt.Errorf("invalid key name: %w", err)
+	}
+
+	if !IsSessionRole(role) {
+		return nil, ErrUnknownRole
 	}
 
 	// Generate the random part of the key
@@ -90,6 +95,7 @@ func GenerateAPIKey(name string) (*GeneratedAPIKey, error) {
 	// Create the key info (ID will be set by database)
 	keyInfo := APIKeyInfo{
 		Name:        name,
+		Role:        role,
 		KeyPrefix:   displayPrefix,
 		CreatedAt:   time.Now().UTC(),
 		UpdatedAt:   time.Now().UTC(),

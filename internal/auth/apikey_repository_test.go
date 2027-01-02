@@ -103,7 +103,7 @@ func TestAPIKeyRepository_CreateAPIKey(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Generate a new API key
-			generatedKey, err := GenerateAPIKey(tt.keyName)
+			generatedKey, err := GenerateAPIKey(tt.keyName, RoleAdmin)
 			require.NoError(t, err)
 
 			generatedKey.KeyInfo.Notes = tt.notes
@@ -142,7 +142,7 @@ func TestAPIKeyRepository_CreateAPIKey_WithExpiration(t *testing.T) {
 	defer cleanup()
 
 	// Create key with expiration
-	generatedKey, err := GenerateAPIKey("Test Expiring Key")
+	generatedKey, err := GenerateAPIKey("Test Expiring Key", RoleAdmin)
 	require.NoError(t, err)
 
 	expiresAt := time.Now().UTC().Add(24 * time.Hour)
@@ -162,12 +162,12 @@ func TestAPIKeyRepository_ListAPIKeys(t *testing.T) {
 	defer cleanup()
 
 	// Create test keys
-	activeKey, err := GenerateAPIKey("Test Active Key")
+	activeKey, err := GenerateAPIKey("Test Active Key", RoleAdmin)
 	require.NoError(t, err)
 	_, err = repo.CreateAPIKey(activeKey)
 	require.NoError(t, err)
 
-	expiredKey, err := GenerateAPIKey("Test Expired Key")
+	expiredKey, err := GenerateAPIKey("Test Expired Key", RoleAdmin)
 	require.NoError(t, err)
 	futureTime := time.Now().UTC().Add(24 * time.Hour)
 	expiredKey.KeyInfo.ExpiresAt = &futureTime
@@ -184,7 +184,7 @@ func TestAPIKeyRepository_ListAPIKeys(t *testing.T) {
 	require.NoError(t, err)
 
 	// Create inactive key
-	inactiveKey, err := GenerateAPIKey("Test Inactive Key")
+	inactiveKey, err := GenerateAPIKey("Test Inactive Key", RoleAdmin)
 	require.NoError(t, err)
 	storedInactive, err := repo.CreateAPIKey(inactiveKey)
 	require.NoError(t, err)
@@ -242,7 +242,7 @@ func TestAPIKeyRepository_FindAPIKeyByIdentifier(t *testing.T) {
 	defer cleanup()
 
 	// Create a test key
-	generatedKey, err := GenerateAPIKey("Test Find Key")
+	generatedKey, err := GenerateAPIKey("Test Find Key", RoleAdmin)
 	require.NoError(t, err)
 
 	storedKey, err := repo.CreateAPIKey(generatedKey)
@@ -303,10 +303,10 @@ func TestAPIKeyRepository_ResolveAndRevokeIdentifiers(t *testing.T) {
 		carol = "d07e1d01-0000-4000-8000-000000000003"
 	)
 	_, err := repo.db.Exec(`
-		INSERT INTO api_keys (id, name, key_prefix, key_hash) VALUES
-		($1, 'Test Alice', 'sk_same1111...', 'unused-alice'),
-		($2, 'Test Bob',   'sk_same2222...', 'unused-bob'),
-		($3, 'Test Carol', 'sk_same3333...', 'unused-carol')`, alice, bob, carol)
+		INSERT INTO api_keys (id, name, key_prefix, key_hash, role) VALUES
+		($1, 'Test Alice', 'sk_same1111...', 'unused-alice', 'admin'),
+		($2, 'Test Bob',   'sk_same2222...', 'unused-bob', 'admin'),
+		($3, 'Test Carol', 'sk_same3333...', 'unused-carol', 'admin')`, alice, bob, carol)
 	require.NoError(t, err)
 
 	for _, tc := range []struct {
@@ -339,8 +339,8 @@ func TestAPIKeyRepository_ResolveAndRevokeIdentifiers(t *testing.T) {
 
 	const dave = "d07e1d03-0000-4000-8000-000000000004"
 	_, err = repo.db.Exec(`
-		INSERT INTO api_keys (id, name, key_prefix, key_hash) VALUES
-		($1, 'Test Dave', 'sk_same4444...', 'unused-dave')`, dave)
+		INSERT INTO api_keys (id, name, key_prefix, key_hash, role) VALUES
+		($1, 'Test Dave', 'sk_same4444...', 'unused-dave', 'admin')`, dave)
 	require.NoError(t, err)
 
 	for identifier, id := range map[string]string{
@@ -378,8 +378,8 @@ func TestAPIKeyRepository_ShortIDWithoutDots(t *testing.T) {
 
 	const byID, byPrefix = "d07e1d02-0000-4000-8000-000000000001", "e07e1d02-0000-4000-8000-000000000002"
 	_, err := repo.db.Exec(`
-		INSERT INTO api_keys (id, name, key_prefix, key_hash) VALUES
-		($1, 'Test By ID', 'sk_dots1111...', 'unused-by-id')`, byID)
+		INSERT INTO api_keys (id, name, key_prefix, key_hash, role) VALUES
+		($1, 'Test By ID', 'sk_dots1111...', 'unused-by-id', 'admin')`, byID)
 	require.NoError(t, err)
 
 	key, err := repo.FindAPIKeyByIdentifier("d07e1d02")
@@ -388,8 +388,8 @@ func TestAPIKeyRepository_ShortIDWithoutDots(t *testing.T) {
 
 	// A prefix written by hand may look like a short ID; neither key may win.
 	_, err = repo.db.Exec(`
-		INSERT INTO api_keys (id, name, key_prefix, key_hash, is_active) VALUES
-		($1, 'Test By Prefix', 'd07e1d02...', 'unused-by-prefix', false)`, byPrefix)
+		INSERT INTO api_keys (id, name, key_prefix, key_hash, is_active, role) VALUES
+		($1, 'Test By Prefix', 'd07e1d02...', 'unused-by-prefix', false, 'admin')`, byPrefix)
 	require.NoError(t, err)
 
 	for _, identifier := range []string{"d07e1d02", "d07e1d02...", "D07E1D02", "D07E1D02...", " D07e1d02 "} {
@@ -409,7 +409,7 @@ func TestAPIKeyRepository_UpdateAPIKey(t *testing.T) {
 	defer cleanup()
 
 	// Create a test key
-	generatedKey, err := GenerateAPIKey("Test Update Key")
+	generatedKey, err := GenerateAPIKey("Test Update Key", RoleAdmin)
 	require.NoError(t, err)
 
 	storedKey, err := repo.CreateAPIKey(generatedKey)
@@ -504,7 +504,7 @@ func TestAPIKeyRepository_RevokeAPIKey(t *testing.T) {
 	defer cleanup()
 
 	// Create a test key
-	generatedKey, err := GenerateAPIKey("Test Revoke Key")
+	generatedKey, err := GenerateAPIKey("Test Revoke Key", RoleAdmin)
 	require.NoError(t, err)
 
 	storedKey, err := repo.CreateAPIKey(generatedKey)
@@ -543,14 +543,14 @@ func TestAPIKeyRepository_ValidateAPIKey(t *testing.T) {
 	defer cleanup()
 
 	// Create a valid test key
-	generatedKey, err := GenerateAPIKey("Test Validate Key")
+	generatedKey, err := GenerateAPIKey("Test Validate Key", RoleAdmin)
 	require.NoError(t, err)
 
 	storedKey, err := repo.CreateAPIKey(generatedKey)
 	require.NoError(t, err)
 
 	// Create an expired key
-	expiredKey, err := GenerateAPIKey("Test Expired Validate Key")
+	expiredKey, err := GenerateAPIKey("Test Expired Validate Key", RoleAdmin)
 	require.NoError(t, err)
 	futureTime := time.Now().UTC().Add(24 * time.Hour)
 	expiredKey.KeyInfo.ExpiresAt = &futureTime
@@ -566,7 +566,7 @@ func TestAPIKeyRepository_ValidateAPIKey(t *testing.T) {
 	require.NoError(t, err)
 
 	// Create an inactive key
-	inactiveKey, err := GenerateAPIKey("Test Inactive Validate Key")
+	inactiveKey, err := GenerateAPIKey("Test Inactive Validate Key", RoleAdmin)
 	require.NoError(t, err)
 	storedInactiveKey, err := repo.CreateAPIKey(inactiveKey)
 	require.NoError(t, err)
@@ -642,7 +642,7 @@ func TestAPIKeyRepository_ValidateAPIKey_UpdatesLastUsed(t *testing.T) {
 	defer cleanup()
 
 	// Create a test key
-	generatedKey, err := GenerateAPIKey("Test LastUsed Key")
+	generatedKey, err := GenerateAPIKey("Test LastUsed Key", RoleAdmin)
 	require.NoError(t, err)
 
 	storedKey, err := repo.CreateAPIKey(generatedKey)
@@ -677,7 +677,7 @@ func TestAPIKeyRepository_CleanupExpiredKeys(t *testing.T) {
 	defer cleanup()
 
 	// Create an expired but active key
-	expiredKey, err := GenerateAPIKey("Test Cleanup Expired")
+	expiredKey, err := GenerateAPIKey("Test Cleanup Expired", RoleAdmin)
 	require.NoError(t, err)
 	futureTime := time.Now().UTC().Add(24 * time.Hour)
 	expiredKey.KeyInfo.ExpiresAt = &futureTime
@@ -718,7 +718,7 @@ func TestAPIKeyRepository_Integration(t *testing.T) {
 	// Full lifecycle test: Create -> List -> Update -> Validate -> Revoke
 
 	// 1. Create
-	generatedKey, err := GenerateAPIKey("Test Integration Key")
+	generatedKey, err := GenerateAPIKey("Test Integration Key", RoleAdmin)
 	require.NoError(t, err)
 
 	futureTime := time.Now().UTC().Add(48 * time.Hour)
@@ -781,7 +781,7 @@ func TestAPIKeyRepository_ConcurrentValidation(t *testing.T) {
 	defer cleanup()
 
 	// Create a test key
-	generatedKey, err := GenerateAPIKey("Test Concurrent Key")
+	generatedKey, err := GenerateAPIKey("Test Concurrent Key", RoleAdmin)
 	require.NoError(t, err)
 
 	_, err = repo.CreateAPIKey(generatedKey)
@@ -812,7 +812,7 @@ func TestAPIKeyRepository_NullNotes(t *testing.T) {
 	}
 	defer cleanup()
 
-	generatedKey, err := GenerateAPIKey("Test Null Notes Key")
+	generatedKey, err := GenerateAPIKey("Test Null Notes Key", RoleAdmin)
 	require.NoError(t, err)
 	stored, err := repo.CreateAPIKey(generatedKey)
 	require.NoError(t, err)
@@ -846,7 +846,7 @@ func TestAPIKeyRepository_ValidateAPIKey_OtherPrefixForms(t *testing.T) {
 	// have one. The key_prefix column accepts 8 to 20 characters of any kind.
 	for _, prefix := range []string{"sk_initial...", "Test-Key-1", `sk_%%%%%%%%...`, `sk_\\\\\\\\...`} {
 		t.Run(prefix, func(t *testing.T) {
-			generatedKey, err := GenerateAPIKey("Test Other Prefix " + prefix)
+			generatedKey, err := GenerateAPIKey("Test Other Prefix "+prefix, RoleAdmin)
 			require.NoError(t, err)
 			generatedKey.KeyPrefix = prefix
 			stored, err := repo.CreateAPIKey(generatedKey)
@@ -868,7 +868,7 @@ func TestAPIKeyRepository_LookupCountsActiveKeysOnly(t *testing.T) {
 	ctx := context.Background()
 
 	create := func(name string) (string, *APIKeyInfo) {
-		generatedKey, err := GenerateAPIKey(name)
+		generatedKey, err := GenerateAPIKey(name, RoleAdmin)
 		require.NoError(t, err)
 		stored, err := repo.CreateAPIKey(generatedKey)
 		require.NoError(t, err)
@@ -882,7 +882,7 @@ func TestAPIKeyRepository_LookupCountsActiveKeysOnly(t *testing.T) {
 		"UPDATE api_keys SET created_at = $1, expires_at = $2 WHERE id = $3",
 		time.Now().UTC().Add(-48*time.Hour), time.Now().UTC().Add(-24*time.Hour), expired.ID)
 	require.NoError(t, err)
-	unknown, err := GenerateAPIKey("unknown")
+	unknown, err := GenerateAPIKey("unknown", RoleAdmin)
 	require.NoError(t, err)
 
 	keys, scanErr, err := repo.loadActiveKeys(ctx)
@@ -940,7 +940,7 @@ func BenchmarkAPIKeyRepository_CreateAPIKey(b *testing.B) {
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		generatedKey, _ := GenerateAPIKey("Benchmark Key")
+		generatedKey, _ := GenerateAPIKey("Benchmark Key", RoleAdmin)
 		_, _ = repo.CreateAPIKey(generatedKey)
 	}
 }
@@ -957,7 +957,7 @@ func BenchmarkAPIKeyRepository_ValidateAPIKey(b *testing.B) {
 	repo := NewAPIKeyRepository(database)
 
 	// Create a test key
-	generatedKey, _ := GenerateAPIKey("Benchmark Validate Key")
+	generatedKey, _ := GenerateAPIKey("Benchmark Validate Key", RoleAdmin)
 	_, _ = repo.CreateAPIKey(generatedKey)
 
 	b.ResetTimer()
@@ -981,7 +981,7 @@ func TestAPIKeyRepository_StatusSurvivesLaterWrites(t *testing.T) {
 	ctx := context.Background()
 
 	create := func(name string) (id, key string) {
-		generated, err := GenerateAPIKey("Test status " + name)
+		generated, err := GenerateAPIKey("Test status "+name, RoleAdmin)
 		require.NoError(t, err)
 		stored, err := repo.CreateAPIKey(generated)
 		require.NoError(t, err)
@@ -1066,7 +1066,7 @@ func TestAPIKeyRepository_ConcurrentRevocation(t *testing.T) {
 	repo, cleanup := setupTestRepository(t)
 	defer cleanup()
 
-	generated, err := GenerateAPIKey("Test Concurrent Revoke")
+	generated, err := GenerateAPIKey("Test Concurrent Revoke", RoleAdmin)
 	require.NoError(t, err)
 	stored, err := repo.CreateAPIKey(generated)
 	require.NoError(t, err)
@@ -1116,7 +1116,7 @@ func TestAPIKeyRepository_UpdateExpiryOfKeyThatEnds(t *testing.T) {
 		"is revoked": "is_active = false",
 	} {
 		t.Run(name, func(t *testing.T) {
-			generated, err := GenerateAPIKey("Test ends " + name)
+			generated, err := GenerateAPIKey("Test ends "+name, RoleAdmin)
 			require.NoError(t, err)
 			stored, err := repo.CreateAPIKey(generated)
 			require.NoError(t, err)

@@ -323,8 +323,8 @@ type Request struct {
 	Response      Response        `json:"response"`
 }
 
-// Auth is the caller. An API key carries no role, and neither does a session
-// that was created from one.
+// Auth is the fixture caller. Config keys and their sessions use the admin role.
+// Role names the OIDC role when Credential is "session" without a config key.
 type Auth struct {
 	Enabled    bool   `json:"enabled"`
 	Credential string `json:"credential"`
