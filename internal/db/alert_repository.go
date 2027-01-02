@@ -23,14 +23,14 @@ func NewAlertRepository(db *DB) *AlertRepository {
 	return &AlertRepository{db: db}
 }
 
-const alertRuleSelectCols = `id, host_id, group_id, tag, trigger, channel_type, channel_url,
+const alertRuleSelectCols = `id, host_id, tag, trigger, channel_type, channel_url,
 	enabled, created_at, updated_at`
 
 // scanAlertRule scans one row into an AlertRule.
 func scanAlertRule(row interface{ Scan(...interface{}) error }) (*AlertRule, error) {
 	r := &AlertRule{}
 	err := row.Scan(
-		&r.ID, &r.HostID, &r.GroupID, &r.Tag, &r.Trigger,
+		&r.ID, &r.HostID, &r.Tag, &r.Trigger,
 		&r.ChannelType, &r.ChannelURL, &r.Enabled, &r.CreatedAt, &r.UpdatedAt,
 	)
 	if err != nil {
@@ -108,22 +108,18 @@ func (r *AlertRepository) ListAlertRulesForHost(
 func (r *AlertRepository) CreateAlertRule(
 	ctx context.Context, input CreateAlertRuleInput,
 ) (*AlertRule, error) {
-	q := `INSERT INTO alert_rules (host_id, group_id, tag, trigger, channel_url)
-	      VALUES ($1, $2, $3, $4, $5)
+	q := `INSERT INTO alert_rules (host_id, tag, trigger, channel_url)
+	      VALUES ($1, $2, $3, $4)
 	      RETURNING ` + alertRuleSelectCols
 
 	row := r.db.QueryRowContext(ctx, q,
-		input.HostID, input.GroupID, input.Tag, input.Trigger, input.ChannelURL,
+		input.HostID, input.Tag, input.Trigger, input.ChannelURL,
 	)
 	ar, err := scanAlertRule(row)
 	if err != nil {
-		if fk := pq.As(err, pqerror.ForeignKeyViolation); fk != nil {
-			switch fk.Constraint {
-			case "alert_rules_host_id_fkey":
-				return nil, errors.NewScanError(errors.CodeNotFound, "host not found")
-			case "alert_rules_group_id_fkey":
-				return nil, errors.NewScanError(errors.CodeNotFound, "group not found")
-			}
+		fk := pq.As(err, pqerror.ForeignKeyViolation)
+		if fk != nil && fk.Constraint == "alert_rules_host_id_fkey" {
+			return nil, errors.NewScanError(errors.CodeNotFound, "host not found")
 		}
 		return nil, sanitizeDBError("create alert rule", err)
 	}

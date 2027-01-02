@@ -19,7 +19,7 @@ import (
 
 // alertRuleCols mirrors the column list used by alert_rules SELECT queries.
 var alertRuleCols = []string{
-	"id", "host_id", "group_id", "tag",
+	"id", "host_id", "tag",
 	"trigger", "channel_type", "channel_url",
 	"enabled", "created_at", "updated_at",
 }
@@ -58,8 +58,8 @@ func TestAlertRepository_ListAlertRules_WithRows(t *testing.T) {
 	hostID := uuid.New()
 
 	rows := sqlmock.NewRows(alertRuleCols).
-		AddRow(id1, &hostID, nil, nil, "online", "webhook", "https://a.example.com", true, now, now).
-		AddRow(id2, nil, nil, nil, "offline", "webhook", "https://b.example.com", false, now, now)
+		AddRow(id1, &hostID, nil, "online", "webhook", "https://a.example.com", true, now, now).
+		AddRow(id2, nil, nil, "offline", "webhook", "https://b.example.com", false, now, now)
 
 	mock.ExpectQuery("SELECT .* FROM alert_rules").
 		WillReturnRows(rows)
@@ -85,10 +85,10 @@ func TestAlertRepository_CreateAlertRule(t *testing.T) {
 	hostID := uuid.New()
 
 	rows := sqlmock.NewRows(alertRuleCols).
-		AddRow(id, &hostID, nil, nil, "both", "webhook", "https://example.com/hook", true, now, now)
+		AddRow(id, &hostID, nil, "both", "webhook", "https://example.com/hook", true, now, now)
 
 	mock.ExpectQuery("INSERT INTO alert_rules").
-		WithArgs(&hostID, nil, nil, "both", "https://example.com/hook").
+		WithArgs(&hostID, nil, "both", "https://example.com/hook").
 		WillReturnRows(rows)
 
 	ar, err := repo.CreateAlertRule(context.Background(), CreateAlertRuleInput{
@@ -115,7 +115,7 @@ func TestAlertRepository_GetAlertRule_Found(t *testing.T) {
 	id := uuid.New()
 
 	rows := sqlmock.NewRows(alertRuleCols).
-		AddRow(id, nil, nil, nil, "online", "webhook", "https://example.com", true, now, now)
+		AddRow(id, nil, nil, "online", "webhook", "https://example.com", true, now, now)
 
 	mock.ExpectQuery("SELECT .* FROM alert_rules").
 		WithArgs(id).
@@ -158,7 +158,7 @@ func TestAlertRepository_UpdateAlertRule_Found(t *testing.T) {
 	enabled := false
 
 	rows := sqlmock.NewRows(alertRuleCols).
-		AddRow(id, nil, nil, nil, newTrigger, "webhook", newURL, enabled, now, now)
+		AddRow(id, nil, nil, newTrigger, "webhook", newURL, enabled, now, now)
 
 	mock.ExpectQuery("UPDATE alert_rules").
 		WithArgs(id, &newTrigger, &newURL, &enabled).
@@ -245,7 +245,7 @@ func TestAlertRepository_ClaimStatusTransitions(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery(claimTransitionsPattern).WillReturnRows(pendingTransitionRows(hostID))
 	mock.ExpectQuery("SELECT .* FROM alert_rules").WillReturnRows(sqlmock.NewRows(alertRuleCols).
-		AddRow(ruleID, hostID, nil, nil, "both", "webhook", "https://alerts.example.com", true, now, now))
+		AddRow(ruleID, hostID, nil, "both", "webhook", "https://alerts.example.com", true, now, now))
 	mock.ExpectCommit()
 
 	transitions, rules, err := NewAlertRepository(database).ClaimStatusTransitions(context.Background())

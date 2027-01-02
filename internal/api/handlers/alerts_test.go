@@ -494,20 +494,50 @@ func TestListAlertRulesForHost_HostNotFound(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "host not found")
 }
 
-func TestCreateAlertRuleMissingTarget(t *testing.T) {
-	for _, target := range []string{"host", "group"} {
-		t.Run(target, func(t *testing.T) {
-			svc := &mockAlertServicer{createFn: func(context.Context, db.CreateAlertRuleInput) (*db.AlertRule, error) {
-				return nil, apierrors.NewScanError(apierrors.CodeNotFound, target+" not found")
-			}}
-			body := fmt.Sprintf(`{"%s_id":%q,"trigger":"online","channel_url":"https://example.com/hook"}`,
-				target, uuid.New().String())
-			req := httptest.NewRequest(http.MethodPost, "/alerts", bytes.NewBufferString(body))
-			req.Header.Set("Content-Type", "application/json")
-			w := httptest.NewRecorder()
-			newAlertRouter(newAlertHandler(svc)).ServeHTTP(w, req)
-			require.Equal(t, http.StatusNotFound, w.Code)
-			assert.Contains(t, w.Body.String(), target+" not found")
+func TestCreateAlertRuleMissingHost(t *testing.T) {
+	svc := &mockAlertServicer{createFn: func(context.Context, db.CreateAlertRuleInput) (*db.AlertRule, error) {
+		return nil, apierrors.NewScanError(apierrors.CodeNotFound, "host not found")
+	}}
+	w := createAlertRule(svc, fmt.Sprintf(`"host_id":%q,`, uuid.New()))
+	require.Equal(t, http.StatusNotFound, w.Code)
+	assert.Contains(t, w.Body.String(), "host not found")
+}
+
+// Alert rules never worked for groups.
+func TestCreateAlertRuleTarget(t *testing.T) {
+	host := fmt.Sprintf(`"host_id":%q,`, uuid.New())
+	for name, tc := range map[string]struct{ target, want string }{
+		"none":         {"", "exactly one of host_id or tag must be set"},
+		"host and tag": {host + `"tag":"web",`, "exactly one of host_id or tag must be set"},
+		"group":        {fmt.Sprintf(`"group_id":%q,`, uuid.New()), `unknown field \"group_id\"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := createAlertRule(&mockAlertServicer{}, tc.target)
+			require.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Contains(t, w.Body.String(), tc.want)
 		})
 	}
+}
+
+func TestGetAlertRuleHasNoGroup(t *testing.T) {
+	rule := makeAlertRule(uuid.New(), uuid.New())
+	svc := &mockAlertServicer{getFn: func(context.Context, uuid.UUID) (*db.AlertRule, error) { return rule, nil }}
+	req := httptest.NewRequest(http.MethodGet, "/alerts/"+rule.ID.String(), http.NoBody)
+	w := httptest.NewRecorder()
+	newAlertRouter(newAlertHandler(svc)).ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	assert.Equal(t, rule.HostID.String(), raw["host_id"])
+	assert.NotContains(t, raw, "group_id")
+}
+
+// createAlertRule posts a rule with the JSON members in target.
+func createAlertRule(svc *mockAlertServicer, target string) *httptest.ResponseRecorder {
+	body := "{" + target + `"trigger":"online","channel_url":"https://example.com/hook"}`
+	req := httptest.NewRequest(http.MethodPost, "/alerts", bytes.NewBufferString(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	newAlertRouter(newAlertHandler(svc)).ServeHTTP(w, req)
+	return w
 }

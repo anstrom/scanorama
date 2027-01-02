@@ -132,8 +132,6 @@ definitions:
         type: string
       enabled:
         type: boolean
-      group_id:
-        type: string
       host_id:
         type: string
       id:
@@ -4649,8 +4647,6 @@ definitions:
     properties:
       channel_url:
         type: string
-      group_id:
-        type: string
       host_id:
         type: string
       tag:
@@ -7377,7 +7373,7 @@ paths:
     post:
       consumes:
       - application/json
-      description: Creates a new alert rule for a host, group, or tag.
+      description: Creates a new alert rule for a host or a tag.
       operationId: createAlertRule
       parameters:
       - description: Alert rule input

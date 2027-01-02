@@ -20,7 +20,6 @@ const AlertChannelTypeWebhook = "webhook"
 type AlertRule struct {
 	ID          uuid.UUID  `db:"id"           json:"id"`
 	HostID      *uuid.UUID `db:"host_id"      json:"host_id"`
-	GroupID     *uuid.UUID `db:"group_id"     json:"group_id"`
 	Tag         *string    `db:"tag"          json:"tag"`
 	Trigger     string     `db:"trigger"      json:"trigger" enums:"online,offline,both"`
 	ChannelType string     `db:"channel_type" json:"channel_type"`
@@ -33,7 +32,6 @@ type AlertRule struct {
 // CreateAlertRuleInput is the input for creating a new alert rule.
 type CreateAlertRuleInput struct {
 	HostID     *uuid.UUID
-	GroupID    *uuid.UUID
 	Tag        *string
 	Trigger    string // "online" | "offline" | "both"
 	ChannelURL string
