@@ -96,8 +96,8 @@ func (t *ModelCodeTable) validateCodes(products map[string]*Product, captured *r
 		if !modelCode.MatchString(code) || !captured.MatchString(code) {
 			return &ModelCodeError{
 				Code: code,
-				Message: "start with an ASCII letter or digit, use only ASCII letters, digits, commas, " +
-					"hyphens or underscores, and match the pattern",
+				Message: "start the code with a letter (A to Z) or digit, use only letters, digits, commas, " +
+					"hyphens and underscores, and check that it fits the pattern",
 				detail: fmt.Sprintf("code %q must match the code capture", code),
 			}
 		}
