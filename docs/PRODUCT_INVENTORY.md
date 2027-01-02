@@ -586,10 +586,11 @@ opens and closes ports at the time of the scan, not of the import. When the host
 status or ports became known more recently, the report leaves that information
 intact. Its ports still take their place by time. A late report can also date a
 matching adapter at the original scan time. It cannot replace a newer sighting.
-A value whose time is missing, or more than five minutes in the future, never counts. Neither do
-replies, banners, certificates and port states stored before migration 102, and SNMP
-data, mDNS names and services of a port scan stored before migration 103, until
-they are read again. SNMP data and mDNS names stay on display.
+A value whose time is missing or more than five minutes in the future never
+counts. A reply, banner, certificate, port state, SNMP reading, mDNS name or
+service found in a port scan needs a recorded origin. If the origin is missing,
+the value counts only after a new observation. SNMP data and mDNS names stay
+on display.
 
 A certificate name counts as resolved by DNS only in the period of its certificate,
 and for the observation window from the lookup. A name from an old certificate can

@@ -50,7 +50,7 @@ directly on a Linux host alongside PostgreSQL and `nmap`.
 ### Host Inventory
 - **Host enrichment** — embedded IEEE OUI vendor lookup, banner grabbing, HTTP titles, TLS
   certificate inspection with expiry warnings, DNS, mDNS, and SNMP interface data
-- **[UniFi device identification](docs/PRODUCT_INVENTORY.md#unifi-access-points)** uses a
+- **[UniFi device identification](docs/PRODUCT_INVENTORY.md#unifi-access-points-and-gateways)** uses a
   scoped unicast reply to recognize access points and suggest the U6-LR model
 - **Automatic classification** — rule-based device-type classifier (hypervisor, virtual machine,
   switch, router, NAS, server, camera, printer, IoT, etc.) with confidence scores and manual overrides
