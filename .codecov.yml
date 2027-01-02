@@ -3,7 +3,7 @@
 
 codecov:
   notify:
-    after_n_builds: 2 # Wait for both unit and integration uploads before posting
+    after_n_builds: 3 # Wait for the unit upload and both integration uploads before posting
     wait_for_ci: true
 
 # Coverage settings
