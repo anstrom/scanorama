@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strings"
 
 	"github.com/google/uuid"
 
@@ -92,25 +91,11 @@ func (h *AlertHandler) CreateAlertRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := validateAlertRuleTrigger(req.Trigger); err != nil {
-		writeError(w, r, http.StatusBadRequest, err)
-		return
-	}
-	if err := validateAlertRuleChannelURL(req.ChannelURL); err != nil {
-		writeError(w, r, http.StatusBadRequest, err)
-		return
-	}
-
 	input, err := buildCreateAlertInput(req)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	if err := validateAlertRuleTarget(input); err != nil {
-		writeError(w, r, http.StatusBadRequest, err)
-		return
-	}
-
 	rule, err := h.svc.CreateAlertRule(r.Context(), input)
 	if err != nil {
 		if apierrors.IsNotFound(err) {
@@ -178,19 +163,6 @@ func (h *AlertHandler) UpdateAlertRule(w http.ResponseWriter, r *http.Request) {
 	if err := parseJSON(r, &req); err != nil {
 		writeError(w, r, http.StatusBadRequest, fmt.Errorf("invalid request body: %w", err))
 		return
-	}
-
-	if req.Trigger != nil {
-		if err := validateAlertRuleTrigger(*req.Trigger); err != nil {
-			writeError(w, r, http.StatusBadRequest, err)
-			return
-		}
-	}
-	if req.ChannelURL != nil {
-		if err := validateAlertRuleChannelURL(*req.ChannelURL); err != nil {
-			writeError(w, r, http.StatusBadRequest, err)
-			return
-		}
 	}
 
 	rule, err := h.svc.UpdateAlertRule(r.Context(), id, db.UpdateAlertRuleInput{
@@ -262,44 +234,8 @@ func (h *AlertHandler) ListAlertRulesForHost(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, r, http.StatusOK, AlertRuleListResponse{AlertRules: rules})
 }
 
-// validateAlertRuleTrigger checks that the trigger value is allowed.
-func validateAlertRuleTrigger(trigger string) error {
-	switch trigger {
-	case db.AlertTriggerOnline, db.AlertTriggerOffline, db.AlertTriggerBoth:
-		return nil
-	default:
-		return fmt.Errorf("trigger must be one of: online, offline, both")
-	}
-}
-
-// validateAlertRuleChannelURL checks the channel URL is non-empty and http/https.
-func validateAlertRuleChannelURL(url string) error {
-	if url == "" {
-		return fmt.Errorf("channel_url is required")
-	}
-	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
-		return fmt.Errorf("channel_url must start with http:// or https://")
-	}
-	return nil
-}
-
-// validateAlertRuleTarget checks that exactly one of HostID or Tag is set.
-func validateAlertRuleTarget(input db.CreateAlertRuleInput) error {
-	count := 0
-	if input.HostID != nil {
-		count++
-	}
-	if input.Tag != nil && *input.Tag != "" {
-		count++
-	}
-	if count != 1 {
-		return fmt.Errorf("exactly one of host_id or tag must be set")
-	}
-	return nil
-}
-
 // buildCreateAlertInput converts the HTTP request into a CreateAlertRuleInput,
-// parsing UUID strings and validating the target constraint.
+// parsing the host ID when it is present.
 func buildCreateAlertInput(req createAlertRuleRequest) (db.CreateAlertRuleInput, error) {
 	input := db.CreateAlertRuleInput{
 		Trigger:    req.Trigger,

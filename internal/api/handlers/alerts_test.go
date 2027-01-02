@@ -177,7 +177,10 @@ func TestCreateAlertRule_Success(t *testing.T) {
 }
 
 func TestCreateAlertRule_InvalidTrigger(t *testing.T) {
-	svc := &mockAlertServicer{}
+	const message = "trigger must be one of: online, offline, both"
+	svc := &mockAlertServicer{createFn: func(context.Context, db.CreateAlertRuleInput) (*db.AlertRule, error) {
+		return nil, apierrors.NewScanError(apierrors.CodeValidation, message)
+	}}
 	router := newAlertRouter(newAlertHandler(svc))
 
 	hostID := uuid.New()
@@ -188,10 +191,14 @@ func TestCreateAlertRule_InvalidTrigger(t *testing.T) {
 	router.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Equal(t, message, decodeErrorBody(t, w))
 }
 
 func TestCreateAlertRule_InvalidURL(t *testing.T) {
-	svc := &mockAlertServicer{}
+	const message = "channel_url must start with http:// or https://"
+	svc := &mockAlertServicer{createFn: func(context.Context, db.CreateAlertRuleInput) (*db.AlertRule, error) {
+		return nil, apierrors.NewScanError(apierrors.CodeValidation, message)
+	}}
 	router := newAlertRouter(newAlertHandler(svc))
 
 	hostID := uuid.New()
@@ -202,10 +209,14 @@ func TestCreateAlertRule_InvalidURL(t *testing.T) {
 	router.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Equal(t, message, decodeErrorBody(t, w))
 }
 
 func TestCreateAlertRule_MissingTarget(t *testing.T) {
-	svc := &mockAlertServicer{}
+	const message = "exactly one of host_id or tag must be set"
+	svc := &mockAlertServicer{createFn: func(context.Context, db.CreateAlertRuleInput) (*db.AlertRule, error) {
+		return nil, apierrors.NewScanError(apierrors.CodeValidation, message)
+	}}
 	router := newAlertRouter(newAlertHandler(svc))
 
 	body := `{"trigger":"online","channel_url":"https://example.com/hook"}`
@@ -215,6 +226,7 @@ func TestCreateAlertRule_MissingTarget(t *testing.T) {
 	router.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Equal(t, message, decodeErrorBody(t, w))
 }
 
 func TestCreateAlertRule_ServiceError(t *testing.T) {
@@ -322,7 +334,12 @@ func TestUpdateAlertRule_BadUUID(t *testing.T) {
 }
 
 func TestUpdateAlertRule_InvalidTrigger(t *testing.T) {
-	svc := &mockAlertServicer{}
+	const message = "trigger must be one of: online, offline, both"
+	svc := &mockAlertServicer{updateFn: func(
+		context.Context, uuid.UUID, db.UpdateAlertRuleInput,
+	) (*db.AlertRule, error) {
+		return nil, apierrors.NewScanError(apierrors.CodeValidation, message)
+	}}
 	router := newAlertRouter(newAlertHandler(svc))
 
 	body := `{"trigger":"invalid"}`
@@ -332,10 +349,16 @@ func TestUpdateAlertRule_InvalidTrigger(t *testing.T) {
 	router.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Equal(t, message, decodeErrorBody(t, w))
 }
 
 func TestUpdateAlertRule_InvalidChannelURL(t *testing.T) {
-	svc := &mockAlertServicer{}
+	const message = "channel_url must start with http:// or https://"
+	svc := &mockAlertServicer{updateFn: func(
+		context.Context, uuid.UUID, db.UpdateAlertRuleInput,
+	) (*db.AlertRule, error) {
+		return nil, apierrors.NewScanError(apierrors.CodeValidation, message)
+	}}
 	router := newAlertRouter(newAlertHandler(svc))
 
 	body := `{"channel_url":"ftp://bad"}`
@@ -345,6 +368,7 @@ func TestUpdateAlertRule_InvalidChannelURL(t *testing.T) {
 	router.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Equal(t, message, decodeErrorBody(t, w))
 }
 
 func TestUpdateAlertRule_NotFound(t *testing.T) {
@@ -512,7 +536,13 @@ func TestCreateAlertRuleTarget(t *testing.T) {
 		"group":        {fmt.Sprintf(`"group_id":%q,`, uuid.New()), `unknown field \"group_id\"`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := createAlertRule(&mockAlertServicer{}, tc.target)
+			svc := &mockAlertServicer{createFn: func(context.Context, db.CreateAlertRuleInput) (*db.AlertRule, error) {
+				if name == "group" {
+					t.Fatal("unknown field must be rejected before calling the service")
+				}
+				return nil, apierrors.NewScanError(apierrors.CodeValidation, tc.want)
+			}}
+			w := createAlertRule(svc, tc.target)
 			require.Equal(t, http.StatusBadRequest, w.Code)
 			assert.Contains(t, w.Body.String(), tc.want)
 		})
