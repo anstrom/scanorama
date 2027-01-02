@@ -118,6 +118,7 @@ type KeyValidator interface {
 	// ValidateAPIKey returns ErrInvalidCredentials when no active key matches.
 	// Any other error means the key could not be checked.
 	ValidateAPIKey(ctx context.Context, apiKey string) (*APIKeyInfo, error)
+	LookupActiveAPIKeyRole(ctx context.Context, id string, now time.Time) (string, error)
 }
 
 // SessionStore persists web UI sessions (implemented by SessionRepository).
@@ -250,6 +251,29 @@ func (a *Authenticator) ValidateKey(ctx context.Context, apiKey string) (Credent
 		return Credential{}, fmt.Errorf("validate API key: %w", err)
 	}
 	return Credential{}, invalid
+}
+
+// CurrentKeyRole rechecks the key that authenticated an existing connection
+// using its identifier. Config identifiers are valid for the life of this
+// authenticator. Database keys keep their identity until revoked or expired.
+func (a *Authenticator) CurrentKeyRole(ctx context.Context, cred Credential) (string, error) {
+	if cred.APIKey == nil {
+		if _, ok := a.configKeyIDs[cred.ConfigKeyHash]; ok {
+			return RoleAdmin, nil
+		}
+		return "", ErrInvalidCredentials
+	}
+	role, err := a.keys.LookupActiveAPIKeyRole(ctx, cred.APIKey.ID, a.now())
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", ErrInvalidCredentials
+	case err != nil:
+		return "", storeError(ctx, "check API key role", err)
+	case !IsSessionRole(role):
+		return "", ErrInvalidCredentials
+	default:
+		return role, nil
+	}
 }
 
 // storeError describes a failed database call as ErrStoreUnavailable, unless it

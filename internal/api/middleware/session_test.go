@@ -26,6 +26,10 @@ type memSessions struct {
 // fakeKeys is an auth.KeyValidator that fails every lookup with err.
 type fakeKeys struct{ err error }
 
+func (f *fakeKeys) LookupActiveAPIKeyRole(context.Context, string, time.Time) (string, error) {
+	return "", f.err
+}
+
 func (f *fakeKeys) ValidateAPIKey(context.Context, string) (*auth.APIKeyInfo, error) {
 	return nil, f.err
 }
@@ -396,6 +400,13 @@ func TestAuthenticationWith_RecordsWhoStartsScans(t *testing.T) {
 }
 
 type databaseKeyStub struct{ key *auth.APIKeyInfo }
+
+func (s databaseKeyStub) LookupActiveAPIKeyRole(context.Context, string, time.Time) (string, error) {
+	if s.key == nil {
+		return "", sql.ErrNoRows
+	}
+	return s.key.Role, nil
+}
 
 func (s databaseKeyStub) ValidateAPIKey(_ context.Context, value string) (*auth.APIKeyInfo, error) {
 	if s.key == nil || value != "fake-database-key" {

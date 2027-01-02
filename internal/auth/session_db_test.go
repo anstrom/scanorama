@@ -51,9 +51,21 @@ func TestSessionRepository_Integration(t *testing.T) {
 		token, _, err := a.Login(ctx, raw, time.Hour)
 		require.NoError(t, err)
 		assert.True(t, a.ValidateSession(ctx, token))
+		cred := Credential{APIKey: info}
+		role, err := a.CurrentKeyRole(ctx, cred)
+		require.NoError(t, err)
+		assert.Equal(t, RoleAdmin, role)
+
+		_, err = keys.UpdateAPIKey(info.ID, map[string]any{"role": RoleReadonly})
+		require.NoError(t, err)
+		role, err = a.CurrentKeyRole(ctx, cred)
+		require.NoError(t, err)
+		assert.Equal(t, RoleReadonly, role)
 
 		require.NoError(t, keys.RevokeAPIKey(info.ID))
 		assert.False(t, a.ValidateSession(ctx, token))
+		_, err = a.CurrentKeyRole(ctx, cred)
+		require.ErrorIs(t, err, ErrInvalidCredentials)
 	})
 
 	t.Run("deleting the key deletes its sessions", func(t *testing.T) {

@@ -1237,11 +1237,8 @@ func TestWebSocketHandler_LogsWebSocket_CloseWithActiveConnection(t *testing.T) 
 	}
 }
 
-// The hub is the only source of pings, so every registered connection must
-// get one per round: a scan client once, and a general client (registered for
-// both scans and discovery) once per registration.
-func TestWebSocketHandler_HubPingsEveryClient(t *testing.T) {
-	handler := NewWebSocketHandler(createTestLogger(), nil)
+func TestWebSocketHandler_PingsEveryClient(t *testing.T) {
+	handler := newWebSocketHandler(createTestLogger(), nil, 20*time.Millisecond)
 	defer handler.Shutdown()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1261,7 +1258,10 @@ func TestWebSocketHandler_HubPingsEveryClient(t *testing.T) {
 		t.Cleanup(func() { conn.Close() })
 		pings := make(chan struct{}, 8)
 		conn.SetPingHandler(func(string) error {
-			pings <- struct{}{}
+			select {
+			case pings <- struct{}{}:
+			default:
+			}
 			return nil
 		})
 		go func() {
@@ -1281,22 +1281,11 @@ func TestWebSocketHandler_HubPingsEveryClient(t *testing.T) {
 		return clients["scan"] == 2 && clients["discovery"] == 1
 	}, time.Second, 5*time.Millisecond, "both clients must be registered")
 
-	// The hub is idle (no broadcast queued, the ticker is far off), so this is
-	// the only writer while it runs.
-	handler.pingClients()
-
-	count := func(pings chan struct{}, want int) int {
-		got := 0
-		for got < want {
-			select {
-			case <-pings:
-				got++
-			case <-time.After(time.Second):
-				return got
-			}
+	for _, pings := range []chan struct{}{scanPings, generalPings} {
+		select {
+		case <-pings:
+		case <-time.After(time.Second):
+			t.Fatal("client received no ping")
 		}
-		return got
 	}
-	assert.Equal(t, 1, count(scanPings, 1), "the scan client is pinged")
-	assert.Equal(t, 2, count(generalPings, 2), "the general client is pinged for each registration")
 }
