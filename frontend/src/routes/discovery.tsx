@@ -242,7 +242,7 @@ function DiscoveryDetailPanel({
   onClose,
   initialTab = "overview",
 }: DetailPanelProps) {
-  const title = job.name || `Discovery #${job.id}`;
+  const title = `Discovery #${job.id}`;
   const isCompleted = job.status === "completed";
   // Only a completed run has changes to show.
   const [tab, setTab] = useState<DetailTab>(
@@ -450,7 +450,6 @@ function ComparePanel({
   const options = completedJobs.map((j) => {
     const timestamp = j.started_at || j.created_at;
     const label = [
-      j.name?.trim(),
       j.networks?.join(", "),
       j.method && (DISCOVERY_METHOD_LABELS[j.method] ?? j.method),
       timestamp && new Date(timestamp).toLocaleString(),
@@ -728,7 +727,7 @@ export function DiscoveryPage() {
               <thead>
                 <tr className="border-b border-border bg-surface">
                   <th className="text-left font-medium text-text-muted px-4 py-3 pr-4">
-                    Name / Network
+                    Network
                   </th>
                   <th className="text-left font-medium text-text-muted py-3 pr-4">
                     Method
@@ -783,9 +782,8 @@ export function DiscoveryPage() {
                       )}
                     >
                       <td className="py-3 px-4 pr-4 text-text-secondary">
-                        {job.name?.trim() && <div>{job.name}</div>}
                         <div className="font-mono text-text-muted">
-                          {job.networks?.join(", ") || (job.name?.trim() ? null : "—")}
+                          {job.networks?.join(", ") || "—"}
                         </div>
                       </td>
                       <td className="py-3 pr-4 text-text-secondary">

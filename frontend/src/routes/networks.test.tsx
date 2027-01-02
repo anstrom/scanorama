@@ -1031,7 +1031,6 @@ describe("NetworksPage — add network modal", () => {
 
 const completedJob = {
   id: "job-7",
-  name: "Nightly sweep",
   status: "completed",
   networks: ["192.168.1.0/24"],
   method: "tcp",
@@ -1114,14 +1113,15 @@ describe("NetworksPage — discovery job links", () => {
   it("opens the job's details when a Discovery Jobs row is clicked", async () => {
     withAllNetworksJob();
     render(<NetworksPage />);
-    await userEvent.click(screen.getByText("Nightly sweep"));
+    const table = screen.getByRole("group", { name: "Discovery jobs table" });
+    await userEvent.click(within(table).getByText("192.168.1.0/24"));
     expect(mockNavigate).toHaveBeenCalledWith(toJob7);
   });
 
   it("opens the job's details from the row's Details button with the keyboard", async () => {
     withAllNetworksJob();
     render(<NetworksPage />);
-    screen.getByRole("button", { name: "View details for Nightly sweep" }).focus();
+    screen.getByRole("button", { name: "View details for 192.168.1.0/24" }).focus();
     await userEvent.keyboard("{Enter}");
     expect(mockNavigate).toHaveBeenCalledTimes(1);
     expect(mockNavigate).toHaveBeenCalledWith(toJob7);
@@ -1131,7 +1131,8 @@ describe("NetworksPage — discovery job links", () => {
     withAllNetworksJob();
     const rerun = spyOnRerun();
     render(<NetworksPage />);
-    const row = screen.getByText("Nightly sweep").closest("tr")!;
+    const table = screen.getByRole("group", { name: "Discovery jobs table" });
+    const row = within(table).getByText("192.168.1.0/24").closest("tr")!;
     await userEvent.click(within(row).getByRole("button", { name: /run again/i }));
     expect(rerun).toHaveBeenCalled();
     expect(mockNavigate).not.toHaveBeenCalled();
@@ -1140,7 +1141,7 @@ describe("NetworksPage — discovery job links", () => {
   it("opens the job's details from a network's Discoveries tab", async () => {
     const panel = await openNetworkDiscoveriesTab();
     await userEvent.click(
-      within(panel).getByRole("button", { name: "View details for Nightly sweep" }),
+      within(panel).getByRole("button", { name: "View details for 192.168.1.0/24" }),
     );
     expect(mockNavigate).toHaveBeenCalledTimes(1);
     expect(mockNavigate).toHaveBeenCalledWith(toJob7);
@@ -1326,8 +1327,8 @@ describe("NetworksPage — discovery job errors", () => {
 
 describe("NetworksPage — role-aware write controls", () => {
   const jobs = [
-    { ...completedJob, id: "job-p", name: "Pending sweep", status: "pending" },
-    { ...completedJob, id: "job-r", name: "Running sweep", status: "running" },
+    { ...completedJob, id: "job-p", status: "pending" },
+    { ...completedJob, id: "job-r", status: "running" },
     completedJob,
   ];
 
@@ -1819,7 +1820,7 @@ describe("NetworksPage — failed load", () => {
 // ── Keyboard ──────────────────────────────────────────────────────────────────
 
 describe("NetworksPage — keyboard", () => {
-  const job = { id: "job-7", name: "Nightly sweep", status: "pending" };
+  const job = { id: "job-7", status: "pending" };
   const schedule = {
     id: "sched-1",
     name: "Office Nightly Scan",

@@ -78,7 +78,7 @@ describe("network sections with a failed load", () => {
 describe("network sections with a failed later page", () => {
   const firstPage = {
     data: {
-      data: [{ id: "job-1", name: "Sweep", networks: ["192.0.2.0/24"], status: "completed" }],
+      data: [{ id: "job-1", networks: ["192.0.2.0/24"], status: "completed" }],
       pagination: { page: 1, page_size: 10, total_items: 20, total_pages: 2 },
     },
     isLoading: false,

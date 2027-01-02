@@ -2266,10 +2266,6 @@ definitions:
         - dns
         - tcp_connect
         type: string
-      name:
-        description: 'Name is accepted and ignored: discovery jobs have no name.'
-        maxLength: 255
-        type: string
       network_id:
         description: NetworkID links the job to a saved network.
         type: string
@@ -2321,8 +2317,6 @@ definitions:
         - arp
         - icmp
         - dns
-        type: string
-      name:
         type: string
       network_id:
         description: NetworkID is the saved network the job belongs to; omitted when

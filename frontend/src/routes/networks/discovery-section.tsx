@@ -66,7 +66,6 @@ export function DiscoverySection() {
       {
         networks: job.networks ?? [],
         method: job.method ?? "tcp",
-        name: job.name ?? undefined,
       },
       {
         onSuccess: () => toast.success("Discovery restarted"),
@@ -109,7 +108,7 @@ export function DiscoverySection() {
               <thead>
                 <tr className="border-b border-border bg-surface-raised text-left">
                   <th className="font-medium text-text-muted px-4 py-2.5 pr-4 whitespace-nowrap">
-                    Name / Network
+                    Network
                   </th>
                   <th className="font-medium text-text-muted py-2.5 pr-4 whitespace-nowrap">
                     Method
@@ -164,9 +163,6 @@ export function DiscoverySection() {
                       )}
                     >
                       <td className="py-2.5 px-4 pr-4">
-                        <div className="text-text-secondary">
-                          {job.name ?? "—"}
-                        </div>
                         <div className="font-mono text-text-muted">
                           {job.networks?.join(", ") ?? "—"}
                         </div>

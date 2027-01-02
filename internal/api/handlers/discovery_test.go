@@ -62,7 +62,6 @@ func TestDiscoveryHandler_ValidateDiscoveryRequest(t *testing.T) {
 		{
 			name: "valid request with ping method",
 			request: &DiscoveryRequest{
-				Name:     "Test Discovery",
 				Networks: []string{"192.168.1.0/24"},
 				Method:   "ping",
 			},
@@ -71,7 +70,6 @@ func TestDiscoveryHandler_ValidateDiscoveryRequest(t *testing.T) {
 		{
 			name: "valid request with arp method",
 			request: &DiscoveryRequest{
-				Name:     "ARP Discovery",
 				Networks: []string{"10.0.0.0/24"},
 				Method:   "arp",
 			},
@@ -80,7 +78,6 @@ func TestDiscoveryHandler_ValidateDiscoveryRequest(t *testing.T) {
 		{
 			name: "valid request with icmp method",
 			request: &DiscoveryRequest{
-				Name:     "ICMP Discovery",
 				Networks: []string{"172.16.0.0/16"},
 				Method:   "icmp",
 			},
@@ -89,35 +86,14 @@ func TestDiscoveryHandler_ValidateDiscoveryRequest(t *testing.T) {
 		{
 			name: "valid request with tcp_connect alias",
 			request: &DiscoveryRequest{
-				Name:     "TCP Discovery",
 				Networks: []string{"192.168.1.0/24"},
 				Method:   "tcp_connect",
 			},
 			expectError: false,
 		},
 		{
-			name: "empty name",
-			request: &DiscoveryRequest{
-				Name:     "",
-				Networks: []string{"192.168.1.0/24"},
-				Method:   "ping",
-			},
-			expectError: false,
-		},
-		{
-			name: "name too long",
-			request: &DiscoveryRequest{
-				Name:     string(make([]byte, 256)),
-				Networks: []string{"192.168.1.0/24"},
-				Method:   "ping",
-			},
-			expectError: true,
-			errorMsg:    "name too long",
-		},
-		{
 			name: "empty networks",
 			request: &DiscoveryRequest{
-				Name:     "Test Discovery",
 				Networks: []string{},
 				Method:   "ping",
 			},
@@ -127,7 +103,6 @@ func TestDiscoveryHandler_ValidateDiscoveryRequest(t *testing.T) {
 		{
 			name: "invalid method",
 			request: &DiscoveryRequest{
-				Name:     "Test Discovery",
 				Networks: []string{"192.168.1.0/24"},
 				Method:   "invalid_method",
 			},
@@ -137,7 +112,6 @@ func TestDiscoveryHandler_ValidateDiscoveryRequest(t *testing.T) {
 		{
 			name: "invalid CIDR notation",
 			request: &DiscoveryRequest{
-				Name:     "Test Discovery",
 				Networks: []string{"192.168.1.0/33"},
 				Method:   "ping",
 			},
@@ -147,7 +121,6 @@ func TestDiscoveryHandler_ValidateDiscoveryRequest(t *testing.T) {
 		{
 			name: "invalid IP format",
 			request: &DiscoveryRequest{
-				Name:     "Test Discovery",
 				Networks: []string{"not-an-ip"},
 				Method:   "ping",
 			},
@@ -157,7 +130,6 @@ func TestDiscoveryHandler_ValidateDiscoveryRequest(t *testing.T) {
 		{
 			name: "valid request with tags",
 			request: &DiscoveryRequest{
-				Name:     "Tagged Discovery",
 				Networks: []string{"192.168.1.0/24"},
 				Method:   "ping",
 			},
@@ -193,15 +165,6 @@ func TestDiscoveryHandler_ValidateBasicFields(t *testing.T) {
 		{
 			name: "valid basic fields",
 			request: &DiscoveryRequest{
-				Name:     "Test Discovery",
-				Networks: []string{"192.168.1.0/24"},
-			},
-			expectError: false,
-		},
-		{
-			name: "empty name",
-			request: &DiscoveryRequest{
-				Name:     "",
 				Networks: []string{"192.168.1.0/24"},
 			},
 			expectError: false,
@@ -209,7 +172,6 @@ func TestDiscoveryHandler_ValidateBasicFields(t *testing.T) {
 		{
 			name: "empty networks",
 			request: &DiscoveryRequest{
-				Name:     "Test",
 				Networks: []string{},
 			},
 			expectError: true,
@@ -450,7 +412,6 @@ func TestDiscoveryHandler_RequestToDBDiscovery(t *testing.T) {
 		{
 			name: "basic request – networks and method are present",
 			request: &DiscoveryRequest{
-				Name:     "Test Discovery",
 				Networks: []string{"192.168.1.0/24"},
 				Method:   "ping",
 			},
@@ -462,7 +423,6 @@ func TestDiscoveryHandler_RequestToDBDiscovery(t *testing.T) {
 		{
 			name: "network_id present – forwarded as non-nil",
 			request: &DiscoveryRequest{
-				Name:     "Linked Discovery",
 				Networks: []string{"192.168.2.0/24"},
 				Method:   "ping",
 				NetworkID: func() *uuid.UUID {
@@ -480,7 +440,6 @@ func TestDiscoveryHandler_RequestToDBDiscovery(t *testing.T) {
 		{
 			name: "network_id absent – remains nil",
 			request: &DiscoveryRequest{
-				Name:     "Unlinked Discovery",
 				Networks: []string{"10.1.0.0/16"},
 				Method:   "arp",
 			},

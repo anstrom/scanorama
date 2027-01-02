@@ -28,7 +28,6 @@ export function CreateDiscoveryModal({
   const id = useId();
   const dismissProps = useDialogDismiss(onClose);
 
-  const [name, setName] = useState("");
   const [manualTarget, setManualTarget] = useState("");
   const [networkId, setNetworkId] = useState("");
   const [networkPage, setNetworkPage] = useState(1);
@@ -69,7 +68,6 @@ export function CreateDiscoveryModal({
 
     try {
       const result = await createDiscoveryJob({
-        name: name.trim() || undefined,
         networks: [trimmedNetwork],
         method,
         // Link the job to the saved network so its Last Discovery and
@@ -147,30 +145,6 @@ export function CreateDiscoveryModal({
             </>
           }
         >
-          {/* Name */}
-          <div className="space-y-1.5">
-            <label
-              htmlFor={`${id}-name`}
-              className="block text-xs font-medium text-text-primary"
-            >
-              Name{" "}
-              <span className="text-text-muted font-normal">(optional)</span>
-            </label>
-            <input
-              id={`${id}-name`}
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Network Discovery"
-              autoFocus
-              className={cn(
-                "w-full px-3 py-1.5 text-xs rounded border border-border",
-                "bg-surface text-text-primary placeholder:text-text-muted",
-                "focus:outline-none focus:ring-1 focus:ring-border",
-              )}
-            />
-          </div>
-
           <div className="space-y-1.5">
             <label htmlFor={`${id}-source`} className="block text-xs font-medium text-text-primary">
               Saved network

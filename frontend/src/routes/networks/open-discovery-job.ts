@@ -15,5 +15,5 @@ export function useOpenDiscoveryJob() {
 }
 
 export function discoveryJobLabel(job: DiscoveryJobResponse): string {
-  return job.name || job.networks?.join(", ") || job.id || "discovery job";
+  return job.networks?.join(", ") || job.id || "discovery job";
 }

@@ -16021,11 +16021,6 @@ const docTemplate = `{
                         "tcp_connect"
                     ]
                 },
-                "name": {
-                    "description": "Name is accepted and ignored: discovery jobs have no name.",
-                    "type": "string",
-                    "maxLength": 255
-                },
                 "network_id": {
                     "description": "NetworkID links the job to a saved network.",
                     "type": "string"
@@ -16082,9 +16077,6 @@ const docTemplate = `{
                         "icmp",
                         "dns"
                     ]
-                },
-                "name": {
-                    "type": "string"
                 },
                 "network_id": {
                     "description": "NetworkID is the saved network the job belongs to; omitted when none.",

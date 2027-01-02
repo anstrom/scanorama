@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -108,39 +110,38 @@ func TestDiscoveryHandler_CreateDiscoveryJob_Mock(t *testing.T) {
 			CreateDiscoveryJob(gomock.Any(), gomock.Any()).
 			Return(job, nil)
 
-		body := `{"name":"Net Discovery","method":"ping","networks":["192.168.1.0/24"]}`
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/discovery", bytes.NewBufferString(body))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		h.CreateDiscoveryJob(w, req)
-
-		assert.Equal(t, http.StatusCreated, w.Code)
-	})
-
-	t.Run("creates job without name and returns 201", func(t *testing.T) {
-		h, store, ctrl := newDiscoveryHandlerWithMock(t)
-		defer ctrl.Finish()
-
-		id := uuid.New()
-		job := makeDiscoveryJob(id, "ping", "pending")
-		store.EXPECT().
-			CreateDiscoveryJob(gomock.Any(), gomock.Any()).
-			Return(job, nil)
-
 		body := `{"method":"ping","networks":["192.168.1.0/24"]}`
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/discovery", bytes.NewBufferString(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		h.CreateDiscoveryJob(w, req)
 
-		assert.Equal(t, http.StatusCreated, w.Code)
+		require.Equal(t, http.StatusCreated, w.Code)
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+		assert.NotContains(t, raw, "name")
+	})
+
+	t.Run("returns 400 for the removed name field", func(t *testing.T) {
+		h, _, ctrl := newDiscoveryHandlerWithMock(t)
+		defer ctrl.Finish()
+
+		body := `{"name":"Sweep","method":"ping","networks":["192.0.2.0/24"]}`
+		router := mux.NewRouter()
+		router.HandleFunc("/api/v1/discovery", h.CreateDiscoveryJob).Methods(http.MethodPost)
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/discovery", strings.NewReader(body))
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Contains(t, decodeErrorBody(t, w), `unknown field "name"`)
 	})
 
 	t.Run("returns 400 for invalid method", func(t *testing.T) {
 		h, _, ctrl := newDiscoveryHandlerWithMock(t)
 		defer ctrl.Finish()
 
-		body := `{"name":"Discovery","method":"invalid","networks":["192.168.1.0/24"]}`
+		body := `{"method":"invalid","networks":["192.168.1.0/24"]}`
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/discovery", bytes.NewBufferString(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -153,7 +154,7 @@ func TestDiscoveryHandler_CreateDiscoveryJob_Mock(t *testing.T) {
 		h, _, ctrl := newDiscoveryHandlerWithMock(t)
 		defer ctrl.Finish()
 
-		body := `{"name":"Discovery","method":"ping","networks":[]}`
+		body := `{"method":"ping","networks":[]}`
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/discovery", bytes.NewBufferString(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()

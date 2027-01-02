@@ -30,7 +30,6 @@ func TestTextLimits_CountCharacters(t *testing.T) {
 	hosts := &HostHandler{}
 	profiles := &ProfileHandler{}
 	schedules := &ScheduleHandler{}
-	discoveries := &DiscoveryHandler{}
 	networks := &NetworkHandler{}
 	scans := &ScanHandler{}
 
@@ -86,9 +85,6 @@ func TestTextLimits_CountCharacters(t *testing.T) {
 		}},
 		{"schedule tag", maxScheduleTagLength, func(s string) error {
 			return schedules.validateScheduleTags([]string{s})
-		}},
-		{"discovery job name", maxDiscoveryNameLength, func(s string) error {
-			return discoveries.validateBasicFields(&DiscoveryRequest{Name: s, Networks: []string{cidr}})
 		}},
 		{"network name", maxNetworkNameLen, func(s string) error {
 			return networks.validateCreateNetworkRequest(

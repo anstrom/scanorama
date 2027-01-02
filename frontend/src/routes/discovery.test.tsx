@@ -60,7 +60,6 @@ const mockUseDiscoveryCompare = vi.mocked(useDiscoveryCompare);
 const mockJobs = [
   {
     id: "job-1",
-    name: "Office LAN Discovery",
     networks: ["192.168.1.0/24"],
     method: "tcp" as const,
     status: "completed" as const,
@@ -70,7 +69,6 @@ const mockJobs = [
   },
   {
     id: "job-2",
-    name: "DMZ Discovery",
     networks: ["10.0.0.0/8"],
     method: "icmp" as const,
     status: "pending" as const,
@@ -80,7 +78,6 @@ const mockJobs = [
   },
   {
     id: "job-3",
-    name: undefined,
     networks: ["172.16.0.0/12"],
     hosts_found: 0,
     method: "arp" as const,
@@ -207,7 +204,7 @@ describe("DiscoveryPage", () => {
   it("renders all expected column headers", () => {
     render(<DiscoveryPage />);
     const headers = [
-      "Name / Network",
+      "Network",
       "Hosts found",
       "Method",
       "Status",
@@ -231,16 +228,9 @@ describe("DiscoveryPage", () => {
     expect(rows).toHaveLength(4);
   });
 
-  it("renders job names", () => {
-    render(<DiscoveryPage />);
-    expect(screen.getByText("Office LAN Discovery")).toBeInTheDocument();
-    expect(screen.getByText("DMZ Discovery")).toBeInTheDocument();
-  });
-
-  it("shows the CIDR and zero hosts for an unnamed job", () => {
+  it("shows the CIDR and zero hosts for a job", () => {
     render(<DiscoveryPage />);
     const rows = screen.getAllByRole("row");
-    // job-3 has no name (rows[3])
     const cells = within(rows[3]).getAllByRole("cell");
     expect(cells[0]).toHaveTextContent(/^172\.16\.0\.0\/12$/);
     expect(cells[3]).toHaveTextContent(/^0$/);
@@ -525,7 +515,7 @@ describe("DiscoveryPage", () => {
       name: /discovery job details/i,
     });
     expect(
-      within(dialog).getByText("Office LAN Discovery"),
+      within(dialog).getByText("Discovery #job-1"),
     ).toBeInTheDocument();
   });
 
@@ -563,7 +553,7 @@ describe("DiscoveryPage", () => {
     expect(within(dialog).getByText("job-1")).toBeInTheDocument();
   });
 
-  it("shows 'Discovery #ID' as title when job name is missing", async () => {
+  it("shows 'Discovery #ID' as the title", async () => {
     render(<DiscoveryPage />);
     const rows = screen.getAllByRole("row");
     // job-3 has no name
@@ -803,10 +793,10 @@ describe("DiscoveryPage", () => {
     ).toBeInTheDocument();
   });
 
-  it("distinguishes unnamed runs with identical times in both selectors", async () => {
+  it("distinguishes runs with identical times in both selectors", async () => {
     const started_at = "2026-01-02T12:34:56Z";
     const jobs = ["aaaaaaaa-1", "bbbbbbbb-2"].map((id) => ({
-      ...mockJobs[0], id, name: "", networks: ["192.0.2.0/24"], method: "tcp", started_at,
+      ...mockJobs[0], id, networks: ["192.0.2.0/24"], method: "tcp", started_at,
     }));
     mockUseDiscoveryJobs.mockReturnValue(makeUseDiscoveryJobsResult({ data: { data: jobs } }));
     render(<DiscoveryPage />);
@@ -823,31 +813,31 @@ describe("DiscoveryPage", () => {
 
   it("disables current-run options from another network than the baseline", async () => {
     const jobs = [
-      { ...mockJobs[0], id: "lan-1", name: "LAN one", networks: ["10.1.0.0/24"], status: "completed" },
-      { ...mockJobs[0], id: "lan-2", name: "LAN two", networks: ["10.1.0.0/24"], status: "completed" },
-      { ...mockJobs[0], id: "dmz-1", name: "DMZ one", networks: ["10.2.0.0/24"], status: "completed" },
+      { ...mockJobs[0], id: "lan-1", networks: ["10.1.0.0/24"], status: "completed" },
+      { ...mockJobs[0], id: "lan-2", networks: ["10.1.0.0/24"], status: "completed" },
+      { ...mockJobs[0], id: "dmz-1", networks: ["10.2.0.0/24"], status: "completed" },
     ];
     mockUseDiscoveryJobs.mockReturnValue(makeUseDiscoveryJobsResult({ data: { data: jobs } }));
     render(<DiscoveryPage />);
     await userEvent.click(screen.getByRole("button", { name: /compare runs/i }));
     const b = within(screen.getByRole("combobox", { name: /current run b/i }));
     // Nothing is disabled before a baseline is chosen.
-    expect(b.getByRole("option", { name: /DMZ one/ })).not.toBeDisabled();
+    expect(b.getByRole("option", { name: /10\.2\.0\.0/ })).not.toBeDisabled();
 
     await userEvent.selectOptions(
       screen.getByRole("combobox", { name: /baseline run a/i }),
       "lan-1",
     );
-    const dmz = b.getByRole("option", { name: /DMZ one/ });
+    const dmz = b.getByRole("option", { name: /10\.2\.0\.0/ });
     expect(dmz).toBeDisabled();
     expect(dmz).toHaveAttribute("title", expect.stringMatching(/different network/i));
-    expect(b.getByRole("option", { name: /LAN two/ })).not.toBeDisabled();
+    expect(b.getByRole("option", { name: /lan-2/ })).not.toBeDisabled();
   });
 
   it("does not disable anything when the baseline has no recorded network", async () => {
     const jobs = [
-      { ...mockJobs[0], id: "none-1", name: "No net", networks: [], status: "completed" },
-      { ...mockJobs[0], id: "lan-1", name: "LAN one", networks: ["10.1.0.0/24"], status: "completed" },
+      { ...mockJobs[0], id: "none-1", networks: [], status: "completed" },
+      { ...mockJobs[0], id: "lan-1", networks: ["10.1.0.0/24"], status: "completed" },
     ];
     mockUseDiscoveryJobs.mockReturnValue(makeUseDiscoveryJobsResult({ data: { data: jobs } }));
     render(<DiscoveryPage />);
@@ -857,13 +847,13 @@ describe("DiscoveryPage", () => {
       "none-1",
     );
     const b = within(screen.getByRole("combobox", { name: /current run b/i }));
-    expect(b.getByRole("option", { name: /LAN one/ })).not.toBeDisabled();
+    expect(b.getByRole("option", { name: /10\.1\.0\.0/ })).not.toBeDisabled();
   });
 
   it("clears the current run when a new baseline is on another network", async () => {
     const jobs = [
-      { ...mockJobs[0], id: "lan-1", name: "LAN one", networks: ["10.1.0.0/24"], status: "completed" },
-      { ...mockJobs[0], id: "dmz-1", name: "DMZ one", networks: ["10.2.0.0/24"], status: "completed" },
+      { ...mockJobs[0], id: "lan-1", networks: ["10.1.0.0/24"], status: "completed" },
+      { ...mockJobs[0], id: "dmz-1", networks: ["10.2.0.0/24"], status: "completed" },
     ];
     mockUseDiscoveryJobs.mockReturnValue(makeUseDiscoveryJobsResult({ data: { data: jobs } }));
     render(<DiscoveryPage />);
@@ -928,7 +918,7 @@ describe("DiscoveryPage — ?job= deep link", () => {
   });
 
   it("fetches and opens a job that is not on the loaded page", () => {
-    const older = { ...mockJobs[0], id: "older-job", name: "Old sweep" };
+    const older = { ...mockJobs[0], id: "older-job" };
     mockUseSearch.mockReturnValue({ job: "older-job" });
     mockUseDiscoveryJob.mockReturnValue({
       data: older,
@@ -937,7 +927,7 @@ describe("DiscoveryPage — ?job= deep link", () => {
     render(<DiscoveryPage />);
     expect(mockUseDiscoveryJob).toHaveBeenLastCalledWith("older-job");
     const panel = screen.getByRole("dialog", { name: "Discovery job details" });
-    expect(within(panel).getByText("Old sweep")).toBeInTheDocument();
+    expect(within(panel).getByText("Discovery #older-job")).toBeInTheDocument();
   });
 
   it("opens a completed job on the Changes tab when ?tab=changes", () => {
@@ -971,7 +961,7 @@ describe("DiscoveryPage — ?job= deep link", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     followLink("job-1");
     const panel = screen.getByRole("dialog", { name: "Discovery job details" });
-    expect(within(panel).getByText("Office LAN Discovery")).toBeInTheDocument();
+    expect(within(panel).getByText("Discovery #job-1")).toBeInTheDocument();
   });
 
   it("opens the same linked job again after it was closed", async () => {
@@ -988,7 +978,7 @@ describe("DiscoveryPage — ?job= deep link", () => {
     mockUseDiscoveryJobs.mockReturnValue(
       makeUseDiscoveryJobsResult({
         data: {
-          data: [mockJobs[0], { ...mockJobs[0], id: "job-4", name: "Lab Discovery" }],
+          data: [mockJobs[0], { ...mockJobs[0], id: "job-4" }],
           pagination: { page: 1, page_size: 25, total_items: 2, total_pages: 1 },
         },
       }),
@@ -999,7 +989,7 @@ describe("DiscoveryPage — ?job= deep link", () => {
     await userEvent.click(screen.getByRole("button", { name: "Changes" }));
     followLink("job-4");
     const panel = screen.getByRole("dialog", { name: "Discovery job details" });
-    expect(within(panel).getByText("Lab Discovery")).toBeInTheDocument();
+    expect(within(panel).getByText("Discovery #job-4")).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Overview" })).toHaveClass("border-accent");
   });
 
@@ -1114,7 +1104,7 @@ describe("DiscoveryPage — keyboard", () => {
     await user.keyboard("{ArrowDown}{ArrowDown}");
     expectHighlighted(rows, 1);
     await user.keyboard("{Enter}");
-    expect(screen.getByRole("dialog", details)).toHaveTextContent("DMZ Discovery");
+    expect(screen.getByRole("dialog", details)).toHaveTextContent("Discovery #job-2");
   });
 
   it("leaves Enter on a row's button to the button", async () => {
@@ -1181,7 +1171,7 @@ describe("DiscoveryPage — job drawer", () => {
     expect(screen.queryByRole("dialog", details)).not.toBeInTheDocument();
     expect(table).toHaveFocus();
     await user.keyboard("{Enter}");
-    expect(screen.getByRole("dialog", details)).toHaveTextContent("DMZ Discovery");
+    expect(screen.getByRole("dialog", details)).toHaveTextContent("Discovery #job-2");
   });
 
   it("opens the row moved to after a drawer, also after visiting a row button", async () => {
@@ -1196,17 +1186,18 @@ describe("DiscoveryPage — job drawer", () => {
     expect(table).toHaveFocus();
 
     await user.keyboard("{Enter}");
-    expect(screen.getByRole("dialog", details)).toHaveTextContent("DMZ Discovery");
+    expect(screen.getByRole("dialog", details)).toHaveTextContent("Discovery #job-2");
   });
 
   it("returns focus to a row opened with the mouse", async () => {
     const user = userEvent.setup();
     render(<DiscoveryPage />);
-    await user.click(screen.getByText("DMZ Discovery"));
+    const table = screen.getByRole("group", { name: "Discovery jobs table" });
+    await user.click(within(table).getByText("10.0.0.0/8"));
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", details)).not.toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Discovery jobs table" })).toHaveFocus();
     await user.keyboard("{Enter}");
-    expect(screen.getByRole("dialog", details)).toHaveTextContent("DMZ Discovery");
+    expect(screen.getByRole("dialog", details)).toHaveTextContent("Discovery #job-2");
   });
 });
