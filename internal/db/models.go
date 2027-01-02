@@ -762,19 +762,8 @@ var DiscoveryMethods = []string{
 	DiscoveryMethodPing, DiscoveryMethodTCP, DiscoveryMethodARP, DiscoveryMethodICMP, DiscoveryMethodDNS,
 }
 
-// discoveryMethodAliases maps older spellings onto canonical names, so stored
-// data and existing clients keep working. The discovery API called tcp
-// "tcp_connect" before the names were unified (#1282).
-var discoveryMethodAliases = map[string]string{
-	"tcp_connect": DiscoveryMethodTCP,
-}
-
-// NormalizeDiscoveryMethod returns the canonical name for method, mapping an
-// alias such as tcp_connect onto tcp. ok is false for an unknown method.
+// NormalizeDiscoveryMethod returns method when it matches a supported name.
 func NormalizeDiscoveryMethod(method string) (canonical string, ok bool) {
-	if alias, found := discoveryMethodAliases[method]; found {
-		return alias, true
-	}
 	if slices.Contains(DiscoveryMethods, method) {
 		return method, true
 	}

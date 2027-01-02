@@ -613,11 +613,7 @@ func TestNormalizeDiscoveryMethod(t *testing.T) {
 		assert.Equal(t, method, got)
 	}
 
-	got, ok := NormalizeDiscoveryMethod("tcp_connect")
-	assert.True(t, ok)
-	assert.Equal(t, DiscoveryMethodTCP, got, "tcp_connect is an alias for tcp")
-
-	for _, bad := range []string{"", "udp", "TCP", "syn"} {
+	for _, bad := range []string{"", "udp", "TCP", "syn", "tcp_connect"} {
 		_, ok := NormalizeDiscoveryMethod(bad)
 		assert.False(t, ok, bad)
 	}

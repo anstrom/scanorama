@@ -34,8 +34,7 @@ func (h *DiscoveryHandler) WithImporter(i DiscoveryImporter) *DiscoveryHandler {
 type DiscoveryImportRequest struct {
 	// Network is the network that was swept, as a CIDR.
 	Network string `json:"network" example:"10.0.5.0/24"`
-	// Method is the discovery method nmap ran. tcp_connect is accepted as an
-	// alias for tcp.
+	// Method is the discovery method nmap ran.
 	Method string `json:"method" enums:"ping,tcp,arp,icmp"`
 	// Unprivileged says that nmap ran without raw sockets: it sent TCP connect
 	// probes only and reported no MAC addresses.

@@ -39,7 +39,7 @@ func TestScanNetwork_ResultMetrics(t *testing.T) {
 	duration := helpers.MetricCount(t, discoveryDuration, method)
 	hosts := helpers.MetricCount(t, discoveryHosts, network)
 
-	_, err := engine.ScanNetwork(t.Context(), &Config{Network: "192.0.2.0/29", Method: "tcp_connect"}, uuid.New())
+	_, err := engine.ScanNetwork(t.Context(), &Config{Network: "192.0.2.0/29", Method: "tcp"}, uuid.New())
 
 	require.NoError(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())

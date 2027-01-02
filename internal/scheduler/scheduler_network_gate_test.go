@@ -189,10 +189,10 @@ func TestResolveDiscoveryTargetCIDRMethod(t *testing.T) {
 	database, mock := newMockDB(t)
 	s, _ := schedulerWithJob(t, true)
 	s.db = database
-	for _, method := range []string{"", "tcp_connect", "bogus"} {
+	for _, method := range []string{"", "tcp", "tcp_connect", "bogus"} {
 		mock.ExpectQuery(cidrFlagsQuery).WithArgs(cidr).WillReturnRows(flagRows(true, true))
 		_, got, err := s.resolveDiscoveryTarget("job", DiscoveryJobConfig{Network: cidr, Method: method})
-		if method == "bogus" {
+		if method == "bogus" || method == "tcp_connect" {
 			require.ErrorContains(t, err, "invalid discovery method")
 			continue
 		}

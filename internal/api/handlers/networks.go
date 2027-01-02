@@ -87,9 +87,8 @@ type CreateNetworkRequest struct {
 	Name        string  `json:"name"             validate:"required,min=1,max=100"`
 	CIDR        string  `json:"cidr"             validate:"required,cidr"`
 	Description *string `json:"description,omitempty"`
-	// DiscoveryMethod is ping, tcp, arp, icmp or dns. tcp_connect is accepted
-	// as an alias for tcp and stored as tcp.
-	DiscoveryMethod string `json:"discovery_method" validate:"required,oneof=ping tcp arp icmp dns tcp_connect"`
+	// DiscoveryMethod is ping, tcp, arp, icmp or dns.
+	DiscoveryMethod string `json:"discovery_method" validate:"required,oneof=ping tcp arp icmp dns"`
 	IsActive        *bool  `json:"is_active,omitempty"`
 	ScanEnabled     *bool  `json:"scan_enabled,omitempty"`
 	// GatewayIP is the router whose ARP table, read over SNMP, supplies MAC
@@ -102,10 +101,8 @@ type UpdateNetworkRequest struct {
 	Name        *string `json:"name,omitempty"             validate:"omitempty,min=1,max=100"`
 	CIDR        *string `json:"cidr,omitempty"             validate:"omitempty,cidr"`
 	Description *string `json:"description,omitempty"`
-	// DiscoveryMethod is ping, tcp, arp, icmp or dns. tcp_connect is accepted
-	// as an alias for tcp and stored as tcp.
-	//nolint:lll // struct tags
-	DiscoveryMethod *string `json:"discovery_method,omitempty" validate:"omitempty,oneof=ping tcp arp icmp dns tcp_connect"`
+	// DiscoveryMethod is ping, tcp, arp, icmp or dns.
+	DiscoveryMethod *string `json:"discovery_method,omitempty" validate:"omitempty,oneof=ping tcp arp icmp dns"`
 	IsActive        *bool   `json:"is_active,omitempty"`
 	ScanEnabled     *bool   `json:"scan_enabled,omitempty"`
 	// GatewayIP is the router whose ARP table, read over SNMP, supplies MAC
@@ -237,8 +234,7 @@ const (
 )
 
 // canonicalDiscoveryMethod checks method against the discovery method names
-// shared by networks, discovery jobs and schedules, and returns its canonical
-// spelling, so an alias such as tcp_connect is stored as tcp.
+// shared by networks, discovery jobs and schedules.
 func canonicalDiscoveryMethod(field, method string) (string, error) {
 	canonical, ok := db.NormalizeDiscoveryMethod(method)
 	if !ok {

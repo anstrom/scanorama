@@ -2,7 +2,6 @@ package discovery
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -117,24 +116,13 @@ func TestDiscoveryHostTimeout(t *testing.T) {
 	}
 }
 
-// #1282: tcp_connect, the discovery API's old name for tcp, still sends the
-// TCP SYN ping and is recorded as tcp.
+// An omitted method defaults to TCP. Unknown methods are refused.
 func TestWithCanonicalMethod(t *testing.T) {
-	in := &Config{Method: "tcp_connect"}
-	out, err := withCanonicalMethod(in)
-	require.NoError(t, err)
-
-	assert.Equal(t, methodTCP, out.Method)
-	assert.Equal(t, "tcp_connect", in.Method, "the caller's config is not modified")
-
-	args := nmapArgs((&Engine{}).buildNmapLibraryOptions(makeTargets(1), out, maxTimeout, false))
-	assert.Contains(t, strings.Join(args, " "), "-PS")
-
-	out, err = withCanonicalMethod(&Config{})
+	out, err := withCanonicalMethod(&Config{})
 	require.NoError(t, err)
 	assert.Equal(t, methodTCP, out.Method)
 
-	_, err = (&Engine{}).Discover(t.Context(), &Config{Network: "192.0.2.0/24", Method: "bogus"})
+	_, err = (&Engine{}).Discover(t.Context(), &Config{Network: "192.0.2.0/24", Method: "tcp_connect"})
 	require.ErrorContains(t, err, "invalid discovery method")
 }
 

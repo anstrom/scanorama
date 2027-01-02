@@ -2,8 +2,6 @@ import type { DbNetwork } from "../api/generated";
 
 /**
  * A discovery method name, shared by networks, discovery jobs and schedules.
- * Requests also accept tcp_connect as an alias for tcp; the API stores and
- * returns only these canonical names.
  */
 export type DiscoveryMethod = NonNullable<
   DbNetwork["discovery_method"]

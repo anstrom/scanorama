@@ -1473,17 +1473,13 @@ export interface HandlersCreateExclusionRequest {
 }
 
 /**
- * DiscoveryMethod is ping, tcp, arp, icmp or dns. tcp_connect is accepted
- * as an alias for tcp and stored as tcp.
+ * DiscoveryMethod is ping, tcp, arp, icmp or dns.
  */
-export type HandlersCreateNetworkRequestDiscoveryMethod = 'ping' | 'tcp' | 'arp' | 'icmp' | 'dns' | 'tcp_connect';
+export type HandlersCreateNetworkRequestDiscoveryMethod = 'ping' | 'tcp' | 'arp' | 'icmp' | 'dns';
 export interface HandlersCreateNetworkRequest {
   cidr: string;
   description?: string;
-  /**
-     * DiscoveryMethod is ping, tcp, arp, icmp or dns. tcp_connect is accepted
-     * as an alias for tcp and stored as tcp.
-     */
+  /** DiscoveryMethod is ping, tcp, arp, icmp or dns. */
   discovery_method: HandlersCreateNetworkRequestDiscoveryMethod;
   /**
      * GatewayIP is the router whose ARP table, read over SNMP, supplies MAC
@@ -1577,15 +1573,11 @@ export interface HandlersDeviceTypeRequest {
 }
 
 /**
- * Method is the discovery method nmap ran. tcp_connect is accepted as an
- * alias for tcp.
+ * Method is the discovery method nmap ran.
  */
 export type HandlersDiscoveryImportRequestMethod = 'ping' | 'tcp' | 'arp' | 'icmp';
 export interface HandlersDiscoveryImportRequest {
-  /**
-     * Method is the discovery method nmap ran. tcp_connect is accepted as an
-     * alias for tcp.
-     */
+  /** Method is the discovery method nmap ran. */
   method?: HandlersDiscoveryImportRequestMethod;
   /** Network is the network that was swept, as a CIDR. */
   network?: string;
@@ -1604,15 +1596,11 @@ export interface HandlersDiscoveryImportRequest {
 }
 
 /**
- * Method is the discovery method: ping, tcp, arp, icmp or dns. tcp_connect
- * is accepted as an alias for tcp and stored as tcp.
+ * Method is the discovery method: ping, tcp, arp, icmp or dns.
  */
-export type HandlersDiscoveryRequestMethod = 'ping' | 'tcp' | 'arp' | 'icmp' | 'dns' | 'tcp_connect';
+export type HandlersDiscoveryRequestMethod = 'ping' | 'tcp' | 'arp' | 'icmp' | 'dns';
 export interface HandlersDiscoveryRequest {
-  /**
-     * Method is the discovery method: ping, tcp, arp, icmp or dns. tcp_connect
-     * is accepted as an alias for tcp and stored as tcp.
-     */
+  /** Method is the discovery method: ping, tcp, arp, icmp or dns. */
   method: HandlersDiscoveryRequestMethod;
   /** NetworkID links the job to a saved network. */
   network_id?: string;
@@ -2904,17 +2892,13 @@ export interface HandlersTagListResponse {
 }
 
 /**
- * DiscoveryMethod is ping, tcp, arp, icmp or dns. tcp_connect is accepted
- * as an alias for tcp and stored as tcp.
+ * DiscoveryMethod is ping, tcp, arp, icmp or dns.
  */
-export type HandlersUpdateNetworkRequestDiscoveryMethod = 'ping' | 'tcp' | 'arp' | 'icmp' | 'dns' | 'tcp_connect';
+export type HandlersUpdateNetworkRequestDiscoveryMethod = 'ping' | 'tcp' | 'arp' | 'icmp' | 'dns';
 export interface HandlersUpdateNetworkRequest {
   cidr?: string;
   description?: string;
-  /**
-     * DiscoveryMethod is ping, tcp, arp, icmp or dns. tcp_connect is accepted
-     * as an alias for tcp and stored as tcp.
-     */
+  /** DiscoveryMethod is ping, tcp, arp, icmp or dns. */
   discovery_method?: HandlersUpdateNetworkRequestDiscoveryMethod;
   /**
      * GatewayIP is the router whose ARP table, read over SNMP, supplies MAC

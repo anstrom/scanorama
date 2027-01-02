@@ -11,7 +11,6 @@ import (
 func TestDiscoveryJobMethod(t *testing.T) {
 	for in, want := range map[string]string{
 		"":                  DiscoveryMethodTCP,
-		"tcp_connect":       DiscoveryMethodTCP,
 		DiscoveryMethodPing: DiscoveryMethodPing,
 	} {
 		got, err := DiscoveryJobMethod(in)
