@@ -4,6 +4,7 @@ import { bulkUpdateTags } from "../../api/generated";
 import { ApiError, getErrorMessage } from "../../api/errors";
 import { Button } from "../../components/button";
 import { controlStyles } from "../../lib/table-styles";
+import { cn } from "../../lib/utils";
 import { Dialog } from "./bulk-classify";
 
 export function BulkTagsDialog({ ids, close, done }: { ids: string[]; close: () => void; done: () => void }) {
@@ -26,11 +27,11 @@ export function BulkTagsDialog({ ids, close, done }: { ids: string[]; close: () 
   return (
     <Dialog title="Edit tags" onClose={close}>
       <p>Applies to {targets.length} {targets.length === 1 ? "address" : "addresses"}.</p>
-      <select className={controlStyles.field} aria-label="Action" onChange={(e) => setRemove(e.target.value === "remove")}>
+      <select className={cn(controlStyles.field, "block w-full")} aria-label="Action" onChange={(e) => setRemove(e.target.value === "remove")}>
         <option value="add">Add tags</option>
         <option value="remove">Remove tags</option>
       </select>
-      <input className={controlStyles.field} aria-label="Tags" placeholder="Tags separated by commas"
+      <input className={cn(controlStyles.field, "block w-full")} aria-label="Tags" placeholder="Tags separated by commas"
         value={text} onChange={(e) => setText(e.target.value)} />
       {save.isError && <p role="alert">{getErrorMessage(save.error, "Could not update tags.")}</p>}
       <div className="flex justify-end gap-2">
