@@ -150,7 +150,7 @@ func (s processSource) runsScanorama(pid int) (bool, error) {
 	defer func() { _ = exe.Close() }()
 	info, err := buildinfo.Read(exe)
 	if err != nil {
-		return false, nil //nolint:nilerr // not a Go program
+		return false, nil // The executable is not a Go program.
 	}
 	return info.Main.Path == modulePath, nil
 }
