@@ -179,6 +179,8 @@ type APIConfig struct {
 	// OIDC signs web UI users in through an OpenID Connect provider
 	// (e.g. Microsoft Entra ID). Needs auth_enabled.
 	OIDC OIDCConfig `yaml:"oidc" json:"oidc"`
+	// signInEnv records names only, after resolving file precedence.
+	signInEnv []string `yaml:"-" json:"-"`
 
 	// CORS settings
 	EnableCORS  bool     `yaml:"enable_cors" json:"enable_cors"`
@@ -257,6 +259,12 @@ func (c *OIDCConfig) UnmarshalJSON(data []byte) error {
 // DefaultOIDCButtonLabel completes "Sign in with ..." when none is configured.
 const DefaultOIDCButtonLabel = "Microsoft"
 
+// SignInEnvironmentVariables returns the names of the variables supplying
+// api.auth_enabled or api.oidc settings. It never returns their values.
+func (c *APIConfig) SignInEnvironmentVariables() []string {
+	return append(make([]string, 0, len(c.signInEnv)), c.signInEnv...)
+}
+
 // Label returns the sign-in button label.
 func (c *OIDCConfig) Label() string {
 	if strings.TrimSpace(c.ButtonLabel) == "" {
@@ -273,11 +281,11 @@ func (c *OIDCConfig) ResolveClientSecret() (string, error) {
 	}
 	data, err := os.ReadFile(c.ClientSecretFile)
 	if err != nil {
-		return "", fmt.Errorf("read api.oidc.client_secret_file: %w", err)
+		return "", &configError{message: "could not read api.oidc.client_secret_file", cause: err}
 	}
 	secret := strings.TrimSpace(string(data))
 	if secret == "" {
-		return "", fmt.Errorf("api.oidc.client_secret_file %s is empty", c.ClientSecretFile)
+		return "", errors.New("api.oidc.client_secret_file is empty")
 	}
 	return secret, nil
 }

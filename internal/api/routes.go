@@ -151,6 +151,7 @@ func (s *Server) setupRoutes() {
 	api.HandleFunc("/admin/workers", handlerManager.GetWorkerStatus).Methods("GET")
 
 	s.setupStatsSettingsRoutes(api)
+	s.setupSignInRoutes(api)
 	s.setupAdminSNMPRoutes(api)
 	s.setupWebhookAlertRoutes(api, webhookSvc)
 	s.setupDocRoutes()

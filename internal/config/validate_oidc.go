@@ -88,14 +88,13 @@ func validateOIDCSecret(o *OIDCConfig, section string, result *ValidationResult)
 	case o.ClientSecretFile != "":
 		info, err := os.Stat(o.ClientSecretFile)
 		if err != nil {
-			result.addError(section, "oidc.client_secret_file",
-				fmt.Sprintf("OIDC client_secret_file is not readable: %v", err))
+			result.addError(section, "oidc.client_secret_file", "OIDC client_secret_file is not readable")
 			return
 		}
 		if info.Mode().Perm()&secretFileOthersRead != 0 {
 			result.addWarning(section, "oidc.client_secret_file",
-				fmt.Sprintf("OIDC client_secret_file %s is readable by group or others (mode %04o);"+
-					" chmod 600 it", o.ClientSecretFile, info.Mode().Perm()))
+				fmt.Sprintf("OIDC client_secret_file is readable by group or others (mode %04o);"+
+					" chmod 600 it", info.Mode().Perm()))
 		}
 	}
 }

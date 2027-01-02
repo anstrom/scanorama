@@ -2,10 +2,39 @@ package auth
 
 import (
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 )
+
+func TestRoleCapabilities(t *testing.T) {
+	lowestRole := map[string]string{
+		"View inventory, scans, and profiles":                               RoleReadonly,
+		"View networks, DNS zones, schedules, and server settings":          RoleReadonly,
+		"Preview catalog contributions and local rules":                     RoleReadonly,
+		"Run and stop scans and discovery":                                  RoleOperator,
+		"Create and delete schedules, delete scans, and edit scan profiles": RoleOperator,
+		"Sync DNS zones": RoleOperator,
+		"Manage inventory, networks, and server settings":                    RoleAdmin,
+		"Manage webhooks and alert rules":                                    RoleAdmin,
+		"View sign-in settings and logs and manage sessions and credentials": RoleAdmin,
+	}
+	assert.Len(t, roleCapabilities, len(lowestRole))
+	for _, capability := range roleCapabilities {
+		minimum := lowestRole[capability.description]
+		assert.NotEmpty(t, minimum, capability.description)
+		for _, role := range []string{RoleAdmin, RoleOperator, RoleReadonly} {
+			want := roleRank[role] >= roleRank[minimum]
+			assert.Equal(t, want, slices.Contains(RoleCapabilities(role), capability.description),
+				"%s: %s", role, capability.description)
+			for _, request := range capability.requests {
+				assert.Equal(t, want, RoleAllows(role, request.method, request.path),
+					"%s: %s %s", role, request.method, request.path)
+			}
+		}
+	}
+}
 
 func TestDeviceEditPermissions(t *testing.T) {
 	for _, role := range []string{RoleReadonly, RoleOperator, RoleAdmin} {

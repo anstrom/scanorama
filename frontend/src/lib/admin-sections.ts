@@ -1,10 +1,11 @@
-import { FileText, Link2, Shield, Users } from "lucide-react";
+import { FileText, Link2, LogIn, Shield, Users } from "lucide-react";
 import { useAuth } from "./auth";
 import { useCan } from "./permissions";
 
 /** The sections of Admin, in menu order. */
 export const ADMIN_SECTIONS = [
   { id: "status", label: "Status", path: "/admin", icon: Shield },
+  { id: "sign-in", label: "Sign-in", path: "/admin/sign-in", icon: LogIn },
   { id: "sessions", label: "Sessions", path: "/admin/sessions", icon: Users },
   { id: "webhooks", label: "Webhooks", path: "/admin/webhooks", icon: Link2 },
   { id: "logs", label: "Logs", path: "/admin/logs", icon: FileText },
@@ -22,6 +23,7 @@ export function useAdminAccess(): Record<AdminSectionId, AdminSectionAccess> {
   const sessions = byRole(useCan("GET", "/auth/sessions"));
   return {
     status: byRole(useCan("GET", "/admin/status")),
+    "sign-in": byRole(useCan("GET", "/admin/sign-in")),
     // Sessions exist only when the server requires sign-in. While the sign-in
     // prompt is open nobody is signed in, but the server does require it.
     sessions: sessions === "allowed" && !signedIn && !authRequired ? "no-sign-in" : sessions,

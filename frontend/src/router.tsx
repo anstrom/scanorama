@@ -20,6 +20,7 @@ import { ProfilesPage } from "./routes/profiles";
 import {
   AdminLogsPage,
   AdminSessionsPage,
+  AdminSignInPage,
   AdminStatusPage,
   AdminWebhooksPage,
 } from "./routes/admin";
@@ -150,6 +151,12 @@ const adminSessionsRoute = createRoute({
   component: AdminSessionsPage,
 });
 
+const adminSignInRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin/sign-in",
+  component: AdminSignInPage,
+});
+
 const adminWebhooksRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/admin/webhooks",
@@ -225,6 +232,7 @@ const routeTree = rootRoute.addChildren([
   productsRoute,
   settingsRoute,
   adminRoute,
+  adminSignInRoute,
   adminSessionsRoute,
   adminWebhooksRoute,
   adminLogsRoute,

@@ -3,8 +3,14 @@ package api
 
 import (
 	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
 	"time"
 
+	"github.com/gorilla/mux"
+
+	"github.com/anstrom/scanorama/internal/api/handlers"
 	"github.com/anstrom/scanorama/internal/auth"
 	"github.com/anstrom/scanorama/internal/config"
 )
@@ -24,6 +30,48 @@ func oidcSignInTimeout(writeTimeout time.Duration) time.Duration {
 		return auth.DefaultOIDCSignInTimeout
 	}
 	return min(auth.DefaultOIDCSignInTimeout, writeTimeout*oidcSignInShare/oidcSignInParts)
+}
+
+func (s *Server) setupSignInRoutes(api *mux.Router) {
+	o := &s.config.API.OIDC
+	var provider handlers.SignInProvider
+	if s.oidc != nil {
+		provider = s.oidc
+	}
+	scopes, roleClaim, roleMap := o.Scopes, o.RoleClaim, o.RoleMap
+	if len(scopes) == 0 {
+		scopes = auth.DefaultOIDCScopes()
+	}
+	if roleClaim == "" {
+		roleClaim = auth.DefaultOIDCRoleClaim
+	}
+	if len(roleMap) == 0 {
+		roleMap = auth.DefaultOIDCRoleMap()
+	}
+	h := handlers.NewSignInHandler(handlers.SignInSettings{
+		AuthRequired:         s.config.API.AuthEnabled,
+		EnvironmentVariables: s.config.API.SignInEnvironmentVariables(),
+		SingleSignOn: handlers.SingleSignOn{
+			Enabled: provider != nil, Issuer: signInDisplayURL(o.Issuer), ClientID: o.ClientID,
+			RedirectURL: signInDisplayURL(o.RedirectURL), Scopes: slices.Clone(scopes),
+			ButtonLabel: o.Label(), ClientSecretSet: o.ClientSecret != "" || o.ClientSecretFile != "",
+			RoleClaim: roleClaim,
+		},
+		Roles: handlers.SignInRoles(roleMap),
+	}, provider)
+	api.HandleFunc("/admin/sign-in", h.Get).Methods(http.MethodGet)
+	api.HandleFunc("/admin/sign-in/test", h.Test).Methods(http.MethodPost)
+}
+
+func signInDisplayURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return ""
+	}
+	u.User = nil
+	u.RawQuery, u.Fragment, u.RawFragment = "", "", ""
+	u.ForceQuery = false
+	return u.String()
 }
 
 // setupOIDC builds the OIDC client when api.oidc is enabled and accepts its

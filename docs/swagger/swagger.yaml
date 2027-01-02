@@ -4305,6 +4305,78 @@ definitions:
         - readonly
         type: string
     type: object
+  handlers.SignInConnection:
+    properties:
+      checked_at:
+        type: string
+      full_check:
+        type: boolean
+      reason:
+        type: string
+      state:
+        enum:
+        - unchecked
+        - connected
+        - unreachable
+        type: string
+    type: object
+  handlers.SignInRole:
+    properties:
+      capabilities:
+        items:
+          type: string
+        type: array
+      claim_values:
+        items:
+          type: string
+        type: array
+      label:
+        type: string
+      role:
+        enum:
+        - admin
+        - operator
+        - readonly
+        type: string
+    type: object
+  handlers.SignInSettings:
+    properties:
+      auth_required:
+        type: boolean
+      connection:
+        $ref: '#/definitions/handlers.SignInConnection'
+      environment_variables:
+        items:
+          type: string
+        type: array
+      roles:
+        items:
+          $ref: '#/definitions/handlers.SignInRole'
+        type: array
+      single_sign_on:
+        $ref: '#/definitions/handlers.SingleSignOn'
+    type: object
+  handlers.SingleSignOn:
+    properties:
+      button_label:
+        type: string
+      client_id:
+        type: string
+      client_secret_set:
+        type: boolean
+      enabled:
+        type: boolean
+      issuer:
+        type: string
+      redirect_url:
+        type: string
+      role_claim:
+        type: string
+      scopes:
+        items:
+          type: string
+        type: array
+    type: object
   handlers.SmartRunConflict:
     properties:
       error:
@@ -7149,6 +7221,67 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Update a setting
+      tags:
+      - Admin
+  /admin/sign-in:
+    get:
+      operationId: getSignInSettings
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.SignInSettings'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Show sign-in settings
+      tags:
+      - Admin
+  /admin/sign-in/test:
+    post:
+      description: |-
+        Checks discovery and signing keys without signing in.
+        The 200 response reports the outcome of the check.
+      operationId: testSignInConnection
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.SignInConnection'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Test the configured sign-in provider
       tags:
       - Admin
   /admin/snmp/credentials:

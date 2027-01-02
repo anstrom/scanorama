@@ -229,6 +229,30 @@ func TestLoad_JSONKeepsOIDCVariables(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, cfg.API.OIDC.Enabled)
 	assert.Equal(t, "oidc-from-env", cfg.API.OIDC.ClientSecret)
+	assert.ElementsMatch(t, []string{"SCANORAMA_API_OIDC_ENABLED", "SCANORAMA_API_OIDC_CLIENT_SECRET"},
+		cfg.API.SignInEnvironmentVariables())
+}
+
+func TestLoad_SignInEnvironmentSources(t *testing.T) {
+	t.Setenv("SCANORAMA_API_AUTH_ENABLED", "false")
+	t.Setenv("SCANORAMA_API_OIDC_ENABLED", "false")
+	t.Setenv("SCANORAMA_API_OIDC_CLIENT_ID", "example-client")
+	t.Setenv("SCANORAMA_API_OIDC_SCOPES", "openid,email")
+	t.Setenv("SCANORAMA_API_OIDC_CLIENT_SECRET", "fixture-ignored-secret")
+	cfg, err := Load(writeEnvTestConfig(t, "config.yaml", `
+database: {host: localhost, database: d, username: u}
+api:
+  auth_enabled: false
+  oidc:
+    client_id: example-client
+    scopes: []
+    client_secret_file: example-secret-file
+`))
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"SCANORAMA_API_OIDC_ENABLED", "SCANORAMA_API_OIDC_SCOPES"},
+		cfg.API.SignInEnvironmentVariables())
+	assert.False(t, cfg.API.OIDC.Enabled)
+	assert.Equal(t, []string{"openid", "email"}, cfg.API.OIDC.Scopes)
 }
 
 // client_secret and client_secret_file exclude each other. A variable for one
