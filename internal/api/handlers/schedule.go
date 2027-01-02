@@ -33,7 +33,7 @@ const (
 	scheduleDiscoveryKey   = "discovery"
 	scheduleJobConfigKeyID = "schedule_id"
 	scheduleJobConfigNetID = "network_id"
-	// Keys of scheduler.DiscoveryJobConfig and scheduler.ScanJobConfig.
+	// Keys stored in the schedule config for the scheduler or the API.
 	scheduleJobConfigMethod    = "method"
 	scheduleJobConfigLiveHosts = "live_hosts_only"
 	scheduleJobConfigProfileID = "profile_id"
@@ -876,7 +876,7 @@ func (h *ScheduleHandler) getScheduleFilters(r *http.Request) db.ScheduleFilters
 }
 
 // buildScheduleJobConfig assembles the job_config map from a ScheduleRequest,
-// packing fields that don't have dedicated DB columns.
+// packing settings stored in the config JSON column.
 func buildScheduleJobConfig(req *ScheduleRequest) map[string]interface{} {
 	jobConfig := map[string]interface{}{
 		scheduleJobConfigNetID: req.NetworkID.String(),
@@ -918,7 +918,7 @@ func (h *ScheduleHandler) requestToCreateSchedule(req *ScheduleRequest) db.Creat
 }
 
 // requestToUpdateSchedule converts a ScheduleRequest to a typed UpdateScheduleInput for the DB layer.
-// Only non-empty fields are set so that absent values don't overwrite existing data.
+// The config is rebuilt from the request, so omitted settings are cleared.
 func (h *ScheduleHandler) requestToUpdateSchedule(req *ScheduleRequest) db.UpdateScheduleInput {
 	input := db.UpdateScheduleInput{
 		JobConfig: buildScheduleJobConfig(req),
