@@ -11,6 +11,7 @@ import { ProductsPage } from "./products";
 const { catalog, detail, counts } = vi.hoisted(() => ({
   catalog: vi.fn(), detail: vi.fn(), counts: vi.fn(),
 }));
+vi.mock("../api/hooks/use-local-rules", () => ({ useLocalRules: () => ({}) }));
 vi.mock("../api/hooks/use-catalog", () => ({ useCatalog: catalog, useCatalogProduct: detail, useProductCounts: counts }));
 
 function setupDefaultMocks() {

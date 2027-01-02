@@ -7,6 +7,7 @@ import { createQueryWrapper, deferred, renderWithRouter } from "../test/utils";
 import { markSignedIn, resetAuthForTests } from "../lib/auth";
 import { ProductsPage } from "./products";
 
+vi.mock("../api/hooks/use-local-rules", () => ({ useLocalRules: () => ({}) }));
 vi.mock("../api/client", () => import("../test/api"));
 const get = vi.mocked(api.GET);
 const ok = (data: unknown) => ({ data, error: undefined, response: new Response() });

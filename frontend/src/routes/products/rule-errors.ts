@@ -1,5 +1,13 @@
 import { ApiError } from "../../api/errors";
 
+/** Why this person can preview changes but not save them, if so. */
+export function ruleSaveNotice({ failed, canSave, allowed }: { failed: boolean; canSave?: boolean; allowed: boolean }) {
+  return failed ? "Could not refresh the rules. Reload before saving."
+    : canSave ? undefined
+    : allowed ? "Saving rules is turned off on this server."
+    : "Your role can preview changes. Only an administrator can save them.";
+}
+
 export function ruleError(error: unknown) {
   if (error instanceof ApiError) {
     switch (error.status) {

@@ -9,6 +9,7 @@ import { markSignedIn, resetAuthForTests } from "../../lib/auth";
 import { ProductsPage } from "../products";
 
 const { catalog, detail, counts } = vi.hoisted(() => ({ catalog: vi.fn(), detail: vi.fn(), counts: vi.fn() }));
+vi.mock("../../api/hooks/use-local-rules", () => ({ useLocalRules: () => ({}) }));
 vi.mock("../../api/hooks/use-catalog", () => ({ useCatalog: catalog, useCatalogProduct: detail, useProductCounts: counts }));
 
 const entry = (id: string, name: string, vendor: string, fields: Partial<CatalogProduct> = {}): CatalogProduct => ({

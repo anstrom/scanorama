@@ -74,7 +74,7 @@ it("looks up this host, shows changes and counts, then confirms only the preview
   expect(confirm).not.toHaveBeenCalled();
   expect(dialog().getByText("1 of 7 hosts affected")).toBeVisible();
   expect(dialog().getByText(/Other hosts affected/)).toHaveTextContent("0");
-  expect(dialog().getByText("Sample local-r9")).toBeVisible();
+  expect(dialog().getAllByText("Sample local-r9")).toHaveLength(2);
   expect(dialog().getByText("All matches (1)")).toBeVisible();
   expect(dialog().getByText("Before · Absent")).toBeVisible();
   expect(dialog().getByText("After · Enabled")).toBeVisible();
@@ -331,12 +331,12 @@ it.each(["401", "user change"])("discards the open rule editor on %s", async (ev
   expect(screen.getByLabelText(/^Rule YAML/)).toHaveValue("");
 });
 
-it("edits a model table and sends structured rows in the preview", async () => {
+it("edits a model table as text and sends structured rows in the preview", async () => {
   const user = userEvent.setup();
   const table = modelPreview.changes[0].after;
   rules.mockReturnValue({ data: { ...current, rules: [table] } });
   await renderWithRouter(<LocalRules />);
-  await user.click(button("Edit local-aster"));
+  await user.click(button("Edit as text local-aster"));
   const text = dialog().getByLabelText(/^Rule YAML/);
   expect(text).toHaveValue(JSON.stringify({ model_table: table.model_table }, null, 2));
   fireEvent.change(text, { target: { value: '{"model_table":' } });

@@ -19,8 +19,9 @@ export type Proposal = ServicesLocalRuleProposal;
 export type TimedProposal = Proposal & { deadline?: number };
 export type RuleLookup = ServicesLocalRuleLookup;
 
-export function useLocalRules() {
+export function useLocalRules(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ["local-rules"],
     gcTime: 0,
     staleTime: 0,
