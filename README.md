@@ -176,8 +176,10 @@ Served directly by the binary at `http://127.0.0.1:8080`:
   and software. With authentication enabled, you can also preview [local rules](docs/LOCAL_RULES.md).
 - **Scans, Services & Ports** — launch scans, compare scan diffs, browse observed services, and
   look up the built-in port database
-- **Networks, Profiles, Groups, Exclusions, Admin** — manage networks, discovery runs,
-  schedules, profiles, groups, exclusions, and system status
+- **Networks, Profiles, Groups, Exclusions** — manage networks, discovery runs, schedules,
+  profiles, groups, and exclusions
+- **Settings** — scanning, discovery, host names, and data retention
+- **Admin** — system status, sessions, webhooks, and server logs
 
 ### CLI
 
