@@ -11803,6 +11803,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
+                "description": "Answers 204 for a host that never had a run.",
                 "produces": [
                     "application/json"
                 ],
@@ -11827,6 +11828,9 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/services.SmartRunResponse"
                         }
+                    },
+                    "204": {
+                        "description": "The host never had a run"
                     },
                     "400": {
                         "description": "Bad Request",

@@ -7143,12 +7143,13 @@ export const refreshHostIdentity = (
     }
 
 /**
+ * Answers 204 for a host that never had a run.
  * @summary Get the latest Smart Scan run
  */
 export const getSmartScanRun = (
     id: string,
- options?: SecondParameter<typeof request<ServicesSmartRunResponse>>,) => {
-      return request<ServicesSmartRunResponse>(
+ options?: SecondParameter<typeof request<ServicesSmartRunResponse | void>>,) => {
+      return request<ServicesSmartRunResponse | void>(
       {url: `/smart-scan/hosts/${encodeURIComponent(String(id))}/run`, method: 'GET'
     },
       options);

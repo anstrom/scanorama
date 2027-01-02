@@ -21,7 +21,6 @@ const isRunning = (run: SmartScanRun | null | undefined) => run?.state === "runn
 /** The host's current or latest run; null when it never had one. */
 async function fetchRun(hostId: string): Promise<SmartScanRun | null> {
   const { data, error, response } = await getSmartScanRun(hostId);
-  if (error && response.status === 404) return null;
   if (error) throw new ApiError(response.status, error);
   return data ?? null;
 }

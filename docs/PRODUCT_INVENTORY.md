@@ -215,8 +215,8 @@ host's details. Closing that panel doesn't stop the run. **Show the last Smart
 Scan** opens the latest report again without starting a new run.
 
 API clients start a run with `POST /api/v1/smart-scan/hosts/{id}/run`, poll the
-same URL with `GET`, and stop with `DELETE` and the run's ID in `run_id`. If
-another run has followed the given one, the stop is refused and the newer run
+same URL with `GET`, and stop with `DELETE` and the run's ID in `run_id`. `GET`
+answers 204 without a body for a host that never had a run. If another run has followed the given one, the stop is refused and the newer run
 goes on. A refusal to start or stop gives a `reason`, and names the run it is
 about, if any. The report gives the latest
 answer, each check's outcome, and what changed after the run finished. A

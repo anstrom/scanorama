@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anstrom/scanorama/internal/db"
 	apierrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/services"
 )
@@ -91,6 +92,18 @@ func TestSmartRunHandlers(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSmartRunLatestWithoutARun(t *testing.T) {
+	h := NewSmartRunHandler(mockSmartRun{func(context.Context, uuid.UUID) (services.SmartRunResponse, error) {
+		return services.SmartRunResponse{}, db.ErrNoSmartRun
+	}}, slog.New(slog.DiscardHandler))
+	r := mux.NewRouter()
+	r.HandleFunc("/smart-scan/hosts/{id}/run", h.Latest)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/smart-scan/hosts/"+uuid.NewString()+"/run", nil))
+	assert.Equal(t, http.StatusNoContent, w.Code)
+	assert.Empty(t, w.Body.String())
 }
 
 type stoppedRuns struct {

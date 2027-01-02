@@ -258,6 +258,9 @@ func (s *SmartRunService) Stop(ctx context.Context, id, runID uuid.UUID) (SmartR
 		return s.Latest(ctx, id)
 	}
 	run, err := s.Latest(ctx, id)
+	if errors.Is(err, db.ErrNoSmartRun) {
+		return SmartRunResponse{}, apierrors.ErrNotFoundWithID("Smart Scan run", runID.String())
+	}
 	if err == nil && run.ID != runID {
 		return SmartRunResponse{}, runReplaced(run.ID)
 	}
