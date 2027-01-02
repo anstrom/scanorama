@@ -166,6 +166,23 @@ function SessionCheckFailed() {
   );
 }
 
+/** Shown in place of the page while the rate limit refuses the session check. */
+function SessionCheckWaiting() {
+  return (
+    <div
+      role="status"
+      className="mx-auto mt-16 max-w-md space-y-3 text-center text-sm"
+    >
+      <p className="font-medium text-text-primary">Waiting for the server</p>
+      <p className="text-xs text-text-secondary">
+        It has received too many requests in a short time. This page opens on
+        its own as soon as the server accepts requests again, usually within a
+        minute.
+      </p>
+    </div>
+  );
+}
+
 // ── Root layout ────────────────────────────────────────────────────────────────
 
 export function RootLayout() {
@@ -178,7 +195,7 @@ export function RootLayout() {
   // discarding what is on it. The sign-in prompt is always mounted. If the
   // session check itself fails, the page stays held back and a retry message
   // takes its place.
-  const { authRequired, sessionKnown, sessionCheckFailed } = useAuth();
+  const { authRequired, sessionKnown, sessionCheckFailed, sessionCheckWaiting } = useAuth();
   const [released, setReleased] = useState(false);
   const ready = Boolean(sessionKnown) && !authRequired;
   if (ready && !released) setReleased(true);
@@ -252,6 +269,8 @@ export function RootLayout() {
               <Outlet />
             ) : sessionCheckFailed ? (
               <SessionCheckFailed />
+            ) : sessionCheckWaiting ? (
+              <SessionCheckWaiting />
             ) : null}
           </main>
         </div>

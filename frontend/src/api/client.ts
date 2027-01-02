@@ -6,9 +6,30 @@ export const API_BASE_URL: string =
 
 const HTTP_BAD_REQUEST = 400; // the lowest error status
 const HTTP_UNAUTHORIZED = 401;
+const HTTP_TOO_MANY_REQUESTS = 429;
+
+/** What the user reads when the server's rate limit refuses a request. */
+export const RATE_LIMIT_MESSAGE =
+  "The server has received too many requests. Try again shortly.";
 
 /**
- * fetch() that opens the sign-in prompt on 401. Authentication itself rides on
+ * Puts RATE_LIMIT_MESSAGE in an answer of the server's rate limit, which
+ * otherwise quotes its settings. Only the limiter sends `retry_after`; other
+ * 429 answers keep their own message.
+ */
+async function explainRateLimit(res: Response): Promise<Response> {
+  const body: unknown = await res.clone().json().catch(() => null);
+  if (typeof (body as { retry_after?: unknown } | null)?.retry_after !== "number") return res;
+  const { status, statusText, headers } = res;
+  return new Response(
+    JSON.stringify({ ...(body as object), message: RATE_LIMIT_MESSAGE }),
+    { status, statusText, headers },
+  );
+}
+
+/**
+ * fetch() that opens the sign-in prompt on 401 and words the rate limit's 429
+ * for the user. Authentication itself rides on
  * the HttpOnly session cookie, which the browser attaches on its own. The
  * generated functions use it through request(); a few hooks call it directly.
  */
@@ -19,6 +40,7 @@ export async function apiFetch(
   const gen = authGeneration();
   const res = init === undefined ? await fetch(input) : await fetch(input, init);
   if (res.status === HTTP_UNAUTHORIZED) markAuthRequired(gen);
+  if (res.status === HTTP_TOO_MANY_REQUESTS) return explainRateLimit(res);
   return res;
 }
 

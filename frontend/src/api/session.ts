@@ -1,4 +1,4 @@
-import { API_BASE_URL } from "./client";
+import { API_BASE_URL, RATE_LIMIT_MESSAGE } from "./client";
 import { createAuthSession, deleteAuthSession, getAuthSession } from "./generated";
 import { RATE_LIMIT_RETRY_MS } from "./query-client";
 import {
@@ -9,6 +9,7 @@ import {
   getAuthState,
   markAuthRequired,
   markSessionCheckFailed,
+  markSessionCheckWaiting,
   markSessionKnown,
   markSignedIn,
   setOIDCLabel,
@@ -48,8 +49,8 @@ async function fetchSession(timeoutMs: number) {
  * the same thing: it records a failed check, which keeps protected queries
  * held back while the layout tries again. The server answers 503 when its
  * database is down and it cannot tell whether the session is valid. A
- * rate-limited check is not a failed one: it tries again until it gets
- * through, as queries do.
+ * rate-limited check is not a failed one: it records that it is
+ * waiting and tries again until it gets through, as queries do.
  *
  * An answer from before a later sign-in or sign-out says nothing about the
  * session any more and does not change it.
@@ -63,6 +64,7 @@ export async function checkSession(
   try {
     session = await fetchSession(timeoutMs);
     while (session.status === HTTP_TOO_MANY_REQUESTS) {
+      if (canApplySession(gen)) markSessionCheckWaiting();
       await new Promise((resolve) => setTimeout(resolve, RATE_LIMIT_RETRY_MS));
       if (!canApplySession(gen)) return;
       session = await fetchSession(timeoutMs);
@@ -146,6 +148,9 @@ export async function signIn(
       message:
         "The server cannot check sign-ins right now because its database is not available. Try again shortly.",
     };
+  }
+  if (status === HTTP_TOO_MANY_REQUESTS) {
+    return { ok: false, message: RATE_LIMIT_MESSAGE };
   }
   if (status < 200 || status >= 300) {
     return { ok: false, message: `Server error (${status}).` };

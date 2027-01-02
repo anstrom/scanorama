@@ -28,3 +28,5 @@ export const request = (
 export const apiFetch = vi.fn<typeof fetch>();
 
 export const API_BASE_URL = "/api/v1";
+
+export const RATE_LIMIT_MESSAGE = "The server has received too many requests. Try again shortly.";

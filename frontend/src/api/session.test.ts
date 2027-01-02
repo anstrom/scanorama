@@ -135,11 +135,19 @@ describe("checkSession", () => {
 
       await vi.advanceTimersByTimeAsync(RATE_LIMIT_RETRY_MS);
       expect(mockGet).toHaveBeenCalledTimes(2);
-      expect(getAuthState()).toEqual({ authRequired: false, signedIn: false });
+      expect(getAuthState()).toEqual({ authRequired: false, signedIn: false, sessionCheckWaiting: true });
 
       await vi.advanceTimersByTimeAsync(RATE_LIMIT_RETRY_MS);
       await pending;
-      expect(getAuthState().sessionKnown).toBe(true);
+      expect(getAuthState()).toMatchObject({ sessionKnown: true, sessionCheckWaiting: undefined });
+    });
+
+    it("records a failed check when a later try cannot reach the server", async () => {
+      mockGet.mockReturnValueOnce(res(undefined, 429)).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      const pending = checkSession();
+      await vi.advanceTimersByTimeAsync(RATE_LIMIT_RETRY_MS);
+      await pending;
+      expect(getAuthState()).toMatchObject({ sessionCheckFailed: true, sessionCheckWaiting: undefined });
     });
 
     it("stops once the user has signed in", async () => {
@@ -418,6 +426,7 @@ describe("signIn", () => {
       503,
       "The server cannot check sign-ins right now because its database is not available. Try again shortly.",
     ],
+    [429, "The server has received too many requests. Try again shortly."],
     [500, "Server error (500)."],
   ])("reports status %i", async (status, message) => {
     mockPost.mockReturnValue(res(undefined, status));
