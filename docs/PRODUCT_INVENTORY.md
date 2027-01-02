@@ -214,10 +214,23 @@ In the web UI, **Smart Scan** on a host starts a run and opens it beside the
 host's details. Closing that panel doesn't stop the run. **Show the last Smart
 Scan** opens the latest report again without starting a new run.
 
+The **Scans** page lists all checks of one Smart Scan of a host as one row, with
+the device's name, one result and the whole duration. Clicking it opens the host
+with the report of that Smart Scan or, if that is gone, with its last check. This applies however
+the Smart Scan started: from the host, for several hosts, by a refresh, by a
+schedule or as an automatic follow-up. **Started by** says who or what that was.
+Of the scans made before an upgrade to the version that added this, only those
+in a stored run are grouped. The others stay rows of their own that name the
+check. Who started them is known only for automatic scans and those of another
+scanner.
+API clients get the same rows with `combine_smart_scans=true` on
+`GET /api/v1/scans`; without it, every check is an item of its own.
+
 API clients start a run with `POST /api/v1/smart-scan/hosts/{id}/run`, poll the
 same URL with `GET`, and stop with `DELETE` and the run's ID in `run_id`. `GET`
-answers 204 without a body for a host that never had a run. If another run has followed the given one, the stop is refused and the newer run
-goes on. A refusal to start or stop gives a `reason`, and names the run it is
+answers 204 without a body for a host that never had a run. With `run_id` it
+returns that run, or 404 once its report is gone. If another run has followed
+the given one, the stop is refused and the newer run goes on. A refusal to start or stop gives a `reason`, and names the run it is
 about, if any. The report gives the latest
 answer, each check's outcome, and what changed after the run finished. A
 change with an empty value and a previous value means the item was removed.
