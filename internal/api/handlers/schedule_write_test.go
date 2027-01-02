@@ -80,6 +80,7 @@ func (m *scheduleReadMock) GetSchedule(ctx context.Context, id uuid.UUID) (*db.S
 // unusedScheduleFields are settings that older versions accepted and stored
 // without acting on them, with a value each.
 var unusedScheduleFields = map[string]any{
+	"options":      map[string]any{"unused": "value"},
 	"max_run_time": "1h", "retry_delay": "5m", "retry_on_error": true, "max_retries": float64(2),
 	"notify_on_fail": true, "notify_emails": []any{"admin@example.com"}, "detect_os": true,
 }

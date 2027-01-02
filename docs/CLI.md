@@ -445,7 +445,7 @@ The API returns 400 for unknown fields in JSON request bodies.
 - **Hosts** — Set `notes` on update and use `tags` for labels. Omit `description` and `metadata`.
   Read `discovery_method` for how Scanorama found a host and `/hosts/{id}/scans` for its scan history.
 - **Schedules** — Omit `description`, `max_run_time`, `retry_delay`, `retry_on_error`, `max_retries`,
-  `notify_on_fail`, `notify_emails` and `detect_os`. Use `?enabled=true` or `?enabled=false` to
+  `notify_on_fail`, `notify_emails`, `detect_os` and `options`. Use `?enabled=true` or `?enabled=false` to
   filter schedules. The response includes the run counts and, when recorded, `last_duration` in
   nanoseconds.
 - **Alert rules** — Set either `host_id` or `tag`. Rules can't target a group, so omit `group_id`.

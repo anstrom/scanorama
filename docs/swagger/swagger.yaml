@@ -4132,10 +4132,6 @@ definitions:
         type: string
       network_id:
         type: string
-      options:
-        additionalProperties:
-          type: string
-        type: object
       os_family:
         items:
           type: string
@@ -4214,10 +4210,6 @@ definitions:
         type: string
       next_run:
         type: string
-      options:
-        additionalProperties:
-          type: string
-        type: object
       os_family:
         items:
           type: string

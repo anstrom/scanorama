@@ -21,9 +21,10 @@ func TestScheduleWithOldSettingsIsEditable(t *testing.T) {
 	a.exec(t, `INSERT INTO scheduled_jobs (id, name, type, cron_expression, config) VALUES ($1, 'old', 'discovery',
 		'0 2 * * *', jsonb_build_object('network_id', $2::text, 'method', 'arp', 'detect_os', true,
 			'retry_on_error', true, 'max_retries', 3, 'notify_on_fail', true,
-			'notify_emails', jsonb_build_array('admin@example.com')))`, id, network)
+			'notify_emails', jsonb_build_array('admin@example.com'),
+			'options', jsonb_build_object('unused', 'value')))`, id, network)
 	path := "/schedules/" + id.String()
-	unused := []string{"detect_os", "retry_on_error", "max_retries", "notify_on_fail", "notify_emails"}
+	unused := []string{"detect_os", "retry_on_error", "max_retries", "notify_on_fail", "notify_emails", "options"}
 
 	got := routeObject(t, a.serve(http.MethodGet, path, identityTestKey, nil))
 	assert.Equal(t, "arp", got["method"])

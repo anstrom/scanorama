@@ -198,6 +198,7 @@ func TestStoredDiscoveryScheduleWithOldSettingsCompletes(t *testing.T) {
 	job := insertScheduledJob(t, database, db.ScheduledJobTypeDiscovery, map[string]any{
 		"network": network, "method": "tcp", "detect_os": true, "retry_on_error": true, "max_retries": 3,
 		"notify_on_fail": true, "notify_emails": []string{"admin@example.com"},
+		"options": map[string]string{"unused": "value"},
 	})
 	nmapexec.SetForTest(t, func(
 		ctx context.Context, _ string, opts ...nmap.Option,
