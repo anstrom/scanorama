@@ -1180,7 +1180,9 @@ definitions:
   db.ServiceGroup:
     properties:
       category:
-        description: Category is the port catalog category of the group's ports.
+        description: |-
+          Category is the port catalog category of the service, whatever port it
+          runs on.
         type: string
       first_seen:
         type: string
@@ -14333,7 +14335,7 @@ paths:
         match the host inventory. Product and version come from nmap service detection
         or, failing that, from the port banner. Each group lists the attention signals
         it carries: cleartext (unencrypted remote access or file transfer), database
-        (a port in the catalog's database category), single_host (the service name runs
+        (a service in the catalog's database category), single_host (the service name runs
         on one host), new (first seen open within new_days on a host that was scanned
         before) and version_spread (the product runs in more than one version).
         new cannot tell a port that opened from one an earlier, narrower scan did not

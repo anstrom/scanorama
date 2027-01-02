@@ -930,7 +930,10 @@ export interface DbServiceAttentionCounts {
 }
 
 export interface DbServiceGroup {
-  /** Category is the port catalog category of the group's ports. */
+  /**
+     * Category is the port catalog category of the service, whatever port it
+     * runs on.
+     */
   category?: string;
   first_seen?: string;
   host_count?: number;
@@ -7025,7 +7028,7 @@ export const globalSearch = (
  * match the host inventory. Product and version come from nmap service detection
  * or, failing that, from the port banner. Each group lists the attention signals
  * it carries: cleartext (unencrypted remote access or file transfer), database
- * (a port in the catalog's database category), single_host (the service name runs
+ * (a service in the catalog's database category), single_host (the service name runs
  * on one host), new (first seen open within new_days on a host that was scanned
  * before) and version_spread (the product runs in more than one version).
  * new cannot tell a port that opened from one an earlier, narrower scan did not

@@ -21,7 +21,7 @@ export const SIGNALS: SignalMeta[] = [
     id: "database",
     label: "Databases",
     description:
-      "Services on ports the Port Database files under databases, reachable over the network.",
+      "Databases recognized on any port, reachable over the network.",
     tone: "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300",
   },
   {

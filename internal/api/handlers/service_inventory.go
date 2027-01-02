@@ -152,7 +152,7 @@ func parseServiceListFilters(r *http.Request) (*db.ServiceListFilters, error) {
 //	@Description	match the host inventory. Product and version come from nmap service detection
 //	@Description	or, failing that, from the port banner. Each group lists the attention signals
 //	@Description	it carries: cleartext (unencrypted remote access or file transfer), database
-//	@Description	(a port in the catalog's database category), single_host (the service name runs
+//	@Description	(a service in the catalog's database category), single_host (the service name runs
 //	@Description	on one host), new (first seen open within new_days on a host that was scanned
 //	@Description	before) and version_spread (the product runs in more than one version).
 //	@Description	new cannot tell a port that opened from one an earlier, narrower scan did not

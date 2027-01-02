@@ -4,6 +4,7 @@ package db
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -463,35 +464,45 @@ func TestServiceInventoryDB_EmptyDatabase(t *testing.T) {
 	assert.NotNil(t, s.VersionSpread)
 }
 
-// TestServiceInventoryDB_ListServices_CategoryIsTheMostCommon: a group takes
-// the category most of its ports have, not the alphabetically first one (a
-// lone 37777/tcp, "camera", must not label generic http as a camera).
-func TestServiceInventoryDB_ListServices_CategoryIsTheMostCommon(t *testing.T) {
+// A recognized service takes the category of its own catalog entries, never
+// the one of the port it happens to run on.
+func TestServiceInventoryDB_ListServices_CategoryFollowsTheService(t *testing.T) {
 	f, hosts := newServiceFixture(t)
 	repo := NewServiceInventoryRepository(f.db)
 	ctx := context.Background()
-
-	// http: 8080/tcp is "web" on two hosts, 37777/tcp is "camera" on one.
-	f.portScan(f.jobNew, hosts[0], 8080, "open", "http", "", "")
-	f.probed(hosts[0], 8080)
-	f.portScan(f.jobNew, hosts[1], 8080, "open", "http", "", "")
-	f.probed(hosts[1], 8080)
-	f.portScan(f.jobNew, hosts[2], 37777, "open", "http", "", "")
-	f.probed(hosts[2], 37777)
-	// tied: one "web" and one "camera" observation.
-	f.portScan(f.jobNew, hosts[0], 8081, "open", "tied", "", "")
-	f.probed(hosts[0], 8081)
-	f.portScan(f.jobNew, hosts[1], 37777, "open", "tied", "", "")
-	f.probed(hosts[1], 37777)
 	_, err := f.db.ExecContext(ctx, `
-		INSERT INTO port_definitions (port, protocol, service, category) VALUES (8081, 'tcp', 'tied', 'web')
-		ON CONFLICT (port, protocol) DO UPDATE SET category = 'web'`)
+		INSERT INTO port_definitions (port, protocol, service, category) VALUES
+			(60001, 'tcp', 'split', 'web'), (60002, 'tcp', 'split', 'camera'), (60003, 'tcp', 'split', 'camera')
+		ON CONFLICT (port, protocol) DO UPDATE SET service = EXCLUDED.service, category = EXCLUDED.category`)
 	require.NoError(t, err)
 
-	groups, _, err := repo.ListServices(ctx, &ServiceListFilters{}, 0, 50)
-	require.NoError(t, err)
-	assert.Equal(t, "web", findGroup(t, groups, "http||").Category)
-	assert.Equal(t, "camera", findGroup(t, groups, "tied||").Category, "a tie is broken alphabetically")
+	for _, c := range []struct {
+		name, service, product string
+		port                   int
+		category               string
+	}{
+		{"HTTPS on a database port", "https", "", 2383, "web"},
+		{"HTTP on a camera port", "http", "", 37777, "web"},
+		{"a database on another port", "postgresql", "", 9999, "database"},
+		{"a database nmap names differently", "ms-sql-s", "", 14330, "database"},
+		{"a database that answers over HTTP", "http", "Elasticsearch REST API", 9200, "database"},
+		{"a service the catalog does not know", "made-up", "", 5432, ""},
+		{"a service with several categories, on a listed port", "split", "", 60001, "web"},
+		{"a service with several categories, on another port", "split", "", 60009, "camera"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := f.db.ExecContext(ctx, "DELETE FROM port_scans")
+			require.NoError(t, err)
+			f.portScan(f.jobNew, hosts[0], c.port, "open", c.service, c.product, "")
+			f.probed(hosts[0], c.port)
+			filters := ServiceListFilters{ServiceScope: ServiceScope{Port: c.port}}
+			groups, _, err := repo.ListServices(ctx, &filters, 0, 50)
+			require.NoError(t, err)
+			require.Len(t, groups, 1)
+			assert.Equal(t, c.category, groups[0].Category)
+			assert.Equal(t, c.category == "database", slices.Contains(groups[0].Signals, ServiceSignalDatabase))
+		})
+	}
 }
 
 // An old banner cannot name a reopened port in the service inventory.
