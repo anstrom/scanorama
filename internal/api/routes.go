@@ -254,7 +254,7 @@ func (s *Server) setupLiveRoutes(api *mux.Router, hm *apihandlers.HandlerManager
 		apihandlers.NewActivityHandler(db.NewActivityRepository(s.database), s.logger).ListActivity).Methods("GET")
 }
 
-// setupSystemRoutes registers health, status, and metrics endpoints.
+// setupSystemRoutes registers health, status, metrics, and authentication endpoints.
 func (s *Server) setupSystemRoutes(api *mux.Router) {
 	api.HandleFunc("/liveness", s.livenessHandler).Methods("GET")
 	api.HandleFunc("/health", s.healthHandler).Methods("GET")
@@ -270,6 +270,7 @@ func (s *Server) setupSystemRoutes(api *mux.Router) {
 	api.HandleFunc("/auth/sessions", admin.ListSessions).Methods("GET")
 	api.HandleFunc("/auth/sessions", admin.RevokeUserSessions).Methods("DELETE")
 	api.HandleFunc("/auth/sessions/{id}", admin.RevokeSession).Methods("DELETE")
+	s.setupAPIKeyRoutes(api)
 	// The OIDC routes always exist; without api.oidc they answer 404.
 	var flow apihandlers.OIDCFlow
 	if s.oidc != nil {

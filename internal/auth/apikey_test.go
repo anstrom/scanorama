@@ -61,7 +61,7 @@ func TestGenerateAPIKey(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			generatedKey, err := GenerateAPIKey(tt.keyName)
+			generatedKey, err := GenerateAPIKey(tt.keyName, RoleAdmin)
 
 			if tt.expectError {
 				assert.Error(t, err)
@@ -94,7 +94,7 @@ func TestGenerateAPIKey_Uniqueness(t *testing.T) {
 	keys := make(map[string]bool)
 
 	for i := 0; i < numKeys; i++ {
-		generatedKey, err := GenerateAPIKey("Test Key")
+		generatedKey, err := GenerateAPIKey("Test Key", RoleAdmin)
 		require.NoError(t, err)
 
 		// Ensure no duplicates
@@ -627,7 +627,7 @@ func TestGeneratedAPIKey_Integration(t *testing.T) {
 	keyName := "Integration Test Key"
 
 	// Generate key
-	generatedKey, err := GenerateAPIKey(keyName)
+	generatedKey, err := GenerateAPIKey(keyName, RoleAdmin)
 	require.NoError(t, err)
 	require.NotNil(t, generatedKey)
 
@@ -677,7 +677,7 @@ func TestConstantSanity(t *testing.T) {
 // Benchmark tests
 func BenchmarkGenerateAPIKey(b *testing.B) {
 	for i := 0; i < b.N; i++ {
-		_, err := GenerateAPIKey("Benchmark Key")
+		_, err := GenerateAPIKey("Benchmark Key", RoleAdmin)
 		if err != nil {
 			b.Fatal(err)
 		}

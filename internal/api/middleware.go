@@ -94,7 +94,7 @@ func (s *Server) recoverPanic(rw *responseWriter, r *http.Request, recovered any
 		s.logger.Error("Panic in API handler",
 			"request_id", requestid.FromContext(r.Context()),
 			"error", recovered,
-			"path", r.URL.Path,
+			"path", middleware.SafeRequestPath(r),
 			"method", r.Method)
 
 		if !rw.wroteHeader {
@@ -140,7 +140,7 @@ func (s *Server) recordRequest(r *http.Request, rw *responseWriter, start time.T
 	s.logger.Info("HTTP request",
 		"request_id", requestid.FromContext(r.Context()),
 		"method", r.Method,
-		"path", r.URL.Path,
+		"path", middleware.SafeRequestPath(r),
 		"status", rw.statusCode,
 		"duration", duration,
 		"remote_addr", r.RemoteAddr,

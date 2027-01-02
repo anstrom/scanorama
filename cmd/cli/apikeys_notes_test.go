@@ -17,7 +17,7 @@ func TestAPIKeysRefuseUnstorableNotes(t *testing.T) {
 			setAPIKeyUpdateFlags(t, "CLI notes", notes)
 
 			createErr := executeCreateAPIKey()
-			updateErr := executeUpdateAPIKey("12345678-1234-1234-1234-123456789abc", false)
+			updateErr := executeUpdateAPIKey("12345678-1234-1234-1234-123456789abc", false, false)
 
 			for _, err := range []error{createErr, updateErr} {
 				require.ErrorContains(t, err, "invalid key notes")
@@ -46,7 +46,7 @@ func TestExecuteAPIKeyStorageErrorNamesStepOnce(t *testing.T) {
 	setAPIKeyUpdateFlags(t, "CLI storage error", notes)
 	for step, run := range map[string]func() error{
 		"failed to store API key":  executeCreateAPIKey,
-		"failed to update API key": func() error { return executeUpdateAPIKey(key.ID, false) },
+		"failed to update API key": func() error { return executeUpdateAPIKey(key.ID, false, false) },
 	} {
 		err := run()
 		require.ErrorContains(t, err, "write refused")
@@ -60,7 +60,7 @@ func TestExecuteAPIKeyMultilineNotes(t *testing.T) {
 
 	const notes = "first line\nsecond line"
 	setAPIKeyUpdateFlags(t, "", notes)
-	_, err := captureCLIOutput(t, func() error { return executeUpdateAPIKey(key.ID, false) })
+	_, err := captureCLIOutput(t, func() error { return executeUpdateAPIKey(key.ID, false, false) })
 	require.NoError(t, err)
 	assert.Equal(t, notes, readCLITestKey(t, database, key.ID).Notes)
 }

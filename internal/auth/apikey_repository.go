@@ -22,6 +22,7 @@ import (
 const (
 	updateFieldName      = "name"
 	updateFieldNotes     = "notes"
+	updateFieldRole      = "role"
 	updateFieldExpiresAt = "expires_at"
 )
 
@@ -66,6 +67,9 @@ func NewAPIKeyRepository(database *db.DB) *APIKeyRepository {
 
 // CreateAPIKey stores a new API key in the database
 func (r *APIKeyRepository) CreateAPIKey(generatedKey *GeneratedAPIKey) (*APIKeyInfo, error) {
+	if !IsSessionRole(generatedKey.KeyInfo.Role) {
+		return nil, ErrUnknownRole
+	}
 	if err := ValidateKeyNotes(generatedKey.KeyInfo.Notes); err != nil {
 		return nil, fmt.Errorf("invalid key notes: %w", err)
 	}
@@ -85,9 +89,9 @@ func (r *APIKeyRepository) CreateAPIKey(generatedKey *GeneratedAPIKey) (*APIKeyI
 	query := `
 		INSERT INTO api_keys (
 			name, key_hash, key_prefix, expires_at, is_active,
-			usage_count, permissions, created_by, notes
+			usage_count, permissions, created_by, notes, role
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8, $9
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10
 		) RETURNING id, created_at, updated_at`
 
 	var keyInfo APIKeyInfo
@@ -101,6 +105,7 @@ func (r *APIKeyRepository) CreateAPIKey(generatedKey *GeneratedAPIKey) (*APIKeyI
 		permissionsJSON,
 		generatedKey.KeyInfo.CreatedBy,
 		generatedKey.KeyInfo.Notes,
+		generatedKey.KeyInfo.Role,
 	).Scan(&keyInfo.ID, &keyInfo.CreatedAt, &keyInfo.UpdatedAt)
 
 	if err != nil {
@@ -109,6 +114,7 @@ func (r *APIKeyRepository) CreateAPIKey(generatedKey *GeneratedAPIKey) (*APIKeyI
 
 	// Copy the rest of the fields
 	keyInfo.Name = generatedKey.KeyInfo.Name
+	keyInfo.Role = generatedKey.KeyInfo.Role
 	keyInfo.KeyPrefix = generatedKey.KeyPrefix
 	keyInfo.ExpiresAt = generatedKey.KeyInfo.ExpiresAt
 	keyInfo.IsActive = true
@@ -126,7 +132,7 @@ func (r *APIKeyRepository) ListAPIKeys(showExpired, showInactive bool) ([]APIKey
 	query := `
 		SELECT id, name, key_prefix, created_at, updated_at, last_used_at,
 		       expires_at, is_active, usage_count, permissions,
-		       created_by, notes, revoked_at
+		       created_by, notes, revoked_at, role
 		FROM api_keys
 		ORDER BY created_at DESC`
 
@@ -145,7 +151,7 @@ func (r *APIKeyRepository) ListAPIKeys(showExpired, showInactive bool) ([]APIKey
 		err := rows.Scan(
 			&key.ID, &key.Name, &key.KeyPrefix, &key.CreatedAt, &key.UpdatedAt,
 			&key.LastUsedAt, &key.ExpiresAt, &key.IsActive, &key.UsageCount,
-			&permissionsJSON, &key.CreatedBy, &notes, &key.RevokedAt,
+			&permissionsJSON, &key.CreatedBy, &notes, &key.RevokedAt, &key.Role,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan API key row: %w", err)
@@ -194,7 +200,7 @@ func (r *APIKeyRepository) FindAPIKeyByIdentifier(identifier string) (*APIKeyInf
 	query := `
 		SELECT id, name, key_prefix, created_at, updated_at, last_used_at,
 		       expires_at, is_active, usage_count, permissions,
-		       created_by, notes, revoked_at
+		       created_by, notes, revoked_at, role
 		FROM api_keys`
 	var args []any
 	id, err := uuid.Parse(identifier)
@@ -229,7 +235,7 @@ func uniqueAPIKey(rows *sql.Rows, identifier string) (*APIKeyInfo, error) {
 		if err := rows.Scan(
 			&key.ID, &key.Name, &key.KeyPrefix, &key.CreatedAt, &key.UpdatedAt,
 			&key.LastUsedAt, &key.ExpiresAt, &key.IsActive, &key.UsageCount,
-			&permissionsJSON, &key.CreatedBy, &notes, &key.RevokedAt,
+			&permissionsJSON, &key.CreatedBy, &notes, &key.RevokedAt, &key.Role,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan API key: %w", err)
 		}
@@ -271,10 +277,15 @@ func apiKeyNotFound(identifier string) error {
 	id, err := uuid.Parse(identifier)
 	isID := err == nil && strings.EqualFold(id.String(), identifier)
 	if len(identifier) < minAPIKeyLength || isID {
-		return fmt.Errorf("API key not found: %q", identifier)
+		return apiKeyLookupError(fmt.Sprintf("API key not found: %q", identifier))
 	}
-	return errors.New("API key not found: pass the ID or key prefix that apikeys list prints, not the key")
+	return apiKeyLookupError("API key not found: pass the ID or key prefix that apikeys list prints, not the key")
 }
+
+type apiKeyLookupError string
+
+func (e apiKeyLookupError) Error() string { return string(e) }
+func (apiKeyLookupError) Unwrap() error   { return sql.ErrNoRows }
 
 // resolveAPIKeyID resolves a prefix once so the write targets only that row.
 func (r *APIKeyRepository) resolveAPIKeyID(identifier string) (string, error) {
@@ -289,26 +300,27 @@ func (r *APIKeyRepository) resolveAPIKeyID(identifier string) (string, error) {
 	return key.ID, nil
 }
 
-// apiKeySetClauses returns the assignments and arguments of an update, numbered
-// from $1.
-func apiKeySetClauses(updates map[string]interface{}) (setParts []string, args []interface{}, err error) {
+// validateAPIKeyUpdates limits changes to the supported metadata fields.
+func validateAPIKeyUpdates(updates map[string]any) error {
 	for field, value := range updates {
 		switch field {
 		case updateFieldName, updateFieldExpiresAt:
 		case updateFieldNotes:
 			if notes, ok := value.(string); ok {
 				if err := ValidateKeyNotes(notes); err != nil {
-					return nil, nil, fmt.Errorf("invalid key notes: %w", err)
+					return fmt.Errorf("invalid key notes: %w", err)
 				}
 			}
+		case updateFieldRole:
+			role, ok := value.(string)
+			if !ok || !IsSessionRole(role) {
+				return ErrUnknownRole
+			}
 		default:
-			return nil, nil, fmt.Errorf("unsupported update field: %s", field)
+			return fmt.Errorf("unsupported update field: %s", field)
 		}
-		args = append(args, value)
-		// The field names above are the column names.
-		setParts = append(setParts, fmt.Sprintf("%s = $%d", field, len(args)))
 	}
-	return setParts, args, nil
+	return nil
 }
 
 // UpdateAPIKey updates an API key's metadata. If updates has an expiration and
@@ -319,42 +331,28 @@ func (r *APIKeyRepository) UpdateAPIKey(identifier string, updates map[string]in
 		return r.FindAPIKeyByIdentifier(identifier)
 	}
 
-	setParts, args, err := apiKeySetClauses(updates)
-	if err != nil {
+	if err := validateAPIKeyUpdates(updates); err != nil {
 		return nil, err
 	}
-	argIndex := len(args) + 1
-
-	// Always update the updated_at timestamp
-	setParts = append(setParts, fmt.Sprintf("updated_at = $%d", argIndex))
-	args = append(args, time.Now().UTC())
-	argIndex++
-
-	// Add WHERE clause
 	keyID, err := r.resolveAPIKeyID(identifier)
 	if err != nil {
 		return nil, err
 	}
-	args = append(args, keyID)
-	condition := fmt.Sprintf("id = $%d", argIndex)
-	_, setsExpiry := updates[updateFieldExpiresAt]
-	if setsExpiry {
-		// Part of the statement, so that a key that ends after the caller looked
-		// it up is refused too. The clock is that of ValidateAPIKey.
-		argIndex++
-		args = append(args, time.Now().UTC())
-		condition += fmt.Sprintf(" AND is_active AND (expires_at IS NULL OR expires_at > $%d)", argIndex)
-	}
-
-	// SET columns come from the whitelisted update fields above; every value is bound as $N.
-	query := fmt.Sprintf( // nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-		`
+	expiry, setsExpiry := updates[updateFieldExpiresAt]
+	notes, setsNotes := updates[updateFieldNotes]
+	now := time.Now().UTC()
+	// The expiry condition belongs in the UPDATE so a concurrent expiration
+	// or revocation cannot turn a dead key back into a valid credential.
+	result, err := r.db.Exec(`
 		UPDATE api_keys
-		SET %s
-		WHERE %s`,
-		strings.Join(setParts, ", "), condition)
-
-	result, err := r.db.Exec(query, args...)
+		SET name = COALESCE($1, name),
+		    notes = CASE WHEN $8 THEN $2 ELSE notes END,
+		    role = COALESCE($3, role),
+		    expires_at = CASE WHEN $4 THEN $5 ELSE expires_at END,
+		    updated_at = $6
+		WHERE id = $7
+		  AND (NOT $4 OR (is_active AND (expires_at IS NULL OR expires_at > $6)))`,
+		updates[updateFieldName], notes, updates[updateFieldRole], setsExpiry, expiry, now, keyID, setsNotes)
 	if err != nil {
 		return nil, fmt.Errorf("failed to update API key: %w", err)
 	}
@@ -457,6 +455,10 @@ func (r *APIKeyRepository) ValidateAPIKey(ctx context.Context, apiKey string) (*
 		return nil, fmt.Errorf("invalid API key: %w", ErrInvalidCredentials)
 	}
 
+	if !IsSessionRole(key.info.Role) {
+		return nil, ErrInvalidCredentials
+	}
+
 	if len(key.permissions) > 0 {
 		if err := json.Unmarshal(key.permissions, &key.info.Permissions); err != nil {
 			return nil, fmt.Errorf("failed to unmarshal permissions: %w", err)
@@ -479,7 +481,7 @@ func (r *APIKeyRepository) loadActiveKeys(ctx context.Context) (keys []storedAPI
 	query := `
 		SELECT id, name, key_prefix, key_hash, created_at, updated_at,
 		       last_used_at, expires_at, is_active, usage_count,
-		       permissions, created_by, notes
+		       permissions, created_by, notes, role
 		FROM api_keys
 		WHERE is_active = true
 		AND (expires_at IS NULL OR expires_at > $1)`
@@ -498,7 +500,7 @@ func (r *APIKeyRepository) loadActiveKeys(ctx context.Context) (keys []storedAPI
 			&key.info.ID, &key.info.Name, &key.info.KeyPrefix, &key.hash,
 			&key.info.CreatedAt, &key.info.UpdatedAt, &key.info.LastUsedAt,
 			&key.info.ExpiresAt, &key.info.IsActive, &key.info.UsageCount,
-			&key.permissions, &key.info.CreatedBy, &notes,
+			&key.permissions, &key.info.CreatedBy, &notes, &key.info.Role,
 		)
 		if err != nil {
 			logging.Warn("skipping API key row that failed to scan during validation", "error", err)

@@ -45,6 +45,7 @@ func useAPIKeyTestDatabase(t *testing.T) *db.DB {
 		apiKeyName, apiKeyExpiresIn, apiKeyNotes = "", "", ""
 		apiKeyShowExpired, apiKeyShowInactive, apiKeyForce = false, false, false
 		apiKeyOutput = "table"
+		apiKeyCreateRole, apiKeyUpdateRole = auth.RoleAdmin, ""
 	}
 	resetFlags()
 	t.Cleanup(resetFlags)
@@ -55,7 +56,7 @@ func useAPIKeyTestDatabase(t *testing.T) *db.DB {
 // packages use the same database and delete the keys named "Test...".
 func createCLITestKey(t *testing.T, database *db.DB, name string) (key *auth.APIKeyInfo, secret string) {
 	t.Helper()
-	generated, err := auth.GenerateAPIKey("CLI " + name)
+	generated, err := auth.GenerateAPIKey("CLI "+name, auth.RoleAdmin)
 	require.NoError(t, err)
 	key, err = auth.NewAPIKeyRepository(database).CreateAPIKey(generated)
 	require.NoError(t, err)

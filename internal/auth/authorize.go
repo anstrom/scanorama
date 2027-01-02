@@ -1,11 +1,10 @@
-// Package auth — role checks for web UI sessions that carry a role.
+// Package auth — role checks for API keys and web UI sessions.
 //
 // An OIDC session carries one of the system roles (admin, operator,
 // readonly). Every role may read; a write (POST, PUT, PATCH) or delete needs
 // the matching permission on the resource the path belongs to, as granted by
 // DefaultRoles. Paths that expose credentials or other users are admin-only,
-// reads included (see adminOnlyPath). API keys, and sessions created from
-// them, carry no role and keep their unrestricted access.
+// reads included (see adminOnlyPath).
 package auth
 
 import (
@@ -40,7 +39,7 @@ func HigherRole(a, b string) string {
 	return a
 }
 
-// RoleAllows reports whether a session with role may send a method request
+// RoleAllows reports whether a caller with role may send a method request
 // to path, the API path below /api/v1 (e.g. "/scans/123/start").
 func RoleAllows(role, method, path string) bool {
 	r, ok := systemRoles[role]
@@ -124,9 +123,10 @@ var roleCapabilities = []struct {
 		{http.MethodGet, "/webhooks"}, {http.MethodPost, "/webhooks"},
 		{http.MethodGet, "/alerts"}, {http.MethodPost, "/alerts"},
 	}},
-	{"View sign-in settings and logs and manage sessions and credentials", []roleRequest{
+	{"View sign-in settings and logs and manage sessions, SNMP credentials, and API keys", []roleRequest{
 		{http.MethodGet, "/admin/sign-in"}, {http.MethodGet, "/admin/logs"},
 		{http.MethodGet, "/auth/sessions"}, {http.MethodDelete, "/auth/sessions"},
+		{http.MethodGet, "/apikeys"}, {http.MethodPost, "/apikeys"},
 		{http.MethodPut, "/admin/snmp/credentials"},
 		{http.MethodDelete, "/admin/snmp/credentials/00000000-0000-0000-0000-000000000001"},
 	}},

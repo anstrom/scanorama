@@ -185,11 +185,10 @@ func (h *CatalogHandler) Product(w http.ResponseWriter, r *http.Request) {
 }
 
 // canSave applies the same opt-in and role policy to the list and confirmation.
-// Keys and sessions created from them carry no role.
 func (h *CatalogHandler) canSave(ctx context.Context) bool {
 	caller, role := identityCaller(ctx)
 	return h.AuthEnabled && h.AllowWrites && caller != "" &&
-		(role == "" || auth.RoleAllows(role, http.MethodPost, "/local-rules/confirm"))
+		auth.RoleAllows(role, http.MethodPost, "/local-rules/confirm")
 }
 
 func (h *CatalogHandler) caller(w http.ResponseWriter, r *http.Request, write bool) string {
@@ -202,7 +201,7 @@ func (h *CatalogHandler) caller(w http.ResponseWriter, r *http.Request, write bo
 		writeError(w, r, http.StatusUnauthorized, errors.New("rule operations require authentication"))
 	case write && !h.canSave(r.Context()):
 		writeError(w, r, http.StatusForbidden,
-			errors.New("saving needs an administrator or an API key, and api.allow_catalog_writes must not be false"))
+			errors.New("saving needs an administrator, and api.allow_catalog_writes must not be false"))
 	default:
 		return caller
 	}

@@ -16,9 +16,9 @@ func TestRoleCapabilities(t *testing.T) {
 		"Run and stop scans and discovery":                                  RoleOperator,
 		"Create and delete schedules, delete scans, and edit scan profiles": RoleOperator,
 		"Sync DNS zones": RoleOperator,
-		"Manage inventory, networks, and server settings":                    RoleAdmin,
-		"Manage webhooks and alert rules":                                    RoleAdmin,
-		"View sign-in settings and logs and manage sessions and credentials": RoleAdmin,
+		"Manage inventory, networks, and server settings":                                    RoleAdmin,
+		"Manage webhooks and alert rules":                                                    RoleAdmin,
+		"View sign-in settings and logs and manage sessions, SNMP credentials, and API keys": RoleAdmin,
 	}
 	assert.Len(t, roleCapabilities, len(lowestRole))
 	for _, capability := range roleCapabilities {

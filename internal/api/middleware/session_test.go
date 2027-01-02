@@ -37,6 +37,9 @@ func (m *memSessions) CreateSession(_ context.Context, h string, c auth.Credenti
 		s.OIDCSubject = sql.NullString{String: c.OIDC.Subject, Valid: true}
 		s.Role = sql.NullString{String: c.OIDC.Role, Valid: true}
 		s.DisplayName = sql.NullString{String: c.OIDC.DisplayName, Valid: true}
+	} else if c.APIKey != nil {
+		s.APIKeyID = sql.NullString{String: c.APIKey.ID, Valid: true}
+		s.Role = sql.NullString{String: c.APIKey.Role, Valid: true}
 	} else {
 		s.ConfigKeyHash = sql.NullString{String: c.ConfigKeyHash, Valid: true}
 	}
@@ -322,7 +325,7 @@ func TestAuthenticationWith_OIDCSessionRole(t *testing.T) {
 		{"admin tests sign-in", http.MethodPost, "/api/v1/admin/sign-in/test", admin, http.StatusOK},
 		{"admin changes settings", http.MethodPut, "/api/v1/admin/settings", admin, http.StatusOK},
 		{"admin revokes sessions", http.MethodDelete, "/api/v1/auth/sessions/1", admin, http.StatusOK},
-		{"API key session is not limited", http.MethodPut, "/api/v1/admin/settings", keyToken, http.StatusOK},
+		{"config key session is admin", http.MethodPut, "/api/v1/admin/settings", keyToken, http.StatusOK},
 		{"reader can sign out", http.MethodDelete, "/api/v1/auth/session", reader, http.StatusOK},
 	}
 	for _, tt := range tests {
@@ -390,4 +393,98 @@ func TestAuthenticationWith_RecordsWhoStartsScans(t *testing.T) {
 	assert.Equal(t, db.StarterAPIKey, key.Kind)
 	assert.NotEmpty(t, key.ID)
 	assert.NotContains(t, key.ID, "cfg-key", "the key itself is never recorded")
+}
+
+type databaseKeyStub struct{ key *auth.APIKeyInfo }
+
+func (s databaseKeyStub) ValidateAPIKey(_ context.Context, value string) (*auth.APIKeyInfo, error) {
+	if s.key == nil || value != "fake-database-key" {
+		return nil, auth.ErrInvalidCredentials
+	}
+	return s.key, nil
+}
+
+func TestAuthenticationWith_APIKeyRoles(t *testing.T) {
+	key := &auth.APIKeyInfo{ID: "example-id", Name: "Example scan key"}
+	store := &memSessions{byHash: map[string]*auth.Session{}}
+	a := auth.NewAuthenticatorWith(true, []string{"fake-config-key"}, databaseKeyStub{key}, store)
+	handler := AuthenticationWith(a, createTestLogger())(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/scans" &&
+			r.Header.Get("X-API-Key") == "fake-database-key" {
+			assert.Equal(t, &db.Starter{Kind: db.StarterAPIKey, ID: "key example-id", Name: "Example scan key"},
+				db.StarterFrom(r.Context()))
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	requests := []struct {
+		method, path string
+		adminOnly    bool
+	}{
+		{http.MethodGet, "/hosts", false},
+		{http.MethodPost, "/scans", false},
+		{http.MethodGet, "/ws", false},
+		{http.MethodGet, "/ws/scans", false},
+		{http.MethodGet, "/admin/settings", false},
+		{http.MethodPut, "/admin/settings", true},
+		{http.MethodGet, "/webhooks", true},
+		{http.MethodGet, "/admin/logs", true},
+		{http.MethodGet, "/ws/logs", true},
+		{http.MethodGet, "/auth/sessions", true},
+		{http.MethodGet, "/admin/snmp/credentials", true},
+		{http.MethodGet, "/alerts/rules", true},
+		{http.MethodGet, "/hosts/example/alerts", true},
+		{http.MethodGet, "/apikeys", true},
+		{http.MethodPost, "/apikeys", true},
+		{http.MethodPut, "/apikeys/example", true},
+		{http.MethodDelete, "/apikeys/example", true},
+	}
+	for _, role := range []string{auth.RoleAdmin, auth.RoleOperator, auth.RoleReadonly, "", "unknown"} {
+		t.Run("role="+role, func(t *testing.T) {
+			key.Role = role
+			token, _, err := a.Login(t.Context(), "fake-database-key", time.Hour)
+			if !auth.IsSessionRole(role) {
+				require.ErrorIs(t, err, auth.ErrInvalidCredentials)
+				// A stored session can outlive a change to an invalid key role.
+				token = "fake-existing-token"
+				store.byHash[auth.HashToken(token)] = &auth.Session{
+					APIKeyID: sql.NullString{String: key.ID, Valid: true},
+					Role:     sql.NullString{String: role, Valid: role != ""},
+				}
+			} else {
+				require.NoError(t, err)
+			}
+			for _, req := range requests {
+				for _, via := range []string{"header", "cookie", "config"} {
+					t.Run(via+" "+req.method+" "+req.path, func(t *testing.T) {
+						request := httptest.NewRequest(req.method, "/api/v1"+req.path, http.NoBody)
+						switch via {
+						case "header":
+							request.Header.Set("X-API-Key", "fake-database-key")
+						case "cookie":
+							request.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: token})
+						case "config":
+							request.Header.Set("Authorization", "Bearer fake-config-key")
+						}
+						if req.path == "/ws" || req.path == "/ws/scans" || req.path == "/ws/logs" {
+							request.Header.Set("Connection", "Upgrade")
+							request.Header.Set("Upgrade", "websocket")
+						}
+						rec := httptest.NewRecorder()
+						handler.ServeHTTP(rec, request)
+						want := http.StatusNoContent
+						switch {
+						case via == "config":
+						case !auth.IsSessionRole(role):
+							want = http.StatusUnauthorized
+						case role != auth.RoleAdmin && req.adminOnly:
+							want = http.StatusForbidden
+						case role == auth.RoleReadonly && req.method == http.MethodPost:
+							want = http.StatusForbidden
+						}
+						assert.Equal(t, want, rec.Code)
+					})
+				}
+			}
+		})
+	}
 }

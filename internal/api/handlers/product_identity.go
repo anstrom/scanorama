@@ -40,7 +40,7 @@ func (h *ProductIdentityHandler) access(w http.ResponseWriter, r *http.Request, 
 	w.Header().Set("Cache-Control", "no-store")
 	if admin {
 		caller, role := identityCaller(r.Context())
-		if !h.AuthEnabled || caller == "" || (role != "" && role != auth.RoleAdmin) {
+		if !h.AuthEnabled || caller == "" || role != auth.RoleAdmin {
 			writeError(w, r, http.StatusForbidden, errors.New("administrator authentication required"))
 			return false
 		}

@@ -49,9 +49,10 @@ func (r *SessionRepository) CreateSession(
 }
 
 // sessionColumns lists the columns scanSession reads, from ui_sessions s
-// joined with api_keys k.
+// joined with api_keys k. A database key session reads the current key role.
 const sessionColumns = `s.id, s.api_key_id, k.name, s.config_key_hash, s.oidc_issuer, s.oidc_subject,
-		       s.display_name, s.preferred_username, s.role, s.created_at, s.expires_at`
+		       s.display_name, s.preferred_username, CASE WHEN s.api_key_id IS NULL THEN s.role ELSE k.role END AS role,
+		       s.created_at, s.expires_at`
 
 // liveSessionCondition keeps sessions that have not expired and whose
 // database API key, if any, is active and unexpired. $1 is the current time.

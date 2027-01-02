@@ -3,7 +3,6 @@
 // and deleting API keys used for API server authentication.
 package cli
 
-// Trigger diagnostics refresh
 import (
 	"context"
 	"encoding/json"
@@ -28,6 +27,8 @@ var (
 	apiKeyName         string
 	apiKeyExpiresIn    string
 	apiKeyNotes        string
+	apiKeyCreateRole   string
+	apiKeyUpdateRole   string
 	apiKeyShowExpired  bool
 	apiKeyShowInactive bool
 	apiKeyForce        bool
@@ -50,7 +51,7 @@ in a file only you can read and set SCANORAMA_API_KEY_FILE to its absolute path.
 
 Examples:
   # Create an API key for a dashboard application
-  scanorama apikeys create --name "Production Dashboard"
+  scanorama apikeys create --name "Example dashboard" --role readonly
 
   # Create an API key for CLI usage
   scanorama apikeys create --name "CLI Access"
@@ -104,6 +105,7 @@ var apiKeysCreateCmd = &cobra.Command{
 	Short: "Create a new API key",
 	Long: `Create a new API key for client authentication.
 
+Without --role, create makes an admin key.
 The key will be displayed only once during creation for security reasons.
 Make sure to save it in a secure location. To use the key with CLI commands,
 put it in a file only you can read, using a text editor, and set
@@ -230,7 +232,7 @@ func runAPIKeysShowCommand(cmd *cobra.Command, args []string) {
 // runAPIKeysUpdateCommand handles the update subcommand
 func runAPIKeysUpdateCommand(cmd *cobra.Command, args []string) {
 	keyIdentifier := args[0]
-	if err := executeUpdateAPIKey(keyIdentifier, cmd.Flags().Changed("name")); err != nil {
+	if err := executeUpdateAPIKey(keyIdentifier, cmd.Flags().Changed("name"), cmd.Flags().Changed("role")); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
@@ -319,7 +321,7 @@ func parseDurationString(s string) (time.Duration, error) {
 // displayAPIKeysTable displays API keys in a table format
 func displayAPIKeysTable(keys []auth.APIKeyInfo) {
 	table := tablewriter.NewWriter(os.Stdout)
-	table.Header("ID", "Name", "Prefix", "Status", "Created", "Last Used", "Expires")
+	table.Header("ID", "Name", "Prefix", "Role", "Status", "Created", "Last Used", "Expires")
 
 	for i := range keys {
 		key := &keys[i]
@@ -345,6 +347,7 @@ func displayAPIKeysTable(keys []auth.APIKeyInfo) {
 			displayID,
 			key.Name,
 			key.KeyPrefix,
+			key.Role,
 			key.Status(),
 			created,
 			lastUsed,
@@ -448,7 +451,10 @@ func executeCreateAPIKey() error {
 		return fmt.Errorf("invalid key notes: %w", err)
 	}
 
-	generatedKey, err := auth.GenerateAPIKey(apiKeyName)
+	if !auth.IsSessionRole(apiKeyCreateRole) {
+		return fmt.Errorf("role must be admin, operator or readonly")
+	}
+	generatedKey, err := auth.GenerateAPIKey(apiKeyName, apiKeyCreateRole)
 	if err != nil {
 		return fmt.Errorf("failed to generate API key: %w", err)
 	}
@@ -488,6 +494,7 @@ func printCreatedAPIKey(keyInfo *auth.APIKeyInfo, key string) {
 	fmt.Println("═══════════════════════════════")
 	fmt.Printf("Key ID: %s\n", keyInfo.ID)
 	fmt.Printf("Name: %s\n", keyInfo.Name)
+	fmt.Printf("Role: %s\n", keyInfo.Role)
 	fmt.Printf("Prefix: %s\n", keyInfo.KeyPrefix)
 	fmt.Printf("Full Key: %s\n", key)
 	fmt.Printf("Created: %s\n", keyInfo.CreatedAt.Format("2006-01-02 15:04:05 MST"))
@@ -524,6 +531,7 @@ func executeShowAPIKey(keyIdentifier string) error {
 	fmt.Println("═════════════════")
 	fmt.Printf("ID: %s\n", keyInfo.ID)
 	fmt.Printf("Name: %s\n", keyInfo.Name)
+	fmt.Printf("Role: %s\n", keyInfo.Role)
 	fmt.Printf("Prefix: %s\n", keyInfo.KeyPrefix)
 	fmt.Printf("Status: %s\n", keyInfo.Status())
 	fmt.Printf("Created: %s\n", keyInfo.CreatedAt.Format("2006-01-02 15:04:05 MST"))
@@ -544,13 +552,19 @@ func executeShowAPIKey(keyIdentifier string) error {
 }
 
 // apiKeyUpdates returns the changes that the flags of the update command ask for.
-func apiKeyUpdates(nameSet bool) (map[string]interface{}, error) {
+func apiKeyUpdates(nameSet, roleSet bool) (map[string]interface{}, error) {
 	updates := make(map[string]interface{})
 	if nameSet {
 		if err := auth.ValidateKeyName(apiKeyName); err != nil {
 			return nil, fmt.Errorf("invalid key name: %w", err)
 		}
 		updates["name"] = apiKeyName
+	}
+	if roleSet {
+		if !auth.IsSessionRole(apiKeyUpdateRole) {
+			return nil, fmt.Errorf("role must be admin, operator or readonly")
+		}
+		updates["role"] = apiKeyUpdateRole
 	}
 	if apiKeyNotes != "" {
 		if err := auth.ValidateKeyNotes(apiKeyNotes); err != nil {
@@ -568,8 +582,8 @@ func apiKeyUpdates(nameSet bool) (map[string]interface{}, error) {
 	return updates, nil
 }
 
-func executeUpdateAPIKey(keyIdentifier string, nameSet bool) error {
-	updates, err := apiKeyUpdates(nameSet)
+func executeUpdateAPIKey(keyIdentifier string, nameSet, roleSet bool) error {
+	updates, err := apiKeyUpdates(nameSet, roleSet)
 	if err != nil {
 		return err
 	}
@@ -603,6 +617,7 @@ func executeUpdateAPIKey(keyIdentifier string, nameSet bool) error {
 	fmt.Println("═══════════════════════════════")
 	fmt.Printf("ID: %s\n", updatedKey.ID)
 	fmt.Printf("Name: %s\n", updatedKey.Name)
+	fmt.Printf("Role: %s\n", updatedKey.Role)
 	fmt.Printf("Prefix: %s\n", updatedKey.KeyPrefix)
 	if updatedKey.ExpiresAt != nil {
 		fmt.Printf("Expires: %s\n", updatedKey.ExpiresAt.Format("2006-01-02 15:04:05 MST"))
@@ -688,11 +703,15 @@ func init() {
 	// Create command flags
 	apiKeysCreateCmd.Flags().StringVarP(&apiKeyName, "name", "n", "", "Name for the API key (required)")
 	apiKeysCreateCmd.Flags().StringVar(&apiKeyExpiresIn, "expires-in", "", "Expiration time (e.g., 30d, 1h, never)")
+	apiKeysCreateCmd.Flags().StringVar(&apiKeyCreateRole, "role", auth.RoleAdmin,
+		"Key role: admin, operator, or readonly")
 	apiKeysCreateCmd.Flags().StringVar(&apiKeyNotes, "notes", "", "Optional notes/description")
 	_ = apiKeysCreateCmd.MarkFlagRequired("name")
 
 	// Update command flags
 	apiKeysUpdateCmd.Flags().StringVarP(&apiKeyName, "name", "n", "", "Update the key name")
+	apiKeysUpdateCmd.Flags().StringVar(&apiKeyUpdateRole, "role", "",
+		"Change the key role: admin, operator, or readonly")
 	apiKeysUpdateCmd.Flags().StringVar(&apiKeyNotes, "notes", "", "Update notes/description")
 	apiKeysUpdateCmd.Flags().StringVar(&apiKeyExpiresIn, "expires-in", "",
 		"Update expiration time (e.g., 30d, 1h, never)")

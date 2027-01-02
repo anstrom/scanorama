@@ -14,14 +14,15 @@ import (
 
 func identityCaller(ctx context.Context) (caller, role string) {
 	session, _ := ctx.Value(middleware.SessionInfoKey).(*auth.SessionInfo)
-	if session != nil && session.ID != "" {
+	if session != nil && session.ID != "" && auth.IsSessionRole(session.Role) {
 		return "session:" + session.ID, session.Role
 	}
-	if key, ok := ctx.Value(middleware.APIKeyInfoKey).(*auth.APIKeyInfo); ok && key != nil && key.ID != "" {
-		return "database-key:" + key.ID, ""
+	key, _ := ctx.Value(middleware.APIKeyInfoKey).(*auth.APIKeyInfo)
+	if key != nil && key.ID != "" && auth.IsSessionRole(key.Role) {
+		return "database-key:" + key.ID, key.Role
 	}
 	if id, ok := ctx.Value(middleware.ConfigKeyIDKey).(string); ok && id != "" {
-		return "config-key:" + id, ""
+		return "config-key:" + id, auth.RoleAdmin
 	}
 	return "", ""
 }

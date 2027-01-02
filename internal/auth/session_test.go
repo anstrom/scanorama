@@ -58,6 +58,7 @@ func (f *fakeSessions) CreateSession(_ context.Context, h string, c Credential, 
 	case c.APIKey != nil:
 		s.APIKeyID = sql.NullString{String: c.APIKey.ID, Valid: true}
 		s.APIKeyName = sql.NullString{String: c.APIKey.Name, Valid: true}
+		s.Role = sql.NullString{String: c.APIKey.Role, Valid: true}
 	case c.OIDC != nil:
 		s.OIDCIssuer = sql.NullString{String: c.OIDC.Issuer, Valid: true}
 		s.OIDCSubject = sql.NullString{String: c.OIDC.Subject, Valid: true}
@@ -131,7 +132,7 @@ func (f *fakeSessions) DeleteExpiredSessions(context.Context, time.Time) (int64,
 // ── Authenticator ────────────────────────────────────────────────────────────
 
 func newTestAuthenticator(configKeys []string, sessions SessionStore) *Authenticator {
-	keys := &fakeKeys{valid: map[string]*APIKeyInfo{"sk_db": {ID: "key-1", Name: "ui"}}}
+	keys := &fakeKeys{valid: map[string]*APIKeyInfo{"sk_db": {ID: "key-1", Name: "ui", Role: RoleOperator}}}
 	return NewAuthenticatorWith(true, configKeys, keys, sessions)
 }
 
@@ -144,12 +145,14 @@ func TestAuthenticator_ValidateKey(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, cred.APIKey)
 	assert.Equal(t, "key-1", cred.APIKey.ID)
+	assert.Equal(t, RoleOperator, cred.Role)
 
 	cred, err = a.ValidateKey(ctx, "cfg-key")
 	require.NoError(t, err)
 	wantID, err := configKeyID("cfg-key")
 	require.NoError(t, err)
 	assert.Equal(t, wantID, cred.ConfigKeyHash)
+	assert.Equal(t, RoleAdmin, cred.Role)
 	assert.Len(t, cred.ConfigKeyHash, 64)
 	assert.NotContains(t, cred.ConfigKeyHash, HashToken("cfg-key"), "config keys must not be stored as a fast hash")
 
@@ -188,7 +191,7 @@ func TestAuthenticator_DatabaseOutage(t *testing.T) {
 	ctx := context.Background()
 	down := errors.New("connection refused")
 	sessions := newFakeSessions()
-	keys := &fakeKeys{valid: map[string]*APIKeyInfo{"sk_db": {ID: "key-1", Name: "ui"}}}
+	keys := &fakeKeys{valid: map[string]*APIKeyInfo{"sk_db": {ID: "key-1", Name: "ui", Role: RoleOperator}}}
 	a := NewAuthenticatorWith(true, []string{"cfg-key"}, keys, sessions)
 	token, _, err := a.Login(ctx, "sk_db", SessionTTL)
 	require.NoError(t, err)
@@ -351,7 +354,7 @@ func TestSessionRepository_LookupSession(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta("FROM ui_sessions s")).
 		WithArgs(now, "hash").
 		WillReturnRows(sqlmock.NewRows(sessionRowColumns).
-			AddRow("s-1", "key-1", "ui", nil, nil, nil, nil, nil, nil, now, exp))
+			AddRow("s-1", "key-1", "ui", nil, nil, nil, nil, nil, RoleOperator, now, exp))
 	mock.ExpectQuery(regexp.QuoteMeta("FROM ui_sessions s")).
 		WithArgs(now, "missing").
 		WillReturnError(sql.ErrNoRows)
@@ -399,7 +402,7 @@ func TestSessionRepository_ListSessions(t *testing.T) {
 		WithArgs(now).
 		WillReturnRows(sqlmock.NewRows(sessionRowColumns).
 			AddRow("s-2", nil, nil, nil, "https://idp", "oid-1", "Ada", "ada@contoso.example", "admin", now, exp).
-			AddRow("s-1", "key-1", "ui", nil, nil, nil, nil, nil, nil, now, exp))
+			AddRow("s-1", "key-1", "ui", nil, nil, nil, nil, nil, RoleOperator, now, exp))
 	mock.ExpectQuery(regexp.QuoteMeta("ORDER BY s.created_at DESC")).
 		WithArgs(now).
 		WillReturnError(errors.New("db down"))
@@ -506,13 +509,15 @@ func TestAuthenticator_SessionInfoForKeys(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, SessionMethodAPIKey, info.Method)
 	assert.Equal(t, "ui", info.DisplayName)
-	assert.Empty(t, info.Role, "API key sessions carry no role")
+	assert.Equal(t, RoleOperator, info.Role)
+	assert.Equal(t, "key-1", info.APIKeyID)
 
 	cfgToken, _, err := a.Login(ctx, "cfg-key", SessionTTL)
 	require.NoError(t, err)
 	info, err = a.Session(ctx, cfgToken)
 	require.NoError(t, err)
 	assert.Equal(t, "Config API key", info.DisplayName)
+	assert.Equal(t, RoleAdmin, info.Role)
 }
 
 func TestAuthenticator_ListAndRevokeSessions(t *testing.T) {

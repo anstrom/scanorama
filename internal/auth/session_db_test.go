@@ -38,7 +38,7 @@ func TestSessionRepository_Integration(t *testing.T) {
 
 	keys := NewAPIKeyRepository(database)
 	newKey := func(name string) (string, *APIKeyInfo) {
-		gen, err := GenerateAPIKey(name)
+		gen, err := GenerateAPIKey(name, RoleAdmin)
 		require.NoError(t, err)
 		info, err := keys.CreateAPIKey(gen)
 		require.NoError(t, err)

@@ -68,7 +68,7 @@ func TestExecuteUpdateAPIKeyExpiration(t *testing.T) {
 	key, secret := createCLITestKey(t, database, "update expiration")
 	update := func(name, expiresIn string) (string, error) {
 		apiKeyName, apiKeyExpiresIn = name, expiresIn
-		return captureCLIOutput(t, func() error { return executeUpdateAPIKey(key.ID, name != "") })
+		return captureCLIOutput(t, func() error { return executeUpdateAPIKey(key.ID, name != "", false) })
 	}
 
 	output, err := update("", "30d")
@@ -140,7 +140,7 @@ func TestExecuteUpdateAPIKeyDoesNotReviveKey(t *testing.T) {
 
 			for _, expiresIn := range []string{"30d", "never"} {
 				apiKeyName, apiKeyExpiresIn = "CLI must not be stored", expiresIn
-				output, err := captureCLIOutput(t, func() error { return executeUpdateAPIKey(key.ID, true) })
+				output, err := captureCLIOutput(t, func() error { return executeUpdateAPIKey(key.ID, true, false) })
 				require.ErrorIs(t, err, auth.ErrAPIKeyEnded)
 				assert.ErrorContains(t, err, "create a new key instead")
 				assert.Empty(t, output)
@@ -156,7 +156,7 @@ func TestExecuteUpdateAPIKeyDoesNotReviveKey(t *testing.T) {
 			}
 
 			apiKeyName, apiKeyNotes, apiKeyExpiresIn = "CLI ended "+name, "kept for the record", ""
-			_, err = captureCLIOutput(t, func() error { return executeUpdateAPIKey(key.ID, true) })
+			_, err = captureCLIOutput(t, func() error { return executeUpdateAPIKey(key.ID, true, false) })
 			require.NoError(t, err, "name and notes can still change")
 			after := readCLITestKey(t, database, key.ID)
 			assert.Equal(t, "CLI ended "+name, after.Name)

@@ -84,7 +84,7 @@ func catalogCall(router http.Handler, path, body, tag string) *httptest.Response
 	}
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("If-None-Match", tag)
-	info := &auth.APIKeyInfo{ID: "example"}
+	info := &auth.APIKeyInfo{Role: auth.RoleAdmin, ID: "example"}
 	req = req.WithContext(context.WithValue(req.Context(), middleware.APIKeyInfoKey, info))
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
