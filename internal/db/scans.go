@@ -603,14 +603,6 @@ type ScanDiff struct {
 	UnchangedCount int `json:"unchanged_count"`
 }
 
-// ScanActivityDay holds per-status scan counts for one UTC calendar day.
-type ScanActivityDay struct {
-	Date      string `json:"date"` // YYYY-MM-DD, UTC
-	Completed int    `json:"completed"`
-	Failed    int    `json:"failed"`
-	Running   int    `json:"running"` // running or pending
-}
-
 // networkTargetedByJobSQL is the condition, on a networks row, that scan job
 // $1 was a scan of the network itself: the job is linked to the network and
 // either a scheduled scan started it, or its CIDR (or the bare address of a

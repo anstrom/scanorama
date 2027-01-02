@@ -9393,64 +9393,6 @@
                 }
             }
         },
-        "/scans/activity": {
-            "get": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
-                "description": "Count scans per UTC day and status for the last N days, oldest first, ending today.\nScans are bucketed by started_at, or created_at if they never started.\nDays without scans are included with zero counts. \"running\" includes pending scans.",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Scans"
-                ],
-                "summary": "Scan activity per day",
-                "operationId": "getScanActivity",
-                "parameters": [
-                    {
-                        "maximum": 90,
-                        "minimum": 1,
-                        "type": "integer",
-                        "default": 7,
-                        "description": "Number of days (1-90)",
-                        "name": "days",
-                        "in": "query"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/db.ScanActivityDay"
-                            }
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.ErrorResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.ErrorResponse"
-                        }
-                    }
-                }
-            }
-        },
         "/scans/diff": {
             "get": {
                 "security": [
@@ -14450,25 +14392,6 @@
                     "type": "string"
                 },
                 "tx_bytes": {
-                    "type": "integer"
-                }
-            }
-        },
-        "db.ScanActivityDay": {
-            "type": "object",
-            "properties": {
-                "completed": {
-                    "type": "integer"
-                },
-                "date": {
-                    "description": "YYYY-MM-DD, UTC",
-                    "type": "string"
-                },
-                "failed": {
-                    "type": "integer"
-                },
-                "running": {
-                    "description": "running or pending",
                     "type": "integer"
                 }
             }

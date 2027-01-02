@@ -91,7 +91,6 @@ func TestRouter_FixedPathBesideIDRouteIs405(t *testing.T) {
 		{http.MethodPut, "/api/v1/networks/stats", "GET"},
 		{http.MethodDelete, "/api/v1/scans/export", "GET"},
 		{http.MethodPut, "/api/v1/scans/diff", "GET"},
-		{http.MethodDelete, "/api/v1/scans/activity", "GET"},
 		{http.MethodDelete, "/api/v1/hosts/export", "GET"},
 		{http.MethodPut, "/api/v1/hosts/bulk/tags", "POST"},
 		{http.MethodGet, "/api/v1/schedules/smart-scan", "POST"},

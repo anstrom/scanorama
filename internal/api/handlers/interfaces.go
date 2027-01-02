@@ -37,8 +37,6 @@ type ScanServicer interface {
 	GetProfile(ctx context.Context, id string) (*db.ScanProfile, error)
 	// GetScanDiff compares two scans of the same host and returns a structured diff.
 	GetScanDiff(ctx context.Context, scanAID, scanBID, hostID uuid.UUID) (*db.ScanDiff, error)
-	// GetScanActivity returns per-day scan counts for the last days UTC days.
-	GetScanActivity(ctx context.Context, days int) ([]db.ScanActivityDay, error)
 }
 
 // ScanEnqueuer submits a pending scan for execution. The scan stays pending

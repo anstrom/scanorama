@@ -854,15 +854,6 @@ export interface DbSNMPInterface {
   tx_bytes?: number;
 }
 
-export interface DbScanActivityDay {
-  completed?: number;
-  /** YYYY-MM-DD, UTC */
-  date?: string;
-  failed?: number;
-  /** running or pending */
-  running?: number;
-}
-
 /**
  * Status is "new" | "closed" | "changed" | "unchanged"
  */
@@ -4396,15 +4387,6 @@ export type ListScans200 = HandlersPaginatedResponse & {
   data?: HandlersScanResponse[];
 };
 
-export type GetScanActivityParams = {
-  /**
-   * Number of days (1-90)
-   * @minimum 1
-   * @maximum 90
-   */
-  days?: number;
-};
-
 export type GetScanDiffParams = {
   /** Scan A ID (older/baseline) */
   a: string;
@@ -6705,22 +6687,6 @@ export const createScan = (
     }
 
 /**
- * Count scans per UTC day and status for the last N days, oldest first, ending today.
- * Scans are bucketed by started_at, or created_at if they never started.
- * Days without scans are included with zero counts. "running" includes pending scans.
- * @summary Scan activity per day
- */
-export const getScanActivity = (
-    params?: GetScanActivityParams,
- options?: SecondParameter<typeof request<DbScanActivityDay[]>>,) => {
-      return request<DbScanActivityDay[]>(
-      {url: `/scans/activity`, method: 'GET',
-        params
-    },
-      options);
-    }
-
-/**
  * Compare two scans of the same host and return a structured port diff.
  * New ports are marked "new", ports that disappeared are "closed",
  * ports with changed service or state are "changed", the rest are "unchanged".
@@ -7624,7 +7590,6 @@ export type StartRefreshResult = NonNullable<Awaited<ReturnType<typeof startRefr
 export type StopRefreshResult = NonNullable<Awaited<ReturnType<typeof stopRefresh>>>
 export type ListScansResult = NonNullable<Awaited<ReturnType<typeof listScans>>>
 export type CreateScanResult = NonNullable<Awaited<ReturnType<typeof createScan>>>
-export type GetScanActivityResult = NonNullable<Awaited<ReturnType<typeof getScanActivity>>>
 export type GetScanDiffResult = NonNullable<Awaited<ReturnType<typeof getScanDiff>>>
 export type ExportScansResult = NonNullable<Awaited<ReturnType<typeof exportScans>>>
 export type ImportScanResult = NonNullable<Awaited<ReturnType<typeof importScan>>>
