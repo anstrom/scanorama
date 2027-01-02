@@ -392,6 +392,86 @@ func (c *MockScanServicerGetScanSummaryCall) DoAndReturn(f func(context.Context,
 	return c
 }
 
+// ListScanRowSteps mocks base method.
+func (m *MockScanServicer) ListScanRowSteps(ctx context.Context, filters *db.ScanRowFilters, offset, limit int) ([]*db.Scan, int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListScanRowSteps", ctx, filters, offset, limit)
+	ret0, _ := ret[0].([]*db.Scan)
+	ret1, _ := ret[1].(int64)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// ListScanRowSteps indicates an expected call of ListScanRowSteps.
+func (mr *MockScanServicerMockRecorder) ListScanRowSteps(ctx, filters, offset, limit any) *MockScanServicerListScanRowStepsCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListScanRowSteps", reflect.TypeOf((*MockScanServicer)(nil).ListScanRowSteps), ctx, filters, offset, limit)
+	return &MockScanServicerListScanRowStepsCall{Call: call}
+}
+
+// MockScanServicerListScanRowStepsCall wrap *gomock.Call
+type MockScanServicerListScanRowStepsCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockScanServicerListScanRowStepsCall) Return(arg0 []*db.Scan, arg1 int64, arg2 error) *MockScanServicerListScanRowStepsCall {
+	c.Call = c.Call.Return(arg0, arg1, arg2)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockScanServicerListScanRowStepsCall) Do(f func(context.Context, *db.ScanRowFilters, int, int) ([]*db.Scan, int64, error)) *MockScanServicerListScanRowStepsCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockScanServicerListScanRowStepsCall) DoAndReturn(f func(context.Context, *db.ScanRowFilters, int, int) ([]*db.Scan, int64, error)) *MockScanServicerListScanRowStepsCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
+// ListScanRows mocks base method.
+func (m *MockScanServicer) ListScanRows(ctx context.Context, filters *db.ScanRowFilters, offset, limit int) ([]*db.ScanRow, int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListScanRows", ctx, filters, offset, limit)
+	ret0, _ := ret[0].([]*db.ScanRow)
+	ret1, _ := ret[1].(int64)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// ListScanRows indicates an expected call of ListScanRows.
+func (mr *MockScanServicerMockRecorder) ListScanRows(ctx, filters, offset, limit any) *MockScanServicerListScanRowsCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListScanRows", reflect.TypeOf((*MockScanServicer)(nil).ListScanRows), ctx, filters, offset, limit)
+	return &MockScanServicerListScanRowsCall{Call: call}
+}
+
+// MockScanServicerListScanRowsCall wrap *gomock.Call
+type MockScanServicerListScanRowsCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockScanServicerListScanRowsCall) Return(arg0 []*db.ScanRow, arg1 int64, arg2 error) *MockScanServicerListScanRowsCall {
+	c.Call = c.Call.Return(arg0, arg1, arg2)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockScanServicerListScanRowsCall) Do(f func(context.Context, *db.ScanRowFilters, int, int) ([]*db.ScanRow, int64, error)) *MockScanServicerListScanRowsCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockScanServicerListScanRowsCall) DoAndReturn(f func(context.Context, *db.ScanRowFilters, int, int) ([]*db.ScanRow, int64, error)) *MockScanServicerListScanRowsCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // ListScans mocks base method.
 func (m *MockScanServicer) ListScans(ctx context.Context, filters db.ScanFilters, offset, limit int) ([]*db.Scan, int64, error) {
 	m.ctrl.T.Helper()

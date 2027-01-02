@@ -314,7 +314,7 @@ func (s *Server) setupScanRoutes(api *mux.Router, h *apihandlers.ScanHandler) {
 	api.HandleFunc("/scans/export", s.inventoryExport(h.ExportScans)).Methods("GET")
 	api.HandleFunc("/scans/import", h.ImportScan).Methods("POST")
 	api.HandleFunc("/scans/import/snapshot", h.GetScanImportSnapshot).Methods("GET")
-	api.HandleFunc("/scans", h.ListScans).Methods("GET")
+	api.HandleFunc("/scans", s.deferredInventory(h.ListScans)).Methods("GET")
 	api.HandleFunc("/scans", h.CreateScan).Methods("POST")
 	api.HandleFunc("/scans/"+uuidID, h.GetScan).Methods("GET")
 	api.HandleFunc("/scans/"+uuidID, h.UpdateScan).Methods("PUT")

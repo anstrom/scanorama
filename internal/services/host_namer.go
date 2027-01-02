@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -13,6 +14,7 @@ import (
 // HostIdentityStore reads what names hosts; *db.HostRepository implements it.
 type HostIdentityStore interface {
 	ListHostIdentities(ctx context.Context, ids []uuid.UUID) ([]*db.Host, error)
+	ListHostNames(ctx context.Context, filters *db.HostFilters) ([]*db.Host, error)
 }
 
 // HostNamer gives the display name to rows that show a host but are not built
@@ -70,6 +72,33 @@ func (n *HostNamer) SetNames(ctx context.Context, rows []NamedHost) error {
 		}
 	}
 	return nil
+}
+
+// Matching returns the hosts whose display name contains search, whatever the
+// case. All addresses of a device with that name count.
+func (n *HostNamer) Matching(ctx context.Context, search string) ([]uuid.UUID, error) {
+	if n == nil {
+		return nil, errors.New("no host namer set to search host names")
+	}
+	hosts, err := n.hosts.ListHostNames(ctx, &db.HostFilters{Search: search})
+	if err != nil {
+		return nil, err
+	}
+	rankOrder := n.ranking.Order(ctx)
+	ids := make([]uuid.UUID, 0, len(hosts))
+	for _, host := range hosts {
+		name := HostDisplayName(host, rankOrder)
+		if name.Source == SourceIP || !strings.Contains(strings.ToLower(name.Name), strings.ToLower(search)) {
+			continue
+		}
+		ids = append(ids, host.ID)
+		if host.Device != nil {
+			for _, member := range host.Device.Members {
+				ids = append(ids, member.ID)
+			}
+		}
+	}
+	return ids, nil
 }
 
 // HostDisplayName resolves the display name of a host loaded with its names

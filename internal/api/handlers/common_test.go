@@ -1159,3 +1159,11 @@ func TestHandleDatabaseError_LogsCauseOfServerErrors(t *testing.T) {
 	assert.Contains(t, logs.String(), `cause="driver: bad connection"`)
 	assert.NotContains(t, w.Body.String(), "bad connection")
 }
+
+func (nilScanServicer) ListScanRows(context.Context, *db.ScanRowFilters, int, int) ([]*db.ScanRow, int64, error) {
+	panic("nilScanServicer: ListScanRows called unexpectedly")
+}
+
+func (nilScanServicer) ListScanRowSteps(context.Context, *db.ScanRowFilters, int, int) ([]*db.Scan, int64, error) {
+	panic("nilScanServicer: ListScanRowSteps called unexpectedly")
+}

@@ -78,6 +78,10 @@ func TestRefreshStoredInventory(t *testing.T) {
 			assert.Equal(t, 1, counts["192.0.2.2"])
 			assert.Greater(t, counts["192.0.2.4"], 1)
 			assert.Len(t, counts, 3)
+			rows, _, err := dispatcher.repo.ListScanRows(ctx, &db.ScanRowFilters{}, 0, 10)
+			require.NoError(t, err)
+			assert.Len(t, rows, 3, "a refresh makes one Smart Scan of each host")
+			assert.Equal(t, "Example User", rows[0].StartedBy.Name)
 			return
 		case id := <-dispatcher.queued:
 			scan, err := dispatcher.repo.GetScan(ctx, id)

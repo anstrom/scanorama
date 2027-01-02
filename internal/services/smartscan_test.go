@@ -1452,3 +1452,11 @@ func TestSmartScanDiscoveryHintsByProfile(t *testing.T) {
 		})
 	}
 }
+
+func (m *mockSmartScanRepo) ListScanRows(context.Context, *db.ScanRowFilters, int, int) ([]*db.ScanRow, int64, error) {
+	return nil, 0, nil
+}
+
+func (m *mockSmartScanRepo) ListScanRowSteps(context.Context, *db.ScanRowFilters, int, int) ([]*db.Scan, int64, error) {
+	return nil, 0, nil
+}

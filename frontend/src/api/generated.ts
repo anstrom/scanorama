@@ -2556,12 +2556,58 @@ export type HandlersScanResponseScanType = 'connect' | 'syn' | 'ack' | 'udp' | '
  */
 export type HandlersScanResponseSource = 'api' | 'auto' | 'scheduled' | 'remote';
 export type HandlersScanResponseStatus = 'pending' | 'running' | 'completed' | 'failed';
+/**
+ * DisplayNameSource says where DisplayName came from; ip when the address
+ * stands in for a name.
+ */
+export type HandlersScanRowHostDisplayNameSource = 'custom' | 'manual' | 'mdns' | 'snmp' | 'dns_zone' | 'ptr' | 'cert' | 'cast.info' | 'airplay.info' | 'hostname' | 'ip';
+export interface HandlersScanRowHost {
+  /**
+     * DisplayName is the winning name chosen by the identity resolver, as in
+     * the host list. A host without a usable name has its IP address here.
+     */
+  display_name?: string;
+  /**
+     * DisplayNameSource says where DisplayName came from; ip when the address
+     * stands in for a name.
+     */
+  display_name_source?: HandlersScanRowHostDisplayNameSource;
+  id?: string;
+}
+
+export interface HandlersScanRowSmart {
+  /**
+     * Combined is true for all steps of one Smart Scan as one row. The row's id is
+     * then the Smart Scan's and names no scan; last_scan_id names its newest step.
+     */
+  combined?: boolean;
+  last_scan_id?: string;
+  /** Run is true while its report is stored; the item's id is then the run_id of the report. */
+  run?: boolean;
+  /** Stage is the step a single, not combined scan made. */
+  stage?: string;
+  /** Step and Steps are set while a run with a known number of steps is under way. */
+  step?: number;
+  steps?: number;
+}
+
+export type HandlersScanStarterKind = 'user' | 'api_key' | 'schedule' | 'follow_up' | 'remote';
+export interface HandlersScanStarter {
+  kind?: HandlersScanStarterKind;
+  /** Name is the user's, key's or schedule's name; empty if it has none. */
+  name?: string;
+  /** You is true when the signed-in user started the scan. */
+  you?: boolean;
+}
+
 export interface HandlersScanResponse {
   completed_at?: string;
   created_at?: string;
   description?: string;
   duration_ms?: number;
   error_message?: string;
+  /** Host is the device a scan of one address belongs to, if that is known. */
+  host?: HandlersScanRowHost;
   /** Measurements for the selected host in host scan history. */
   host_duration_ms?: number;
   host_port_count?: number;
@@ -2569,6 +2615,7 @@ export interface HandlersScanResponse {
   id?: string;
   name?: string;
   network_id?: string;
+  network_name?: string;
   /**
      * NmapVersion is the nmap that ran the scan, which names the service and
      * OS fingerprint databases its results come from. Omitted for a scan that
@@ -2580,6 +2627,7 @@ export interface HandlersScanResponse {
   ports?: string;
   ports_scanned?: string;
   profile_id?: string;
+  profile_name?: string;
   progress?: number;
   scan_type?: HandlersScanResponseScanType;
   schedule_id?: string;
@@ -2590,12 +2638,15 @@ export interface HandlersScanResponse {
      * The list is limited to 100. SkippedTargetCount counts every one.
      */
   skipped_targets?: DbSkippedTarget[];
+  smart_scan?: HandlersScanRowSmart;
   /**
      * Source is what started the scan; NetworkID is set for a scan started for
      * a network. HostsUp and OpenPorts summarize the result.
      */
   source?: HandlersScanResponseSource;
   started_at?: string;
+  /** StartedBy is left out when nothing is known about it. */
+  started_by?: HandlersScanStarter;
   status?: HandlersScanResponseStatus;
   /**
      * Stopped is true when the scan was stopped on request. Its status is
@@ -4350,8 +4401,12 @@ export type ListScansParams = {
   unresolved?: boolean;
   /** true: only scans that were stopped on request; false: leave them out. Their status is failed */
   stopped?: boolean;
-  /** Match a scan's name or targets, case-insensitively */
+  /** Match a scan's name or targets, case-insensitively; with combine_smart_scans also the device's name */
   search?: string;
+  /** List all steps of one Smart Scan as one item */
+  combine_smart_scans?: boolean;
+  /** Only Smart Scans, other scans of one device, or scans of a network, a range or several targets. Needs combine_smart_scans */
+  kind?: ListScansKind;
   /** Sort column; without it, scans sort by created_at descending */
   sort_by?: ListScansSortBy;
   /** Sort direction, applied with sort_by */
@@ -4361,6 +4416,7 @@ export type ListScansParams = {
 export type ListScansStatus = 'pending' | 'running' | 'completed' | 'failed';
 export type ListScansScanType = 'connect' | 'syn' | 'ack' | 'udp' | 'aggressive' | 'comprehensive';
 export type ListScansSource = 'api' | 'auto' | 'scheduled' | 'remote';
+export type ListScansKind = 'smart' | 'device' | 'network';
 export type ListScansSortBy = 'status' | 'created_at' | 'started_at' | 'completed_at' | 'duration' | 'scan_type';
 export type ListScansSortOrder = 'asc' | 'desc';
 export type ListScans200 = HandlersPaginatedResponse & {
@@ -4402,6 +4458,10 @@ export type ExportScansParams = {
   stopped?: boolean;
   /** Match a scan's name or targets, case-insensitively */
   search?: string;
+  /** Apply the filters to a Smart Scan as a whole, as the scan list does, and export all of its steps */
+  combine_smart_scans?: boolean;
+  /** Only Smart Scans, other scans of one device, or scans of a network, a range or several targets. Needs combine_smart_scans */
+  kind?: ExportScansKind;
   /** Sort column; without it, scans sort by created_at descending */
   sort_by?: ExportScansSortBy;
   /** Sort direction, applied with sort_by */
@@ -4412,6 +4472,7 @@ export type ExportScansFormat = 'csv' | 'json';
 export type ExportScansStatus = 'pending' | 'running' | 'completed' | 'failed';
 export type ExportScansScanType = 'connect' | 'syn' | 'ack' | 'udp' | 'aggressive' | 'comprehensive';
 export type ExportScansSource = 'api' | 'auto' | 'scheduled' | 'remote';
+export type ExportScansKind = 'smart' | 'device' | 'network';
 export type ExportScansSortBy = 'status' | 'created_at' | 'started_at' | 'completed_at' | 'duration' | 'scan_type';
 export type ExportScansSortOrder = 'asc' | 'desc';
 export type GetScanResultsParams = {
@@ -4597,6 +4658,11 @@ export type GetServiceSummaryParams = {
 };
 
 export type GetServiceSummaryProtocol = 'tcp' | 'udp';
+export type GetSmartScanRunParams = {
+  /** UUID of a run of this host; the latest one without it */
+  run_id?: string;
+};
+
 export type StopSmartScanRunParams = {
   /** UUID of the run to stop */
   run_id: string;
@@ -6645,7 +6711,10 @@ export const stopRefresh = (
     }
 
 /**
- * Get paginated list of scans with optional filtering
+ * Get paginated list of scans with optional filtering.
+ * With combine_smart_scans=true, all steps of one Smart Scan of a host are one item: filters, counts
+ * and pages apply to the combined items, and host, network_name, profile_name, started_by and
+ * smart_scan are set where known. A combined item has the Smart Scan's id, which names no scan.
  * @summary List scans
  */
 export const listScans = (
@@ -7165,14 +7234,17 @@ export const refreshHostIdentity = (
     }
 
 /**
- * Answers 204 for a host that never had a run.
- * @summary Get the latest Smart Scan run
+ * Without run_id, answers 204 for a host that never had a run.
+ * With it, answers 404 if the host has no such run or its report is no longer stored.
+ * @summary Get the latest Smart Scan run, or a given one
  */
 export const getSmartScanRun = (
     id: string,
+    params?: GetSmartScanRunParams,
  options?: SecondParameter<typeof request<ServicesSmartRunResponse | void>>,) => {
       return request<ServicesSmartRunResponse | void>(
-      {url: `/smart-scan/hosts/${encodeURIComponent(String(id))}/run`, method: 'GET'
+      {url: `/smart-scan/hosts/${encodeURIComponent(String(id))}/run`, method: 'GET',
+        params
     },
       options);
     }

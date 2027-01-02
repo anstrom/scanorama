@@ -64,6 +64,10 @@ func (unnamedHosts) ListHostIdentities(context.Context, []uuid.UUID) ([]*db.Host
 	return nil, nil
 }
 
+func (unnamedHosts) ListHostNames(context.Context, *db.HostFilters) ([]*db.Host, error) {
+	return nil, nil
+}
+
 func catalogAPI(t *testing.T, dir string, allowWrites bool) http.Handler {
 	t.Helper()
 	store, err := evidencerules.OpenStore(dir, "")
