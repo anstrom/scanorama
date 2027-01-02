@@ -171,13 +171,15 @@ export function ServiceReportPage({ kind }: { kind: ReportKind }) {
               return (
                 <Fragment key={group.key}>
                   <tr className={`${tableStyles.row} ${tableStyles.rowInteractive}`} onClick={toggle}>
-                    <Td>
+                    {/* The other columns would squeeze the names to a few
+                        letters in a narrow window; the table scrolls instead. */}
+                    <Td className={certificates ? "min-w-56" : undefined}>
                       <button aria-expanded={open} className="flex gap-2 items-center text-left font-medium">
                         <Icon aria-hidden className="size-4 shrink-0" />
                         <span className="[overflow-wrap:anywhere]">{group.name || (certificates ? "No names stated" : "Software not stated")}</span>
                       </button>
                     </Td>
-                    {certificates && <Td className="[overflow-wrap:anywhere]">{group.issuer || "Issuer not stated"}</Td>}
+                    {certificates && <Td className="min-w-32 [overflow-wrap:anywhere]">{group.issuer || "Issuer not stated"}</Td>}
                     <Td className="[overflow-wrap:anywhere]">{certificates ? group.expires?.slice(0, 10) || "No expiry date"
                       : versionSummary(group.versions)}</Td>
                     <Td className="tabular-nums">{group.host_count}</Td>
