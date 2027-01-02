@@ -89,6 +89,17 @@ func TestValidateAPIConfig_OIDCLoopbackHTTP(t *testing.T) {
 	assertHasError(t, ValidateAPIConfig(cfg), "oidc.redirect_url")
 }
 
+func TestValidateAPIConfig_OIDCIssuerCredentials(t *testing.T) {
+	cfg := validOIDCAPIConfig()
+	cfg.OIDC.Issuer = "https://fixture-user:fixture-password@idp.example.test/oidc"
+	result := ValidateAPIConfig(cfg)
+	assertHasError(t, result, "oidc.issuer")
+	err := result.AsError()
+	require.ErrorContains(t, err, "OIDC issuer must not contain credentials")
+	assert.NotContains(t, err.Error(), "fixture-user")
+	assert.NotContains(t, err.Error(), "fixture-password")
+}
+
 func TestOIDCConfig_ResolveClientSecret(t *testing.T) {
 	c := OIDCConfig{ClientSecret: "inline"}
 	got, err := c.ResolveClientSecret()

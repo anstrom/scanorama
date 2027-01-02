@@ -68,6 +68,10 @@ func validateOIDCIssuer(issuer, section string, result *ValidationResult) {
 		result.addError(section, field, "OIDC issuer must be an absolute URL without query or fragment")
 		return
 	}
+	if u.User != nil {
+		result.addError(section, field, "OIDC issuer must not contain credentials")
+		return
+	}
 	if u.Scheme != schemeHTTPS && (u.Scheme != schemeHTTP || !isLoopbackHostname(u.Hostname())) {
 		result.addError(section, field, "OIDC issuer must use https")
 	}
