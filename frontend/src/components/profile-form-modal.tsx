@@ -2,6 +2,7 @@ import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import { useState, useId } from "react";
 import { X } from "lucide-react";
 import { Button } from "./button";
+import { DialogForm } from "./dialog-form";
 import { useCreateProfile, useUpdateProfile } from "../api/hooks/use-profiles";
 import { useToast } from "./toast-provider";
 import { cn, overLimit } from "../lib/utils";
@@ -140,7 +141,7 @@ export function ProfileFormModal({
         aria-labelledby={`${id}-title`}
         className={cn(
           "fixed z-50 inset-0 m-auto",
-          "w-full max-w-md h-fit",
+          "w-full max-w-md h-fit max-h-[90dvh]",
           "bg-surface border border-border rounded-lg shadow-xl",
           "flex flex-col",
         )}
@@ -164,7 +165,20 @@ export function ProfileFormModal({
         </div>
 
         {/* Body */}
-        <form onSubmit={handleSubmit} className="px-5 py-4 space-y-5">
+        <DialogForm
+          onSubmit={handleSubmit}
+          error={error}
+          buttons={
+            <>
+              <Button variant="secondary" type="button" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button type="submit" loading={isPending} disabled={nameTooLong}>
+                {mode === "create" ? "Create profile" : "Save changes"}
+              </Button>
+            </>
+          }
+        >
           {/* Name */}
           <div className="space-y-1.5">
             <label
@@ -323,24 +337,7 @@ export function ProfileFormModal({
               )}
             />
           </div>
-
-          {/* Inline error */}
-          {error && (
-            <p role="alert" className="text-xs text-danger">
-              {error}
-            </p>
-          )}
-
-          {/* Footer */}
-          <div className="flex justify-end gap-2 pt-1">
-            <Button variant="secondary" type="button" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" loading={isPending} disabled={nameTooLong}>
-              {mode === "create" ? "Create profile" : "Save changes"}
-            </Button>
-          </div>
-        </form>
+        </DialogForm>
       </div>
     </>
   );

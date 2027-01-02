@@ -115,6 +115,14 @@ beforeEach(() => {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe("ScheduleFormModal — create mode", () => {
+  it("keeps its buttons out of the fields that scroll", () => {
+    render(<ScheduleFormModal mode="create" onClose={vi.fn()} />);
+    const fields = screen.getByLabelText("Name").closest(".overflow-y-auto");
+    expect(fields).not.toBeNull();
+    expect(fields).not.toContainElement(screen.getByRole("button", { name: "Create schedule" }));
+    expect(fields).not.toContainElement(screen.getByRole("button", { name: "Cancel" }));
+  });
+
   it("shows an error instead of 'no networks' when they fail to load", () => {
     mockUseNetworks.mockReturnValue({
       data: undefined,

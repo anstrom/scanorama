@@ -2,6 +2,7 @@ import { useCronPreview } from "../api/hooks/use-cron-preview";
 import { useState, useId } from "react";
 import { X } from "lucide-react";
 import { Button } from "./button";
+import { DialogForm } from "./dialog-form";
 import { useDialogDismiss } from "../hooks/use-dialog-dismiss";
 import {
   useCreateSchedule,
@@ -349,7 +350,7 @@ export function ScheduleFormModal({
         aria-labelledby={`${id}-title`}
         className={cn(
           "fixed z-50 inset-0 m-auto",
-          "w-full max-w-md h-fit max-h-[90vh]",
+          "w-full max-w-md h-fit max-h-[90dvh]",
           "bg-surface border border-border rounded-lg shadow-xl",
           "flex flex-col",
         )}
@@ -370,7 +371,21 @@ export function ScheduleFormModal({
         </div>
 
         {/* Body */}
-        <form onSubmit={handleSubmit} noValidate className="px-5 py-4 space-y-5 overflow-y-auto">
+        <DialogForm
+          onSubmit={handleSubmit}
+          noValidate
+          error={error}
+          buttons={
+            <>
+              <Button variant="secondary" type="button" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={!canSubmit} loading={isPending}>
+                {mode === "create" ? "Create schedule" : "Save changes"}
+              </Button>
+            </>
+          }
+        >
           {/* Name */}
           <div className="space-y-1.5">
             <label htmlFor={`${id}-name`} className={labelClass}>
@@ -650,24 +665,7 @@ export function ScheduleFormModal({
 
           {/* Enabled */}
           <Checkbox id={`${id}-enabled`} checked={enabled} onChange={setEnabled} label="Enable this schedule" />
-
-          {/* Inline error */}
-          {error && (
-            <p role="alert" className="text-xs text-danger">
-              {error}
-            </p>
-          )}
-
-          {/* Footer */}
-          <div className="flex justify-end gap-2 pt-1">
-            <Button variant="secondary" type="button" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={!canSubmit} loading={isPending}>
-              {mode === "create" ? "Create schedule" : "Save changes"}
-            </Button>
-          </div>
-        </form>
+        </DialogForm>
       </div>
     </>
   );
