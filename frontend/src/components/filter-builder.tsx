@@ -198,7 +198,10 @@ function ValueInput({ condition, onChange, tagSuggestions = [], groupOptions = [
           }}
           onFocus={() => setTagDropOpen(true)}
           onKeyDown={(e) => {
-            if (e.key === "Escape") setTagDropOpen(false);
+            if (e.key !== "Escape" || !tagDropOpen) return;
+            // Closes the suggestions, not the panel the builder is in.
+            e.stopPropagation();
+            setTagDropOpen(false);
           }}
           placeholder="tag name…"
           className={cn(inputClass, "min-w-32")}
@@ -466,6 +469,7 @@ function PresetsDropdown({ onLoad, currentExpr }: PresetsDropdownProps) {
   const [presetName, setPresetName] = useState("");
   const [presets, setPresets] = useState(loadFilterPresets);
   const ref = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -500,8 +504,20 @@ function PresetsDropdown({ onLoad, currentExpr }: PresetsDropdownProps) {
   );
 
   return (
-    <div ref={ref} className="relative">
+    <div
+      ref={ref}
+      className="relative"
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !open) return;
+        // Closes the presets, not the panel the builder is in.
+        e.stopPropagation();
+        setOpen(false);
+        setSaving(false);
+        buttonRef.current?.focus();
+      }}
+    >
       <button
+        ref={buttonRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-label="Filter presets"
@@ -528,7 +544,11 @@ function PresetsDropdown({ onLoad, currentExpr }: PresetsDropdownProps) {
                     onChange={(e) => setPresetName(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") handleSave();
-                      if (e.key === "Escape") setSaving(false);
+                      if (e.key === "Escape") {
+                        e.stopPropagation();
+                        setSaving(false);
+                        buttonRef.current?.focus();
+                      }
                     }}
                     placeholder="Preset name…"
                     autoFocus
