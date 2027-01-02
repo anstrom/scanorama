@@ -24,11 +24,17 @@ function onEscape(close: () => void) {
   };
 }
 
-function ConfirmEdit({ edit, close, done }: { edit: DeviceEdit; close: () => void; done?: () => void }) {
+export function ConfirmEdit({ edit, address, close, done }: {
+  edit: DeviceEdit;
+  /** The address to join, where the question doesn't stand beside it. */
+  address?: string;
+  close: () => void;
+  done?: () => void;
+}) {
   const save = useDeviceEdit();
   const { toast } = useToast();
   const joining = "ids" in edit;
-  const question = joining ? "Join these addresses as one device? Each keeps its history and settings."
+  const question = joining ? `Join ${address ? `${address} with this address` : "these addresses"} as one device? Each keeps its history and settings.`
     : edit.all ? "Separate all addresses on this device?" : "Separate this address from the device?";
   return (
     <div tabIndex={-1} onKeyDown={onEscape(() => { if (!save.isPending) close(); })}
