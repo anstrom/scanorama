@@ -363,6 +363,13 @@ func TestServiceInventoryDB_GetServiceSummary(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(s.Attention.VersionSpread), total)
 
+	// Network A holds two OpenSSH versions: enough for the label and the list.
+	s, err = repo.GetServiceSummary(ctx, ServiceListFilters{ServiceScope: ServiceScope{NetworkID: &f.netA}})
+	require.NoError(t, err)
+	assert.Equal(t, 2, s.Attention.VersionSpread)
+	require.Len(t, s.VersionSpread, 1)
+	assert.Len(t, s.VersionSpread[0].Versions, 2)
+
 	// Network B holds one OpenSSH version: no spread, and no telnet.
 	s, err = repo.GetServiceSummary(ctx, ServiceListFilters{ServiceScope: ServiceScope{NetworkID: &f.netB}})
 	require.NoError(t, err)
