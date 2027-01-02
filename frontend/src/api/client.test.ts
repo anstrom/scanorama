@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { apiFetch, request, type ApiResult } from "./client";
+import { RATE_LIMIT_MESSAGE, apiFetch, request, type ApiResult } from "./client";
 import { ApiError } from "./errors";
 import { createHost, deleteHost, getHost, listHosts, testWebhook, updateHostCustomName } from "./generated";
 import { describeTestFailure } from "./hooks/use-webhooks";
@@ -45,6 +45,26 @@ describe("apiFetch", () => {
     await pending;
     expect(getAuthState()).toEqual({ authRequired: false, signedIn: true, sessionKnown: true });
   });
+
+  it("words the rate limit's answer for the user and keeps the rest", async () => {
+    const refused = { error: "Rate limit exceeded", message: "Maximum 100 requests per 1m0s", retry_after: 12 };
+    mockFetch.mockResolvedValue(new Response(JSON.stringify(refused), { status: 429, headers: { "Retry-After": "12" } }));
+    const res = await apiFetch("/api/v1/tags");
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBe("12");
+    expect(await res.json()).toEqual({ ...refused, message: RATE_LIMIT_MESSAGE });
+
+    mockFetch.mockResolvedValue(new Response(JSON.stringify(refused), { status: 429 }));
+    const { error, response } = await updateHostCustomName("h1", { custom_name: "Lab" });
+    expect(new ApiError(response.status, error).message).toBe(RATE_LIMIT_MESSAGE);
+  });
+
+  it.each(['{"message":"too many live previews"}', "<html>", "null"])(
+    "leaves another 429 as it is (%s)", async (body) => {
+      mockFetch.mockResolvedValue(new Response(body, { status: 429 }));
+      expect(await (await apiFetch("/api/v1/tags")).text()).toBe(body);
+    },
+  );
 
   it("leaves auth state alone on other errors", async () => {
     mockFetch.mockResolvedValue(new Response("{}", { status: 500 }));

@@ -17,7 +17,7 @@ vi.mock("../theme-toggle", () => ({ ThemeToggle: () => null }));
 import { apiFetch } from "../../api/client";
 import { api } from "../../test/api";
 import { SESSION_CHECK_RETRY_MS, signIn, signOut } from "../../api/session";
-import { createQueryClient } from "../../api/query-client";
+import { RATE_LIMIT_RETRY_MS, createQueryClient } from "../../api/query-client";
 import { useGroups } from "../../api/hooks/use-groups";
 import { getAuthState, markAuthRequired, markSignedIn, resetAuthForTests } from "../../lib/auth";
 import { useCan } from "../../lib/permissions";
@@ -324,6 +324,29 @@ describe("RootLayout authentication gate", () => {
 
     expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument();
     expect(protectedRequests()).toEqual([]);
+  });
+
+  it("says that it is waiting while the session check is rate limited, then opens the page", async () => {
+    stubApi({ auth_enabled: false, authenticated: false });
+    const answer = mockGet.getMockImplementation()!;
+    let limited = true;
+    mockGet.mockImplementation(((path: string) =>
+      path === SESSION && limited
+        ? Promise.resolve({ error: {}, response: new Response(null, { status: 429 }) })
+        : (answer as (p: string) => unknown)(path)) as never);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderLayout();
+      expect(await screen.findByText("Waiting for the server")).toBeInTheDocument();
+      expect(protectedRequests()).toEqual([]);
+
+      limited = false;
+      await act(() => vi.advanceTimersByTimeAsync(RATE_LIMIT_RETRY_MS));
+      expect(await screen.findByText("probe page")).toBeInTheDocument();
+      expect(screen.queryByText("Waiting for the server")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   describe("when the server's database is down on load", () => {

@@ -16,6 +16,8 @@ import { useSyncExternalStore } from "react";
 //   network error, server error). Distinct from auth being disabled: nothing
 //   is known about the session, so protected requests stay held back and the
 //   layout offers a retry.
+// - sessionCheckWaiting: the server refused the session check for too many
+//   requests, and it is being repeated. Nothing is known yet either.
 // With auth disabled on the server, both flags stay false and nothing changes.
 // The calls that change this state live in api/session.ts.
 
@@ -33,6 +35,7 @@ export interface AuthState {
   oidcLabel?: string;
   sessionKnown?: boolean;
   sessionCheckFailed?: boolean;
+  sessionCheckWaiting?: boolean;
 }
 
 const INITIAL: AuthState = { authRequired: false, signedIn: false };
@@ -105,7 +108,13 @@ export function markSignedIn(user?: SessionUser): void {
 /** The session check answered: who is signed in, if anyone, is known. */
 export function markSessionKnown(): void {
   if (state.sessionKnown) return;
-  setState({ ...state, sessionKnown: true, sessionCheckFailed: undefined });
+  setState({ ...state, sessionKnown: true, sessionCheckFailed: undefined, sessionCheckWaiting: undefined });
+}
+
+/** The session check was refused for too many requests and will be repeated. */
+export function markSessionCheckWaiting(): void {
+  if (state.sessionKnown || state.sessionCheckWaiting) return;
+  setState({ ...state, sessionCheckFailed: undefined, sessionCheckWaiting: true });
 }
 
 /**
@@ -114,7 +123,7 @@ export function markSessionKnown(): void {
  */
 export function markSessionCheckFailed(): void {
   if (state.sessionKnown || state.sessionCheckFailed) return;
-  setState({ ...state, sessionCheckFailed: true });
+  setState({ ...state, sessionCheckFailed: true, sessionCheckWaiting: undefined });
 }
 
 /**
