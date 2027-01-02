@@ -390,6 +390,29 @@ scanning:
 	}
 }
 
+// Saving local rules is on unless the file turns it off.
+func TestLoad_CatalogWritesDefault(t *testing.T) {
+	for setting, want := range map[string]bool{
+		"":                                true,
+		"  allow_catalog_writes: true\n":  true,
+		"  allow_catalog_writes: false\n": false,
+	} {
+		path, cleanup := createTestConfigFile(t, `
+database: {host: localhost, database: testdb, username: testuser, password: testpass, ssl_mode: disable}
+api:
+  port: 8080
+`+setting)
+		cfg, err := Load(path)
+		cleanup()
+		if err != nil {
+			t.Fatalf("Load() with %q: %v", setting, err)
+		}
+		if cfg.API.AllowCatalogWrites != want {
+			t.Errorf("AllowCatalogWrites with %q = %t, want %t", setting, cfg.API.AllowCatalogWrites, want)
+		}
+	}
+}
+
 // TestLoad_WarningsAreSilent verifies that configurations that produce
 // validation warnings (e.g. the ignored daemonize key) are
 // still loaded successfully — warnings must not abort loading.

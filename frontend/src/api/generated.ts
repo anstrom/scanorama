@@ -6109,7 +6109,7 @@ export const listLocalRules = (
     }
 
 /**
- * Requires api.allow_catalog_writes and administrator access for role sessions.
+ * Role sessions need administrator access. Refused if api.allow_catalog_writes is false.
  * @summary Confirm a private rule preview
  */
 export const confirmLocalRules = (

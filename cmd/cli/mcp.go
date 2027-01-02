@@ -42,8 +42,8 @@ to trust for an https server, in addition to the system's.
 Only read tools are offered by default. --allow-writes adds tools that set a
 host's identity, role, OS, custom name, tags and notes and that reclassify hosts.
 They refuse to run against a server with authentication disabled.
-Local rule tools require api.auth_enabled: true. To save a preview, set
-api.allow_catalog_writes: true on the server and pass --allow-catalog-writes here.
+Local rule tools require api.auth_enabled: true. To save a preview, pass
+--allow-catalog-writes here. A server with api.allow_catalog_writes: false refuses it.
 --allow-scans adds start_host_scan, which sends traffic on the network.`,
 	Example: `  SCANORAMA_API_KEY_FILE=/path/to/api-key scanorama mcp --server https://scanorama.lan
   scanorama mcp --server https://scanorama.example.com --allow-writes`,

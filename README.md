@@ -217,8 +217,8 @@ preview a reusable rule or a public contribution independently.
 - **[Remember it privately](docs/MCP.md#remember-a-product-on-this-installation)** — use the
   revision from `list_local_rules` with `preview_local_rule`. Review the impact, then approve
   the exact preview with `confirm_local_rule`.
-  Saving requires both `api.allow_catalog_writes: true` on the server and
-  `--allow-catalog-writes` when starting `scanorama mcp`. Private rules stay in the
+  Saving requires `--allow-catalog-writes` when starting `scanorama mcp`, and a server
+  that doesn't set `api.allow_catalog_writes: false`. Private rules stay in the
   work directory and out of public exports. No GitHub account is needed.
 - **[Contribute a match](docs/PRODUCT_CONTRIBUTIONS.md)** — after you confirm the public kind,
   vendor and product firsthand, `preview_product_contribution` can prepare a YAML definition and

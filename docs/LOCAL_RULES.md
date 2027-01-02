@@ -6,8 +6,8 @@ and never leave it. Everything here works offline.
 ## API
 
 Paths are relative to `/api/v1`. All authenticated roles and API keys can read and preview.
-Only confirmation writes. It requires `api.allow_catalog_writes` and an admin session, an API key
-or a session created from a key. With authentication disabled, the catalog and host counts use only bundled products.
+Only confirmation writes. It requires an admin session, an API key or a session created from a key.
+To allow previews only, set `api.allow_catalog_writes: false`. With authentication disabled, the catalog and host counts use only bundled products.
 
 | Operation | Request and successful response |
 | --- | --- |

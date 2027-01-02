@@ -172,7 +172,8 @@ type APIConfig struct {
 
 	Lifecycle LifecycleConfig `yaml:"lifecycle" json:"lifecycle"`
 
-	// AllowCatalogWrites permits authenticated private catalog confirmations.
+	// AllowCatalogWrites lets administrators and API keys save local rules
+	// while authentication is enabled.
 	AllowCatalogWrites bool `yaml:"allow_catalog_writes" json:"allow_catalog_writes"`
 
 	// OIDC signs web UI users in through an OpenID Connect provider
@@ -423,14 +424,15 @@ func defaultAPIConfig() APIConfig {
 			KeyFile:  "",
 			CAFile:   "",
 		},
-		AuthEnabled:       false,
-		APIKeys:           []string{},
-		EnableCORS:        true,
-		CORSOrigins:       []string{"*"},
-		RateLimitEnabled:  true,
-		RateLimitRequests: 300,
-		RateLimitWindow:   time.Minute,
-		MaxRequestSize:    defaultMaxRequestSize,
+		AuthEnabled:        false,
+		APIKeys:            []string{},
+		AllowCatalogWrites: true,
+		EnableCORS:         true,
+		CORSOrigins:        []string{"*"},
+		RateLimitEnabled:   true,
+		RateLimitRequests:  300,
+		RateLimitWindow:    time.Minute,
+		MaxRequestSize:     defaultMaxRequestSize,
 	}
 }
 
