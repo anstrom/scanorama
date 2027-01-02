@@ -42,7 +42,7 @@ function Muted({ children }: { children: ReactNode }) {
 export function NameCell({ host }: { host: HostResponse }) {
   // The API falls back to the address when no name is known.
   if (!host.display_name || host.display_name_source === "ip") return <Missing />;
-  return <span className="text-text-primary">{host.display_name}</span>;
+  return <span className="block min-w-32 text-text-primary wrap-anywhere">{host.display_name}</span>;
 }
 
 export function MACCell({ host }: { host: HostResponse }) {
