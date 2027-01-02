@@ -42,7 +42,7 @@ type RetentionLimits struct {
 func (l RetentionLimits) Enabled() bool { return l.MaxAgeDays > 0 || l.MaxScansPerHost > 0 }
 
 // RetentionRepository deletes expired scan history. Before it deletes a host's
-// results it stores the values that describe the host now (see migration 089).
+// results it stores the values that describe the current host.
 type RetentionRepository struct {
 	db *DB
 }

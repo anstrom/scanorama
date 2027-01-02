@@ -489,9 +489,8 @@ type Host struct {
 	HardwareOverride *string `db:"hardware_override" json:"-"`
 	// SharedMAC indicates another active, non-VIP host uses the same network interface.
 	SharedMAC bool `db:"-" json:"-"`
-	// OpenPortKeys holds the port/protocol pairs that are open now (current_ports in
-	// migration 102) and were found so in the observation window, for what is inferred
-	// from them. Ports is the history.
+	// OpenPortKeys holds the port/protocol pairs from current_ports that were
+	// found open in the observation window. Ports holds the history.
 	OpenPortKeys []string `db:"-" json:"-"`
 	// CurrentMDNSName is the mDNS name that may identify the host now (see
 	// HostPlatform.MDNSName). MDNSName is for display.

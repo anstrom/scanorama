@@ -34,7 +34,7 @@ func NewDiscoveryRepository(db *DB) *DiscoveryRepository {
 // answers it with 409.
 var ErrDiscoveryAlreadyRunning = stderrors.New("a discovery job is already running on this network")
 
-// oneRunningDiscoveryIndex is the partial unique index (migration 046) that
+// oneRunningDiscoveryIndex is the partial unique index that
 // allows at most one running discovery job per network_id.
 const oneRunningDiscoveryIndex = "idx_discovery_jobs_one_running_per_network"
 

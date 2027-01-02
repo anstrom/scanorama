@@ -415,7 +415,7 @@ func TestHostCoverage_KnownOSWithoutFamily(t *testing.T) {
 	assert.Nil(t, p.resolve(linux).Identity.OS.ProductID)
 }
 
-// Rows that migration 097 stored for a pin are no detections.
+// Stored OS overrides do not count as detections.
 func TestOSCapture_IgnoresStoredOverrides(t *testing.T) {
 	p := newPrecedence(t)
 	const ip = "192.0.2.10"

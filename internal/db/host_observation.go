@@ -1,7 +1,7 @@
 package db
 
-// A host has two times next to last_seen that say when it really answered
-// (migration 085). last_seen also includes sightings without an answer,
+// A host has two times next to last_seen that say when it really answered.
+// last_seen also includes sightings without an answer,
 // such as a DNS sweep that found a PTR record.
 //
 //   - last_observed_at is the latest time one of our own probes got an answer

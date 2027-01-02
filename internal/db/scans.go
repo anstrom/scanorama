@@ -201,7 +201,7 @@ func NewPortScanRepository(db *DB) *PortScanRepository {
 }
 
 // inPortOrder sorts a batch, so that two scans of one address lock the rows of
-// address_ports (migration 102) in one order.
+// address_ports in one order.
 func inPortOrder(scans []*PortScan) []*PortScan {
 	return slices.SortedStableFunc(slices.Values(scans), func(a, b *PortScan) int {
 		return cmp.Or(cmp.Compare(a.Port, b.Port), cmp.Compare(a.Protocol, b.Protocol))

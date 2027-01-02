@@ -3,8 +3,8 @@ package db
 import "strings"
 
 // newestFirst orders the observations of one port, in port_scans and
-// retained_port_states, as record_port_state (migration 102) does: by the time the
-// port was seen, and closed before open at the same time. One of unknown origin
+// retained_port_states, like record_port_state. It orders them by the time the port
+// was seen and puts closed before open at the same time. One of unknown origin
 // comes after those that have one, by the time it was stored.
 const newestFirst = `(origin).observed_at DESC NULLS LAST,
 		CASE WHEN (origin).observed_at IS NULL THEN scanned_at END DESC NULLS LAST,
@@ -21,7 +21,7 @@ const ownedPort = `((origin).address = owner.ip_address AND (origin).period = ow
 // The state comes from current_ports, the state of the listeners that are there now.
 // Only a port that it does not have is taken from the history, from port_scans or,
 // for deleted scans, from what the retention task kept: it was found in an earlier
-// period of the address or before migration 102, or a MAC conflict is pending. A port
+// period of the address, has no recorded origin, or has a pending MAC conflict. A port
 // that was open once and closed later is not open here. A NULL protocol counts as tcp.
 //
 // columns come from the newest record of the current owner, falling back to

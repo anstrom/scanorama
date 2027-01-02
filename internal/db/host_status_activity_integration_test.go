@@ -32,7 +32,7 @@ func insertActivityTestHost(ctx context.Context, t *testing.T, database *DB, ip 
 }
 
 // TestHostStatusTrigger_NotifiesListener checks that a status UPDATE reaches
-// ListenHostStatusChanges through the trigger's pg_notify (migration 037).
+// ListenHostStatusChanges through the trigger's pg_notify.
 func TestHostStatusTrigger_NotifiesListener(t *testing.T) {
 	database := connectTestDB(t)
 	ctx, cancel := context.WithCancel(context.Background())

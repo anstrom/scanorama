@@ -625,9 +625,7 @@ var validRequestScanTypes = map[string]bool{
 }
 
 // validateScanRequest validates a scan request at the HTTP layer.
-// Deep business-rule validation (scan type, port spec, target format, profile
-// existence) is enforced by ScanService.CreateScan; this method is kept for
-// tests that exercise individual validation paths directly.
+// ScanService.CreateScan also validates the input before storing the scan.
 func (h *ScanHandler) validateScanRequest(req *ScanRequest) error {
 	if req.Name == "" {
 		return fmt.Errorf("scan name is required")

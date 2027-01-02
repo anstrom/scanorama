@@ -94,7 +94,7 @@ var deviceTypeHostQuery = `
 var classifiedListener = kubernetesService("cp", "cp.transport", "cp.port", "''")
 
 // deviceTypePortsQuery returns the ports that are open or closed now
-// (current_ports in migration 102) and were found so in the evidence window. The
+// (current_ports) and were found so in the evidence window. The
 // state itself has no age, but a port says as little about a host after the window
 // as a banner does. They come with their port catalog category when the catalog knows the port
 // and the service that identified it, if any. Open ports are signals, and so
