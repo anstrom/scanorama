@@ -225,6 +225,14 @@ describe("describeCron steps", () => {
   it("does not splice a step into a fixed-time summary", () => {
     expect(describeCron("*/5 9 * * *")).toBe("*/5 9 * * *");
   });
+  it("describes hours that follow each other, also past midnight", () => {
+    expect(describeCron("0 9-17 * * *")).toBe("Every hour from 09:00 to 17:00");
+    expect(describeCron("10 0-1,5-23 * * *")).toBe("Every hour from 05:10 to 01:10");
+  });
+  it("leaves ranges that it can't put in a few words as they are", () => {
+    for (const expr of ["0 1-3,7-9 * * *", "0 0-23 * * *", "0 22-2 * * *", "0 9-17 * * 1"])
+      expect(describeCron(expr)).toBe(expr);
+  });
   it("summarizes step expressions", () => {
     expect(describeCron("*/5 * * * *")).toBe("Every 5 minutes");
     expect(describeCron("0 */6 * * *")).toBe("Every 6 hours");
@@ -238,11 +246,19 @@ describe("describeCron", () => {
     "30 */2 * * 1",
     "*/5 9 * * 1",
     "0 9-17 * * 1",
-    "0,30 * * * *",
     "*/45 * * * *",
     "0 */5 * * *",
   ])("keeps the cron expression when the frequency cannot be summarized (%s)", (expr) => {
     expect(describeCron(expr)).toBe(expr);
+  });
+  it.each([
+    ["20 */6 * * *", "Every 6 hours at :20"],
+    ["5 */1 * * *", "Every hour at :05"],
+    ["0,30 * * * *", "Every hour at :00 and :30"],
+    ["5,25,45 * * * *", "Every hour at :05, :25 and :45"],
+    ["15 6,18 * * *", "Every day at 06:15 and 18:15"],
+  ])("describes %s as %s", (expr, text) => {
+    expect(describeCron(expr)).toBe(text);
   });
   it('returns "Every minute" for "* * * * *"', () => {
     expect(describeCron("* * * * *")).toBe("Every minute");

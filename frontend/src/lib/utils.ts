@@ -106,6 +106,23 @@ export function formatSchedulerTime(
   return { scheduler, local: sameClock ? null : formatInZone(date) };
 }
 
+/**
+ * The first and last hour of an hour field with a range, such as 9-17, when its
+ * hours follow each other. They may pass midnight: 0-1,5-23 runs from 5 to 1.
+ */
+function hourSpan(field: string): [string, string] | undefined {
+  if (!/^\d+(-\d+)?(,\d+(-\d+)?)*$/.test(field) || !field.includes("-")) return;
+  const hours = new Set<number>();
+  for (const part of field.split(",")) {
+    const [from, to = from] = part.split("-").map(Number);
+    if (from > to || to > 23) return;
+    for (let hour = from; hour <= to; hour++) hours.add(hour);
+  }
+  const starts = [...hours].filter((hour) => !hours.has((hour + 23) % 24));
+  if (starts.length !== 1) return;
+  return [String(starts[0]), String((starts[0] + hours.size - 1) % 24)];
+}
+
 export function describeCron(expr: string): string {
   const parts = expr.trim().split(/\s+/);
   if (parts.length !== 5) return expr;
@@ -132,13 +149,22 @@ export function describeCron(expr: string): string {
   const hourStep = step(hr);
   if (minuteStep && 60 % Number(minuteStep) === 0 && [hr, dom, month, dow].every(allStar))
     return plural(minuteStep, "minute");
-  if (min === "0" && hourStep && 24 % Number(hourStep) === 0 && [dom, month, dow].every(allStar))
-    return plural(hourStep, "hour");
+  const num = (v: string) => /^\d+$/.test(v);
+  if (num(min) && hourStep && 24 % Number(hourStep) === 0 && [dom, month, dow].every(allStar))
+    return plural(hourStep, "hour") + (Number(min) === 0 ? "" : ` at :${min.padStart(2, "0")}`);
 
   if ([min, hr, dom, month, dow].every(allStar)) return "Every minute";
   if (allStar(min) && [hr, dom, month, dow].every(allStar))
     return "Every minute"; // same
-  const num = (v: string) => /^\d+$/.test(v);
+  const numList = (v: string) => /^\d+(,\d+)+$/.test(v);
+  const joined = (values: string[]) =>
+    `${values.slice(0, -1).join(", ")} and ${values.at(-1)}`;
+  if (numList(min) && [hr, dom, month, dow].every(allStar))
+    return `Every hour at ${joined(min.split(",").map((m) => `:${m.padStart(2, "0")}`))}`;
+  if (num(min) && numList(hr) && [dom, month, dow].every(allStar))
+    return `Every day at ${joined(hr.split(",").map((h) => timeStr(h, min)))}`;
+  const span = num(min) && [dom, month, dow].every(allStar) ? hourSpan(hr) : undefined;
+  if (span) return `Every hour from ${timeStr(span[0], min)} to ${timeStr(span[1], min)}`;
   if (num(hr) && min === "0" && [dom, month, dow].every(allStar))
     return `Every day at ${timeStr(hr, "0")}`;
   if (num(min) && num(hr) && [dom, month, dow].every(allStar))
