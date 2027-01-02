@@ -209,7 +209,8 @@ function MatrixTh({ label, sort, gap }: MatrixThProps) {
   const missing = gap ? gap.total - gap.known : 0;
   return (
     <th
-      className={cn(tableStyles.th, "align-bottom")}
+      // A long label wraps before it pushes the last columns out of the frame.
+      className={cn(tableStyles.th, "align-bottom whitespace-normal")}
       aria-label={label}
       aria-sort={sort ? (sort.order ? (sort.order === "asc" ? "ascending" : "descending") : "none") : undefined}
     >
@@ -217,7 +218,7 @@ function MatrixTh({ label, sort, gap }: MatrixThProps) {
         <button
           type="button"
           onClick={sort.onSort}
-          className="inline-flex items-center gap-1 uppercase hover:text-text-primary"
+          className="inline-flex items-center gap-1 text-left uppercase hover:text-text-primary"
         >
           {label}
           <SortIcon className={cn("h-3 w-3 shrink-0", !sort.order && "opacity-30")} aria-hidden />
