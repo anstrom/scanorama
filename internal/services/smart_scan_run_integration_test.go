@@ -189,6 +189,20 @@ func TestSmartRunStopRestartAndHostDeletion(t *testing.T) {
 	require.True(t, apierrors.IsNotFound(err))
 }
 
+func TestSmartRunOfAHostWithoutOne(t *testing.T) {
+	inv := newStoredInventory(t)
+	host := inv.host("192.0.2.93")
+	smart := NewSmartScanService(inv.db, profiles.NewManager(inv.db), nil, discardLogger())
+	svc := NewSmartRunService(inv.db, smart, nil)
+
+	_, err := svc.Latest(t.Context(), host)
+	require.ErrorIs(t, err, db.ErrNoSmartRun)
+	_, err = svc.Stop(t.Context(), host, uuid.New())
+	require.True(t, apierrors.IsNotFound(err), "there is no such run to stop")
+	_, err = svc.Latest(t.Context(), uuid.New())
+	require.True(t, apierrors.IsNotFound(err), "an unknown host is not a host without a run")
+}
+
 func TestSmartRunWaitsForManualScanAndStopsAfterAddressChange(t *testing.T) {
 	inv := newStoredInventory(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)

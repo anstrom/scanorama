@@ -14871,6 +14871,7 @@ paths:
       tags:
       - Smart Scan
     get:
+      description: Answers 204 for a host that never had a run.
       operationId: getSmartScanRun
       parameters:
       - description: Host UUID
@@ -14886,6 +14887,8 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/services.SmartRunResponse'
+        "204":
+          description: The host never had a run
         "400":
           description: Bad Request
           schema:

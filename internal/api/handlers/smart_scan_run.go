@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/anstrom/scanorama/internal/db"
 	"github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/services"
 )
@@ -58,10 +59,12 @@ func (h *SmartRunHandler) Start(w http.ResponseWriter, r *http.Request) {
 // Latest gets the current or most recent run of one host.
 //
 // @Summary Get the latest Smart Scan run
+// @Description Answers 204 for a host that never had a run.
 // @Tags Smart Scan
 // @Produce json
 // @Param id path string true "Host UUID" format(uuid)
 // @Success 200 {object} services.SmartRunResponse
+// @Success 204 "The host never had a run"
 // @Failure 400 {object} ErrorResponse
 // @Failure 401 {object} ErrorResponse
 // @Failure 404 {object} ErrorResponse
@@ -114,6 +117,9 @@ func (h *SmartRunHandler) respond(w http.ResponseWriter, r *http.Request, status
 	case err == nil:
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, r, status, run)
+	case stderrors.Is(err, db.ErrNoSmartRun):
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
 	case errors.IsCode(err, errors.CodeValidation):
 		writeError(w, r, http.StatusBadRequest, err)
 	case errors.IsNotFound(err):

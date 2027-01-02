@@ -23,6 +23,9 @@ const (
 	smartRunHistoryLimit = 5
 )
 
+// ErrNoSmartRun says that a host exists but never had a Smart Scan run.
+var ErrNoSmartRun = errors.New("the host has no Smart Scan run")
+
 type SmartRun struct {
 	ID         uuid.UUID
 	HostID     uuid.UUID
@@ -76,6 +79,8 @@ func (r *SmartRunRepository) Start(ctx context.Context, run *SmartRun) error {
 	return nil
 }
 
+// Latest returns the newest run of a host, ErrNoSmartRun for a host without
+// one, and a not-found error for an unknown host.
 func (r *SmartRunRepository) Latest(ctx context.Context, host uuid.UUID) (SmartRun, error) {
 	var run SmartRun
 	err := r.db.QueryRowContext(ctx, `
@@ -83,7 +88,10 @@ func (r *SmartRunRepository) Latest(ctx context.Context, host uuid.UUID) (SmartR
 		FROM smart_scan_runs WHERE host_id=$1 ORDER BY started_at DESC, id DESC LIMIT 1`, host).
 		Scan(&run.ID, &run.HostID, &run.Address, &run.Period, &run.State, &run.StartedAt, &run.FinishedAt, &run.Report)
 	if errors.Is(err, sql.ErrNoRows) {
-		return run, apierrors.ErrNotFoundWithID("Smart Scan run for host", host.String())
+		if err := requireRow(ctx, r.db, hostExistsQuery, "host", host); err != nil {
+			return run, err
+		}
+		return run, ErrNoSmartRun
 	}
 	if err != nil {
 		return run, sanitizeDBError("read Smart Scan run", err)

@@ -18,6 +18,7 @@ import { api } from "../../test/api";
 
 const URL = "/smart-scan/hosts/host-1/run";
 const ok = (data: unknown) => Promise.resolve({ data, error: undefined, response: new Response() });
+const noRun = () => Promise.resolve({ data: undefined, error: undefined, response: new Response(null, { status: 204 }) });
 const fail = (status: number, message = "error") =>
   Promise.resolve({ data: undefined, error: { message }, response: new Response(null, { status }) });
 const refuse = (reason: string, message: string) =>
@@ -37,7 +38,7 @@ describe("useSmartScanRun", () => {
   });
 
   it("returns null for a host that never had a run", async () => {
-    api.GET.mockReturnValue(fail(404));
+    api.GET.mockReturnValue(noRun());
     const { result } = renderHookWithQuery(() => useSmartScanRun("host-1"));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toBeNull();
@@ -90,7 +91,7 @@ describe("useStartSmartScanRun", () => {
   const start = () => renderHookWithQuery(() => ({ run: useSmartScanRun("host-1"), start: useStartSmartScanRun() }));
 
   it("starts a run and shows it without another request", async () => {
-    api.GET.mockReturnValue(fail(404));
+    api.GET.mockReturnValue(noRun());
     api.POST.mockReturnValue(ok(smartRun()));
     const { result } = start();
     await waitFor(() => expect(result.current.run.isSuccess).toBe(true));
