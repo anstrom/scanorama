@@ -314,7 +314,7 @@ export function HostDetailPanel({
             {h.last_seen && <span>· last seen {formatRelativeTime(h.last_seen)}</span>}
             {h.is_vip && <span className="text-accent">VIP</span>}
             {h.ip_vacated && <span className="text-warning">IP vacated</span>}
-            <LinkedHosts hosts={h.linked_hosts} joinFrom={canEditHost ? h.id : undefined} />
+            <LinkedHosts key={h.id} hosts={h.linked_hosts} joinFrom={canEditHost ? h.id : undefined} />
           </div>
         </div>
 

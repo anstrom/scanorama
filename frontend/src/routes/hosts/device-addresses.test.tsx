@@ -140,4 +140,18 @@ describe("Escape in the host panel", () => {
     expect(screen.queryByRole("searchbox")).toBeNull();
     expect(closePanel).not.toHaveBeenCalled();
   });
+
+  it("asks about a suggested address outside the clipped list", async () => {
+    const user = await open();
+    await user.click(joins()[0]);
+    const question = screen.getByText(/Join 192.0.2.4 with this address as one device/);
+    // jsdom has no layout: what cut the question off is the list's limited height.
+    expect(question.closest(".max-h-16")).toBeNull();
+    await user.keyboard("{Escape}");
+    expect(joins()[0]).toHaveFocus();
+    expect(closePanel).not.toHaveBeenCalled();
+    await user.click(joins()[0]);
+    await user.click(screen.getByRole("button", { name: "Confirm join" }));
+    expect(api.POST).toHaveBeenCalledWith("/hosts/join", { body: { host_ids: ["0", "4"] } });
+  });
 });
