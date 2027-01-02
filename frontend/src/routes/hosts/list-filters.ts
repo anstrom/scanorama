@@ -1,7 +1,27 @@
 // Filter options of the hosts list.
 
 import type { OSFamilyCount } from "../../api/hooks/use-dashboard";
+import { DEVICE_TYPES, DEVICE_TYPE_META, type DeviceType } from "../../lib/device-types";
 import { OS_FAMILIES } from "../../lib/os-families";
+import type { HostsSearch, HostStatus } from "./search";
+
+// ── What each filter value is called ───────────────────────────────────────
+
+export const STATUS_LABELS: Record<HostStatus, string> = {
+  up: "Up", down: "Down", unknown: "Unknown", gone: "Gone",
+};
+
+export const SCANNING_LABELS: Record<NonNullable<HostsSearch["scanning"]>, string> = {
+  active: "On", paused: "Paused",
+};
+
+export const CONFLICT_LABELS: Record<NonNullable<HostsSearch["conflicts"]>, string> = {
+  pending: "Conflict", none: "No conflict",
+};
+
+export const TYPE_LABELS = Object.fromEntries(
+  DEVICE_TYPES.map((type) => [type, DEVICE_TYPE_META[type].label]),
+) as Record<DeviceType, string>;
 
 // ── OS family filter options ───────────────────────────────────────────────
 
@@ -42,7 +62,7 @@ export const LOW_CONFIDENCE = 59;
 
 /** The classification filter choices and the GET /hosts params each sends. */
 export const CLASSIFICATION_FILTERS = {
-  "": { label: "Any classification", params: {} },
+  "": { label: "Any", params: {} },
   low: {
     label: `Low confidence (≤ ${LOW_CONFIDENCE}%)`,
     params: { max_confidence: LOW_CONFIDENCE },
@@ -64,6 +84,6 @@ export const CLASSIFICATION_FILTERS = {
 
 export type ClassificationFilter = keyof typeof CLASSIFICATION_FILTERS;
 
-export function isClassificationFilter(v: string): v is ClassificationFilter {
-  return v in CLASSIFICATION_FILTERS;
-}
+export const CLASSIFICATION_LABELS = Object.fromEntries(
+  Object.entries(CLASSIFICATION_FILTERS).filter(([value]) => value !== "").map(([value, f]) => [value, f.label]),
+) as Record<Exclude<ClassificationFilter, "">, string>;

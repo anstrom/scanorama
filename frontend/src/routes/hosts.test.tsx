@@ -276,6 +276,8 @@ vi.mock("../components/filter-builder", () => ({
 
 import {
   mockHosts,
+  openFilters,
+  pickMore,
   makeUseHostsResult,
   makeUseHostResult,
   makeUseHostScansResult,
@@ -354,7 +356,7 @@ describe("HostsPage", () => {
     const select = screen.getByRole("combobox", { name: /filter by status/i });
     const options = within(select).getAllByRole("option");
     const values = options.map((o) => (o as HTMLOptionElement).value);
-    expect(values).toEqual(["all", "up", "down", "unknown", "gone"]);
+    expect(values).toEqual(["", "up", "down", "unknown", "gone"]);
   });
 
   // #1375: hosts a discovery no longer finds are gone.
@@ -413,10 +415,9 @@ describe("HostsPage", () => {
 
   // ── Table structure ───────────────────────────────────────────
   async function showColumns(...names: string[]) {
-    const toggle = screen.getByRole("button", { name: /toggle columns/i });
-    await userEvent.click(toggle);
-    for (const name of names) await userEvent.click(screen.getByRole("menuitemcheckbox", { name, checked: false }));
-    await userEvent.click(toggle);
+    await pickMore("Choose columns");
+    for (const name of names) await userEvent.click(screen.getByRole("checkbox", { name, checked: false }));
+    await userEvent.keyboard("{Escape}");
   }
 
   it("starts with seven data columns and keeps the table on one line", () => {
@@ -549,12 +550,11 @@ describe("HostsPage", () => {
     }));
     const user = userEvent.setup();
     render(<HostsPage />);
-    const toggle = screen.getByRole("button", { name: /toggle columns/i });
     expect(screen.getByRole("columnheader", { name: "Device" })).toBeInTheDocument();
     expect(screen.getByText("DiskStation")).toBeInTheDocument();
 
-    await user.click(toggle);
-    const products = screen.getByRole("menuitemcheckbox", { name: "Device", checked: true });
+    await pickMore("Choose columns");
+    const products = screen.getByRole("checkbox", { name: "Device", checked: true });
     await user.click(products);
     expect(screen.queryByRole("columnheader", { name: "Device" })).not.toBeInTheDocument();
     expect(screen.queryByText("DiskStation")).not.toBeInTheDocument();
@@ -674,8 +674,8 @@ describe("HostsPage", () => {
     expect(screen.getByRole("button", {name: "printer"})).toBeInTheDocument();
 
     // Enabling Time/port via Columns reveals the rate with its scan context tooltip and sorting.
-    await userEvent.click(screen.getByRole("button", { name: /toggle columns/i }));
-    await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Time/port" }));
+    await pickMore("Choose columns");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Time/port" }));
     const rate = screen.getByText("120 ms/port");
     expect(rate).toBeInTheDocument();
     expect(rate).toHaveAttribute("title", "12.0 s across 100 ports · latest measured scan without service or OS detection");
@@ -719,9 +719,9 @@ describe("HostsPage", () => {
     urlState.reset({ sort: "response_time_avg_ms" });
     render(<HostsPage />);
     expect(screen.getByRole("columnheader", { name: "Avg RTT" })).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: /toggle columns/i }));
-    await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Avg RTT", checked: true }));
-    await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Vendor", checked: false }));
+    await pickMore("Choose columns");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Avg RTT", checked: true }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Vendor", checked: false }));
     await userEvent.click(screen.getByRole("columnheader", { name: "Name" }));
     expect(screen.queryByRole("columnheader", { name: "Avg RTT" })).toBeNull();
     expect(screen.getByRole("columnheader", { name: "Vendor" })).toBeVisible();
@@ -754,8 +754,9 @@ describe("HostsPage", () => {
     ["unclassified", { device_type_source: "unclassified" }],
   ])("passes the %s classification filter to useHosts", async (value, params) => {
     render(<HostsPage />);
+    await openFilters();
     await userEvent.selectOptions(
-      screen.getByRole("combobox", { name: /filter by classification/i }),
+      screen.getByRole("combobox", { name: "Identification" }),
       value,
     );
     expect(mockUseHosts).toHaveBeenLastCalledWith(expect.objectContaining({ ...params, page: 1 }));
@@ -869,31 +870,34 @@ describe("HostsPage", () => {
 
   // ── OS filter interaction ─────────────────────────────────────
 
-  it("renders the OS filter select", () => {
+  it("renders the OS filter select", async () => {
     render(<HostsPage />);
+    await openFilters();
     expect(
-      screen.getByRole("combobox", { name: /filter by os/i }),
+      screen.getByRole("combobox", { name: "Operating system" }),
     ).toBeInTheDocument();
   });
 
-  it("lists the OS families hosts have, then Unknown", () => {
+  it("lists the OS families hosts have, then Unknown", async () => {
     mockOSFamilies([
       { family: "Linux", count: 24 },
       { family: "Embedded", count: 20 },
       { family: "iOS", count: 1 },
     ]);
     render(<HostsPage />);
-    const osSelect = screen.getByRole("combobox", { name: /filter by os/i });
+    await openFilters();
+    const osSelect = screen.getByRole("combobox", { name: "Operating system" });
     const values = within(osSelect)
       .getAllByRole("option")
       .map((o) => (o as HTMLOptionElement).value);
     expect(values).toEqual(["", "Linux", "Embedded", "iOS", "Unknown"]);
   });
 
-  it("offers every normalized family when the stats summary is unavailable", () => {
+  it("offers every normalized family when the stats summary is unavailable", async () => {
     mockOSFamilies(undefined);
     render(<HostsPage />);
-    const osSelect = screen.getByRole("combobox", { name: /filter by os/i });
+    await openFilters();
+    const osSelect = screen.getByRole("combobox", { name: "Operating system" });
     const values = within(osSelect)
       .getAllByRole("option")
       .map((o) => (o as HTMLOptionElement).value);
@@ -904,7 +908,8 @@ describe("HostsPage", () => {
 
   it("passes os=Unknown when Unknown is selected", async () => {
     render(<HostsPage />);
-    const osSelect = screen.getByRole("combobox", { name: /filter by os/i });
+    await openFilters();
+    const osSelect = screen.getByRole("combobox", { name: "Operating system" });
     await userEvent.selectOptions(osSelect, "Unknown");
     expect(mockUseHosts).toHaveBeenCalledWith(
       expect.objectContaining({ os: "Unknown" }),
@@ -913,7 +918,8 @@ describe("HostsPage", () => {
 
   it("passes os=Embedded when Embedded is selected", async () => {
     render(<HostsPage />);
-    const osSelect = screen.getByRole("combobox", { name: /filter by os/i });
+    await openFilters();
+    const osSelect = screen.getByRole("combobox", { name: "Operating system" });
     await userEvent.selectOptions(osSelect, "Embedded");
     expect(mockUseHosts).toHaveBeenCalledWith(
       expect.objectContaining({ os: "Embedded" }),
@@ -922,7 +928,8 @@ describe("HostsPage", () => {
 
   it("calls useHosts with os filter when an OS family is selected", async () => {
     render(<HostsPage />);
-    const osSelect = screen.getByRole("combobox", { name: /filter by os/i });
+    await openFilters();
+    const osSelect = screen.getByRole("combobox", { name: "Operating system" });
     await userEvent.selectOptions(osSelect, "Linux");
     expect(mockUseHosts).toHaveBeenCalledWith(
       expect.objectContaining({ os: "Linux" }),
@@ -931,7 +938,8 @@ describe("HostsPage", () => {
 
   it("does not pass os param when 'All OS' is selected", async () => {
     render(<HostsPage />);
-    const osSelect = screen.getByRole("combobox", { name: /filter by os/i });
+    await openFilters();
+    const osSelect = screen.getByRole("combobox", { name: "Operating system" });
     await userEvent.selectOptions(osSelect, "Linux");
     await userEvent.selectOptions(osSelect, "");
     const lastCall =
@@ -953,7 +961,7 @@ describe("HostsPage", () => {
     render(<HostsPage />);
     const select = screen.getByRole("combobox", { name: /filter by status/i });
     await userEvent.selectOptions(select, "up");
-    await userEvent.selectOptions(select, "all");
+    await userEvent.selectOptions(select, "");
     // Most recent call should not have a status key
     const lastCall =
       mockUseHosts.mock.calls[mockUseHosts.mock.calls.length - 1][0];
@@ -1226,12 +1234,6 @@ describe("HostsPage", () => {
     expect(screen.queryByTestId("run-scan-modal")).not.toBeInTheDocument();
   });
 
-  it("renders the column toggle button", () => {
-    // ColumnToggle is mocked to null — just verify the page renders without error
-    render(<HostsPage />);
-    expect(screen.getByRole("table")).toBeInTheDocument();
-  });
-
   it("renders keyboard nav container with tabIndex 0", () => {
     render(<HostsPage />);
     // containerProps mock sets tabIndex: 0 on the wrapping div
@@ -1239,55 +1241,17 @@ describe("HostsPage", () => {
     expect(navDiv).toBeInTheDocument();
   });
 
-  it("renders the Advanced filter button", () => {
+  it("opens the builder for own conditions from the Filters panel", async () => {
     render(<HostsPage />);
-    expect(
-      screen.getByRole("button", { name: "Advanced filter" }),
-    ).toBeInTheDocument();
-  });
-
-  it("lets the filter bar's buttons wrap", () => {
-    render(<HostsPage />);
-    // The row's width sets the width of the whole bar below sm. jsdom has no
-    // layout, so this pins the classes and not the result.
-    expect(
-      screen.getByRole("button", { name: "Advanced filter" }).parentElement,
-    ).toHaveClass("flex-wrap", "justify-end");
-  });
-
-  it("caps the width of the OS filter", () => {
-    render(<HostsPage />);
-    // The select lists the URL's os value, however long, and below sm the
-    // widest control sets the width of the whole bar. jsdom has no layout.
-    expect(screen.getByRole("combobox", { name: "Filter by OS family" })).toHaveClass(
-      "max-w-full",
-      "sm:max-w-48",
-    );
-  });
-
-  it("shows FilterBuilder when the Advanced filter button is clicked", async () => {
-    const user = userEvent.setup();
-    render(<HostsPage />);
-
+    await openFilters();
     expect(screen.queryByTestId("filter-builder")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Advanced filter" }));
-    expect(screen.getByTestId("filter-builder")).toBeInTheDocument();
-  });
+    await userEvent.click(screen.getByRole("button", { name: "Combine your own conditions…" }));
+    expect(screen.getByTestId("filter-builder")).toBeVisible();
 
-  it("shows the active filter chip after a filter is applied and builder is closed", async () => {
-    const user = userEvent.setup();
-    render(<HostsPage />);
-
-    // Open the filter builder
-    await user.click(screen.getByRole("button", { name: "Advanced filter" }));
-
-    // Apply a filter via the mock builder's Apply button
-    await user.click(screen.getByRole("button", { name: "Apply filter" }));
-
-    // Close the filter builder so the chip becomes visible
-    await user.click(screen.getByRole("button", { name: "Advanced filter" }));
-
-    // The active filter chip should now be visible
-    expect(screen.getByText("Active filter:")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Apply filter" }));
+    expect(screen.getByText("Your own conditions:")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Filters: 1" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Clear Your own conditions filter" }));
+    expect(mockUseHosts.mock.lastCall?.[0]).not.toHaveProperty("filter");
   });
 });

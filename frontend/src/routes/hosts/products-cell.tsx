@@ -2,17 +2,27 @@ import { Td } from "../../components/data-table";
 import { hostIdentity } from "./identity";
 import type { HostResponse } from "./types";
 
-export function ProductsCell({ host, kind }: {
+interface ProductProps {
   host: HostResponse;
   kind: "hardware" | "os" | "software";
-}) {
+}
+
+function bestGuess({ host, kind }: ProductProps) {
   const identity = hostIdentity(host);
-  const guess = kind === "software"
-    ? identity.software[0]?.shown
-    : identity[kind].shown;
+  return kind === "software" ? identity.software[0]?.shown : identity[kind].shown;
+}
+
+/** The best guess for a host's device, OS or software, cut to the width there is. */
+export function ProductLabel(props: ProductProps) {
+  const guess = bestGuess(props);
+  return <span title={guess?.label} className="block max-w-52 truncate">{guess?.label ?? "—"}</span>;
+}
+
+export function ProductsCell(props: ProductProps) {
+  const guess = bestGuess(props);
   return (
     <Td className={!guess || guess.state === "description" ? "text-text-muted" : "text-text-secondary"}>
-      <span title={guess?.label} className="block max-w-52 truncate">{guess?.label ?? "—"}</span>
+      <ProductLabel {...props} />
     </Td>
   );
 }

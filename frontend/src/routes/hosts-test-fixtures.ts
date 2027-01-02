@@ -1,3 +1,5 @@
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import type {
   useHosts,
@@ -222,4 +224,13 @@ export function makeBulkDeleteMutationResult(overrides = {}) {
     isPending: false,
     ...overrides,
   } as unknown as ReturnType<typeof useBulkDeleteHosts>;
+}
+
+/** Opens the panel with the filters that are not in the bar. */
+export const openFilters = () => userEvent.click(screen.getByRole("button", { name: /^Filters/ }));
+
+/** Picks an entry of the "More" menu. */
+export async function pickMore(entry: string) {
+  await userEvent.click(screen.getByRole("button", { name: "More" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: entry }));
 }
