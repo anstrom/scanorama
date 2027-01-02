@@ -450,7 +450,7 @@ The API returns 400 for unknown fields in JSON request bodies.
   nanoseconds.
 - **Alert rules** — Set either `host_id` or `tag`. Rules can't target a group, so omit `group_id`.
 - **Profiles** — Omit `tags` and `default` on create and update. In responses, `default` means
-  the profile is built in. Read `scripts` for the list of scripts. The older `tags` key repeats it.
+  the profile is built in. Read `scripts` for the list of scripts. Use `/profiles/{id}/clone` to copy a profile.
   Use `linux-server` and `windows-server` for the built-in Linux and Windows profiles. Both cover
   servers and workstations. In v1.0, the unmodified built-in workstation profiles and the Linux
   Standard and IoT / Embedded templates are retired. Existing scan schedules switch to Linux

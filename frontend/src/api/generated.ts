@@ -2437,8 +2437,6 @@ export interface HandlersProfileResponse {
   /** Scripts are the NSE scripts the profile runs. */
   scripts?: string[];
   service_detection?: boolean;
-  /** Deprecated: Tags repeats Scripts for older clients. Use scripts instead. */
-  tags?: string[];
   timing?: HandlersTimingProfile;
   udp_scan?: boolean;
   updated_at?: string;
@@ -6603,7 +6601,7 @@ export const deleteProfile = (
     }
 
 /**
- * Creates a copy of the profile under a new name. POST /profiles/{id}/fork does the same.
+ * Creates a copy of the profile under a new name.
  * @summary Clone a scan profile
  */
 export const cloneProfile = (
@@ -6612,22 +6610,6 @@ export const cloneProfile = (
  options?: SecondParameter<typeof request<HandlersProfileResponse>>,) => {
       return request<HandlersProfileResponse>(
       {url: `/profiles/${encodeURIComponent(String(profileId))}/clone`, method: 'POST',
-      headers: {'Content-Type': 'application/json', },
-      data: handlersCloneProfileRequest
-    },
-      options);
-    }
-
-/**
- * Alias of POST /profiles/{profileId}/clone: creates a copy of the profile under a new name.
- * @summary Fork a scan profile
- */
-export const forkProfile = (
-    profileId: string,
-    handlersCloneProfileRequest: HandlersCloneProfileRequest,
- options?: SecondParameter<typeof request<HandlersProfileResponse>>,) => {
-      return request<HandlersProfileResponse>(
-      {url: `/profiles/${encodeURIComponent(String(profileId))}/fork`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: handlersCloneProfileRequest
     },
@@ -7638,7 +7620,6 @@ export type GetProfileResult = NonNullable<Awaited<ReturnType<typeof getProfile>
 export type UpdateProfileResult = NonNullable<Awaited<ReturnType<typeof updateProfile>>>
 export type DeleteProfileResult = NonNullable<Awaited<ReturnType<typeof deleteProfile>>>
 export type CloneProfileResult = NonNullable<Awaited<ReturnType<typeof cloneProfile>>>
-export type ForkProfileResult = NonNullable<Awaited<ReturnType<typeof forkProfile>>>
 export type GetProfileStatsResult = NonNullable<Awaited<ReturnType<typeof getProfileStats>>>
 export type GetRefreshResult = NonNullable<Awaited<ReturnType<typeof getRefresh>>>
 export type StartRefreshResult = NonNullable<Awaited<ReturnType<typeof startRefresh>>>

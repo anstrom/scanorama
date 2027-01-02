@@ -8880,7 +8880,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Creates a copy of the profile under a new name. POST /profiles/{id}/fork does the same.",
+                "description": "Creates a copy of the profile under a new name.",
                 "consumes": [
                     "application/json"
                 ],
@@ -8892,83 +8892,6 @@ const docTemplate = `{
                 ],
                 "summary": "Clone a scan profile",
                 "operationId": "cloneProfile",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Profile ID",
-                        "name": "profileId",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "description": "Name of the copy",
-                        "name": "body",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/handlers.CloneProfileRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "201": {
-                        "description": "Created",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.ProfileResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.ErrorResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.ErrorResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.ErrorResponse"
-                        }
-                    },
-                    "409": {
-                        "description": "Conflict",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.ErrorResponse"
-                        }
-                    }
-                }
-            }
-        },
-        "/profiles/{profileId}/fork": {
-            "post": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
-                "description": "Alias of POST /profiles/{profileId}/clone: creates a copy of the profile under a new name.",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Profiles"
-                ],
-                "summary": "Fork a scan profile",
-                "operationId": "forkProfile",
                 "parameters": [
                     {
                         "type": "string",
@@ -17855,13 +17778,6 @@ const docTemplate = `{
                 },
                 "service_detection": {
                     "type": "boolean"
-                },
-                "tags": {
-                    "description": "Deprecated: Tags repeats Scripts for older clients. Use scripts instead.",
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
                 },
                 "timing": {
                     "$ref": "#/definitions/handlers.TimingProfile"
