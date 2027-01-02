@@ -293,6 +293,8 @@ vi.mock("../components/filter-builder", () => ({
 
 import {
   mockHosts,
+  openFilters,
+  pickMore,
   mockFullHost,
   makeUseHostsResult,
   makeUseHostResult,
@@ -380,7 +382,7 @@ describe("HostsPage URL state", () => {
     expect(mockUseHosts).toHaveBeenLastCalledWith(expect.objectContaining({ product: "gitlab", page: 2 }));
     await userEvent.click(screen.getByRole("button", { name: "Coverage" }));
     expect(useHostCoverage).toHaveBeenCalledWith({ status: "up", product: "gitlab" }, true);
-    await userEvent.click(screen.getByRole("button", { name: "Clear product filter" }));
+    await userEvent.click(screen.getByRole("button", { name: "Clear Product filter" }));
     expect(urlState.search).toEqual({ status: "up", view: "coverage" });
     expect(mockUseHosts.mock.lastCall?.[0]).not.toHaveProperty("product");
   });
@@ -389,7 +391,8 @@ describe("HostsPage URL state", () => {
     urlState.reset({ page: 3, status: "up" });
     manyPages();
     await renderWithRouter(<HostsPage />, { path: "/hosts" });
-    const select = screen.getByRole("combobox", { name: "Filter by MAC conflicts" });
+    await openFilters();
+    const select = screen.getByRole("combobox", { name: "MAC address" });
     await userEvent.selectOptions(select, "pending");
     expect(urlState.search).toEqual({ conflicts: "pending", status: "up" });
     await userEvent.click(screen.getByRole("button", { name: /next page/i }));
@@ -406,11 +409,12 @@ describe("HostsPage URL state", () => {
       data: { hosts_by_status: { up: 80, down: 20 } },
     } as unknown as ReturnType<typeof useStatsSummary>);
     await renderWithRouter(<HostsPage />, { path: "/hosts" });
-    const select = screen.getByRole("combobox", { name: "Filter by scanning state" });
+    await openFilters();
+    const select = screen.getByRole("combobox", { name: "Automatic scanning" });
     await userEvent.selectOptions(select, "paused");
     expect(urlState.search).toEqual({ scanning: "paused", status: "up" });
     expect(mockUseHosts).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, ignore_scanning: true }));
-    expect(screen.getByText(/58 of 100 hosts/)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("58 of 100 hosts");
     await userEvent.click(screen.getByRole("button", { name: /next page/i }));
     expect(mockUseHosts).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, ignore_scanning: true }));
     await userEvent.click(screen.getByRole("button", { name: "Coverage" }));
@@ -430,7 +434,8 @@ describe("HostsPage URL state", () => {
       mutateAsync, isPending: false,
     } as unknown as ReturnType<typeof useBulkSetDeviceType>);
     await renderWithRouter(<HostsPage />, { path: "/hosts" });
-    expect(screen.getByLabelText("Filter by scanning state")).toHaveValue("active");
+    await openFilters();
+    expect(screen.getByRole("combobox", { name: "Automatic scanning" })).toHaveValue("active");
     await userEvent.click(screen.getByLabelText("Select all hosts on this page"));
     await userEvent.click(screen.getByRole("button", { name: "Select all 58 matching hosts" }));
     await userEvent.click(screen.getByRole("button", { name: "Set device type…" }));
@@ -440,7 +445,7 @@ describe("HostsPage URL state", () => {
     });
   });
 
-  it("reads the list view from the URL", () => {
+  it("reads the list view from the URL", async () => {
     urlState.reset({
       q: "router",
       status: "down",
@@ -455,12 +460,13 @@ describe("HostsPage URL state", () => {
     });
     manyPages();
     render(<HostsPage />);
+    await openFilters();
     expect(screen.getByRole("textbox", { name: /search hosts/i })).toHaveValue("router");
     expect(statusSelect()).toHaveValue("down");
-    expect(screen.getByRole("combobox", { name: /filter by os/i })).toHaveValue("Linux");
+    expect(screen.getByRole("combobox", { name: "Operating system" })).toHaveValue("Linux");
     expect(screen.getByRole("combobox", { name: /filter by device type/i })).toHaveValue("router");
-    expect(screen.getByRole("combobox", { name: /filter by classification/i })).toHaveValue("low");
-    expect(screen.getByRole("textbox", { name: /filter by vendor/i })).toHaveValue("acme");
+    expect(screen.getByRole("combobox", { name: "Identification" })).toHaveValue("low");
+    expect(screen.getByRole("textbox", { name: "Maker" })).toHaveValue("acme");
     expect(screen.getByRole("combobox", { name: /rows per page/i })).toHaveValue("50");
     expect(screen.getByText(/Page 2 of 3/)).toBeInTheDocument();
     expect(mockUseHosts).toHaveBeenLastCalledWith({
@@ -487,7 +493,7 @@ describe("HostsPage URL state", () => {
     );
     expect(screen.getByText("10.0.20.0/24")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Clear network filter" }));
+    await userEvent.click(screen.getByRole("button", { name: "Clear Network filter" }));
     expect(urlState.search).toEqual({});
     expect(mockUseHosts).toHaveBeenLastCalledWith(
       expect.not.objectContaining({ network: expect.anything() }),
@@ -512,7 +518,7 @@ describe("HostsPage URL state", () => {
     await userEvent.selectOptions(statusSelect(), "up");
     expect(urlState.search).toEqual({ status: "up" });
     expect(urlState.length).toBe(2);
-    await userEvent.selectOptions(statusSelect(), "all");
+    await userEvent.selectOptions(statusSelect(), "");
     expect(urlState.search).toEqual({});
   });
 
@@ -537,7 +543,8 @@ describe("HostsPage URL state", () => {
 
   it("writes the vendor text with replace", async () => {
     render(<HostsPage />);
-    await userEvent.type(screen.getByRole("textbox", { name: /filter by vendor/i }), "cisco");
+    await openFilters();
+    await userEvent.type(screen.getByRole("textbox", { name: "Maker" }), "cisco");
     await waitFor(() => expect(urlState.search).toEqual({ vendor: "cisco" }));
     expect(urlState.length).toBe(1);
   });
@@ -568,7 +575,8 @@ describe("HostsPage URL state", () => {
 
   it("puts the advanced filter in the URL", async () => {
     render(<HostsPage />);
-    await userEvent.click(screen.getByRole("button", { name: /advanced filter/i }));
+    await openFilters();
+    await userEvent.click(screen.getByRole("button", { name: "Combine your own conditions…" }));
     await userEvent.click(screen.getByRole("button", { name: "Apply filter" }));
     expect(urlState.search).toEqual({
       filter: serializeFilter({
@@ -583,8 +591,8 @@ describe("HostsPage URL state", () => {
       data: { data: [{ ...mockHosts[0], tags: ["サーバー"] }] },
     }));
     render(<HostsPage />);
-    await userEvent.click(screen.getByRole("button", { name: /toggle columns/i }));
-    await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Tags" }));
+    await pickMore("Choose columns");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Tags" }));
     await userEvent.click(screen.getByRole("button", { name: "サーバー" }));
     expect(mockUseHosts).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -604,7 +612,7 @@ describe("HostsPage URL state", () => {
     expect(urlState.search).toEqual({ q: "abc", status: "up" });
 
     act(() => urlState.back());
-    expect(statusSelect()).toHaveValue("all");
+    expect(statusSelect()).toHaveValue("");
     expect(screen.getByRole("textbox", { name: /search hosts/i })).toHaveValue("abc");
     // The typed search replaced the first entry rather than adding one.
     expect(urlState.search).toEqual({ q: "abc" });
@@ -675,7 +683,7 @@ describe("HostsPage URL state", () => {
       data: { hosts_by_os_family: [], hosts_by_status: { up: 3, down: 55 } },
     } as unknown as ReturnType<typeof useStatsSummary>);
     render(<HostsPage />);
-    expect(screen.getByText("3 of 58 hosts")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("3 of 58 hosts");
   });
 
   // ── Selection (#1350) ────────────────────────────────────────
@@ -878,24 +886,26 @@ describe("HostsPage URL state", () => {
 
     it.each(["readonly", "operator"] as const)(
       "shows a %s no host write controls in the list",
-      (role) => {
+      async (role) => {
         signIn(role);
         render(<HostsPage />);
-        expect(screen.queryByRole("button", { name: "Reclassify" })).not.toBeInTheDocument();
+        await userEvent.click(screen.getByRole("button", { name: "More" }));
+        expect(screen.queryByRole("menuitem", { name: "Reclassify hosts" })).not.toBeInTheDocument();
         // Hostnames are plain text, not inline editors.
         expect(screen.getByText("router.local")).toBeInTheDocument();
         expect(screen.queryAllByRole("button", { name: "Edit" })).toHaveLength(0);
       },
     );
 
-    it("shows a reader no selection or scan controls but keeps export", () => {
+    it("shows a reader no selection or scan controls but keeps export", async () => {
       signIn("readonly");
       render(<HostsPage />);
       expect(screen.queryByLabelText("Select 192.168.1.1")).not.toBeInTheDocument();
       expect(screen.queryByLabelText("Select all hosts on this page")).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "New scan" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Scan 192.168.1.1" })).not.toBeInTheDocument();
-      expect(screen.getAllByRole("button", { name: /export/i }).length).toBeGreaterThan(0);
+      await userEvent.click(screen.getByRole("button", { name: "More" }));
+      expect(screen.getAllByRole("menuitem", { name: /export/i })).toHaveLength(2);
     });
 
     it("lets an operator select hosts to scan but not change them", async () => {
@@ -913,7 +923,8 @@ describe("HostsPage URL state", () => {
     it("shows an admin every bulk action", async () => {
       signIn("admin");
       render(<HostsPage />);
-      expect(screen.getByRole("button", { name: "Reclassify" })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "More" }));
+      expect(screen.getByRole("menuitem", { name: "Reclassify hosts" })).toBeInTheDocument();
       await userEvent.click(screen.getByLabelText("Select 192.168.1.1"));
       expect(screen.getByRole("button", { name: "Set device type…" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Set OS…" })).toBeInTheDocument();
@@ -1095,11 +1106,12 @@ describe("HostsPage coverage", () => {
     expect(urlState.search).toEqual({ view: "coverage", status: "up" });
   });
 
-  it("shows the matrix in place of the host table, without the column menu", () => {
+  it("shows the matrix in place of the host table, without the column choice", async () => {
     urlState.reset({ view: "coverage" });
     render(<HostsPage />);
     expect(screen.getByRole("table", { name: "Host coverage matrix" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /toggle columns/i })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.queryByRole("menuitem", { name: "Choose columns" })).not.toBeInTheDocument();
   });
 
   it("keeps the filter when it has no room for another condition", async () => {

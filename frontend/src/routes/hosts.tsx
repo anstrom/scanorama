@@ -1,15 +1,7 @@
 import { hostOwner } from "../components/scan-how";
-import { formatPortTime } from "../lib/scan-time";
-import { formatDuration } from "../lib/utils";
-import { HostSpeed } from "./hosts/host-speed";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import {
-  ScanLine,
-  SlidersHorizontal,
-  RefreshCw,
-  ListChecks,
-} from "lucide-react";
+import { ScanLine } from "lucide-react";
 import {
   DataTable,
   SortTh,
@@ -19,9 +11,8 @@ import {
   Td,
   Th,
 } from "../components/data-table";
-import { controlStyles, tableStyles } from "../lib/table-styles";
+import { tableStyles } from "../lib/table-styles";
 import type { SortOrder } from "../components/sort-header";
-import { Button } from "../components/button";
 import {
   useHosts,
   useBulkDeleteHosts,
@@ -29,22 +20,18 @@ import {
   type HostListFilters,
   type HostSortColumn,
 } from "../api/hooks/use-hosts";
-import { useCatalog } from "../api/hooks/use-catalog";
 import { useStatsSummary } from "../api/hooks/use-dashboard";
 import { useToast } from "../components/toast-provider";
 import {
-  StatusBadge,
   PaginationBar,
   RunScanModal,
 } from "../components";
 import { useUrlText } from "../lib/url-state";
-import { countSummary, describeGroupAdd, formatRelativeTime } from "../lib/utils";
+import { countSummary, describeGroupAdd } from "../lib/utils";
 import { cn } from "../lib/utils";
-import { ColumnToggle } from "../components/column-toggle";
-import { ExportButton } from "../components/export-button";
+import { useMediaQuery } from "../hooks/use-media-query";
 import { DEFAULT_PAGE_SIZE } from "../lib/pagination";
 import { useTableKeyNav } from "../hooks/use-table-key-nav";
-import { FilterBuilder } from "../components/filter-builder";
 import type { FilterGroup } from "../lib/filter-expr";
 import { serializeFilter } from "../lib/filter-expr";
 import { useActiveFilter } from "./hosts/use-active-filter";
@@ -52,7 +39,7 @@ import { useTags } from "../api/hooks/use-tags";
 import { useAddHostsToGroup } from "../api/hooks/use-groups";
 import { HostType } from "./hosts/host-type";
 import { isDeviceType, type DeviceType } from "../lib/device-types";
-import { ConfidenceCell, HostTags, PortScanCell, SkeletonRows } from "./hosts/list-parts";
+import { HostTags, HostValue, SkeletonRows, StatusDot } from "./hosts/list-parts";
 import {
   BulkDeleteDialog,
   BulkDeviceTypeDialog,
@@ -70,13 +57,13 @@ import {
   patchHostsSearch,
   type HostsSearch,
 } from "./hosts/search";
-import type { HostResponse, HostWithDetails } from "./hosts/types";
+import type { HostResponse } from "./hosts/types";
 import { deviceAddresses, joinable } from "./hosts/identity";
 import { AddressList } from "./hosts/device-addresses";
 import { BulkActionBar } from "./hosts/bulk-bar";
-import { FilterChip } from "./hosts/filter-chip";
-import { FilterControls } from "./hosts/filter-controls";
-import { HOST_COLUMNS, SORTED_COLUMNS } from "./hosts/columns";
+import { HOST_COLUMNS, PHONE_COLUMNS, SORTED_COLUMNS } from "./hosts/columns";
+import { PhoneList } from "./hosts/phone-list";
+import { HostsToolbar } from "./hosts/toolbar";
 import { CoverageMatrix } from "./hosts/coverage-matrix";
 import { CoveragePanel } from "./hosts/coverage-panel";
 import { BulkSmartScanDialog } from "./hosts/bulk-smart-scan";
@@ -86,19 +73,11 @@ import { DockedScan, type HostScan } from "./hosts/docked-scan";
 import { HostnameCell } from "./hosts/hostname-cell";
 import { authGeneration, useAuth } from "../lib/auth";
 import { ProductsCell } from "./hosts/products-cell";
-import { ToolbarToggle } from "./hosts/toolbar-toggle";
 import { BulkTagsDialog } from "./hosts/bulk-tags";
 import { useHostPermissions } from "./hosts/use-host-permissions";
 
-function ProductFilter({ value, clear }: { value: string; clear: () => void }) {
-  const { data } = useCatalog();
-  const product = data?.products.find((p) => (p.host_filter ?? p.id) === value);
-  return (
-    <FilterChip label="Product" clearLabel="Clear product filter" onClear={clear}>
-      {product?.name ?? (value.startsWith("~") ? "Local product" : value)}
-    </FilterChip>
-  );
-}
+/** From here the bar has room for Status, Type and the view switch, and the list for a table. */
+const WIDE_QUERY = "(min-width: 640px)";
 
 export function HostsPage() {
   const { authRequired } = useAuth();
@@ -167,14 +146,15 @@ function HostsView() {
     setAllMatchingKey(null);
     setBulkDialog((open) => (open === "delete" || open === "smart_scan" ? null : open));
   }, []);
+  const wide = useMediaQuery(WIDE_QUERY);
   // Column choices live for this visit. A bookmarked sort reveals its
   // column until the user explicitly chooses to hide it.
   const [chosenColVis, setColVis] = useState<Record<string, boolean>>({});
   const sortedColumn = SORTED_COLUMNS[sortBy];
   const colVis = Object.fromEntries(HOST_COLUMNS.map((c) => [
-    c.key, chosenColVis[c.key] ?? (c.key === sortedColumn || c.defaultVisible !== false),
+    c.key, chosenColVis[c.key] ?? (c.key === sortedColumn ||
+      (wide ? c.defaultVisible !== false : PHONE_COLUMNS.includes(c.key))),
   ]));
-  const [showFilterBuilder, setShowFilterBuilder] = useState(activeFilter !== null);
   const { mutateAsync: bulkDeleteHosts, isPending: isBulkDeleting } =
     useBulkDeleteHosts();
   const { mutateAsync: bulkAddToGroup, isPending: isBulkAddingToGroup } =
@@ -349,6 +329,10 @@ function HostsView() {
     [updateSearch],
   );
 
+  const filterByTag = (tag: string) => handleApplyFilter({
+    op: "AND", conditions: [{ field: "tags", cmp: "contains", value: tag }],
+  });
+
   const showCoverage = search.view === "coverage";
 
   const { containerProps, isFocused, setFocusedIndex, rowProps } = useTableKeyNav({
@@ -456,79 +440,25 @@ function HostsView() {
   return (
     <>
       <div className="space-y-3">
-        {/* Filter bar */}
-        <div className={controlStyles.bar}>
-          <FilterControls
-            search={searchInput}
-            onSearch={setSearchInput}
-            status={statusFilter}
-            scanning={search.scanning}
-            conflicts={search.conflicts}
-            os={osFilter}
-            osFamilies={osFamilies}
-            deviceType={deviceTypeFilter}
-            classification={classificationFilter}
-            vendor={vendorInput}
-            onVendor={setVendorInput}
-            onChange={(patch) => void updateSearch(patch)}
-          />
-
-          {/* Wraps, or the buttons widen the whole bar past the page on phones.
-              Aligned to the end: the Export and Columns menus open to the left
-              and would be cut off at the start of a row. */}
-          <div className="flex flex-wrap items-center justify-end gap-2 sm:ml-auto">
-            {/* Advanced filter toggle */}
-            <ToolbarToggle
-              name="Advanced filter"
-              label="Filter"
-              icon={SlidersHorizontal}
-              pressed={showFilterBuilder}
-              active={showFilterBuilder || activeFilter !== null}
-              onClick={() => setShowFilterBuilder((s) => !s)}
-            >
-              {activeFilter && (
-                <span className="ml-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-action text-on-action text-[10px] font-bold leading-none">
-                  {activeFilter.conditions.length}
-                </span>
-              )}
-            </ToolbarToggle>
-            <ToolbarToggle
-              name="Coverage"
-              label="Coverage"
-              icon={ListChecks}
-              pressed={showCoverage}
-              title="Show what is known and missing for each host"
-              onClick={() => void updateSearch({ view: showCoverage ? undefined : "coverage" })}
-            />
-
-            {canScan && (
-              <Button
-                onClick={() => setScanTarget({ text: "" })}
-                icon={<ScanLine className="h-3.5 w-3.5" />}
-              >
-                New scan
-              </Button>
-            )}
-            {canReclassify && (
-              <Button
-                variant="secondary"
-                onClick={() => setBulkDialog("reclassify")}
-                icon={<RefreshCw className="h-3.5 w-3.5" />}
-                title="Re-run the device type classifier for the hosts matching the filter"
-              >
-                Reclassify
-              </Button>
-            )}
-            <ExportButton
-              basePath="/api/v1/hosts/export"
-              description="The OS column includes the version when known."
-              params={{ sort_by: sortBy, sort_order: sortOrder, ...filterParams }}
-            />
-            {!showCoverage && (
-              <ColumnToggle columns={HOST_COLUMNS} visibility={colVis} onToggle={toggleCol} />
-            )}
-          </div>
-        </div>
+        <HostsToolbar
+          wide={wide}
+          search={search}
+          onChange={(patch) => void updateSearch(patch)}
+          text={searchInput}
+          onText={setSearchInput}
+          vendor={vendorInput}
+          onVendor={setVendorInput}
+          osFamilies={osFamilies}
+          activeFilter={activeFilter}
+          tags={allTags}
+          groups={allGroups}
+          count={isFiltered && pagination ? countSummary(totalMatching, unfilteredTotal, "host") : undefined}
+          exportParams={{ sort_by: sortBy, sort_order: sortOrder, ...filterParams }}
+          colVis={colVis}
+          onToggleColumn={toggleCol}
+          onNewScan={canScan ? () => setScanTarget({ text: "" }) : undefined}
+          onReclassify={canReclassify ? () => setBulkDialog("reclassify") : undefined}
+        />
 
         {showCoverage && (
           <CoveragePanel
@@ -536,42 +466,6 @@ function HostsView() {
             activeFilter={activeFilter}
             enabled={!awaitingGroupId}
             onFilter={handleApplyFilter}
-          />
-        )}
-
-        {search.product && (
-          <ProductFilter value={search.product} clear={() => void updateSearch({ product: undefined })} />
-        )}
-
-        {/* Set by links from the address map */}
-        {search.net && (
-          <FilterChip
-            label="Network:"
-            clearLabel="Clear network filter"
-            onClear={() => void updateSearch({ net: undefined })}
-          >
-            <span className="font-mono">{search.net}</span>
-          </FilterChip>
-        )}
-
-        {activeFilter && !showFilterBuilder && (
-          <FilterChip
-            label="Active filter:"
-            clearLabel="Clear filter"
-            onClear={() => handleApplyFilter(null)}
-          >
-            {activeFilter.op} — {activeFilter.conditions.length} condition
-            {activeFilter.conditions.length !== 1 ? "s" : ""}
-          </FilterChip>
-        )}
-
-        {/* Filter builder panel */}
-        {showFilterBuilder && (
-          <FilterBuilder
-            value={activeFilter}
-            onApply={handleApplyFilter}
-            tagSuggestions={allTags}
-            groupOptions={allGroups.map((g) => ({ id: g.id, name: g.name }))}
           />
         )}
 
@@ -650,6 +544,25 @@ function HostsView() {
                   openHost(host);
                   setFocusedIndex(index);
                 }}
+              />
+            ) : !wide ? (
+              <PhoneList
+                hosts={hosts}
+                isLoading={isLoading}
+                isError={isError}
+                colVis={colVis}
+                canSelect={canSelect}
+                selectedIds={selectedIds}
+                pageSelected={pageSelected}
+                onToggleAll={toggleSelectAll}
+                onToggle={toggleSelect}
+                isFocused={isFocused}
+                rowProps={rowProps}
+                onOpen={(host, index) => {
+                  openHost(host);
+                  setFocusedIndex(index);
+                }}
+                onTag={filterByTag}
               />
             ) : (
             <DataTable className="whitespace-nowrap">
@@ -825,12 +738,7 @@ function HostsView() {
                         </Td>
                         <Td className="font-mono text-text-primary whitespace-nowrap">
                           <span className="flex max-w-44 items-center gap-2">
-                            <span title={host.status ?? "unknown"} className={cn(
-                              "size-2 shrink-0 rounded-full",
-                              host.status === "up" ? "bg-success" : host.status === "down" ? "bg-danger" : "bg-text-muted",
-                            )}>
-                              <span className="sr-only">{host.status ?? "unknown"}</span>
-                            </span>
+                            <StatusDot status={host.status} />
                             <AddressList host={host} />
                           </span>
                         </Td>
@@ -841,7 +749,7 @@ function HostsView() {
                             <HostnameCell host={host} editable={canEditHosts} />
                           </Td>
                         )}
-                        {colVis.status && <Td><StatusBadge status={host.status ?? "unknown"} /></Td>}
+                        {colVis.status && <Td><HostValue host={host} column="status" /></Td>}
                         {colVis.device_type && (
                           <Td className={host.device_type && host.device_type !== "unknown" ? "text-text-secondary" : "text-text-muted"}>
                             <HostType type={host.device_type} />
@@ -850,79 +758,55 @@ function HostsView() {
                         {colVis.products && <ProductsCell host={host} kind="hardware" />}
                         {colVis.confidence && (
                           <Td>
-                            <ConfidenceCell host={host} />
+                            <HostValue host={host} column="confidence" />
                           </Td>
                         )}
                         {colVis.speed && (
                           <Td>
-                            <HostSpeed ms={host.response_time_avg_ms} />
+                            <HostValue host={host} column="speed" />
                           </Td>
                         )}
                         {colVis.portTime && (
                           <Td className="whitespace-nowrap tabular-nums">
-                            <span
-                              title={
-                                host.scan_duration_ms && host.scan_port_count
-                                  ? `${formatDuration(host.scan_duration_ms)} across ${host.scan_port_count.toLocaleString()} ` +
-                                    `${host.scan_port_count === 1 ? "port" : "ports"} · latest measured scan without service or OS detection`
-                                  : "No time per port from a scan without service or OS detection"
-                              }
-                            >
-                              {formatPortTime(host.scan_duration_ms, host.scan_port_count)}
-                            </span>
+                            <HostValue host={host} column="portTime" />
                           </Td>
                         )}
                         {colVis.os && <ProductsCell host={host} kind="os" />}
                         {colVis.software && <ProductsCell host={host} kind="software" />}
                         {colVis.mac && (
                           <Td className="font-mono text-text-muted whitespace-nowrap">
-                            {host.mac_address ?? "—"}
+                            <HostValue host={host} column="mac" />
                           </Td>
                         )}
                         {colVis.vendor && (
                           <Td className="text-text-muted whitespace-nowrap">
-                            <span className="block max-w-52 truncate" title={host.vendor}>{host.vendor ?? "—"}</span>
+                            <HostValue host={host} column="vendor" />
                           </Td>
                         )}
                         {colVis.ports && (
                           <Td className="tabular-nums text-text-secondary">
-                            {(() => {
-                              const count = (host as HostWithDetails)
-                                .open_ports;
-                              const observed = (host as HostWithDetails)
-                                .observed_ports;
-                              return (count != null && count > 0) ||
-                                (count === 0 && (observed ?? 0) > 0) ? (
-                                count
-                              ) : (
-                                <span className="text-text-muted">—</span>
-                              );
-                            })()}
+                            <HostValue host={host} column="ports" />
                           </Td>
                         )}
                         {colVis.tags && (
-                          <HostTags host={host} onFilter={(tag) => handleApplyFilter({
-                            op: "AND", conditions: [{ field: "tags", cmp: "contains", value: tag }],
-                          })} />
+                          <HostTags host={host} onFilter={filterByTag} />
                         )}
                         {colVis.last_seen && (
                           <Td className="text-text-muted whitespace-nowrap">
-                            {host.last_seen
-                              ? formatRelativeTime(host.last_seen)
-                              : "—"}
+                            <HostValue host={host} column="last_seen" />
                           </Td>
                         )}
                         {colVis.scans && (
                           <Td className="text-text-secondary tabular-nums">
-                            {host.scan_count ?? "—"}
+                            <HostValue host={host} column="scans" />
                           </Td>
                         )}
                         {colVis.score && (
-                          <Td className="text-text-secondary tabular-nums">{host.knowledge_score ?? "—"}</Td>
+                          <Td className="text-text-secondary tabular-nums"><HostValue host={host} column="score" /></Td>
                         )}
                         {colVis.portScan && (
                           <Td className="text-text-muted whitespace-nowrap">
-                            <PortScanCell host={host} />
+                            <HostValue host={host} column="portScan" />
                           </Td>
                         )}
                         <Td>
@@ -1031,13 +915,7 @@ function HostsView() {
           onScan={(ip) => setScanTarget({ text: ip, owners: hostOwner(ip, selectedHost.id) })}
           onShowSmartScan={() => setHostScan({ hostId: selectedHost.id ?? "", scanId: null })}
           allTags={allTags}
-          onTagFilter={(tag) => {
-            handleApplyFilter({
-              op: "AND",
-              conditions: [{ field: "tags", cmp: "contains", value: tag }],
-            });
-            setShowFilterBuilder(true);
-          }}
+          onTagFilter={filterByTag}
           allGroups={allGroups}
           listNav={listNav}
         />

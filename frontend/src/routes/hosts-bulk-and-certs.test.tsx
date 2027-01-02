@@ -283,6 +283,7 @@ vi.mock("../components/filter-builder", () => ({
 
 import {
   mockHosts,
+  pickMore,
   mockFullHost,
   makeUseHostsResult,
   makeUseHostResult,
@@ -508,7 +509,7 @@ describe("HostsPage", () => {
 
     render(<HostsPage />);
 
-    expect(screen.getByTestId("filter-builder")).toBeInTheDocument();
+    expect(screen.getByText("Your own conditions:")).toBeVisible();
     // The first query must already carry the filter, not a follow-up render.
     expect(mockUseHosts.mock.calls[0][0]).toEqual(
       expect.objectContaining({ filter: JSON.stringify(group) }),
@@ -830,7 +831,7 @@ describe("HostsPage", () => {
       }));
       render(<HostsPage />);
       await userEvent.selectOptions(screen.getByRole("combobox", { name: /filter by status/i }), "up");
-      await userEvent.click(screen.getByRole("button", { name: "Reclassify" }));
+      await pickMore("Reclassify hosts");
       const dialog = screen.getByRole("dialog", { name: "Reclassify device types" });
       expect(within(dialog).getByText(/67 addresses matching/)).toBeInTheDocument();
       await userEvent.click(within(dialog).getByRole("button", { name: "Reclassify" }));
