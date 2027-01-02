@@ -202,7 +202,7 @@ func (h *CatalogHandler) caller(w http.ResponseWriter, r *http.Request, write bo
 		writeError(w, r, http.StatusUnauthorized, errors.New("rule operations require authentication"))
 	case write && !h.canSave(r.Context()):
 		writeError(w, r, http.StatusForbidden,
-			errors.New("rule writes require api.allow_catalog_writes and an administrator session or API key"))
+			errors.New("saving needs an administrator or an API key, and api.allow_catalog_writes must not be false"))
 	default:
 		return caller
 	}
@@ -350,7 +350,7 @@ type localRuleConfirmResponse struct {
 // Confirm applies the current caller's preview once.
 //
 // @Summary Confirm a private rule preview
-// @Description Requires api.allow_catalog_writes and administrator access for role sessions.
+// @Description Role sessions need administrator access. Refused if api.allow_catalog_writes is false.
 // @Tags Local rules
 // @Accept json
 // @Produce json

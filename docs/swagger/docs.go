@@ -7019,7 +7019,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Requires api.allow_catalog_writes and administrator access for role sessions.",
+                "description": "Role sessions need administrator access. Refused if api.allow_catalog_writes is false.",
                 "consumes": [
                     "application/json"
                 ],

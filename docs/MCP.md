@@ -15,7 +15,7 @@ other CLI commands.
 |------|-------|
 | *(none)* | `list_hosts`, `get_host`, `list_unidentified_hosts`, `search_services`, `get_network_summary`, `list_identity_decisions`, `list_catalog_products`, `get_catalog_product` (read only) |
 | *(authenticated reads)* | `list_local_rules`, `lookup_local_rules`, `preview_local_rule`, `preview_product_contribution` |
-| `--allow-catalog-writes` | adds `confirm_local_rule` when the client starts. The server also needs `api.allow_catalog_writes: true`. |
+| `--allow-catalog-writes` | adds `confirm_local_rule` when the client starts. The server must not set `api.allow_catalog_writes: false`. |
 | `--allow-writes` | adds `join_hosts`, `separate_host`, `decide_host_identity`, `set_device_type`, `set_os`, `set_custom_name`, `add_tags`, `remove_tags`, `set_notes`, `append_notes`, `reclassify` |
 | `--allow-scans` | adds `start_host_scan`, which sends traffic on the network and refuses a host whose `ip_vacated` is true |
 
@@ -112,9 +112,8 @@ For a fully local workflow, run Scanorama, the MCP client and a local model on y
 A hosted model can receive rule text and other tool results even if you never publish them.
 Keep the API key in the client's environment or use `SCANORAMA_API_KEY_FILE`.
 All private tools, including previews, require `api.auth_enabled: true`. To allow saving,
-also enable `allow_catalog_writes: true` in the server's `api` configuration, restart the server
-and configure the MCP client to launch this command
-(adjust the address to your local server).
+configure the MCP client to launch this command (adjust the address to your local server).
+The server refuses to save if its `api` configuration has `allow_catalog_writes: false`.
 
 ```sh
 scanorama mcp --server http://127.0.0.1:8080 --allow-catalog-writes
