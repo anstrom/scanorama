@@ -182,7 +182,7 @@ func TestScanQueue_SubmitAfterStop(t *testing.T) {
 		"Rejected submission should increment TotalRejected")
 }
 
-func TestScanQueue_QueueFull(t *testing.T) { //nolint:cyclop
+func TestScanQueue_QueueFull(t *testing.T) {
 	const maxQueue = 2
 	const maxConcurrent = 1
 
