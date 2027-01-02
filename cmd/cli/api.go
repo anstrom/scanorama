@@ -174,7 +174,6 @@ func printAPIEndpoints() {
 		fmt.Printf("  GET  /api/v1/schedules    - List schedules\n")
 		fmt.Printf("  GET  /api/v1/metrics      - Prometheus metrics\n")
 		fmt.Printf("  GET  /api/v1/ws/scans     - WebSocket: scan updates\n")
-		fmt.Printf("  GET  /api/v1/ws/discovery - WebSocket: discovery updates\n")
 	}
 }
 

@@ -63,3 +63,13 @@ func TestLoadAndValidateConfig_NoConfigFile(t *testing.T) {
 
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
+
+func TestPrintAPIEndpointsListsOnlyRegisteredWebSockets(t *testing.T) {
+	previous := verbose
+	verbose = true
+	t.Cleanup(func() { verbose = previous })
+
+	output := captureStdout(t, printAPIEndpoints)
+	assert.Contains(t, output, "/api/v1/ws/scans")
+	assert.NotContains(t, output, "/api/v1/ws/discovery")
+}

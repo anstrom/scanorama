@@ -499,12 +499,11 @@ func TestWebSocketHandler_ScanWebSocket(t *testing.T) {
 	}, data)
 }
 
-func TestWebSocketHandler_DiscoveryWebSocket(t *testing.T) {
+func TestWebSocketHandler_DiscoveryUpdate(t *testing.T) {
 	handler := NewWebSocketHandler(createTestLogger(), nil)
 	defer handler.Shutdown()
-	conn := dialWS(t, handler.DiscoveryWebSocket)
-	waitForWSClients(t, handler, "discovery", 1)
-	assert.Equal(t, 0, handler.GetConnectedClients()["scan"])
+	conn := dialWS(t, handler.GeneralWebSocket)
+	waitForWSClients(t, handler, "total", 2)
 
 	require.NoError(t, handler.BroadcastDiscoveryUpdate(&DiscoveryUpdateMessage{
 		JobID:        "456",
@@ -556,15 +555,15 @@ func TestWebSocketHandler_GeneralWebSocket(t *testing.T) {
 	}, received)
 }
 
-// A system message reaches scan clients and discovery clients.
+// A system message reaches clients of both update endpoints.
 func TestWebSocketHandler_SystemMessageBroadcast(t *testing.T) {
 	handler := NewWebSocketHandler(createTestLogger(), nil)
 	defer handler.Shutdown()
 	conns := map[string]*websocket.Conn{
-		"scan":      dialWS(t, handler.ScanWebSocket),
-		"discovery": dialWS(t, handler.DiscoveryWebSocket),
+		"scan":    dialWS(t, handler.ScanWebSocket),
+		"general": dialWS(t, handler.GeneralWebSocket),
 	}
-	waitForWSClients(t, handler, "total", len(conns))
+	waitForWSClients(t, handler, "total", 3)
 
 	const content = "Maintenance 特殊字符 and émojis 🚀"
 	require.NoError(t, handler.BroadcastSystemMessage("maintenance", content))
@@ -866,75 +865,22 @@ func TestWebSocketHandler_CloseWithActiveConnections(t *testing.T) {
 	handler.Shutdown()
 }
 
-// TestWebSocketHandler_MixedClientTypes tests scan and discovery clients together
+// A discovery broadcast reaches the general connection and leaves the scan-only
+// connection ready for the next scan update.
 func TestWebSocketHandler_MixedClientTypes(t *testing.T) {
-	logger := createTestLogger()
-	handler := NewWebSocketHandler(logger, nil)
+	handler := NewWebSocketHandler(createTestLogger(), nil)
 	defer handler.Shutdown()
+	scan := dialWS(t, handler.ScanWebSocket)
+	general := dialWS(t, handler.GeneralWebSocket)
+	waitForWSClients(t, handler, "total", 3)
 
-	scanServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		handler.ScanWebSocket(w, r)
-	}))
-	defer scanServer.Close()
+	require.NoError(t, handler.BroadcastDiscoveryUpdate(&DiscoveryUpdateMessage{JobID: "888", Status: "running"}))
+	msgType, _ := readWSMessage(t, general)
+	assert.Equal(t, "discovery_update", msgType)
 
-	discoveryServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		handler.DiscoveryWebSocket(w, r)
-	}))
-	defer discoveryServer.Close()
-
-	// Connect scan clients
-	scanURL := "ws" + strings.TrimPrefix(scanServer.URL, "http")
-	scanConn, _, err := websocket.DefaultDialer.Dial(scanURL, nil)
-	require.NoError(t, err)
-	defer scanConn.Close()
-
-	// Connect discovery clients
-	discoveryURL := "ws" + strings.TrimPrefix(discoveryServer.URL, "http")
-	discoveryConn, _, err := websocket.DefaultDialer.Dial(discoveryURL, nil)
-	require.NoError(t, err)
-	defer discoveryConn.Close()
-
-	// Wait for registration
-	waitForWSClients(t, handler, "total", 2)
-
-	// Verify both types are registered
-	clients := handler.GetConnectedClients()
-	assert.Equal(t, 1, clients["scan"], "should have 1 scan client")
-	assert.Equal(t, 1, clients["discovery"], "should have 1 discovery client")
-
-	// Broadcast to scan clients
-	scanUpdate := &ScanUpdateMessage{
-		ScanID:   "777",
-		Status:   "running",
-		Progress: 50.0,
-	}
-	err = handler.BroadcastScanUpdate(scanUpdate)
-	require.NoError(t, err)
-
-	// Broadcast to discovery clients
-	discoveryUpdate := &DiscoveryUpdateMessage{
-		JobID:    "888",
-		Status:   "discovering",
-		Progress: 60.0,
-	}
-	err = handler.BroadcastDiscoveryUpdate(discoveryUpdate)
-	require.NoError(t, err)
-
-	// Read from scan client
-	scanConn.SetReadDeadline(time.Now().Add(2 * time.Second))
-	_, scanMsg, err := scanConn.ReadMessage()
-	require.NoError(t, err)
-	var wsMsg WebSocketMessage
-	require.NoError(t, json.Unmarshal(scanMsg, &wsMsg))
-	assert.Equal(t, "scan_update", wsMsg.Type)
-
-	// Read from discovery client
-	discoveryConn.SetReadDeadline(time.Now().Add(2 * time.Second))
-	_, discoveryMsg, err := discoveryConn.ReadMessage()
-	require.NoError(t, err)
-	wsMsg = WebSocketMessage{}
-	require.NoError(t, json.Unmarshal(discoveryMsg, &wsMsg))
-	assert.Equal(t, "discovery_update", wsMsg.Type)
+	require.NoError(t, handler.BroadcastScanUpdate(&ScanUpdateMessage{ScanID: "777", Status: "running"}))
+	msgType, _ = readWSMessage(t, scan)
+	assert.Equal(t, "scan_update", msgType)
 }
 
 // TestWebSocketHandler_InvalidUpgrade tests handling of invalid WebSocket upgrade requests

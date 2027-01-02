@@ -38,8 +38,7 @@ const (
 	wsLabelType         = "type"
 	wsLabelMessage      = "message"
 
-	// WebSocket message types the web UI listens for. The activity feed
-	// (frontend/src/hooks/use-activity-feed.ts) subscribes to these names.
+	// WebSocket message types the web UI uses to refresh the inventory.
 	wsTypeScanUpdate       = "scan_update"
 	wsTypeDiscoveryUpdate  = "discovery_update"
 	wsTypeHostStatusChange = "host_status_change"
@@ -169,6 +168,7 @@ func (h *WebSocketHandler) ScanWebSocket(w http.ResponseWriter, r *http.Request)
 	requestID := getRequestIDFromContext(r.Context())
 	h.logger.Info("New scan WebSocket connection", "request_id", requestID, "remote_addr", r.RemoteAddr)
 
+	// The upgrader runs checkOrigin and rejects cross-origin requests.
 	conn, err := h.upgrader.Upgrade(w, r, nil) // nosemgrep
 	if err != nil {
 		h.logger.Error("Failed to upgrade WebSocket connection", "request_id", requestID, "error", err)
@@ -179,26 +179,12 @@ func (h *WebSocketHandler) ScanWebSocket(w http.ResponseWriter, r *http.Request)
 	h.setupConnection(conn, []string{wsConnTypeScan}, requestID)
 }
 
-// DiscoveryWebSocket handles WebSocket connections for discovery updates.
-func (h *WebSocketHandler) DiscoveryWebSocket(w http.ResponseWriter, r *http.Request) {
-	requestID := getRequestIDFromContext(r.Context())
-	h.logger.Info("New discovery WebSocket connection", "request_id", requestID, "remote_addr", r.RemoteAddr)
-
-	conn, err := h.upgrader.Upgrade(w, r, nil) // nosemgrep
-	if err != nil {
-		h.logger.Error("Failed to upgrade WebSocket connection", "request_id", requestID, "error", err)
-		return
-	}
-
-	// Set up the connection for discovery updates only
-	h.setupConnection(conn, []string{wsConnTypeDiscovery}, requestID)
-}
-
 // GeneralWebSocket handles general WebSocket connections for all updates.
 func (h *WebSocketHandler) GeneralWebSocket(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 	h.logger.Info("New general WebSocket connection", "request_id", requestID, "remote_addr", r.RemoteAddr)
 
+	// The upgrader runs checkOrigin and rejects cross-origin requests.
 	conn, err := h.upgrader.Upgrade(w, r, nil) // nosemgrep
 	if err != nil {
 		h.logger.Error("Failed to upgrade WebSocket connection", "request_id", requestID, "error", err)
@@ -547,11 +533,6 @@ func (h *WebSocketHandler) WithRingBuffer(rb *logging.RingBuffer) *WebSocketHand
 	return h
 }
 
-// LogsWebSocket handles WebSocket connections at /api/v1/ws/logs.
-//
-// On connect it immediately sends a "log_history" burst of the 100 most recent
-// log entries, then streams every future entry as individual "log_entry"
-// messages until the client disconnects.
 // sendLogsHistory sends the recent log history burst to the client on connect.
 func (h *WebSocketHandler) sendLogsHistory(conn *websocket.Conn) {
 	if h.ringBuffer == nil {
@@ -620,10 +601,13 @@ func (h *WebSocketHandler) runLogsWriteLoop(
 	}
 }
 
+// LogsWebSocket sends the 100 most recent log entries on connect, then
+// streams new entries until the client disconnects.
 func (h *WebSocketHandler) LogsWebSocket(w http.ResponseWriter, r *http.Request) {
 	requestID := getRequestIDFromContext(r.Context())
 	h.logger.Info("New logs WebSocket connection", "request_id", requestID, "remote_addr", r.RemoteAddr)
 
+	// The upgrader runs checkOrigin and rejects cross-origin requests.
 	conn, err := h.upgrader.Upgrade(w, r, nil) // nosemgrep
 	if err != nil {
 		h.logger.Error("Failed to upgrade logs WebSocket connection", "request_id", requestID, "error", err)
@@ -669,5 +653,3 @@ func (h *WebSocketHandler) LogsWebSocket(w http.ResponseWriter, r *http.Request)
 
 	h.runLogsWriteLoop(conn, done, subCh, requestID)
 }
-
-// Utility function shared with other handlers
