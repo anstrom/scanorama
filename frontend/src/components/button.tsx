@@ -7,6 +7,7 @@ export interface ButtonProps
   size?: "sm" | "md";
   loading?: boolean;
   icon?: React.ReactNode;
+  ref?: React.Ref<HTMLButtonElement>;
 }
 
 const variantClasses: Record<NonNullable<ButtonProps["variant"]>, string> = {

@@ -1,33 +1,16 @@
 import { useState, useRef, useEffect } from "react";
 import { Download, ChevronDown } from "lucide-react";
+import { downloadExport, type ExportFormat, type ExportParams } from "../lib/export-url";
 import { cn } from "../lib/utils";
 
 export interface ExportButtonProps {
   /** API path for the export endpoint, e.g. "/api/v1/hosts/export". */
   basePath: string;
   /** Current filter/sort params to append to the download URL. */
-  params: Record<string, string | number | boolean | undefined>;
+  params: ExportParams;
   /** Button label (default: "Export"). */
   label?: string;
   description?: string;
-}
-
-type ExportFormat = "csv" | "json";
-
-/** Builds the full download URL from a base path and a param map. */
-function buildExportURL(
-  basePath: string,
-  params: Record<string, string | number | boolean | undefined>,
-  format: ExportFormat,
-): string {
-  const qs = new URLSearchParams();
-  qs.set("format", format);
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== "" && value !== null) {
-      qs.set(key, String(value));
-    }
-  }
-  return `${basePath}?${qs.toString()}`;
 }
 
 /**
@@ -63,8 +46,7 @@ export function ExportButton({
   }, [open]);
 
   function triggerDownload(format: ExportFormat) {
-    const url = buildExportURL(basePath, params, format);
-    window.location.href = url;
+    downloadExport(basePath, params, format);
     setOpen(false);
   }
 
