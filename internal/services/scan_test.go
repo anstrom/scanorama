@@ -1633,3 +1633,11 @@ func TestCreateScanRejectsInvalidTargetHostIDs(t *testing.T) {
 		require.ErrorContains(t, err, "target_host_ids")
 	}
 }
+
+func (m *mockScanRepo) ListScanRows(context.Context, *db.ScanRowFilters, int, int) ([]*db.ScanRow, int64, error) {
+	return nil, 0, nil
+}
+
+func (m *mockScanRepo) ListScanRowSteps(context.Context, *db.ScanRowFilters, int, int) ([]*db.Scan, int64, error) {
+	return nil, 0, nil
+}

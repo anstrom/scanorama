@@ -3799,6 +3799,11 @@ definitions:
         type: integer
       error_message:
         type: string
+      host:
+        allOf:
+        - $ref: '#/definitions/handlers.ScanRowHost'
+        description: Host is the device a scan of one address belongs to, if that
+          is known.
       host_duration_ms:
         description: Measurements for the selected host in host scan history.
         type: integer
@@ -3811,6 +3816,8 @@ definitions:
       name:
         type: string
       network_id:
+        type: string
+      network_name:
         type: string
       nmap_version:
         description: |-
@@ -3830,6 +3837,8 @@ definitions:
       ports_scanned:
         type: string
       profile_id:
+        type: string
+      profile_name:
         type: string
       progress:
         type: number
@@ -3854,6 +3863,8 @@ definitions:
         items:
           $ref: '#/definitions/db.SkippedTarget'
         type: array
+      smart_scan:
+        $ref: '#/definitions/handlers.ScanRowSmart'
       source:
         description: |-
           Source is what started the scan; NetworkID is set for a scan started for
@@ -3866,6 +3877,10 @@ definitions:
         type: string
       started_at:
         type: string
+      started_by:
+        allOf:
+        - $ref: '#/definitions/handlers.ScanStarter'
+        description: StartedBy is left out when nothing is known about it.
       status:
         enum:
         - pending
@@ -3961,6 +3976,74 @@ definitions:
         type: integer
       total_ports:
         type: integer
+    type: object
+  handlers.ScanRowHost:
+    properties:
+      display_name:
+        description: |-
+          DisplayName is the winning name chosen by the identity resolver, as in
+          the host list. A host without a usable name has its IP address here.
+        type: string
+      display_name_source:
+        description: |-
+          DisplayNameSource says where DisplayName came from; ip when the address
+          stands in for a name.
+        enum:
+        - custom
+        - manual
+        - mdns
+        - snmp
+        - dns_zone
+        - ptr
+        - cert
+        - cast.info
+        - airplay.info
+        - hostname
+        - ip
+        type: string
+      id:
+        type: string
+    type: object
+  handlers.ScanRowSmart:
+    properties:
+      combined:
+        description: |-
+          Combined is true for all steps of one Smart Scan as one row. The row's id is
+          then the Smart Scan's and names no scan; last_scan_id names its newest step.
+        type: boolean
+      last_scan_id:
+        type: string
+      run:
+        description: Run is true while its report is stored; the item's id is then
+          the run_id of the report.
+        type: boolean
+      stage:
+        description: Stage is the step a single, not combined scan made.
+        type: string
+      step:
+        description: Step and Steps are set while a run with a known number of steps
+          is under way.
+        type: integer
+      steps:
+        type: integer
+    type: object
+  handlers.ScanStarter:
+    properties:
+      kind:
+        enum:
+        - user
+        - api_key
+        - schedule
+        - follow_up
+        - remote
+        type: string
+      name:
+        description: Name is the user's, key's or schedule's name; empty if it has
+          none.
+        type: string
+      you:
+        description: You is true when the signed-in user started the scan.
+        type: boolean
     type: object
   handlers.ScanUpdateRequest:
     properties:
@@ -13070,7 +13153,11 @@ paths:
       - Smart Scan
   /scans:
     get:
-      description: Get paginated list of scans with optional filtering
+      description: |-
+        Get paginated list of scans with optional filtering.
+        With combine_smart_scans=true, all steps of one Smart Scan of a host are one item: filters, counts
+        and pages apply to the combined items, and host, network_name, profile_name, started_by and
+        smart_scan are set where known. A combined item has the Smart Scan's id, which names no scan.
       operationId: listScans
       parameters:
       - default: 1
@@ -13136,9 +13223,24 @@ paths:
         in: query
         name: stopped
         type: boolean
-      - description: Match a scan's name or targets, case-insensitively
+      - description: Match a scan's name or targets, case-insensitively; with combine_smart_scans
+          also the device's name
         in: query
         name: search
+        type: string
+      - default: false
+        description: List all steps of one Smart Scan as one item
+        in: query
+        name: combine_smart_scans
+        type: boolean
+      - description: Only Smart Scans, other scans of one device, or scans of a network,
+          a range or several targets. Needs combine_smart_scans
+        enum:
+        - smart
+        - device
+        - network
+        in: query
+        name: kind
         type: string
       - description: Sort column; without it, scans sort by created_at descending
         enum:
@@ -13678,6 +13780,21 @@ paths:
       - description: Match a scan's name or targets, case-insensitively
         in: query
         name: search
+        type: string
+      - default: false
+        description: Apply the filters to a Smart Scan as a whole, as the scan list
+          does, and export all of its steps
+        in: query
+        name: combine_smart_scans
+        type: boolean
+      - description: Only Smart Scans, other scans of one device, or scans of a network,
+          a range or several targets. Needs combine_smart_scans
+        enum:
+        - smart
+        - device
+        - network
+        in: query
+        name: kind
         type: string
       - description: Sort column; without it, scans sort by created_at descending
         enum:
@@ -14920,7 +15037,9 @@ paths:
       tags:
       - Smart Scan
     get:
-      description: Answers 204 for a host that never had a run.
+      description: |-
+        Without run_id, answers 204 for a host that never had a run.
+        With it, answers 404 if the host has no such run or its report is no longer stored.
       operationId: getSmartScanRun
       parameters:
       - description: Host UUID
@@ -14928,6 +15047,11 @@ paths:
         in: path
         name: id
         required: true
+        type: string
+      - description: UUID of a run of this host; the latest one without it
+        format: uuid
+        in: query
+        name: run_id
         type: string
       produces:
       - application/json
@@ -14956,7 +15080,7 @@ paths:
             $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - ApiKeyAuth: []
-      summary: Get the latest Smart Scan run
+      summary: Get the latest Smart Scan run, or a given one
       tags:
       - Smart Scan
     post:

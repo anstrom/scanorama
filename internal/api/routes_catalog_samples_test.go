@@ -132,6 +132,10 @@ func (unnamedHosts) ListHostIdentities(context.Context, []uuid.UUID) ([]*db.Host
 	return nil, nil
 }
 
+func (unnamedHosts) ListHostNames(context.Context, *db.HostFilters) ([]*db.Host, error) {
+	return nil, nil
+}
+
 type sampleCall func(path string, input map[string]any) map[string]any
 
 func sampleCatalogRoutes(t *testing.T, inventory *catalogInventory) sampleCall {

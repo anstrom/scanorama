@@ -262,6 +262,11 @@ func TestSmartRunWaitsForManualScanAndStopsAfterAddressChange(t *testing.T) {
 		assert.Equal(c, runNotStarted, final.Stages[1].State)
 		assert.Equal(c, address, final.Address, "the report keeps the address it scanned")
 	}, 5*time.Second, 50*time.Millisecond)
+	rows, _, err := dispatch.repo.ListScanRows(ctx, &db.ScanRowFilters{Kind: db.ScanKindSmart}, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, db.ScanJobStatusFailed, rows[0].Status)
+	assert.Equal(t, "The host no longer holds the address from the start of the run.", *rows[0].ErrorMessage)
 }
 
 func TestSmartRunRetainsFiveAndRecoversOrphan(t *testing.T) {

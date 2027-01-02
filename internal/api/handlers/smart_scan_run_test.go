@@ -31,6 +31,10 @@ func (m mockSmartRun) Latest(ctx context.Context, id uuid.UUID) (services.SmartR
 	return m.call(ctx, id)
 }
 
+func (m mockSmartRun) Get(ctx context.Context, id, _ uuid.UUID) (services.SmartRunResponse, error) {
+	return m.call(ctx, id)
+}
+
 func (m mockSmartRun) Stop(ctx context.Context, id, _ uuid.UUID) (services.SmartRunResponse, error) {
 	return m.call(ctx, id)
 }
@@ -104,6 +108,43 @@ func TestSmartRunLatestWithoutARun(t *testing.T) {
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/smart-scan/hosts/"+uuid.NewString()+"/run", nil))
 	assert.Equal(t, http.StatusNoContent, w.Code)
 	assert.Empty(t, w.Body.String())
+}
+
+type storedRuns struct {
+	smartRunServicer
+	get func(host, run uuid.UUID) (services.SmartRunResponse, error)
+}
+
+func (s storedRuns) Get(_ context.Context, host, run uuid.UUID) (services.SmartRunResponse, error) {
+	return s.get(host, run)
+}
+
+func TestSmartRunGetsTheRunAskedFor(t *testing.T) {
+	host, stored := uuid.New(), uuid.New()
+	h := NewSmartRunHandler(storedRuns{get: func(gotHost, run uuid.UUID) (services.SmartRunResponse, error) {
+		assert.Equal(t, host, gotHost)
+		if run != stored {
+			return services.SmartRunResponse{}, apierrors.ErrNotFoundWithID("Smart Scan run", run.String())
+		}
+		return services.SmartRunResponse{ID: run, HostID: host, State: "done"}, nil
+	}}, slog.New(slog.DiscardHandler))
+	r := mux.NewRouter()
+	r.HandleFunc("/smart-scan/hosts/{id}/run", h.Latest)
+	for query, code := range map[string]int{
+		stored.String(): http.StatusOK, uuid.NewString(): http.StatusNotFound,
+		"bad": http.StatusBadRequest, "": http.StatusBadRequest,
+	} {
+		w := httptest.NewRecorder()
+		path := "/smart-scan/hosts/" + host.String() + "/run?run_id=" + query
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		require.Equal(t, code, w.Code, query)
+		if code == http.StatusOK {
+			var raw map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+			assert.Equal(t, stored.String(), raw["id"])
+			assert.Equal(t, "done", raw["state"])
+		}
+	}
 }
 
 type stoppedRuns struct {

@@ -126,6 +126,8 @@ var validScanTypes = map[string]bool{
 // scanRepository is the DB-facing interface consumed by ScanService.
 type scanRepository interface {
 	ListScans(ctx context.Context, filters db.ScanFilters, offset, limit int) ([]*db.Scan, int64, error)
+	ListScanRows(ctx context.Context, filters *db.ScanRowFilters, offset, limit int) ([]*db.ScanRow, int64, error)
+	ListScanRowSteps(ctx context.Context, filters *db.ScanRowFilters, offset, limit int) ([]*db.Scan, int64, error)
 	CreateScan(ctx context.Context, input db.CreateScanInput) (*db.Scan, error)
 	GetScan(ctx context.Context, id uuid.UUID) (*db.Scan, error)
 	UpdateScan(ctx context.Context, id uuid.UUID, input db.UpdateScanInput) (*db.Scan, error)
@@ -218,6 +220,20 @@ func (s *ScanService) ListScans(
 	offset, limit int,
 ) ([]*db.Scan, int64, error) {
 	return s.repo.ListScans(ctx, filters, offset, limit)
+}
+
+// ListScanRows lists scans with the steps of one Smart Scan as one row.
+func (s *ScanService) ListScanRows(
+	ctx context.Context, filters *db.ScanRowFilters, offset, limit int,
+) ([]*db.ScanRow, int64, error) {
+	return s.repo.ListScanRows(ctx, filters, offset, limit)
+}
+
+// ListScanRowSteps lists the single scans behind the rows of ListScanRows.
+func (s *ScanService) ListScanRowSteps(
+	ctx context.Context, filters *db.ScanRowFilters, offset, limit int,
+) ([]*db.Scan, int64, error) {
+	return s.repo.ListScanRowSteps(ctx, filters, offset, limit)
 }
 
 // CreateScan creates a scan. When input.ProfileID names a profile, the

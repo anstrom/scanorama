@@ -20,6 +20,10 @@ import (
 //go:generate go run go.uber.org/mock/mockgen -typed -destination mocks/mock_scan_servicer.go -package mocks github.com/anstrom/scanorama/internal/api/handlers ScanServicer
 type ScanServicer interface {
 	ListScans(ctx context.Context, filters db.ScanFilters, offset, limit int) ([]*db.Scan, int64, error)
+	// ListScanRows lists scans with the steps of one Smart Scan as one row, and
+	// ListScanRowSteps the single scans behind those rows.
+	ListScanRows(ctx context.Context, filters *db.ScanRowFilters, offset, limit int) ([]*db.ScanRow, int64, error)
+	ListScanRowSteps(ctx context.Context, filters *db.ScanRowFilters, offset, limit int) ([]*db.Scan, int64, error)
 	CreateScan(ctx context.Context, input db.CreateScanInput) (*db.Scan, error)
 	GetScan(ctx context.Context, id uuid.UUID) (*db.Scan, error)
 	UpdateScan(ctx context.Context, id uuid.UUID, input db.UpdateScanInput) (*db.Scan, error)

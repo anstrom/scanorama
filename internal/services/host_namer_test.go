@@ -23,6 +23,28 @@ func (f *fakeIdentityStore) ListHostIdentities(_ context.Context, ids []uuid.UUI
 	return f.hosts, f.err
 }
 
+func (f *fakeIdentityStore) ListHostNames(context.Context, *db.HostFilters) ([]*db.Host, error) {
+	return f.hosts, f.err
+}
+
+func TestHostNamer_Matching(t *testing.T) {
+	first, second, other := uuid.New(), uuid.New(), uuid.New()
+	lamp, desk := "Desk Lamp", "desk"
+	device := []*db.Host{{ID: first, CustomName: &lamp}, {ID: second}}
+	store := &fakeIdentityStore{hosts: []*db.Host{
+		{ID: first, Device: &db.Device{Members: device}},
+		// The search matched something of this host that is not its name.
+		{ID: other, CustomName: &desk},
+	}}
+	got, err := NewHostNamer(store, nil).Matching(t.Context(), "lamp")
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []uuid.UUID{first, first, second}, got)
+
+	store.err = errors.New("down")
+	_, err = NewHostNamer(store, nil).Matching(t.Context(), "lamp")
+	require.Error(t, err)
+}
+
 func TestHostNamer_SetNames(t *testing.T) {
 	named, unnamed, deleted := uuid.New(), uuid.New(), uuid.New()
 	old := "old.example.test"

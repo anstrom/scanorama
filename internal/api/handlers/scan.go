@@ -135,6 +135,7 @@ type ScanResponse struct {
 	// The list is limited to 100. SkippedTargetCount counts every one.
 	SkippedTargets     []db.SkippedTarget `json:"skipped_targets"`
 	SkippedTargetCount int                `json:"skipped_target_count"`
+	*ScanRowDetails
 }
 
 // ScanResultsResponse represents one page of a scan's results.
@@ -175,7 +176,10 @@ type ScanResult struct {
 // ListScans handles GET /api/v1/scans - list scans with filtering and pagination.
 //
 //	@Summary	List scans
-//	@Description	Get paginated list of scans with optional filtering
+//	@Description	Get paginated list of scans with optional filtering.
+//	@Description	With combine_smart_scans=true, all steps of one Smart Scan of a host are one item: filters, counts
+//	@Description	and pages apply to the combined items, and host, network_name, profile_name, started_by and
+//	@Description	smart_scan are set where known. A combined item has the Smart Scan's id, which names no scan.
 //	@Tags	Scans
 //	@Produce	json
 //	@Param	page query int false "Page number" default(1)
@@ -187,7 +191,9 @@ type ScanResult struct {
 //	@Param	hide_automatic query bool false "Leave out scans queued by the smart-scan follow-up (auto) or by a schedule; a smart scan started through the API still lists" default(false)
 //	@Param	unresolved query bool false "Only scans that failed in the last 24 hours, without those a user stopped and those that a later completed scan of the same targets made up for" default(false)
 //	@Param	stopped query bool false "true: only scans that were stopped on request; false: leave them out. Their status is failed"
-//	@Param	search query string false "Match a scan's name or targets, case-insensitively"
+//	@Param	search query string false "Match a scan's name or targets, case-insensitively; with combine_smart_scans also the device's name"
+//	@Param	combine_smart_scans query bool false "List all steps of one Smart Scan as one item" default(false)
+//	@Param	kind query string false "Only Smart Scans, other scans of one device, or scans of a network, a range or several targets. Needs combine_smart_scans" Enums(smart,device,network)
 //	@Param	sort_by query string false "Sort column; without it, scans sort by created_at descending" Enums(status,created_at,started_at,completed_at,duration,scan_type)
 //	@Param	sort_order query string false "Sort direction, applied with sort_by" Enums(asc,desc) default(asc)
 //	@Success	200 {object} PaginatedResponse{data=[]ScanResponse}
@@ -200,6 +206,10 @@ type ScanResult struct {
 func (h *ScanHandler) ListScans(w http.ResponseWriter, r *http.Request) {
 	if err := validateScanListParams(r); err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	if combinesSmartScans(r) {
+		h.listScanRows(w, r)
 		return
 	}
 	listOp := &ListOperation[*db.Scan, db.ScanFilters]{
@@ -695,6 +705,9 @@ func validateScanListParams(r *http.Request) error {
 	if scanType := r.URL.Query().Get(labelScanType); scanType != "" && !validRequestScanTypes[scanType] {
 		return fmt.Errorf(
 			"unknown scan_type %q: must be one of connect, syn, ack, udp, aggressive, comprehensive", scanType)
+	}
+	if err := validateScanRowParams(r); err != nil {
+		return err
 	}
 	return validateScanSourceParams(r)
 }

@@ -9233,7 +9233,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Get paginated list of scans with optional filtering",
+                "description": "Get paginated list of scans with optional filtering.\nWith combine_smart_scans=true, all steps of one Smart Scan of a host are one item: filters, counts\nand pages apply to the combined items, and host, network_name, profile_name, started_by and\nsmart_scan are set where known. A combined item has the Smart Scan's id, which names no scan.",
                 "produces": [
                     "application/json"
                 ],
@@ -9324,8 +9324,26 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Match a scan's name or targets, case-insensitively",
+                        "description": "Match a scan's name or targets, case-insensitively; with combine_smart_scans also the device's name",
                         "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "List all steps of one Smart Scan as one item",
+                        "name": "combine_smart_scans",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "smart",
+                            "device",
+                            "network"
+                        ],
+                        "type": "string",
+                        "description": "Only Smart Scans, other scans of one device, or scans of a network, a range or several targets. Needs combine_smart_scans",
+                        "name": "kind",
                         "in": "query"
                     },
                     {
@@ -9681,6 +9699,24 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Match a scan's name or targets, case-insensitively",
                         "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Apply the filters to a Smart Scan as a whole, as the scan list does, and export all of its steps",
+                        "name": "combine_smart_scans",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "smart",
+                            "device",
+                            "network"
+                        ],
+                        "type": "string",
+                        "description": "Only Smart Scans, other scans of one device, or scans of a network, a range or several targets. Needs combine_smart_scans",
+                        "name": "kind",
                         "in": "query"
                     },
                     {
@@ -11825,14 +11861,14 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Answers 204 for a host that never had a run.",
+                "description": "Without run_id, answers 204 for a host that never had a run.\nWith it, answers 404 if the host has no such run or its report is no longer stored.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Smart Scan"
                 ],
-                "summary": "Get the latest Smart Scan run",
+                "summary": "Get the latest Smart Scan run, or a given one",
                 "operationId": "getSmartScanRun",
                 "parameters": [
                     {
@@ -11842,6 +11878,13 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "UUID of a run of this host; the latest one without it",
+                        "name": "run_id",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -18073,6 +18116,14 @@ const docTemplate = `{
                 "error_message": {
                     "type": "string"
                 },
+                "host": {
+                    "description": "Host is the device a scan of one address belongs to, if that is known.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handlers.ScanRowHost"
+                        }
+                    ]
+                },
                 "host_duration_ms": {
                     "description": "Measurements for the selected host in host scan history.",
                     "type": "integer"
@@ -18090,6 +18141,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "network_id": {
+                    "type": "string"
+                },
+                "network_name": {
                     "type": "string"
                 },
                 "nmap_version": {
@@ -18113,6 +18167,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "profile_id": {
+                    "type": "string"
+                },
+                "profile_name": {
                     "type": "string"
                 },
                 "progress": {
@@ -18142,6 +18199,9 @@ const docTemplate = `{
                         "$ref": "#/definitions/db.SkippedTarget"
                     }
                 },
+                "smart_scan": {
+                    "$ref": "#/definitions/handlers.ScanRowSmart"
+                },
                 "source": {
                     "description": "Source is what started the scan; NetworkID is set for a scan started for\na network. HostsUp and OpenPorts summarize the result.",
                     "type": "string",
@@ -18154,6 +18214,14 @@ const docTemplate = `{
                 },
                 "started_at": {
                     "type": "string"
+                },
+                "started_by": {
+                    "description": "StartedBy is left out when nothing is known about it.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handlers.ScanStarter"
+                        }
+                    ]
                 },
                 "status": {
                     "type": "string",
@@ -18278,6 +18346,85 @@ const docTemplate = `{
                 },
                 "total_ports": {
                     "type": "integer"
+                }
+            }
+        },
+        "handlers.ScanRowHost": {
+            "type": "object",
+            "properties": {
+                "display_name": {
+                    "description": "DisplayName is the winning name chosen by the identity resolver, as in\nthe host list. A host without a usable name has its IP address here.",
+                    "type": "string"
+                },
+                "display_name_source": {
+                    "description": "DisplayNameSource says where DisplayName came from; ip when the address\nstands in for a name.",
+                    "type": "string",
+                    "enum": [
+                        "custom",
+                        "manual",
+                        "mdns",
+                        "snmp",
+                        "dns_zone",
+                        "ptr",
+                        "cert",
+                        "cast.info",
+                        "airplay.info",
+                        "hostname",
+                        "ip"
+                    ]
+                },
+                "id": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.ScanRowSmart": {
+            "type": "object",
+            "properties": {
+                "combined": {
+                    "description": "Combined is true for all steps of one Smart Scan as one row. The row's id is\nthen the Smart Scan's and names no scan; last_scan_id names its newest step.",
+                    "type": "boolean"
+                },
+                "last_scan_id": {
+                    "type": "string"
+                },
+                "run": {
+                    "description": "Run is true while its report is stored; the item's id is then the run_id of the report.",
+                    "type": "boolean"
+                },
+                "stage": {
+                    "description": "Stage is the step a single, not combined scan made.",
+                    "type": "string"
+                },
+                "step": {
+                    "description": "Step and Steps are set while a run with a known number of steps is under way.",
+                    "type": "integer"
+                },
+                "steps": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.ScanStarter": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "user",
+                        "api_key",
+                        "schedule",
+                        "follow_up",
+                        "remote"
+                    ]
+                },
+                "name": {
+                    "description": "Name is the user's, key's or schedule's name; empty if it has none.",
+                    "type": "string"
+                },
+                "you": {
+                    "description": "You is true when the signed-in user started the scan.",
+                    "type": "boolean"
                 }
             }
         },

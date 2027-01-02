@@ -17,6 +17,7 @@ import (
 type smartRunServicer interface {
 	Start(context.Context, uuid.UUID) (services.SmartRunResponse, error)
 	Latest(context.Context, uuid.UUID) (services.SmartRunResponse, error)
+	Get(ctx context.Context, host, run uuid.UUID) (services.SmartRunResponse, error)
 	Stop(ctx context.Context, host, run uuid.UUID) (services.SmartRunResponse, error)
 }
 
@@ -56,13 +57,15 @@ func (h *SmartRunHandler) Start(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, r, http.StatusAccepted, h.service.Start)
 }
 
-// Latest gets the current or most recent run of one host.
+// Latest gets the current or most recent run of one host, or the run in run_id.
 //
-// @Summary Get the latest Smart Scan run
-// @Description Answers 204 for a host that never had a run.
+// @Summary Get the latest Smart Scan run, or a given one
+// @Description Without run_id, answers 204 for a host that never had a run.
+// @Description With it, answers 404 if the host has no such run or its report is no longer stored.
 // @Tags Smart Scan
 // @Produce json
 // @Param id path string true "Host UUID" format(uuid)
+// @Param run_id query string false "UUID of a run of this host; the latest one without it" format(uuid)
 // @Success 200 {object} services.SmartRunResponse
 // @Success 204 "The host never had a run"
 // @Failure 400 {object} ErrorResponse
@@ -73,6 +76,10 @@ func (h *SmartRunHandler) Start(w http.ResponseWriter, r *http.Request) {
 // @Router /smart-scan/hosts/{id}/run [get]
 // @ID getSmartScanRun
 func (h *SmartRunHandler) Latest(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Has("run_id") {
+		h.respondRun(w, r, h.service.Get)
+		return
+	}
 	h.respond(w, r, http.StatusOK, h.service.Latest)
 }
 
@@ -94,12 +101,19 @@ func (h *SmartRunHandler) Latest(w http.ResponseWriter, r *http.Request) {
 // @Router /smart-scan/hosts/{id}/run [delete]
 // @ID stopSmartScanRun
 func (h *SmartRunHandler) Stop(w http.ResponseWriter, r *http.Request) {
+	h.respondRun(w, r, h.service.Stop)
+}
+
+// respondRun answers with what call does with the run in run_id.
+func (h *SmartRunHandler) respondRun(w http.ResponseWriter, r *http.Request,
+	call func(ctx context.Context, host, run uuid.UUID) (services.SmartRunResponse, error),
+) {
 	h.respond(w, r, http.StatusOK, func(ctx context.Context, host uuid.UUID) (services.SmartRunResponse, error) {
 		run, err := uuid.Parse(r.URL.Query().Get("run_id"))
 		if err != nil {
 			return services.SmartRunResponse{}, errors.NewScanError(errors.CodeValidation, "run_id must be a UUID")
 		}
-		return h.service.Stop(ctx, host, run)
+		return call(ctx, host, run)
 	})
 }
 

@@ -21,6 +21,10 @@ func (s stubHostIdentities) ListHostIdentities(context.Context, []uuid.UUID) ([]
 	return s.hosts, s.err
 }
 
+func (s stubHostIdentities) ListHostNames(context.Context, *db.HostFilters) ([]*db.Host, error) {
+	return s.hosts, s.err
+}
+
 // ptrNamedHost has the stored hostname old.example.test without a recorded
 // source, and goes by its PTR record new.example.test (#1991).
 func ptrNamedHost(id uuid.UUID) *db.Host {
