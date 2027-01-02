@@ -31,6 +31,12 @@ vi.mock("../api/hooks/use-scans", () => ({
   useDeleteScan: vi.fn(),
 }));
 
+const mockDownload = vi.hoisted(() => vi.fn());
+vi.mock("../lib/export-url", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/export-url")>()),
+  downloadExport: mockDownload,
+}));
+
 vi.mock("../api/hooks/use-profiles", () => ({
   useProfile: vi.fn(),
 }));
@@ -39,7 +45,6 @@ vi.mock("../components", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../components")>();
   return {
     ...actual,
-    ColumnToggle: () => null,
     RunScanModal: ({
       initialTarget,
       onClose,
@@ -156,16 +161,42 @@ function scanCheckboxes() {
 }
 
 // Cell index of each column in a data row; the checkbox is cell 0.
-const COL = {
-  targets: 1,
-  name: 2,
-  status: 3,
-  origin: 4,
-  result: 5,
-  ports: 6,
-  duration: 7,
-  started: 8,
-} as const;
+const COL = { what: 1, scan: 2, result: 3, startedBy: 4, started: 5, took: 6 } as const;
+
+function cell(row: number, col: number) {
+  return within(screen.getAllByRole("row")[row]!).getAllByRole("cell")[col]!;
+}
+
+function showScans(...scans: object[]) {
+  mockUseScans.mockReturnValue(makeUseScansResult({
+    data: { data: scans, pagination: { page: 1, page_size: 25, total_items: scans.length, total_pages: 1 } },
+  }));
+}
+
+const showAutomatic = () => userEvent.click(screen.getByRole("button", { name: "Show automatic scans" }));
+
+async function openMore(entry: string) {
+  await userEvent.click(screen.getByRole("button", { name: "More" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: entry }));
+}
+
+const HOST_ID = "11111111-1111-4111-8111-111111111111";
+const OLDER_RUN_ID = "44444444-4444-4444-8444-444444444444";
+const LAST_SCAN_ID = "22222222-2222-4222-8222-222222222222";
+
+/** The steps of one Smart Scan as one row. */
+const smartRow = {
+  id: "33333333-3333-4333-8333-333333333333",
+  status: "completed",
+  targets: ["192.0.2.10"],
+  host: { id: HOST_ID, display_name: "printer-hall", display_name_source: "custom" },
+  smart_scan: { combined: true, run: true, last_scan_id: LAST_SCAN_ID, steps: 4 },
+  started_by: { kind: "user", name: "operator", you: true },
+  hosts_up: 1,
+  open_ports: 6,
+  duration_ms: 130000,
+  started_at: new Date().toISOString(),
+};
 
 const mockResultsData = {
   scan_id: "scan-1",
@@ -330,30 +361,16 @@ describe("ScansPage", () => {
       }),
     );
     render(<ScansPage />);
-    await userEvent.click(
-      screen.getByRole("checkbox", { name: "Hide automatic scans" }),
-    );
+    await showAutomatic();
     expect(screen.getByText("No scans found.")).toBeInTheDocument();
   });
 
   // ── Table structure ───────────────────────────────────────────
-  it("renders all column headers", () => {
+  it("renders the columns, without the optional ones", () => {
     render(<ScansPage />);
-    expect(
-      screen.getByRole("columnheader", { name: "Targets" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("columnheader", { name: "Status" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("columnheader", { name: "Ports" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("columnheader", { name: "Duration" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("columnheader", { name: "Started" }),
-    ).toBeInTheDocument();
+    expect(screen.getAllByRole("columnheader").slice(1).map((th) => th.textContent)).toEqual([
+      "What", "Scan", "Result", "Started by", "Started", "Took",
+    ]);
   });
 
   it("renders a row for each scan", () => {
@@ -370,16 +387,23 @@ describe("ScansPage", () => {
     expect(screen.getByText("10.0.0.0/8, 172.16.0.0/12")).toBeInTheDocument();
   });
 
-  it("renders StatusBadge for each scan", () => {
+  it("shows each scan's result: its status, and what it found", () => {
     render(<ScansPage />);
-    expect(screen.getAllByText("completed")).toHaveLength(2);
-    expect(screen.getByText("running")).toBeInTheDocument();
-    expect(screen.getByText("failed")).toBeInTheDocument();
+    expect(cell(1, COL.result)).toHaveTextContent("Done, 12 hosts");
+    expect(cell(2, COL.result)).toHaveTextContent(/^Running$/);
+    expect(cell(3, COL.result)).toHaveTextContent("Failed, Connection refused");
+    expect(cell(4, COL.result)).toHaveTextContent("Done, 1 host");
   });
 
-  it("renders ports_scanned in the table", () => {
+  it("shows the columns chosen in the More menu", async () => {
     render(<ScansPage />);
+    await openMore("Choose columns");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Ports" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Scan name" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Started by" }));
     expect(screen.getByText("22,80,443")).toBeInTheDocument();
+    expect(screen.getByText("Weekly LAN scan")).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Started by" })).toBeNull();
   });
 
   it("renders duration when present", () => {
@@ -398,80 +422,128 @@ describe("ScansPage", () => {
     expect(cells[1]).toHaveTextContent("—");
   });
 
-  it("shows em-dash for missing ports_scanned", () => {
-    render(<ScansPage />);
-    const rows = screen.getAllByRole("row");
-    // scan-2 is index 2
-    const cells = within(rows[2]).getAllByRole("cell");
-    expect(cells[COL.ports]).toHaveTextContent("—");
-  });
-
   it("shows em-dash for missing duration", () => {
     render(<ScansPage />);
-    const rows = screen.getAllByRole("row");
-    // scan-2 is index 2
-    const cells = within(rows[2]).getAllByRole("cell");
-    expect(cells[COL.duration]).toHaveTextContent("—");
+    expect(cell(3, COL.took)).toHaveTextContent("—");
   });
 
   it("shows em-dash for missing started_at", () => {
     render(<ScansPage />);
-    const rows = screen.getAllByRole("row");
-    // scan-3 is index 3 — no started_at
-    const cells = within(rows[3]).getAllByRole("cell");
-    expect(cells[COL.started]).toHaveTextContent("—");
+    expect(cell(3, COL.started)).toHaveTextContent("—");
   });
 
-  // ── Name, origin and result (#1387) ───────────────────────────
-  it("renders the name, origin and result columns", () => {
+  // ── Devices, networks and Smart Scans (#2466) ─────────────────
+  it("asks for the steps of a Smart Scan as one row, in the list and in the total", () => {
     render(<ScansPage />);
-    for (const name of ["Name", "Origin", "Result"]) {
-      expect(
-        screen.getByRole("columnheader", { name }),
-      ).toBeInTheDocument();
-    }
+    expect(mockUseScans).toHaveBeenCalledWith(
+      expect.objectContaining({ page_size: 25, combine_smart_scans: true }),
+    );
+    expect(mockUseScans).toHaveBeenCalledWith({ page_size: 1, combine_smart_scans: true }, true);
   });
 
-  it("shows each scan's name and origin", () => {
+  it("shows a Smart Scan as one row that can't be compared", () => {
+    showScans(smartRow, mockScans[0]!);
     render(<ScansPage />);
-    const rows = screen.getAllByRole("row");
-    const cell = (row: number, col: number) =>
-      within(rows[row]).getAllByRole("cell")[col];
-    expect(cell(1, COL.name)).toHaveTextContent("Weekly LAN scan");
-    expect(cell(2, COL.name)).toHaveTextContent("—");
-    expect(cell(1, COL.origin)).toHaveTextContent("Manual");
-    expect(cell(2, COL.origin)).toHaveTextContent("Smart scan");
-    expect(cell(3, COL.origin)).toHaveTextContent("Scheduled");
-    expect(cell(4, COL.origin)).toHaveTextContent("Network");
+    expect(cell(1, COL.what)).toHaveTextContent("printer-hall192.0.2.10");
+    expect(cell(1, COL.scan)).toHaveTextContent(/^Smart Scan$/);
+    expect(cell(1, COL.result)).toHaveTextContent("Done, 6 open ports");
+    expect(cell(1, COL.startedBy)).toHaveTextContent(/^You$/);
+    expect(cell(1, COL.took)).toHaveTextContent("2 m 10 s");
+    expect(within(cell(1, 0)).queryByRole("checkbox")).toBeNull();
+    expect(within(cell(2, 0)).getByRole("checkbox")).toBeEnabled();
   });
 
-  it("summarizes the result: hosts up and open ports, an error, or nothing yet", () => {
+  it.each([
+    ["its own report", { ...smartRow }, "/hosts", { hostId: HOST_ID, run: smartRow.id }],
+    ["its own report when it is an older one", { ...smartRow, id: OLDER_RUN_ID }, "/hosts", { hostId: HOST_ID, run: OLDER_RUN_ID }],
+    ["its last scan, without a report", { ...smartRow, smart_scan: { ...smartRow.smart_scan, run: false } },
+      "/hosts", { hostId: HOST_ID, scan: LAST_SCAN_ID }],
+  ])("opens the host of a Smart Scan with %s", async (_, row, to, search) => {
+    showScans(row);
     render(<ScansPage />);
-    const rows = screen.getAllByRole("row");
-    const result = (row: number) =>
-      within(rows[row]).getAllByRole("cell")[COL.result];
-    expect(result(1)).toHaveTextContent("12 hosts up · 7 open");
-    expect(result(2)).toHaveTextContent("—"); // still running
-    expect(result(3)).toHaveTextContent("Connection refused");
-    expect(result(4)).toHaveTextContent("1 host up · 0 open");
+    await userEvent.click(screen.getAllByRole("row")[1]!);
+    expect(mockNavigate).toHaveBeenLastCalledWith({ to, search });
+  });
+
+  it("opens the last scan of a Smart Scan whose host is gone", async () => {
+    showScans({ ...smartRow, host: undefined });
+    render(<ScansPage />);
+    await userEvent.click(screen.getAllByRole("row")[1]!);
+    expect(url.search).toEqual({ scan: LAST_SCAN_ID });
+  });
+
+  it("filters by kind and starts at the first page", async () => {
+    url.reset({ page: 2 });
+    render(<ScansPage />);
+    await userEvent.selectOptions(screen.getByLabelText("Filter by kind"), "smart");
+    expect(url.search).toEqual({ kind: "smart" });
+    expect(mockUseScans).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "smart", page: 1 }));
+  });
+
+  it("exports the rows the filters leave", async () => {
+    url.reset({ kind: "device", status: "completed" });
+    render(<ScansPage />);
+    await openMore("Export as CSV");
+    expect(mockDownload).toHaveBeenCalledWith(
+      "/api/v1/scans/export",
+      expect.objectContaining({
+        combine_smart_scans: true, kind: "device", status: "completed", hide_automatic: true,
+      }),
+      "csv",
+    );
+  });
+
+  describe("on a phone", () => {
+    beforeEach(() => {
+      vi.stubGlobal("matchMedia", vi.fn(() => ({
+        matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      })));
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("lists scans as entries of two lines", () => {
+      showScans(smartRow, { ...smartRow, id: "b", status: "running", smart_scan: { ...smartRow.smart_scan, step: 2 } });
+      render(<ScansPage />);
+      expect(screen.queryByRole("columnheader")).toBeNull();
+      const entries = screen.getAllByRole("row");
+      expect(entries[0]).toHaveTextContent("printer-hallDone");
+      expect(entries[0]).toHaveTextContent("Smart Scan by you");
+      expect(entries[1]).toHaveTextContent("Step 2 of 4");
+    });
+
+    it("keeps the filters behind a button and New scan in the menu", async () => {
+      markSignedIn({ display_name: "Ada", auth_method: "oidc", role: "operator" });
+      render(<ScansPage />);
+      expect(screen.queryByLabelText("Filter by kind")).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: /filters/i }));
+      await userEvent.selectOptions(screen.getByLabelText("Filter by kind"), "network");
+      expect(url.search).toEqual({ kind: "network" });
+      await openMore("New scan");
+      expect(screen.getByTestId("run-scan-modal")).toBeInTheDocument();
+    });
   });
 
   // ── Automatic scans and search (#1387) ────────────────────────
   it("hides automatic scans by default", () => {
     render(<ScansPage />);
-    expect(
-      screen.getByRole("checkbox", { name: "Hide automatic scans" }),
-    ).toBeChecked();
+    expect(screen.getByText("Automatic scans hidden")).toBeInTheDocument();
     expect(mockUseScans).toHaveBeenLastCalledWith(
       expect.objectContaining({ hide_automatic: true }),
     );
   });
 
+  it("hides automatic scans again from the More menu", async () => {
+    url.reset({ automatic: "shown" });
+    render(<ScansPage />);
+    expect(screen.queryByText("Automatic scans hidden")).toBeNull();
+    await openMore("Hide automatic scans");
+    expect(url.search).toEqual({});
+    expect(screen.getByText("Automatic scans hidden")).toBeInTheDocument();
+  });
+
   it("requests every scan once automatic scans are shown", async () => {
     render(<ScansPage />);
-    await userEvent.click(
-      screen.getByRole("checkbox", { name: "Hide automatic scans" }),
-    );
+    await showAutomatic();
     const lastCall =
       mockUseScans.mock.calls[mockUseScans.mock.calls.length - 1][0];
     expect(lastCall).not.toHaveProperty("hide_automatic");
@@ -500,7 +572,7 @@ describe("ScansPage", () => {
 
   it("sorts by duration from the column header", async () => {
     render(<ScansPage />);
-    await userEvent.click(screen.getByRole("columnheader", { name: /Duration/ }));
+    await userEvent.click(screen.getByRole("columnheader", { name: /Took/ }));
     expect(mockUseScans).toHaveBeenLastCalledWith(
       expect.objectContaining({ sort_by: "duration" }),
     );
@@ -573,9 +645,7 @@ describe("ScansPage", () => {
     );
     try {
       render(<ScansPage />);
-      expect(
-        screen.getByRole("checkbox", { name: "Hide automatic scans" }),
-      ).toBeChecked();
+      expect(screen.getByText("Automatic scans hidden")).toBeInTheDocument();
       expect(mockUseScan).toHaveBeenCalledWith(auto);
       const dialog = screen.getByRole("dialog", { name: /scan details/i });
       expect(within(dialog).getByText("Smart Scan: 10.0.0.9")).toBeInTheDocument();
@@ -631,8 +701,8 @@ describe("ScansPage", () => {
       },
     } as never));
     render(<ScansPage />);
-    expect(screen.getByText("stopped")).toBeInTheDocument();
-    expect(screen.queryByText("failed")).not.toBeInTheDocument();
+    expect(screen.getByText("Stopped", { selector: "span" })).toBeInTheDocument();
+    expect(screen.queryByText("Failed", { selector: "span" })).not.toBeInTheDocument();
 
     const filter = screen.getByLabelText("Filter by status");
     await userEvent.selectOptions(filter, "stopped");
@@ -1176,12 +1246,6 @@ describe("ScansPage", () => {
     expect(screen.queryByText(/Page \d+ of \d+/)).not.toBeInTheDocument();
   });
 
-  it("renders the column toggle button", () => {
-    // ColumnToggle is mocked to null — just verify the page renders without error
-    render(<ScansPage />);
-    expect(screen.getByRole("table")).toBeInTheDocument();
-  });
-
   it("renders keyboard nav container with tabIndex 0", () => {
     render(<ScansPage />);
     // containerProps mock sets tabIndex: 0 on the wrapping div
@@ -1540,6 +1604,8 @@ describe("ScansPage — long port lists", () => {
       }),
     );
     render(<ScansPage />);
+    await openMore("Choose columns");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Ports" }));
     expect(screen.getByTitle(ports)).toHaveClass("truncate", "max-w-28");
   });
 });

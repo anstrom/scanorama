@@ -2,7 +2,7 @@ import { useScanDiff } from "../api/hooks/use-scan-diff";
 import { useOpenItem } from "../hooks/use-open-item";
 import { isBadRequest } from "../api/errors";
 import { useState, useCallback, useEffect, useRef } from "react";
-import { ScanLine, GitCompare, Search } from "lucide-react";
+import { Bot, Columns3, Download, GitCompare, ScanLine, Search } from "lucide-react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { SortOrder } from "../components/sort-header";
 import {
@@ -15,7 +15,11 @@ import {
   Th,
 } from "../components/data-table";
 import { controlStyles, tableStyles } from "../lib/table-styles";
-import { jobStatus } from "../lib/job-status";
+import { isCombined } from "../lib/scan-row";
+import { downloadExport } from "../lib/export-url";
+import type { ExportFormat } from "../lib/export-url";
+import { useUrlText } from "../lib/url-state";
+import type { HandlersScanResponse } from "../api/generated";
 import { Button } from "../components/button";
 import { MAX_SCAN_TARGETS } from "../components/run-scan-modal";
 import {
@@ -24,28 +28,24 @@ import {
   type ScanSortColumn,
 } from "../api/hooks/use-scans";
 import {
-  StatusBadge,
-  Skeleton,
   ScanDetailPanel,
   PaginationBar,
   RunScanModal,
 } from "../components";
-import { countSummary, formatDuration, formatRelativeTime } from "../lib/utils";
-import { cn, formatTargets } from "../lib/utils";
-import {
-  SCAN_ORIGIN_LABELS,
-  scanOrigin,
-  scanResultSummary,
-} from "../lib/scan-origin";
-import { ColumnToggle } from "../components/column-toggle";
-import type { ColumnDef } from "../components/column-toggle";
-import { ExportButton } from "../components/export-button";
+import { cn, countSummary } from "../lib/utils";
+import { ColumnChoices } from "../components/column-choices";
+import { FiltersButton } from "../components/filters-button";
+import { MoreMenu } from "../components/more-menu";
+import type { MoreMenuItem } from "../components/more-menu";
 import { useTableKeyNav } from "../hooks/use-table-key-nav";
+import { useMediaQuery } from "../hooks/use-media-query";
 import { useCan } from "../lib/permissions";
 import { DEFAULT_PAGE_SIZE } from "../lib/pagination";
+import { FilterChip } from "./hosts/filter-chip";
+import { SCAN_COLUMNS, WIDE_ONLY } from "./scans/columns";
+import { ScanCells, ScanEntry, SkeletonRows } from "./scans/scan-row";
 
-const SEARCH_DEBOUNCE_MS = 300;
-
+type ScanKind = "smart" | "device" | "network";
 type ScanStatus = "all" | "pending" | "running" | "completed" | "failed" | "stopped";
 
 /** A stopped scan is stored as failed, so each of the two leaves out the other. */
@@ -54,91 +54,6 @@ function statusParams(status: ScanStatus) {
   if (status === "stopped") return { stopped: true };
   if (status === "failed") return { status, stopped: false };
   return { status };
-}
-
-const SCAN_COLUMNS: ColumnDef[] = [
-  { key: "targets", label: "Targets", alwaysVisible: true },
-  { key: "name", label: "Name" },
-  { key: "status", label: "Status", alwaysVisible: true },
-  { key: "origin", label: "Origin" },
-  { key: "result", label: "Result" },
-  { key: "ports", label: "Ports" },
-  { key: "duration", label: "Duration" },
-  { key: "started", label: "Started" },
-];
-
-function SkeletonRows({
-  count,
-  colVis,
-}: {
-  count: number;
-  colVis: Record<string, boolean>;
-}) {
-  return (
-    <>
-      {Array.from({ length: count }).map((_, i) => (
-        <tr key={i} className={tableStyles.row}>
-          <Td className={tableStyles.checkCell} />
-          <Td>
-            <Skeleton className="h-3 w-40" />
-          </Td>
-          {colVis.name && (
-            <Td>
-              <Skeleton className="h-3 w-32" />
-            </Td>
-          )}
-          <Td>
-            <Skeleton className="h-4 w-20" />
-          </Td>
-          {colVis.origin && (
-            <Td>
-              <Skeleton className="h-3 w-16" />
-            </Td>
-          )}
-          {colVis.result && (
-            <Td>
-              <Skeleton className="h-3 w-24" />
-            </Td>
-          )}
-          {colVis.ports && (
-            <Td>
-              <Skeleton className="h-3 w-12" />
-            </Td>
-          )}
-          {colVis.duration && (
-            <Td>
-              <Skeleton className="h-3 w-16" />
-            </Td>
-          )}
-          {colVis.started && (
-            <Td>
-              <Skeleton className="h-3 w-20" />
-            </Td>
-          )}
-        </tr>
-      ))}
-    </>
-  );
-}
-
-function ResultCell({
-  scan,
-}: {
-  scan: Parameters<typeof scanResultSummary>[0];
-}) {
-  const result = scanResultSummary(scan);
-  if (!result) return <Td className="text-text-muted">—</Td>;
-  return (
-    <Td
-      className={cn(
-        "max-w-44 truncate tabular-nums",
-        result.tone === "danger" ? "text-danger" : "text-text-secondary",
-      )}
-      title={result.text}
-    >
-      {result.text}
-    </Td>
-  );
 }
 
 // ──────────────────────────────────────────────
@@ -161,11 +76,13 @@ export function ScansPage() {
       resetScroll: !replace,
     });
   }, [navigate]);
+  const kind = search.kind;
+  const nameSearch = search.q ?? "";
   // Most scans on a busy instance are queued by smart scan or a schedule, so
   // the list starts with only the ones an operator started.
-  const [hideAutomatic, setHideAutomatic] = useState(true);
-  const [searchInput, setSearchInput] = useState("");
-  const [nameSearch, setNameSearch] = useState("");
+  const hideAutomatic = search.automatic !== "shown";
+  const phone = !useMediaQuery("(min-width: 640px)");
+  const [showFilters, setShowFilters] = useState(false);
   const [sortBy, setSortBy] = useState<ScanSortColumn>("created_at");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
   // /scans?scan=<id> opens that scan's detail, e.g. from a host's scan history.
@@ -183,7 +100,7 @@ export function ScansPage() {
     {},
   );
   const [colVis, setColVis] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(SCAN_COLUMNS.map((c) => [c.key, true])),
+    Object.fromEntries(SCAN_COLUMNS.map((c) => [c.key, c.defaultVisible ?? true])),
   );
 
   const toggleCol = useCallback((key: string) => {
@@ -192,27 +109,22 @@ export function ScansPage() {
     setColVis((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
 
-  const handleStatusChange = useCallback((value: ScanStatus) => {
+  // Any other set of scans starts at its first page.
+  const setFilter = useCallback((patch: {
+    status?: Exclude<ScanStatus, "all">; kind?: ScanKind; automatic?: "shown"; q?: string;
+  }, replace = false) => {
     void navigate({
       to: "/scans",
-      search: (prev) => ({
-        ...prev,
-        status: value === "all" ? undefined : value,
-        page: undefined,
-      }),
+      search: (prev) => ({ ...prev, ...patch, page: undefined }),
+      replace,
       resetScroll: false,
     });
   }, [navigate]);
-
-  // Debounce the search box so each keystroke is not a request.
-  useEffect(() => {
-    if (searchInput.trim() === nameSearch) return;
-    const timer = setTimeout(() => {
-      setNameSearch(searchInput.trim());
-      setPage(1);
-    }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [searchInput, nameSearch, setPage]);
+  const commitSearch = useCallback(
+    (text: string) => setFilter({ q: text.trim() || undefined }, true),
+    [setFilter],
+  );
+  const [searchInput, setSearchInput] = useUrlText(nameSearch, commitSearch);
 
   const handleSort = useCallback(
     (column: ScanSortColumn) => {
@@ -250,20 +162,21 @@ export function ScansPage() {
     }
   }
 
-  const queryParams = {
-    page,
-    page_size: pageSize,
+  const listParams = {
+    // The steps of one Smart Scan are one row.
+    combine_smart_scans: true,
     sort_by: sortBy,
     sort_order: sortOrder,
     ...statusParams(statusFilter),
+    ...(kind ? { kind } : {}),
     ...(hideAutomatic ? { hide_automatic: true } : {}),
     ...(nameSearch ? { search: nameSearch } : {}),
   };
 
-  const filtered = hideAutomatic || statusFilter !== "all" || !!nameSearch;
+  const filtered = hideAutomatic || statusFilter !== "all" || !!kind || !!nameSearch;
   // The summary endpoint has no scan count. Request only one unfiltered row.
-  const { data: overall } = useScans({ page_size: 1 }, filtered);
-  const { data, isLoading, isError } = useScans(queryParams);
+  const { data: overall } = useScans({ page_size: 1, combine_smart_scans: true }, filtered);
+  const { data, isLoading, isError } = useScans({ page, page_size: pageSize, ...listParams });
 
   const scans = data?.data ?? [];
   // Targets of the ticked scans, merged without duplicates, to prefill
@@ -294,20 +207,35 @@ export function ScansPage() {
     selectedScanId && !pageScan && !isLoading ? selectedScanId : "",
   );
 
+  // A Smart Scan opens its host: with its report while that is stored, else
+  // with its last scan. Without the host, the last scan is what is left to show.
+  function openRow(scan: HandlersScanResponse) {
+    if (!isCombined(scan)) {
+      openScan(scan.id);
+      return;
+    }
+    const { run, last_scan_id: lastScan } = scan.smart_scan ?? {};
+    if (scan.host?.id) {
+      void navigate({ to: "/hosts", search: { hostId: scan.host.id, ...(run ? { run: scan.id } : { scan: lastScan }) } });
+    } else if (lastScan) {
+      openScan(lastScan);
+    }
+  }
+
   const { containerProps, isFocused, setFocusedIndex, rowProps } = useTableKeyNav({
     items: scans,
-    onActivate: (scan) => openScan(scan.id),
+    onActivate: openRow,
     onEscape: closeDetail,
   });
 
   // +1 for the always-present checkbox column
   const visibleColCount =
-    SCAN_COLUMNS.filter((c) => colVis[c.key] !== false).length + 1;
+    (phone ? 1 : SCAN_COLUMNS.filter((c) => colVis[c.key]).length) + 1;
 
   // Reset keyboard focus when page/filters change
   useEffect(() => {
     setFocusedIndex(-1);
-  }, [page, pageSize, statusFilter, hideAutomatic, nameSearch, sortBy, sortOrder, setFocusedIndex]);
+  }, [page, pageSize, statusFilter, kind, hideAutomatic, nameSearch, sortBy, sortOrder, setFocusedIndex]);
 
   // Replace out-of-range links so Back skips the invalid page.
   useEffect(() => {
@@ -328,16 +256,36 @@ export function ScansPage() {
       document.removeEventListener("new-scan-requested", handleNewScanRequested);
   }, [canScan]);
 
+  const newScan = () => setRunScanTargets(selectedTargets.join(", "));
+  const newScanLabel = selectedTargets.length > 0 ? `Scan selected targets (${compareIds.size})` : "New scan";
+  const exportAs = (format: ExportFormat) => () => downloadExport("/api/v1/scans/export", listParams, format);
+  // A phone's bar has room for it only in the menu, until scans are selected.
+  const newScanInMenu = phone && compareIds.size === 0;
+  const moreItems: MoreMenuItem[] = [
+    ...(canScan && newScanInMenu ? [{ label: newScanLabel, icon: ScanLine, onSelect: newScan }] : []),
+    ...(!phone ? [{
+      label: "Choose columns",
+      icon: Columns3,
+      panel: <ColumnChoices columns={SCAN_COLUMNS} visibility={colVis} onToggle={toggleCol} />,
+    }] : []),
+    ...(!hideAutomatic ? [{
+      label: "Hide automatic scans", icon: Bot, onSelect: () => setFilter({ automatic: undefined }),
+    }] : []),
+    { label: "Export as CSV", icon: Download, onSelect: exportAs("csv") },
+    { label: "Export as JSON", icon: Download, onSelect: exportAs("json") },
+  ];
+  const filterCount = (statusFilter === "all" ? 0 : 1) + (kind ? 1 : 0);
+
   return (
     <>
       <div className="space-y-3">
         {/* Filter bar */}
-        <div className={controlStyles.bar}>
-          <div className="relative flex-1 min-w-40 max-w-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-36 max-w-sm flex-1">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-text-muted pointer-events-none" />
             <input
               type="text"
-              placeholder="Search by name or target…"
+              placeholder="Search device, address or scan name"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               className={cn(controlStyles.field, "w-full pl-8")}
@@ -345,32 +293,45 @@ export function ScansPage() {
             />
           </div>
 
-          <select
-            value={statusFilter}
-            onChange={(e) => handleStatusChange(e.target.value as ScanStatus)}
-            className={controlStyles.field}
-            aria-label="Filter by status"
-          >
-            <option value="all">All statuses</option>
-            <option value="pending">Pending</option>
-            <option value="running">Running</option>
-            <option value="completed">Completed</option>
-            <option value="failed">Failed</option>
-            <option value="stopped">Stopped</option>
-          </select>
-
-          <label className="flex items-center gap-1.5 text-xs text-text-secondary cursor-pointer">
-            <input
-              type="checkbox"
-              checked={hideAutomatic}
-              onChange={(e) => {
-                setHideAutomatic(e.target.checked);
-                setPage(1);
-              }}
-              className="cursor-pointer"
+          {phone && (
+            <FiltersButton
+              count={filterCount}
+              open={showFilters}
+              panelId="scan-filters"
+              onClick={() => setShowFilters((open) => !open)}
             />
-            Hide automatic scans
-          </label>
+          )}
+          {(!phone || showFilters) && (
+            <div id="scan-filters" className="flex flex-wrap items-center gap-2 max-sm:order-last max-sm:w-full">
+              <select
+                value={statusFilter}
+                onChange={(e) => {
+                  const value = e.target.value as ScanStatus;
+                  setFilter({ status: value === "all" ? undefined : value });
+                }}
+                className={cn(controlStyles.field, "max-sm:flex-1")}
+                aria-label="Filter by status"
+              >
+                <option value="all">Any status</option>
+                <option value="pending">Waiting</option>
+                <option value="running">Running</option>
+                <option value="completed">Done</option>
+                <option value="failed">Failed</option>
+                <option value="stopped">Stopped</option>
+              </select>
+              <select
+                value={kind ?? ""}
+                onChange={(e) => setFilter({ kind: (e.target.value || undefined) as ScanKind | undefined })}
+                className={cn(controlStyles.field, "max-sm:flex-1")}
+                aria-label="Filter by kind"
+              >
+                <option value="">All kinds</option>
+                <option value="smart">Smart Scans</option>
+                <option value="device">One device</option>
+                <option value="network">Several devices</option>
+              </select>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-end gap-2 sm:ml-auto">
             {compareIds.size === MAX_COMPARE && (
@@ -388,9 +349,10 @@ export function ScansPage() {
                 Clear selection
               </Button>
             )}
-            {canScan && (
+            <MoreMenu items={moreItems} />
+            {canScan && !newScanInMenu && (
               <Button
-                onClick={() => setRunScanTargets(selectedTargets.join(", "))}
+                onClick={newScan}
                 disabled={tooManyTargets}
                 icon={<ScanLine className="h-3.5 w-3.5" />}
                 title={
@@ -401,28 +363,17 @@ export function ScansPage() {
                       : undefined
                 }
               >
-                {selectedTargets.length > 0
-                  ? `Scan selected targets (${compareIds.size})`
-                  : "New scan"}
+                {newScanLabel}
               </Button>
             )}
-            <ExportButton
-              basePath="/api/v1/scans/export"
-              params={{
-                sort_by: sortBy,
-                sort_order: sortOrder,
-                ...statusParams(statusFilter),
-                ...(hideAutomatic ? { hide_automatic: "true" } : {}),
-                ...(nameSearch ? { search: nameSearch } : {}),
-              }}
-            />
-            <ColumnToggle
-              columns={SCAN_COLUMNS}
-              visibility={colVis}
-              onToggle={toggleCol}
-            />
           </div>
         </div>
+
+        {hideAutomatic && (
+          <FilterChip clearLabel="Show automatic scans" onClear={() => setFilter({ automatic: "shown" })}>
+            Automatic scans hidden
+          </FilterChip>
+        )}
 
         {a && b && diff.isPending && (
           <p role="status" className="text-sm text-text-muted">Checking comparison…</p>
@@ -478,50 +429,53 @@ export function ScansPage() {
             className={tableStyles.region}
             aria-label="Scans table"
           >
-            <DataTable>
-              <TableHead>
-                <Th
-                  className={tableStyles.checkCell}
-                  aria-label="Select for comparison"
-                />
-                <Th>Targets</Th>
-                {colVis.name && <Th>Name</Th>}
-                <SortTh
-                  label="Status"
-                  column="status"
-                  sortBy={sortBy}
-                  sortOrder={sortOrder}
-                  onSort={handleSort}
-                />
-                {colVis.origin && <Th>Origin</Th>}
-                {colVis.result && <Th>Result</Th>}
-                {colVis.ports && <Th>Ports</Th>}
-                {colVis.duration && (
+            <DataTable className={phone ? "table-fixed" : undefined}>
+              {!phone && (
+                <TableHead>
+                  <Th
+                    className={tableStyles.checkCell}
+                    aria-label="Select for comparison"
+                  />
+                  <Th>What</Th>
+                  {colVis.scan && <Th>Scan</Th>}
                   <SortTh
-                    label="Duration"
-                    column="duration"
+                    label="Result"
+                    column="status"
                     sortBy={sortBy}
                     sortOrder={sortOrder}
                     onSort={handleSort}
                   />
-                )}
-                {colVis.started && (
-                  <SortTh
-                    label="Started"
-                    column="started_at"
-                    sortBy={sortBy}
-                    sortOrder={sortOrder}
-                    onSort={handleSort}
-                  />
-                )}
-              </TableHead>
+                  {colVis.started_by && <Th className={WIDE_ONLY}>Started by</Th>}
+                  {colVis.started && (
+                    <SortTh
+                      label="Started"
+                      column="started_at"
+                      sortBy={sortBy}
+                      sortOrder={sortOrder}
+                      onSort={handleSort}
+                    />
+                  )}
+                  {colVis.took && (
+                    <SortTh
+                      label="Took"
+                      column="duration"
+                      sortBy={sortBy}
+                      sortOrder={sortOrder}
+                      onSort={handleSort}
+                      className={cn("text-right", WIDE_ONLY)}
+                    />
+                  )}
+                  {colVis.name && <Th>Scan name</Th>}
+                  {colVis.ports && <Th>Ports</Th>}
+                </TableHead>
+              )}
               <tbody>
                 {isError ? (
                   <TableMessage colSpan={visibleColCount} tone="danger">
                     Failed to load scans.
                   </TableMessage>
                 ) : isLoading ? (
-                  <SkeletonRows count={8} colVis={colVis} />
+                  <SkeletonRows count={8} colVis={colVis} phone={phone} />
                 ) : scans.length === 0 ? (
                   <TableMessage colSpan={visibleColCount}>
                     {hideAutomatic ? "No scans found. Automatic scans are hidden." : "No scans found."}
@@ -539,7 +493,7 @@ export function ScansPage() {
                         key={scan.id}
                         {...rowProps(idx)}
                         onClick={() => {
-                          openScan(scan.id);
+                          openRow(scan);
                           setFocusedIndex(idx);
                         }}
                         className={cn(
@@ -552,68 +506,25 @@ export function ScansPage() {
                           className={tableStyles.checkCell}
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <input
-                            ref={id === a ? baselineCheckbox : undefined}
-                            type="checkbox"
-                            checked={isChecked}
-                            disabled={isDisabled}
-                            onChange={() => {
-                              toggleCompare(id);
-                              setTickedTargets((prev) => ({
-                                ...prev,
-                                [id]: scan.targets ?? [],
-                              }));
-                            }}
-                            aria-label={`Select scan ${id} for comparison`}
-                            className="cursor-pointer disabled:cursor-not-allowed"
-                          />
+                          {!isCombined(scan) && (
+                            <input
+                              ref={id === a ? baselineCheckbox : undefined}
+                              type="checkbox"
+                              checked={isChecked}
+                              disabled={isDisabled}
+                              onChange={() => {
+                                toggleCompare(id);
+                                setTickedTargets((prev) => ({
+                                  ...prev,
+                                  [id]: scan.targets ?? [],
+                                }));
+                              }}
+                              aria-label={`Select scan ${id} for comparison`}
+                              className="cursor-pointer disabled:cursor-not-allowed"
+                            />
+                          )}
                         </Td>
-                        <Td
-                          className="font-mono text-text-secondary max-w-36 truncate"
-                          title={scan.targets?.join(", ")}
-                        >
-                          {formatTargets(scan.targets)}
-                        </Td>
-                        {colVis.name && (
-                          <Td
-                            className="text-text-primary max-w-40 truncate"
-                            title={scan.name || undefined}
-                          >
-                            {scan.name || "—"}
-                          </Td>
-                        )}
-                        <Td>
-                          <StatusBadge status={jobStatus(scan)} />
-                        </Td>
-                        {colVis.origin && (
-                          <Td className="text-text-secondary whitespace-nowrap">
-                            {SCAN_ORIGIN_LABELS[scanOrigin(scan)]}
-                          </Td>
-                        )}
-                        {colVis.result && <ResultCell scan={scan} />}
-                        {colVis.ports && (
-                          <Td className="text-text-secondary tabular-nums">
-                            {/* max-width on a table cell alone does not
-                                reliably bound a long port list. */}
-                            <div className="max-w-28 truncate" title={scan.ports_scanned ?? undefined}>
-                              {scan.ports_scanned ?? "—"}
-                            </div>
-                          </Td>
-                        )}
-                        {colVis.duration && (
-                          <Td className="text-text-muted">
-                            {scan.duration_ms != null
-                              ? formatDuration(scan.duration_ms)
-                              : "—"}
-                          </Td>
-                        )}
-                        {colVis.started && (
-                          <Td className="text-text-muted whitespace-nowrap">
-                            {scan.started_at
-                              ? formatRelativeTime(scan.started_at)
-                              : "—"}
-                          </Td>
-                        )}
+                        {phone ? <ScanEntry scan={scan} /> : <ScanCells scan={scan} colVis={colVis} />}
                       </tr>
                     );
                   })

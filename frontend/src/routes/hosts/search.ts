@@ -43,11 +43,14 @@ export const DEFAULT_HOST_ORDER = "desc";
  * q (search text), status, scanning, os, product, type (device type), vendor, class
  * (classification), net (IP address or network in CIDR notation), sort, order,
  * page, size, filter (advanced expression), view ("coverage" shows the coverage
- * panel), hostId (open host) and certPort.
+ * panel), hostId (open host), run or scan (shown beside it) and certPort.
  * Invalid values fall back to the default.
  */
 export const hostsSearchSchema = z.object({
   hostId: z.string().uuid().optional().catch(undefined),
+  // Beside the open host: the report of this Smart Scan run, or this scan.
+  run: z.string().uuid().optional().catch(undefined),
+  scan: z.string().uuid().optional().catch(undefined),
   certPort: z.number().int().min(1).max(65535).optional().catch(undefined),
   // Links are untrusted: anything that is not a well-formed filter is dropped.
   filter: z.string().refine((f) => parseFilterParam(f) !== null).optional().catch(undefined),

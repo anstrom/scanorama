@@ -41,6 +41,10 @@ const scansSearchSchema = z.object({
   size: pageSizeParam,
   page: z.coerce.number().int().positive().optional().catch(undefined),
   status: z.enum(["pending", "running", "completed", "failed", "stopped"]).optional().catch(undefined),
+  kind: enumParam(["smart", "device", "network"]),
+  // Automatic scans are hidden without this.
+  automatic: enumParam(["shown"]),
+  q: textParam,
   scan: z.string().uuid().optional().catch(undefined),
 });
 

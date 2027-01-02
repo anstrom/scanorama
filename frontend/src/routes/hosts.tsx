@@ -221,6 +221,15 @@ function HostsView() {
   if (hostScan && hostScan.hostId !== selectedHost?.id) {
     setHostScan(null);
   }
+  // ?run= or ?scan= docks what a link names, until another one or none takes its place.
+  const linkedScan = search.hostId && (search.run || search.scan)
+    ? { hostId: search.hostId, scanId: search.run ? null : (search.scan ?? null), runId: search.run }
+    : null;
+  const dockedScan = hostScan ?? linkedScan;
+  function dockScan(scan: HostScan | null) {
+    setHostScan(scan);
+    if (search.run || search.scan) void updateSearch({ run: undefined, scan: undefined }, { replace: true });
+  }
   // Opening a host pushes an entry, so Back closes the panel before it
   // leaves the page; closing pushes too, so Forward reopens it.
   const openHost = useCallback(
@@ -228,7 +237,7 @@ function HostsView() {
       if (!host.id) return;
       void navigate({
         to: "/hosts",
-        search: (prev: HostsSearch) => ({ ...prev, hostId: host.addresses?.find((a) => a.ip_address === debouncedSearch)?.id ?? host.id, certPort: undefined }),
+        search: (prev: HostsSearch) => ({ ...prev, hostId: host.addresses?.find((a) => a.ip_address === debouncedSearch)?.id ?? host.id, certPort: undefined, run: undefined, scan: undefined }),
         // The list stays where it is scrolled behind the panel.
         resetScroll: false,
       });
@@ -240,7 +249,7 @@ function HostsView() {
     if (search.hostId) {
       void navigate({
         to: "/hosts",
-        search: (prev: HostsSearch) => ({ ...prev, hostId: undefined, certPort: undefined }),
+        search: (prev: HostsSearch) => ({ ...prev, hostId: undefined, certPort: undefined, run: undefined, scan: undefined }),
         resetScroll: false,
       });
     }
@@ -262,7 +271,7 @@ function HostsView() {
     (hostId: string, patch: Partial<HostsSearch> = {}) =>
       navigate({
         to: "/hosts",
-        search: (prev: HostsSearch) => ({ ...prev, ...patch, hostId, certPort: undefined }),
+        search: (prev: HostsSearch) => ({ ...prev, ...patch, hostId, certPort: undefined, run: undefined, scan: undefined }),
         replace: true,
         resetScroll: false,
       }),
@@ -913,7 +922,7 @@ function HostsView() {
           certPort={search.hostId ? search.certPort : undefined}
           onClose={closeHost}
           onScan={(ip) => setScanTarget({ text: ip, owners: hostOwner(ip, selectedHost.id) })}
-          onShowSmartScan={() => setHostScan({ hostId: selectedHost.id ?? "", scanId: null })}
+          onShowSmartScan={() => dockScan({ hostId: selectedHost.id ?? "", scanId: null })}
           allTags={allTags}
           onTagFilter={filterByTag}
           allGroups={allGroups}
@@ -921,8 +930,8 @@ function HostsView() {
         />
       )}
 
-      {selectedHost && hostScan && hostScan.hostId === selectedHost.id && (
-        <DockedScan host={selectedHost} scan={hostScan} onChange={setHostScan} onScanAgain={setScanTarget} />
+      {selectedHost && dockedScan && dockedScan.hostId === selectedHost.id && (
+        <DockedScan host={selectedHost} scan={dockedScan} onChange={dockScan} onScanAgain={setScanTarget} />
       )}
 
       {/* After the panels, so the dialog stacks above the host panel. */}
@@ -935,7 +944,7 @@ function HostsView() {
             // Started with a host panel open: follow the scan beside it.
             // A scan that could not be started stays pending; don't dock it.
             if (scanId && started && selectedHost?.id) {
-              setHostScan({ hostId: selectedHost.id, scanId, owners: scanTarget.owners });
+              dockScan({ hostId: selectedHost.id, scanId, owners: scanTarget.owners });
             }
           }}
         />

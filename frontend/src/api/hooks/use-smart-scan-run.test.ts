@@ -44,6 +44,27 @@ describe("useSmartScanRun", () => {
     expect(result.current.data).toBeNull();
   });
 
+  it("reads the given run, apart from the latest one", async () => {
+    api.GET.mockImplementation((_, options) => ok({ ...ended, id: options ? "older" : "newest" }));
+    const { result } = renderHookWithQuery(() => ({ one: useSmartScanRun("host-1", "older"), latest: useSmartScanRun("host-1") }));
+    await waitFor(() => expect(result.current.one.data?.id).toBe("older"));
+    await waitFor(() => expect(result.current.latest.data?.id).toBe("newest"));
+    expect(api.GET).toHaveBeenCalledWith(URL, { params: { run_id: "older" } });
+  });
+
+  it("returns null for a given run whose report is gone", async () => {
+    api.GET.mockReturnValue(fail(404, "not found"));
+    const { result } = renderHookWithQuery(() => useSmartScanRun("host-1", "older"));
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toBeNull();
+  });
+
+  it("reports an unknown host without a given run", async () => {
+    api.GET.mockReturnValue(fail(404, "host not found"));
+    const { result } = renderHookWithQuery(() => useSmartScanRun("host-1"));
+    await waitFor(() => expect(result.current.error?.message).toBe("host not found"));
+  });
+
   it("reports other errors", async () => {
     api.GET.mockReturnValue(fail(500, "db down"));
     const { result } = renderHookWithQuery(() => useSmartScanRun("host-1"));
@@ -147,6 +168,15 @@ describe("useStopSmartScanRun", () => {
     await waitFor(() => expect(result.current.run.data?.state).toBe("running"));
     await act(async () => { await result.current.stop.mutateAsync({ hostId: "host-1", runId: "run-1" }); });
     expect(api.DELETE).toHaveBeenCalledWith(URL, { params: { run_id: "run-1" } });
+    await waitFor(() => expect(result.current.run.data?.state).toBe("stopped"));
+  });
+
+  it("shows the result also where the run was opened by its id", async () => {
+    api.GET.mockReturnValue(ok(smartRun()));
+    api.DELETE.mockReturnValue(ok(smartRun({ state: "stopped" })));
+    const { result } = renderHookWithQuery(() => ({ run: useSmartScanRun("host-1", "run-1"), stop: useStopSmartScanRun() }));
+    await waitFor(() => expect(result.current.run.data?.state).toBe("running"));
+    await act(async () => { await result.current.stop.mutateAsync({ hostId: "host-1", runId: "run-1" }); });
     await waitFor(() => expect(result.current.run.data?.state).toBe("stopped"));
   });
 

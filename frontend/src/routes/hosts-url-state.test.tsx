@@ -131,6 +131,7 @@ vi.mock("../api/hooks/use-smart-scan-run", () => ({
   useStopSmartScanRun: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
 
+import { useSmartScanRun } from "../api/hooks/use-smart-scan-run";
 import {
   useHosts,
   useHost,
@@ -660,6 +661,31 @@ describe("HostsPage URL state", () => {
     expect(screen.getByRole("dialog", { name: /host details/i })).toBeInTheDocument();
     expect(statusSelect()).toHaveValue("up");
     expect(screen.getByText(/Page 2 of 3/)).toBeInTheDocument();
+  });
+
+  it("docks the scan a link names beside the host until it is closed", async () => {
+    urlState.reset({ hostId: "host-1", scan: "scan-9" });
+    render(<HostsPage />);
+    expect(screen.getByTestId("host-scan-panel")).toHaveTextContent("scan-9");
+    await userEvent.click(screen.getByRole("button", { name: "Close scan panel" }));
+    expect(screen.queryByTestId("host-scan-panel")).toBeNull();
+    expect(urlState.search).toEqual({ hostId: "host-1" });
+  });
+
+  it("docks the Smart Scan report a link names", () => {
+    urlState.reset({ hostId: "host-1", run: "run-0" });
+    render(<HostsPage />);
+    expect(useSmartScanRun).toHaveBeenCalledWith("host-1", "run-0");
+    expect(screen.getByRole("dialog", { name: /smart scan/i })).toBeInTheDocument();
+    expect(screen.queryByTestId("host-scan-panel")).toBeNull();
+  });
+
+  it("leaves a linked scan behind when another host opens", async () => {
+    urlState.reset({ hostId: "host-1", scan: "scan-9" });
+    render(<HostsPage />);
+    await userEvent.click(screen.getAllByRole("row")[2]!);
+    expect(urlState.search).toEqual({ hostId: "host-2" });
+    expect(screen.queryByTestId("host-scan-panel")).toBeNull();
   });
 
   // ── Total count ──────────────────────────────────────────────
