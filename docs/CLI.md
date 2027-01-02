@@ -443,7 +443,7 @@ from different networks returns `422`.
 The API returns 400 for unknown fields in JSON request bodies.
 
 - **Hosts** — Set `notes` on update and use `tags` for labels. Omit `description` and `metadata`.
-  Read `discovery_method` for how Scanorama found a host and `/hosts/{id}/scans` for its scan history.
+  Send `ip_address` on create only. Read `discovery_method` for how Scanorama found a host and `/hosts/{id}/scans` for its scan history.
 - **Schedules** — Omit `description`, `max_run_time`, `retry_delay`, `retry_on_error`, `max_retries`,
   `notify_on_fail`, `notify_emails`, `detect_os` and `options`. Use `?enabled=true` or `?enabled=false` to
   filter schedules. The response includes the run counts and, when recorded, `last_duration` in

@@ -797,10 +797,11 @@ func TestHostHandler_UpdateHost_Integration(t *testing.T) {
 	require.NoError(t, err)
 
 	// Update the host
-	updateRequest := HostRequest{
-		IP:       "192.168.1.210",
-		Hostname: hostName + "_updated",
-		OS:       "linux",
+	updatedName := hostName + "_updated"
+	updatedOS := "linux"
+	updateRequest := HostUpdateRequest{
+		Hostname: &updatedName,
+		OS:       &updatedOS,
 	}
 
 	body, err := json.Marshal(updateRequest)

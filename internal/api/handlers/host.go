@@ -180,9 +180,6 @@ type HostUpdateRequest struct {
 	// the request fails with 409 and changes nothing. Only with notes; when
 	// omitted or null, the notes are replaced whatever they are.
 	ExpectedNotes *string `json:"expected_notes,omitempty"`
-
-	// Accepted for compatibility with clients sending HostRequest. The IP is immutable.
-	IP string `json:"ip_address,omitempty"`
 }
 
 // HostResponse represents a host response.

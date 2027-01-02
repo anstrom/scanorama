@@ -17191,10 +17191,6 @@ const docTemplate = `{
                     "description": "Hostname sets the hostname, with surrounding whitespace removed; a string\nwithout a visible character clears it, as an empty one does.",
                     "type": "string"
                 },
-                "ip_address": {
-                    "description": "Accepted for compatibility with clients sending HostRequest. The IP is immutable.",
-                    "type": "string"
-                },
                 "is_vip": {
                     "description": "IsVIP marks a floating address whose backing MAC may change during failover.",
                     "type": "boolean"
