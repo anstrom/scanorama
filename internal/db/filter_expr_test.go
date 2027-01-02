@@ -250,6 +250,34 @@ func TestFilterExprParse(t *testing.T) {
 	})
 }
 
+func TestFilterExprParseRejectsIgnoredParts(t *testing.T) {
+	const leaf = `{"field":"status","cmp":"is","value":"up"`
+	const group = `{"op":"AND","conditions":[` + leaf + `}]`
+	tests := []struct {
+		name, input, want string
+	}{
+		{"field in group", group + `,"field":"status"}`, `group cannot contain "field"`},
+		{"cmp in group", group + `,"cmp":""}`, `group cannot contain "cmp"`},
+		{"value in group", group + `,"value":null}`, `group cannot contain "value"`},
+		{"value2 in group", group + `,"value2":"x"}`, `group cannot contain "value2"`},
+		{"conditions in leaf", leaf + `,"conditions":[]}`, `leaf cannot contain "conditions"`},
+		{"empty op in leaf", leaf + `,"op":""}`, "group cannot contain"},
+		{"value2 outside between", leaf + `,"value2":""}`, `"value2" requires cmp "between"`},
+		{"unknown root key", leaf + `,"extra":true}`, `unknown key "extra"`},
+		{"unknown nested key", `{"op":"AND","conditions":[` + leaf + `,"typo":true}]}`,
+			`condition[0]: unknown key "typo"`},
+		{"wrong case", `{"Field":"status","cmp":"is","value":"up"}`, `unknown key "Field"`},
+		{"duplicate key", leaf + `,"value":"down"}`, `duplicate object member name "value"`},
+		{"trailing value", leaf + `} {}`, "invalid filter expression JSON"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := ParseFilterExpr([]byte(tt.input))
+			require.ErrorContains(t, err, tt.want)
+		})
+	}
+}
+
 // ── TranslateFilterExpr ────────────────────────────────────────────────────────
 
 func TestFilterExprTranslate(t *testing.T) {

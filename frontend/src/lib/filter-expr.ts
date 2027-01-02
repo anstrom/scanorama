@@ -37,6 +37,20 @@ export function isFilterGroup(expr: FilterExpr): expr is FilterGroup {
   return "op" in expr && "conditions" in expr;
 }
 
+// Browser presets and links can carry keys from older versions. Copy the
+// parts of each node that the API uses before sending the filter back.
+function cleanFilterGroup(group: FilterGroup): FilterGroup {
+  return { op: group.op, conditions: group.conditions.map(cleanFilterExpr) };
+}
+
+function cleanFilterExpr(expr: FilterExpr): FilterExpr {
+  if (isFilterGroup(expr)) return cleanFilterGroup(expr);
+  const { field, cmp, value, value2 } = expr;
+  return cmp === "between" && value2 !== undefined
+    ? { field, cmp, value, value2 }
+    : { field, cmp, value };
+}
+
 /**
  * Drops conditions still waiting for a value, and groups left with none, so a
  * half-filled draft can be applied: the API rejects an empty value with 400.
@@ -266,7 +280,7 @@ export function parseFilterParam(encoded: string | undefined): FilterGroup | nul
   if (!encoded || encoded.length > MAX_ENCODED_FILTER) return null;
   const expr = deserializeFilter(encoded);
   return expr && typeof expr === "object" && isFilterGroup(expr) && isWellFormedExpr(expr, 0)
-    ? expr
+    ? cleanFilterGroup(expr)
     : null;
 }
 
@@ -291,7 +305,11 @@ const PRESETS_KEY = "scanorama:filter-presets:hosts";
 export function loadFilterPresets(): FilterPreset[] {
   try {
     const raw = localStorage.getItem(PRESETS_KEY);
-    return raw ? (JSON.parse(raw) as FilterPreset[]) : [];
+    if (!raw) return [];
+    return (JSON.parse(raw) as FilterPreset[]).map((preset) => ({
+      ...preset,
+      expr: cleanFilterExpr(preset.expr),
+    }));
   } catch { return []; }
 }
 

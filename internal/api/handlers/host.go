@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -393,7 +394,8 @@ type NameCandidateResponse struct {
 //	@Param selection query bool false "Return up to 500 matching devices for a bulk selection"
 //	@ID	listHosts
 func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
-	if err := validateHostFilterParams(r); err != nil {
+	filters, err := h.getHostFilters(r)
+	if err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
@@ -403,7 +405,6 @@ func (h *HostHandler) ListHosts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	filters := h.getHostFilters(r)
 	filters.NameRankOrder = h.ranking.Order(ctx)
 	if r.URL.Query().Get("selection") == "true" {
 		params = PaginationParams{Page: 1, PageSize: maxBulkHostIDs}
@@ -886,8 +887,7 @@ func hostBoolFilter(r *http.Request, key string) (*bool, error) {
 	return &value, nil
 }
 
-// validateHostFilterParams checks the filters shared by the list, counts,
-// export and bulk actions before getHostFilters reads them.
+// validateHostFilterParams checks query parameters other than the filter expression.
 func validateHostFilterParams(r *http.Request) error {
 	if column := r.URL.Query().Get("sort_by"); !db.ValidHostSortColumn(column) {
 		return fmt.Errorf("unknown sort_by %q", column)
@@ -912,18 +912,26 @@ func validateHostFilterParams(r *http.Request) error {
 	if network := strings.TrimSpace(r.URL.Query().Get("network")); network != "" && !isIPOrCIDR(network) {
 		return fmt.Errorf("network %q is not an IP address or CIDR range", network)
 	}
-	if filterJSON := r.URL.Query().Get("filter"); filterJSON != "" {
-		expr, err := db.ParseFilterExpr([]byte(filterJSON))
-		if err != nil {
-			return fmt.Errorf("invalid filter: %w", err)
-		}
-		// Values such as a port or a timestamp are checked only when the
-		// expression is translated to SQL.
-		if _, _, err := db.TranslateFilterExpr(expr, 1); err != nil {
-			return fmt.Errorf("invalid filter: %w", err)
-		}
-	}
 	return validateHostSelection(r)
+}
+
+func parseHostFilterExpr(query url.Values) (*db.FilterExpr, error) {
+	values, present := query["filter"]
+	if !present {
+		return nil, nil
+	}
+	if len(values) != 1 {
+		return nil, fmt.Errorf("invalid filter: provide one filter value")
+	}
+	expr, err := db.ParseFilterExpr([]byte(values[0]))
+	if err != nil {
+		return nil, fmt.Errorf("invalid filter: %w", err)
+	}
+	// Values such as ports and timestamps are checked when translated to SQL.
+	if _, _, err := db.TranslateFilterExpr(expr, 1); err != nil {
+		return nil, fmt.Errorf("invalid filter: %w", err)
+	}
+	return expr, nil
 }
 
 var localFilter = regexp.MustCompile(`^~[0-9a-f]{64}$`)
@@ -1341,64 +1349,70 @@ func (h *HostHandler) validateHostRequest(req *HostRequest) error {
 	return validateManualTags(req.Tags)
 }
 
-// getHostFilters extracts filter parameters from request.
-func (h *HostHandler) getHostFilters(r *http.Request) *db.HostFilters {
-	filters := &db.HostFilters{Product: r.URL.Query().Get("product")}
-	if id, err := uuid.Parse(r.URL.Query().Get(slowScanParam)); err == nil {
+// getHostFilters validates and extracts the filters shared by the list,
+// counts, export and bulk actions.
+func (h *HostHandler) getHostFilters(r *http.Request) (*db.HostFilters, error) {
+	// URL.Query silently drops invalid pairs, which can widen the selection.
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return nil, fmt.Errorf("invalid query string: %w", err)
+	}
+	if err := validateHostFilterParams(r); err != nil {
+		return nil, err
+	}
+	expr, err := parseHostFilterExpr(query)
+	if err != nil {
+		return nil, err
+	}
+	filters := &db.HostFilters{Product: query.Get("product"), Expr: expr}
+	if id, err := uuid.Parse(query.Get(slowScanParam)); err == nil {
 		filters.SlowScanID = &id
 	}
-	if value := r.URL.Query().Get(slowTargetsParam); value != "" {
+	if value := query.Get(slowTargetsParam); value != "" {
 		filters.SlowTargets = services.CanonicalTargets(strings.Split(value, ","))
 	}
 
-	if os := r.URL.Query().Get("os"); os != "" {
+	if os := query.Get("os"); os != "" {
 		filters.OSFamily = os
 	}
 
-	if status := r.URL.Query().Get("status"); status != "" {
+	if status := query.Get("status"); status != "" {
 		filters.Status = status
 	}
 
-	if network := strings.TrimSpace(r.URL.Query().Get("network")); network != "" {
+	if network := strings.TrimSpace(query.Get("network")); network != "" {
 		filters.Network = network
 	}
 
-	if search := r.URL.Query().Get("search"); search != "" {
+	if search := query.Get("search"); search != "" {
 		filters.Search = search
 	}
 
-	if sortBy := r.URL.Query().Get("sort_by"); sortBy != "" {
+	if sortBy := query.Get("sort_by"); sortBy != "" {
 		filters.SortBy = sortBy
 	}
 
-	if sortOrder := r.URL.Query().Get("sort_order"); sortOrder != "" {
+	if sortOrder := query.Get("sort_order"); sortOrder != "" {
 		filters.SortOrder = sortOrder
 	}
 
-	if vendor := r.URL.Query().Get("vendor"); vendor != "" {
+	if vendor := query.Get("vendor"); vendor != "" {
 		filters.Vendor = vendor
 	}
 
-	// Callers validate these first with validateHostFilterParams.
+	// These parameters were checked by validateHostFilterParams.
 	filters.IgnoreScanning, _ = hostBoolFilter(r, ignoreScanningParam)
 	filters.PendingMAC, _ = hostBoolFilter(r, pendingMACParam)
-	filters.ExcludeVacated, _ = strconv.ParseBool(r.URL.Query().Get(excludeVacatedParam))
-	filters.DeviceType = r.URL.Query().Get(deviceTypeKey)
-	filters.DeviceTypeSource = r.URL.Query().Get(deviceTypeSourceKey)
-	if v := r.URL.Query().Get(maxConfidenceKey); v != "" {
+	filters.ExcludeVacated, _ = strconv.ParseBool(query.Get(excludeVacatedParam))
+	filters.DeviceType = query.Get(deviceTypeKey)
+	filters.DeviceTypeSource = query.Get(deviceTypeSourceKey)
+	if v := query.Get(maxConfidenceKey); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
 			filters.MaxConfidence = &n
 		}
 	}
 
-	// Callers reject an invalid expression first with validateHostFilterParams.
-	if filterJSON := r.URL.Query().Get("filter"); filterJSON != "" {
-		if expr, err := db.ParseFilterExpr([]byte(filterJSON)); err == nil {
-			filters.Expr = expr
-		}
-	}
-
-	return filters
+	return filters, nil
 }
 
 // getScanFilters extracts scan filter parameters from request.

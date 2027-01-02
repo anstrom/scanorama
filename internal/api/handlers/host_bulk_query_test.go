@@ -5,14 +5,31 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
 	"github.com/anstrom/scanorama/internal/services"
 )
+
+func TestBulkSetDeviceType_RejectsMixedFilter(t *testing.T) {
+	h, _, ctrl := newHostHandlerWithMock(t)
+	defer ctrl.Finish()
+	filter := `{"op":"AND","conditions":[{"field":"status","cmp":"is","value":"up"}],"field":"status"}`
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/hosts/bulk/device-type?filter="+url.QueryEscape(filter),
+		bytes.NewBufferString(`{"all_matching":true,"device_type":"nas"}`))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+
+	h.BulkSetDeviceType(w, r)
+
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "group cannot contain")
+}
 
 // A query pair that cannot be parsed would otherwise be left out, and the
 // request would act on more hosts than it asked for. The mocks fail the test

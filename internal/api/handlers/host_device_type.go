@@ -5,7 +5,6 @@ import (
 	stderrors "errors"
 	"fmt"
 	"net/http"
-	"net/url"
 
 	"github.com/google/uuid"
 
@@ -182,12 +181,13 @@ func (h *HostHandler) resolveBulkHostIDs(
 		writeError(w, r, http.StatusBadRequest, fmt.Errorf("send host_ids or all_matching, not both"))
 		return nil, false
 	}
-	if err := validateBulkFilterParams(r); err != nil {
+	filters, err := h.getHostFilters(r)
+	if err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return nil, false
 	}
 	// One more than the cap tells "exactly 500" from "too many".
-	ids, err := h.service.ListHostIDs(r.Context(), h.getHostFilters(r), maxBulkHostIDs+1)
+	ids, err := h.service.ListHostIDs(r.Context(), filters, maxBulkHostIDs+1)
 	if err != nil {
 		handleDatabaseError(w, r, err, "list", entityTypeHosts, h.logger)
 		return nil, false
@@ -198,16 +198,6 @@ func (h *HostHandler) resolveBulkHostIDs(
 		return nil, false
 	}
 	return ids, true
-}
-
-// validateBulkFilterParams is validateHostFilterParams for a request that acts
-// on every matching host. URL.Query leaves out a pair it cannot parse, which
-// would widen the selection, so such a query is refused.
-func validateBulkFilterParams(r *http.Request) error {
-	if _, err := url.ParseQuery(r.URL.RawQuery); err != nil {
-		return fmt.Errorf("invalid query string: %w", err)
-	}
-	return validateHostFilterParams(r)
 }
 
 // parseBulkHostIDs checks a bulk request's host_ids: at least one, at most
@@ -268,15 +258,16 @@ type ReclassifyAllResponse struct {
 //	@Router	/hosts/device-type/reclassify [post]
 //	@ID	reclassifyAllHostDeviceTypes
 func (h *HostHandler) ReclassifyAllDeviceTypes(w http.ResponseWriter, r *http.Request) {
+	filters, err := h.getHostFilters(r)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err)
+		return
+	}
 	if h.reclassifier == nil {
 		writeError(w, r, http.StatusServiceUnavailable, fmt.Errorf("device type reclassification is not available"))
 		return
 	}
-	if err := validateBulkFilterParams(r); err != nil {
-		writeError(w, r, http.StatusBadRequest, err)
-		return
-	}
-	n, err := h.reclassifier.Start(r.Context(), h.getHostFilters(r))
+	n, err := h.reclassifier.Start(r.Context(), filters)
 	if stderrors.Is(err, services.ErrReclassifierStopped) {
 		writeError(w, r, http.StatusServiceUnavailable, err)
 		return

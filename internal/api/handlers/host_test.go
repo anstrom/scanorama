@@ -278,7 +278,8 @@ func TestHostHandler_GetHostFilters(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest("GET", "/api/v1/hosts"+tt.queryParams, http.NoBody)
-			filters := handler.getHostFilters(req)
+			filters, err := handler.getHostFilters(req)
+			require.NoError(t, err)
 
 			assert.Equal(t, tt.expectedFilter.Status, filters.Status)
 			assert.Equal(t, tt.expectedFilter.OSFamily, filters.OSFamily)
@@ -586,7 +587,7 @@ func BenchmarkHostHandler_GetHostFilters(b *testing.B) {
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_ = handler.getHostFilters(req)
+		_, _ = handler.getHostFilters(req)
 	}
 }
 

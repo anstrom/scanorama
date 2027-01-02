@@ -121,6 +121,7 @@ func TestHostHandler_ListAndExport_RejectInvalidFilter(t *testing.T) {
 		name, filter, wantMsg string
 	}{
 		{"not JSON", "not-json", "invalid filter expression JSON"},
+		{"empty filter", "", "invalid filter expression JSON"},
 		{"unknown field", `{"field":"bogus_field","cmp":"is","value":"x"}`, `unknown filter field "bogus_field"`},
 		{"unknown device type", `{"field":"device_type","cmp":"is","value":"toaster"}`, `unknown device type`},
 		{"group name, not ID", `{"field":"group","cmp":"is","value":"Servers"}`, `group "Servers" is not a group ID`},
@@ -128,6 +129,10 @@ func TestHostHandler_ListAndExport_RejectInvalidFilter(t *testing.T) {
 		{"port out of range", `{"field":"open_port","cmp":"is","value":"99999"}`, "port"},
 		{"date not a timestamp", `{"field":"last_seen","cmp":"gt","value":"yesterday"}`, "invalid date/time"},
 		{"scan count not a number", `{"field":"scan_count","cmp":"gt","value":"many"}`, "scan_count"},
+		{"leaf with conditions", `{"field":"status","cmp":"is","value":"up","conditions":[]}`,
+			`leaf cannot contain "conditions"`},
+		{"unknown key in group", `{"op":"AND","conditions":[{"field":"status","cmp":"is","value":"up","extra":true}]}`,
+			`condition[0]: unknown key "extra"`},
 	}
 	for _, tt := range tests {
 		for _, path := range hostListPaths {
@@ -368,7 +373,9 @@ func TestSlowTargetsFilter_PaddedOctets(t *testing.T) {
 	h := &HostHandler{}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/hosts?slow_targets=192.0.2.001,192.0.2.01-10", nil)
 
-	assert.Equal(t, []string{"192.0.2.1", "192.0.2.1-10"}, h.getHostFilters(req).SlowTargets)
+	filters, err := h.getHostFilters(req)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"192.0.2.1", "192.0.2.1-10"}, filters.SlowTargets)
 }
 
 func TestListHosts_ExcludeVacated(t *testing.T) {

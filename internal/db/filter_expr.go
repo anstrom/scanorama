@@ -4,6 +4,7 @@ package db
 
 import (
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"net/netip"
 	"strconv"
@@ -147,9 +148,9 @@ const (
 // ParseFilterExpr decodes a JSON-encoded filter expression and validates it.
 // Returns an error if the JSON is malformed or the expression is structurally invalid.
 func ParseFilterExpr(data []byte) (*FilterExpr, error) {
-	var expr FilterExpr
-	if err := json.Unmarshal(data, &expr); err != nil {
-		return nil, fmt.Errorf("invalid filter expression JSON: %w", err)
+	expr, err := decodeFilterExpr(data, 0)
+	if err != nil {
+		return nil, err
 	}
 	if err := validateFilterExpr(&expr, 0); err != nil {
 		return nil, err
@@ -157,11 +158,80 @@ func ParseFilterExpr(data []byte) (*FilterExpr, error) {
 	return &expr, nil
 }
 
+// Decode each node separately so errors can name the key and the condition
+// that contains it. Check key presence even for empty or null values.
+func decodeFilterExpr(data []byte, depth int) (FilterExpr, error) {
+	const conditionsKey = "conditions"
+	var expr FilterExpr
+	if depth > maxFilterDepth {
+		return expr, filterDepthError()
+	}
+	var keys map[string]json.RawMessage
+	if err := jsonv2.Unmarshal(data, &keys); err != nil {
+		return expr, fmt.Errorf("invalid filter expression JSON: %w", err)
+	}
+	_, group := keys["op"]
+	var children []json.RawMessage
+	fields := map[string]any{
+		"op": &expr.Op, conditionsKey: &children, "field": &expr.Field, "cmp": &expr.Cmp,
+		"value": &expr.Value, "value2": &expr.Value2,
+	}
+	for key, raw := range keys {
+		dest, known := fields[key]
+		switch {
+		case !known:
+			return expr, fmt.Errorf("unknown key %q", key)
+		case group && key != "op" && key != conditionsKey:
+			return expr, fmt.Errorf("group cannot contain %q", key)
+		case !group && key == conditionsKey:
+			return expr, fmt.Errorf("leaf cannot contain %q", key)
+		}
+		if err := json.Unmarshal(raw, dest); err != nil {
+			return expr, fmt.Errorf("invalid filter expression JSON in %q: %w", key, err)
+		}
+	}
+	if !group {
+		if _, present := keys["value2"]; present && expr.Cmp != filterCmpBetween {
+			return expr, fmt.Errorf("%q requires cmp %q", "value2", filterCmpBetween)
+		}
+		return expr, nil
+	}
+	var err error
+	expr.Conditions, err = decodeFilterConditions(children, expr.Op, depth)
+	return expr, err
+}
+
+func decodeFilterConditions(children []json.RawMessage, op string, depth int) ([]FilterExpr, error) {
+	if op == "" {
+		return nil, fmt.Errorf("invalid group operator %q: must be AND or OR", op)
+	}
+	if len(children) > maxFilterConditions {
+		return nil, filterConditionLimitError()
+	}
+	conditions := make([]FilterExpr, len(children))
+	for i, raw := range children {
+		child, err := decodeFilterExpr(raw, depth+1)
+		if err != nil {
+			return nil, fmt.Errorf("condition[%d]: %w", i, err)
+		}
+		conditions[i] = child
+	}
+	return conditions, nil
+}
+
+func filterDepthError() error {
+	return fmt.Errorf("filter expression exceeds maximum nesting depth of %d", maxFilterDepth)
+}
+
+func filterConditionLimitError() error {
+	return fmt.Errorf("group exceeds maximum of %d conditions", maxFilterConditions)
+}
+
 // validateFilterExpr recursively validates a filter expression.
 // It enforces depth limits, group structure, and leaf field/operator compatibility.
 func validateFilterExpr(expr *FilterExpr, depth int) error {
 	if depth > maxFilterDepth {
-		return fmt.Errorf("filter expression exceeds maximum nesting depth of %d", maxFilterDepth)
+		return filterDepthError()
 	}
 
 	// ── Group node ──────────────────────────────────────────────────────────
@@ -182,7 +252,7 @@ func validateGroupExpr(expr *FilterExpr, depth int) error {
 		return emptyGroupError(expr)
 	}
 	if len(expr.Conditions) > maxFilterConditions {
-		return fmt.Errorf("group exceeds maximum of %d conditions", maxFilterConditions)
+		return filterConditionLimitError()
 	}
 	for i := range expr.Conditions {
 		if err := validateFilterExpr(&expr.Conditions[i], depth+1); err != nil {

@@ -71,11 +71,11 @@ const (
 //	@Router	/hosts/export [get]
 //	@ID	exportHosts
 func (h *HostHandler) ExportHosts(w http.ResponseWriter, r *http.Request) {
-	if err := validateHostFilterParams(r); err != nil {
+	filters, err := h.getHostFilters(r)
+	if err != nil {
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	filters := h.getHostFilters(r)
 	filters.NameRankOrder = h.ranking.Order(r.Context())
 	if filters.Expr != nil {
 		// A filter can name a group that is gone, which only the database
@@ -85,7 +85,7 @@ func (h *HostHandler) ExportHosts(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	format, ok := beginExport(w, r, entityTypeHosts, validateHostFilterParams)
+	format, ok := beginExport(w, r, entityTypeHosts, nil)
 	if !ok {
 		return
 	}
@@ -128,9 +128,11 @@ func beginExport(
 		return "", false
 	}
 
-	if err := validate(r); err != nil {
-		writeError(w, r, http.StatusBadRequest, err)
-		return "", false
+	if validate != nil {
+		if err := validate(r); err != nil {
+			writeError(w, r, http.StatusBadRequest, err)
+			return "", false
+		}
 	}
 
 	filename := fmt.Sprintf("%s-%s.%s", entity, time.Now().Format("2006-01-02"), format)

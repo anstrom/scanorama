@@ -64,6 +64,9 @@ func TestHostHandler_GetHostCoverage_Errors(t *testing.T) {
 		defer ctrl.Finish()
 		for _, query := range []string{
 			"status=bogus",
+			"filter=%zz",
+			"filter=" + url.QueryEscape(`{"field":"status","cmp":"is","value":"up"}`) + "&filter=invalid",
+			"filter=" + url.QueryEscape(`{"field":"status","cmp":"is","value":"up","conditions":[]}`),
 			"filter=" + url.QueryEscape(`{"field":"missing","cmp":"is","value":"vendor"}`),
 			"filter=" + url.QueryEscape(`{"field":"knowledge_score","cmp":"lt","value":"low"}`),
 		} {
