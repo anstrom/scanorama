@@ -2204,8 +2204,6 @@ export interface HandlersHostUpdateRequest {
      * without a visible character clears it, as an empty one does.
      */
   hostname?: string;
-  /** Accepted for compatibility with clients sending HostRequest. The IP is immutable. */
-  ip_address?: string;
   /** IsVIP marks a floating address whose backing MAC may change during failover. */
   is_vip?: boolean;
   /**

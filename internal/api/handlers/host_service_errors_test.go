@@ -87,3 +87,15 @@ func TestHostHandler_ServiceErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateHostRejectsIPAddress(t *testing.T) {
+	h := NewHostHandler(nilHostServicer{}, createTestLogger(), nil)
+	router := mux.NewRouter()
+	router.HandleFunc("/hosts/{id}", h.UpdateHost).Methods(http.MethodPut)
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/hosts/"+uuid.NewString(),
+		strings.NewReader(`{"ip_address":"192.0.2.10"}`))
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, decodeErrorBody(t, w), `unknown field "ip_address"`)
+}
