@@ -123,6 +123,13 @@ export interface DbCertificate {
   tls_version?: string;
 }
 
+export interface DbCertificateReportCounts {
+  all: number;
+  expired: number;
+  hosts: number;
+  next_30_days: number;
+}
+
 export type DbDNSRecordRecordType = 'A' | 'AAAA' | 'PTR' | 'CNAME' | 'MX' | 'TXT' | 'SRV';
 export interface DbDNSRecord {
   host_id?: string;
@@ -807,9 +814,12 @@ export interface DbReportDevice {
 export interface DbReportGroup {
   expires?: string;
   host_count: number;
+  host_name?: string;
   issuer: string;
   key: string;
   name: string;
+  other_names?: number;
+  ports?: number[];
   versions: string[];
 }
 
@@ -2825,6 +2835,7 @@ export interface HandlersServiceListResponse {
 }
 
 export interface HandlersServiceReportResponse {
+  counts?: DbCertificateReportCounts;
   data: DbReportGroup[];
   pagination: HandlersPaginationInfo;
 }
@@ -4540,6 +4551,8 @@ export type ListServiceHostsProtocol = 'tcp' | 'udp';
 export type ListServiceReportParams = {
   /** Search groups and endpoints */
   search?: string;
+  /** Certificate expiry filter */
+  expiry?: ListServiceReportExpiry;
   /** Sort column */
   sort_by?: ListServiceReportSortBy;
   /** Sort direction */
@@ -4550,6 +4563,7 @@ export type ListServiceReportParams = {
   page_size?: number;
 };
 
+export type ListServiceReportExpiry = 'expired' | 'next_30_days';
 export type ListServiceReportSortBy = 'name' | 'version' | 'issuer' | 'expires' | 'host_count';
 export type ListServiceReportSortOrder = 'asc' | 'desc';
 export type ListReportDevicesParams = {

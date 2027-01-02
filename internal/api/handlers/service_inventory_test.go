@@ -21,7 +21,10 @@ import (
 // mockServiceInventoryStore wires only the methods a test case needs; an
 // unset method panics, which proves validation stopped the request.
 type mockServiceInventoryStore struct {
-	devices        func(context.Context, string, string, int, int) ([]db.ReportDevice, int64, error)
+	devices           func(context.Context, string, string, int, int) ([]db.ReportDevice, int64, error)
+	certificateReport func(context.Context, db.ReportFilters, int, int) (
+		[]db.ReportGroup, int64, db.CertificateReportCounts, error,
+	)
 	report         func(context.Context, db.ReportFilters, int, int) ([]db.ReportGroup, int64, error)
 	listServicesFn func(
 		ctx context.Context, filters *db.ServiceListFilters, offset, limit int,
@@ -42,6 +45,16 @@ func (m *mockServiceInventoryStore) ListReport(ctx context.Context, f db.ReportF
 	[]db.ReportGroup, int64, error,
 ) {
 	return m.report(ctx, f, offset, limit)
+}
+
+func (m *mockServiceInventoryStore) ListCertificateReport(ctx context.Context, f db.ReportFilters, offset, limit int) (
+	[]db.ReportGroup, int64, db.CertificateReportCounts, error,
+) {
+	if m.certificateReport != nil {
+		return m.certificateReport(ctx, f, offset, limit)
+	}
+	groups, total, err := m.report(ctx, f, offset, limit)
+	return groups, total, db.CertificateReportCounts{}, err
 }
 
 func (m *mockServiceInventoryStore) ListServices(
@@ -455,6 +468,34 @@ func TestServiceReport(t *testing.T) {
 	assert.EqualValues(t, 1, row["host_count"])
 	assert.Equal(t, []any{}, decodeRaw(t, serveServices(store, path+"certificates"))["data"])
 	assert.Equal(t, http.StatusInternalServerError, serveServices(store, path+"ssh").Code)
+}
+
+func TestCertificateReportCounts(t *testing.T) {
+	const path = "/api/v1/services/reports/certificates"
+	store := &mockServiceInventoryStore{
+		certificateReport: func(_ context.Context, f db.ReportFilters, offset, limit int) (
+			[]db.ReportGroup, int64, db.CertificateReportCounts, error,
+		) {
+			assert.Equal(t, db.CertificatesExpired, f.Expiry)
+			assert.Equal(t, 25, offset)
+			assert.Equal(t, 25, limit)
+			return nil, 2, db.CertificateReportCounts{All: 31, Expired: 2, Next30Days: 1, Hosts: 7}, nil
+		},
+	}
+	w := serveServices(store, path+"?expiry=expired&page=2&page_size=25")
+	require.Equal(t, http.StatusOK, w.Code)
+	raw := decodeRaw(t, w)
+	assert.Equal(t, []any{}, raw["data"])
+	assert.Equal(t, map[string]any{"all": 31.0, "expired": 2.0, "next_30_days": 1.0, "hosts": 7.0}, raw["counts"])
+	assert.EqualValues(t, 2, raw["pagination"].(map[string]any)["total_items"])
+	assert.Equal(t, http.StatusBadRequest, serveServices(store, path+"?expiry=unknown").Code)
+	assert.Equal(t, http.StatusBadRequest, serveServices(store, "/api/v1/services/reports/web?expiry=expired").Code)
+	store.certificateReport = func(context.Context, db.ReportFilters, int, int) (
+		[]db.ReportGroup, int64, db.CertificateReportCounts, error,
+	) {
+		return nil, 0, db.CertificateReportCounts{}, fmt.Errorf("read certificates")
+	}
+	assert.Equal(t, http.StatusInternalServerError, serveServices(store, path).Code)
 }
 
 func TestReportDevices(t *testing.T) {

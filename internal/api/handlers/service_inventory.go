@@ -30,6 +30,9 @@ const (
 type ServiceInventoryStore interface {
 	ListReportDevices(context.Context, string, string, int, int) ([]db.ReportDevice, int64, error)
 	ListReport(context.Context, db.ReportFilters, int, int) ([]db.ReportGroup, int64, error)
+	ListCertificateReport(context.Context, db.ReportFilters, int, int) (
+		[]db.ReportGroup, int64, db.CertificateReportCounts, error,
+	)
 	ListServices(
 		ctx context.Context, filters *db.ServiceListFilters, offset, limit int,
 	) ([]db.ServiceGroup, int64, error)

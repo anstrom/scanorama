@@ -200,6 +200,22 @@ definitions:
       tls_version:
         type: string
     type: object
+  db.CertificateReportCounts:
+    properties:
+      all:
+        type: integer
+      expired:
+        type: integer
+      hosts:
+        type: integer
+      next_30_days:
+        type: integer
+    required:
+    - all
+    - expired
+    - hosts
+    - next_30_days
+    type: object
   db.DNSRecord:
     properties:
       host_id:
@@ -962,12 +978,20 @@ definitions:
         type: string
       host_count:
         type: integer
+      host_name:
+        type: string
       issuer:
         type: string
       key:
         type: string
       name:
         type: string
+      other_names:
+        type: integer
+      ports:
+        items:
+          type: integer
+        type: array
       versions:
         items:
           type: string
@@ -4240,6 +4264,8 @@ definitions:
     type: object
   handlers.ServiceReportResponse:
     properties:
+      counts:
+        $ref: '#/definitions/db.CertificateReportCounts'
       data:
         items:
           $ref: '#/definitions/db.ReportGroup'
@@ -14624,6 +14650,13 @@ paths:
       - description: Search groups and endpoints
         in: query
         name: search
+        type: string
+      - description: Certificate expiry filter
+        enum:
+        - expired
+        - next_30_days
+        in: query
+        name: expiry
         type: string
       - description: Sort column
         enum:

@@ -168,17 +168,22 @@ type CurrentCertificate struct {
 	Issuer      string
 }
 
+func currentCertificateSource(since, until string) string {
+	return `
+	FROM certificates cert
+	JOIN hosts ON hosts.id = cert.host_id
+	JOIN address_periods held ON held.ip_address = hosts.ip_address
+	WHERE ` + originAt("cert.origin", "'tcp'", "cert.port").inPeriod("held.period").eligibleWithin(since, until)
+}
+
 var currentCertificatesSQL = `
 	SELECT cert.host_id, host((cert.origin).address), cert.port, (cert.origin).observed_at,
 	       COALESCE(cert.subject_cn, ''), COALESCE(cert.issuer, ''),
 	       cert.sans,
 	       CASE WHEN cert.dns_checked_at > $2 AND cert.dns_checked_at <= $3 THEN cert.dns_names ELSE '{}' END,
 	       hosts.is_vip, COALESCE(cert.fingerprint,''), cert.not_after, cert.ip_sans
-	FROM certificates cert
-	JOIN hosts ON hosts.id = cert.host_id
-	JOIN address_periods held ON held.ip_address = hosts.ip_address
-	WHERE cert.host_id = ANY($1::uuid[])
-	  AND ` + originAt("cert.origin", "'tcp'", "cert.port").inPeriod("held.period").eligible() + `
+	` + currentCertificateSource("$2", "$3") + `
+	  AND cert.host_id = ANY($1::uuid[])
 	ORDER BY cert.host_id, cert.port`
 
 // readCurrentCertificates calls emit for every eligible certificate of the

@@ -28,16 +28,21 @@ const (
 )
 
 type ReportFilters struct {
-	Kind, Search, SortBy, SortOrder string
+	Kind, Search, SortBy, SortOrder, Expiry string
 }
 
 type ReportGroup struct {
-	Key       string     `json:"key" validate:"required"`
-	Name      string     `json:"name" validate:"required"`
-	Versions  []string   `json:"versions" validate:"required"`
-	Issuer    string     `json:"issuer" validate:"required"`
-	Expires   *time.Time `json:"expires,omitempty"`
-	HostCount int        `json:"host_count" validate:"required"`
+	Key          string     `json:"key" validate:"required"`
+	Name         string     `json:"name" validate:"required"`
+	Versions     []string   `json:"versions" validate:"required"`
+	Issuer       string     `json:"issuer" validate:"required"`
+	Expires      *time.Time `json:"expires,omitempty"`
+	HostCount    int        `json:"host_count" validate:"required"`
+	Ports        []int64    `json:"ports,omitempty"`
+	OtherNames   int        `json:"other_names,omitempty"`
+	HostName     string     `json:"host_name,omitempty"`
+	FirstHostID  uuid.UUID  `json:"-"`
+	FirstAddress string     `json:"-"`
 }
 
 type ReportDevice struct {
@@ -59,9 +64,8 @@ type ReportEndpoint struct {
 
 type reportBucket struct {
 	ReportGroup
-	Devices   []ReportDevice
-	fullNames string
-	index     map[uuid.UUID]int
+	Devices []ReportDevice
+	index   map[uuid.UUID]int
 }
 
 type reportRows map[string]*reportBucket
@@ -115,6 +119,10 @@ func (rows reportRows) add(g ReportGroup, id uuid.UUID, ep ReportEndpoint) {
 func (r *ServiceInventoryRepository) ListReport(ctx context.Context, f ReportFilters, offset, limit int) (
 	[]ReportGroup, int64, error,
 ) {
+	if f.Kind == ReportCertificates {
+		groups, total, _, err := r.ListCertificateReport(ctx, f, offset, limit)
+		return groups, total, err
+	}
 	rows, err := r.reportRows(ctx, f.Kind)
 	if err != nil {
 		return nil, 0, err
@@ -125,6 +133,9 @@ func (r *ServiceInventoryRepository) ListReport(ctx context.Context, f ReportFil
 func (r *ServiceInventoryRepository) ListReportDevices(ctx context.Context, kind, key string, offset, limit int) (
 	[]ReportDevice, int64, error,
 ) {
+	if kind == ReportCertificates {
+		return r.listCertificateDevices(ctx, key, offset, limit)
+	}
 	rows, err := r.reportRows(ctx, kind)
 	if err != nil {
 		return nil, 0, err
@@ -151,11 +162,7 @@ func (r *ServiceInventoryRepository) reportRows(ctx context.Context, kind string
 		return nil, err
 	}
 	rows := make(reportRows)
-	if kind == ReportCertificates {
-		err = rows.certificates(ctx, v, members)
-	} else {
-		err = rows.software(ctx, v, members, kind)
-	}
+	err = rows.software(ctx, v, members, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -167,32 +174,6 @@ func reportDevice(m deviceGroups, id uuid.UUID) uuid.UUID {
 		return ids[0]
 	}
 	return id
-}
-
-func (rows reportRows) certificates(ctx context.Context, v *InventoryRead, m deviceGroups) error {
-	var ids []uuid.UUID
-	if err := v.tx.SelectContext(ctx, &ids, "SELECT DISTINCT host_id FROM certificates"); err != nil {
-		return sanitizeDBError("list certificate hosts", err)
-	}
-	return readCurrentCertificates(ctx, v.tx, ids, newEvidenceWindow(v.at, v.repo.Policy),
-		func(id uuid.UUID, _ bool, c *CurrentCertificate) {
-			names := append(slices.Clone(c.SANs), c.IPSANs...)
-			if c.SubjectCN != "" {
-				names = append(names, c.SubjectCN)
-			}
-			slices.Sort(names)
-			names = slices.Compact(names)
-			full := strings.Join(names, ", ")
-			key := reportKey(c.Fingerprint)
-			if c.Fingerprint == "" {
-				// A replacement on the same port is another certificate; a rescan is not.
-				key = reportKey(id, c.Address, c.Transport, c.Port, full, c.Issuer, c.NotAfter)
-			}
-			rows.add(ReportGroup{Key: key, Name: reportText(full), Issuer: reportText(c.Issuer),
-				Expires: c.NotAfter}, reportDevice(m, id),
-				ReportEndpoint{HostID: id, Address: c.Address, Port: c.Port, Protocol: c.Transport})
-			rows[key].fullNames = full
-		})
 }
 
 // Prefilter only to limit the resolver batch. Only the current reads it returns can contribute a row.
@@ -378,8 +359,7 @@ func (b *reportBucket) sortDevices() {
 	})
 }
 func (b *reportBucket) matches(q string) bool {
-	if strings.Contains(strings.ToLower(b.fullNames), q) ||
-		strings.Contains(strings.ToLower(b.Name+" "+b.Issuer), q) {
+	if strings.Contains(strings.ToLower(b.Name+" "+b.Issuer), q) {
 		return true
 	}
 	for _, d := range b.Devices {

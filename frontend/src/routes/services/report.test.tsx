@@ -26,7 +26,9 @@ function setupDefaultMocks() {
   } } as never);
   report.mockReset();
   report.mockReturnValue({ data: {
-    data: [group], pagination: { total_items: 61, total_pages: 2 },
+    data: [{ ...group, ports: [443, 8443] }],
+    counts: { all: 61, expired: 2, next_30_days: 1, hosts: 51 },
+    pagination: { total_items: 61, total_pages: 2 },
   } } as never);
 }
 beforeEach(setupDefaultMocks);
@@ -53,12 +55,37 @@ it("opens both ports of a device and resets the open row on sort and search", as
 it("opens the certificate on the serving address and port", async () => {
   await renderWithRouter(<ServiceReportPage kind="certificates" />, { path: "/services/certificates" });
   expect(report).toHaveBeenCalledWith("certificates", expect.objectContaining({ sort_by: "expires", sort_order: "asc" }));
-  expect(screen.getByText("61 certificates")).toBeVisible();
-  expect(screen.getByText("2030-04-01")).toBeVisible();
-  // jsdom has no layout: this class is what keeps the names readable when narrow.
-  expect(screen.getByRole("button", { name: "Sample" }).closest("td")).toHaveClass("min-w-56");
+  expect(screen.getByText("61 certificates on 51 hosts.")).toBeVisible();
+  expect(screen.getByText(new Date(group.expires).toLocaleDateString(undefined, {
+    day: "numeric", month: "short", year: "numeric",
+  }))).toBeVisible();
+  expect(screen.getByText("ports 443, 8443")).toBeVisible();
   fireEvent.click(screen.getByText("Sample"));
   expect((await screen.findByText(/8443\/tcp/)).closest("a")?.href).toContain("certPort=8443");
+});
+
+it("sends the chosen expiry filter to the server and resets paging", async () => {
+  await renderWithRouter(<ServiceReportPage kind="certificates" />, {
+    path: "/services/certificates",
+  });
+  expect(screen.getByRole("button", { name: "All 61" })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+  await waitFor(() => expect(report).toHaveBeenLastCalledWith("certificates", expect.objectContaining({ page: 2 })));
+  fireEvent.click(screen.getByRole("button", { name: "Next 30 days 1" }));
+  await waitFor(() => expect(report).toHaveBeenLastCalledWith("certificates", expect.objectContaining({
+    expiry: "next_30_days", page: 1,
+  })));
+});
+
+it("marks a certificate expired at its exact expiry time", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2030-04-01T00:00:00Z"));
+    await renderWithRouter(<ServiceReportPage kind="certificates" />, { path: "/services/certificates" });
+    expect(screen.getByText("Expired less than a day ago")).toHaveClass("text-danger");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("preserves validated URL values and drops invalid sizes", () => {

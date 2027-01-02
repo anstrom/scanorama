@@ -11511,6 +11511,16 @@ const docTemplate = `{
                     },
                     {
                         "enum": [
+                            "expired",
+                            "next_30_days"
+                        ],
+                        "type": "string",
+                        "description": "Certificate expiry filter",
+                        "name": "expiry",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
                             "name",
                             "version",
                             "issuer",
@@ -13291,6 +13301,29 @@ const docTemplate = `{
                 }
             }
         },
+        "db.CertificateReportCounts": {
+            "type": "object",
+            "required": [
+                "all",
+                "expired",
+                "hosts",
+                "next_30_days"
+            ],
+            "properties": {
+                "all": {
+                    "type": "integer"
+                },
+                "expired": {
+                    "type": "integer"
+                },
+                "hosts": {
+                    "type": "integer"
+                },
+                "next_30_days": {
+                    "type": "integer"
+                }
+            }
+        },
         "db.DNSRecord": {
             "type": "object",
             "properties": {
@@ -14351,6 +14384,9 @@ const docTemplate = `{
                 "host_count": {
                     "type": "integer"
                 },
+                "host_name": {
+                    "type": "string"
+                },
                 "issuer": {
                     "type": "string"
                 },
@@ -14359,6 +14395,15 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "other_names": {
+                    "type": "integer"
+                },
+                "ports": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
                 },
                 "versions": {
                     "type": "array",
@@ -18647,6 +18692,9 @@ const docTemplate = `{
                 "pagination"
             ],
             "properties": {
+                "counts": {
+                    "$ref": "#/definitions/db.CertificateReportCounts"
+                },
                 "data": {
                     "type": "array",
                     "items": {
