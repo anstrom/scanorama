@@ -2042,10 +2042,10 @@ func hostEqualityConditions(filters *HostFilters) []filterCondition {
 
 // buildHostFilters creates WHERE clause and args for host filtering.
 func buildHostFilters(filters *HostFilters) (whereClause string, args []interface{}) {
-	return filterScope(false).build(filters)
+	return filterScope(false).build(filters, hostTextMatches{})
 }
 
-func (devices filterScope) build(filters *HostFilters) (whereClause string, args []any) {
+func (devices filterScope) build(filters *HostFilters, matches hostTextMatches) (whereClause string, args []any) {
 	for _, condition := range hostEqualityConditions(filters) {
 		part, value := devices.equality(condition, len(args)+1)
 		args = append(args, value)
@@ -2070,20 +2070,18 @@ func (devices filterScope) build(filters *HostFilters) (whereClause string, args
 		whereClause = appendWhere(whereClause, exclude)
 	}
 
-	// Search is an ILIKE across the address and every name the host can be
-	// shown under (see hostSearchCondition). It cannot be represented as a
-	// simple equality filterCondition, so we append it manually after the
-	// standard conditions have been built.
 	if filters.Search != "" {
 		args = append(args, containsPattern(filters.Search))
-		whereClause = appendWhere(whereClause, devices.member(hostSearchCondition(len(args))))
+		condition := hostSearchCondition(len(args))
+		condition, args = appendTextMatches(condition, args, matches.search)
+		whereClause = appendWhere(whereClause, devices.member(condition))
 	}
 
 	if filters.Vendor != "" {
-		paramIdx := len(args) + 1
-		pattern := containsPattern(filters.Vendor)
-		whereClause = appendWhere(whereClause, devices.member(fmt.Sprintf("h.vendor ILIKE $%d", paramIdx)))
-		args = append(args, pattern)
+		args = append(args, containsPattern(filters.Vendor))
+		condition := fmt.Sprintf("h.vendor ILIKE $%d", len(args))
+		condition, args = appendTextMatches(condition, args, matches.vendor)
+		whereClause = appendWhere(whereClause, devices.member(condition))
 	}
 
 	whereClause, args = appendDeviceTypeFilters(filters, whereClause, args)
@@ -2130,7 +2128,7 @@ func hostSearchCondition(n int) string {
 // The first test of the mDNS and of the certificate term only saves time: it
 // passes every match, and spares most rows the exact test after it.
 func hostNameSearchCondition(n int) string {
-	return fmt.Sprintf(`h.hostname ILIKE $%[1]d
+	return fmt.Sprintf(`(h.hostname ILIKE $%[1]d AND BTRIM(h.hostname, '%[2]s') ILIKE $%[1]d)
 		OR BTRIM(h.custom_name, '%[2]s') ILIKE $%[1]d
 		OR (h.mdns_name ILIKE $%[1]d AND BTRIM(h.mdns_name, '%[2]s') ILIKE '%%.local'
 			AND REGEXP_REPLACE(BTRIM(h.mdns_name, '%[2]s'), '^([^.]+)[.]local$', '\1', 'i') ILIKE $%[1]d)

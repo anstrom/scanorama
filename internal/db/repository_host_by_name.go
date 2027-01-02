@@ -221,7 +221,11 @@ func (r *HostRepository) hostConditions(
 	if err := r.db.bindGaps(ctx, current.Expr, network); err != nil {
 		return "", nil, false, err
 	}
-	where, args = devices.build(&current)
+	matches, err := r.searchTextMatches(ctx, &current)
+	if err != nil {
+		return "", nil, false, err
+	}
+	where, args = devices.build(&current, matches)
 	if filters.Product != "" {
 		ids, err := r.hostsForProduct(ctx, filters.Product)
 		if err != nil {

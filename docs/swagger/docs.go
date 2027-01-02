@@ -3708,13 +3708,13 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Filter by vendor, case-insensitive substring",
+                        "description": "Filter by network adapter vendor or shown hardware maker, case-insensitive substring",
                         "name": "vendor",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "Search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host",
+                        "description": "Search by IP address, any name the host can be shown under, or the name or maker of the shown hardware",
                         "name": "search",
                         "in": "query"
                     },
@@ -4070,13 +4070,13 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "With all_matching: filter by vendor",
+                        "description": "With all_matching: filter by network adapter vendor or shown hardware maker",
                         "name": "vendor",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "With all_matching: search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host",
+                        "description": "With all_matching: search by IP address, any name the host can be shown under, or the name or maker of the shown hardware",
                         "name": "search",
                         "in": "query"
                     },
@@ -4255,13 +4255,13 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "With all_matching: filter by vendor",
+                        "description": "With all_matching: filter by network adapter vendor or shown hardware maker",
                         "name": "vendor",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "With all_matching: search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host",
+                        "description": "With all_matching: search by IP address, any name the host can be shown under, or the name or maker of the shown hardware",
                         "name": "search",
                         "in": "query"
                     },
@@ -4564,13 +4564,13 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Filter by vendor, case-insensitive substring",
+                        "description": "Filter by network adapter vendor or shown hardware maker, case-insensitive substring",
                         "name": "vendor",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "Search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host",
+                        "description": "Search by IP address, any name the host can be shown under, or the name or maker of the shown hardware",
                         "name": "search",
                         "in": "query"
                     },
@@ -4777,13 +4777,13 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Filter by vendor, case-insensitive substring",
+                        "description": "Filter by network adapter vendor or shown hardware maker, case-insensitive substring",
                         "name": "vendor",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "Search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host",
+                        "description": "Search by IP address, any name the host can be shown under, or the name or maker of the shown hardware",
                         "name": "search",
                         "in": "query"
                     },
@@ -4901,13 +4901,13 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Filter by vendor, case-insensitive substring",
+                        "description": "Filter by network adapter vendor or shown hardware maker, case-insensitive substring",
                         "name": "vendor",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "Search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host",
+                        "description": "Search by IP address, any name the host can be shown under, or the name or maker of the shown hardware",
                         "name": "search",
                         "in": "query"
                     },
@@ -11055,7 +11055,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Search across hosts (by IP address or any name they can be shown under), networks (by name/CIDR),\nscans (by target), and profiles (by name) in a single request.\nq must be 2–100 characters. Results are grouped by entity type.",
+                "description": "Search hosts by IP address, displayed names, or the name or maker of their shown hardware.\nAlso searches networks (by name/CIDR), scans (by target), and profiles (by name).\nq must be 2–100 characters. Results are grouped by entity type.",
                 "produces": [
                     "application/json"
                 ],
@@ -12405,13 +12405,13 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "With all_matching: filter by vendor",
+                        "description": "With all_matching: filter by network adapter vendor or shown hardware maker",
                         "name": "vendor",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "With all_matching: search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host",
+                        "description": "With all_matching: search by IP address, any name the host can be shown under, or the name or maker of the shown hardware",
                         "name": "search",
                         "in": "query"
                     },

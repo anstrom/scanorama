@@ -344,37 +344,48 @@ func (r *GroupRepository) requireGroup(ctx context.Context, groupID uuid.UUID) e
 	return requireRow(ctx, r.db, groupExistsQuery, "group", groupID)
 }
 
+func (r *GroupRepository) searchGroupMembers(
+	ctx context.Context, groupID uuid.UUID, offset, limit int, search string,
+) ([]*Host, int64, error) {
+	if err := r.requireGroup(ctx, groupID); err != nil {
+		return nil, 0, err
+	}
+	filters := &HostFilters{Search: search, SortBy: "ip_address", SortOrder: "asc",
+		Expr: &FilterExpr{Field: filterFieldGroup, Cmp: filterCmpIs, Value: groupID.String()}}
+	return NewHostRepository(r.db).ListHosts(ctx, filters, offset, limit)
+}
+
 // GetGroupMembers filters a group's hosts as the host search does before
 // paginating them.
 func (r *GroupRepository) GetGroupMembers(
 	ctx context.Context, groupID uuid.UUID, offset, limit int, search string,
 ) ([]*Host, int64, error) {
+	if search != "" {
+		read, release, err := r.db.knowledgeInventory(ctx)
+		if err != nil {
+			return nil, 0, err
+		}
+		defer release()
+		return r.searchGroupMembers(read, groupID, offset, limit, search)
+	}
 	if v := r.db.inventory(ctx); v != nil {
 		groups, err := v.membership(ctx)
 		if err != nil {
 			return nil, 0, err
 		}
 		if len(groups) > 0 {
-			if err := r.requireGroup(ctx, groupID); err != nil {
-				return nil, 0, err
-			}
-			filters := &HostFilters{Search: search, SortBy: "ip_address", SortOrder: "asc",
-				Expr: &FilterExpr{Field: filterFieldGroup, Cmp: filterCmpIs, Value: groupID.String()}}
-			return NewHostRepository(r.db).ListHosts(ctx, filters, offset, limit)
+			return r.searchGroupMembers(ctx, groupID, offset, limit, "")
 		}
 	}
-	pattern := ""
-	if search != "" {
-		pattern = containsPattern(search)
-	}
+
 	matchingMembers := `
 		FROM hosts h
 		JOIN host_group_members hgm ON h.id = hgm.host_id
-		WHERE hgm.group_id = $1 AND ($2 = '' OR ` + hostSearchCondition(2) + `)
+		WHERE hgm.group_id = $1
 	`
 	var total int64
 	err := r.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) `+matchingMembers, groupID, pattern,
+		`SELECT COUNT(*) `+matchingMembers, groupID,
 	).Scan(&total)
 	if err != nil {
 		return nil, 0, sanitizeDBError("count group members", err)
@@ -415,9 +426,9 @@ func (r *GroupRepository) GetGroupMembers(
 			h.tags
 		` + matchingMembers + `
 		ORDER BY h.ip_address, h.id
-		LIMIT $3 OFFSET $4
+		LIMIT $2 OFFSET $3
 	`
-	rows, err := r.db.QueryContext(ctx, query, groupID, pattern, limit, offset)
+	rows, err := r.db.QueryContext(ctx, query, groupID, limit, offset)
 	if err != nil {
 		return nil, 0, sanitizeDBError("list group members", err)
 	}

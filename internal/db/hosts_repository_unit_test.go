@@ -645,6 +645,8 @@ func TestListHosts_WithVendorFilter(t *testing.T) {
 	db, mock := newMockDB(t)
 	expectKnowledgeBegin(mock)
 	expectKnowledgeMembers(mock)
+	mock.ExpectQuery(`SELECT h.id FROM hosts h .*FROM identity_decisions`).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 
 	// COUNT query issued first.
 	mock.ExpectQuery("SELECT COUNT").

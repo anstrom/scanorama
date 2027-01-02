@@ -17,6 +17,8 @@ type Shown struct {
 	Target     *ShownTarget `json:"target" validate:"required" extensions:"x-nullable"`
 	Family     *string      `json:"family,omitempty"`
 	ObservedAt *time.Time   `json:"observed_at,omitempty"`
+
+	catalogFamily string
 }
 
 // ShownTarget keeps the decision target separate from a versioned label.
@@ -24,6 +26,18 @@ type Shown struct {
 type ShownTarget struct {
 	ProductID *string `json:"product_id" validate:"required" extensions:"x-nullable"`
 	Label     *string `json:"label" validate:"required" extensions:"x-nullable"`
+}
+
+// CatalogProductID identifies the catalog record behind the label. A reported
+// model code can display its catalog family while retaining its own target.
+func (s *Shown) CatalogProductID() string {
+	if s.catalogFamily != "" {
+		return s.catalogFamily
+	}
+	if s.Target != nil && s.Target.ProductID != nil {
+		return *s.Target.ProductID
+	}
+	return ""
 }
 
 func named(label, family, version *string) string {
@@ -53,6 +67,7 @@ func (a *answered) showHardware(products ProductLookup, maker string) {
 	family := products.product(productcatalog.Hardware, Target{ProductID: a.reportedCodeFamily})
 	if family.Name != "" && !family.Private && !family.Overridden {
 		a.Shown.Label = family.Name
+		a.Shown.catalogFamily = a.reportedCodeFamily
 	}
 }
 

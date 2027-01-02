@@ -55,6 +55,7 @@ type ProductInfo struct {
 	FirmwareVersion bool // reported firmware is the version of this OS
 	Kind            productcatalog.Kind
 	Name            string
+	Vendor          string
 	Parent          string // the family it belongs to
 	// Private products exist in this installation only.
 	Private bool
@@ -69,7 +70,7 @@ func (c *Catalog) ProductInfo(id string) (ProductInfo, bool) {
 	if !ok {
 		return ProductInfo{}, false
 	}
-	return ProductInfo{Model: p.Model != "", Kind: p.Kind, Name: p.Name, Parent: p.Relations.Parent,
+	return ProductInfo{Model: p.Model != "", Kind: p.Kind, Name: p.Name, Vendor: p.Vendor, Parent: p.Relations.Parent,
 		OSApplicability: p.OSApplicability, OSPlatform: p.OSPlatform, OSProduct: p.OSProduct,
 		FirmwareVersion: p.FirmwareVersion}, true
 }

@@ -513,7 +513,7 @@ func TestProductInfoIsBundled(t *testing.T) {
 	require.NoError(t, err)
 	got, ok := catalog.ProductInfo(testIPhone6)
 	assert.True(t, ok)
-	assert.Equal(t, ProductInfo{Model: true, Kind: productcatalog.Hardware, Name: "iPhone 6",
+	assert.Equal(t, ProductInfo{Model: true, Kind: productcatalog.Hardware, Name: "iPhone 6", Vendor: "Apple",
 		Parent: "apple-iphone"}, got)
 	_, ok = catalog.ProductInfo("no-such-product")
 	assert.False(t, ok)

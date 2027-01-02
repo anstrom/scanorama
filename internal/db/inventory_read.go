@@ -27,6 +27,7 @@ type InventoryRead struct {
 	scores             map[uuid.UUID]int
 	allScores          bool
 	products           map[string][]uuid.UUID
+	textMatches        map[hostTextSearch]hostTextMatches
 	gapFilter          bool
 	groups             deviceGroups
 	devices            deviceIndex
@@ -95,7 +96,7 @@ func (v *InventoryRead) Close() {
 	if v.hosts != nil {
 		_ = v.tx.Rollback()
 		v.hosts, v.facts, v.products, v.systems = nil, nil, nil, nil
-		v.groups, v.devices, v.serviceProjections = nil, nil, nil
+		v.groups, v.devices, v.serviceProjections, v.textMatches = nil, nil, nil, nil
 		v.scores, v.allScores = nil, false
 	}
 }

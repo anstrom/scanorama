@@ -379,8 +379,8 @@ type NameCandidateResponse struct {
 //	@Param	exclude_vacated query bool false "Leave out hosts whose last known address another host holds" default(false)
 //	@Param	slow_scan_id query string false "Show slow hosts among the targets of a stored scan" format(uuid)
 //	@Param	slow_targets query string false "Show slow hosts among these comma-separated IPs, CIDRs or inventory names"
-//	@Param	vendor query string false "Filter by vendor, case-insensitive substring"
-//	@Param	search query string false "Search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host"
+//	@Param	vendor query string false "Filter by network adapter vendor or shown hardware maker, case-insensitive substring"
+//	@Param	search query string false "Search by IP address, any name the host can be shown under, or the name or maker of the shown hardware"
 //	@Param	sort_by query string false "Sort column; display_name sorts by the name shown, hosts without one last; hostname by the stored hostname; an unknown column returns 400; last_port_scan counts a host never scanned as the oldest" Enums(id,ip_address,display_name,hostname,os_family,status,last_seen,first_seen,vendor,device_type,device_type_confidence,open_ports,scan_count,response_time_ms,response_time_avg_ms,scan_duration_ms,scan_ms_per_port,knowledge_score,last_port_scan) default(last_seen)
 //	@Param	sort_order query string false "Sort direction" Enums(asc,desc) default(desc)
 //	@Param	filter query string false "Structured filter expression, JSON-encoded"

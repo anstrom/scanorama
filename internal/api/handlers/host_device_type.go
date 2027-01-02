@@ -110,8 +110,8 @@ type BulkDeviceTypeResponse struct {
 //	@Param	os query string false "With all_matching: filter by OS family"
 //	@Param	product query string false "Filter by shown catalog product ID"
 //	@Param	network query string false "With all_matching: filter by IP address or CIDR range"
-//	@Param	vendor query string false "With all_matching: filter by vendor"
-//	@Param	search query string false "With all_matching: search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host"
+//	@Param	vendor query string false "With all_matching: filter by network adapter vendor or shown hardware maker"
+//	@Param	search query string false "With all_matching: search by IP address, any name the host can be shown under, or the name or maker of the shown hardware"
 //	@Param	slow_scan_id query string false "With all_matching: select slow hosts among the targets of a stored scan" format(uuid)
 //	@Param	slow_targets query string false "With all_matching: select slow hosts among these comma-separated IPs, CIDRs, or inventory names"
 //	@Param	filter query string false "With all_matching: structured filter expression, JSON-encoded"
@@ -255,8 +255,8 @@ type ReclassifyAllResponse struct {
 //	@Param	os query string false "Filter by OS family"
 //	@Param	product query string false "Filter by shown catalog product ID"
 //	@Param	network query string false "Filter by IP address or CIDR range"
-//	@Param	vendor query string false "Filter by vendor, case-insensitive substring"
-//	@Param	search query string false "Search IP address and every name a host can be shown under: custom name, stored hostname, mDNS, SNMP and PTR names, DNS zone names (records and CNAME aliases) and certificate names that DNS resolves to the host"
+//	@Param	vendor query string false "Filter by network adapter vendor or shown hardware maker, case-insensitive substring"
+//	@Param	search query string false "Search by IP address, any name the host can be shown under, or the name or maker of the shown hardware"
 //	@Param	filter query string false "Structured filter expression, JSON-encoded"
 //	@Success	202 {object} ReclassifyAllResponse
 //	@Failure	400 {object} ErrorResponse
