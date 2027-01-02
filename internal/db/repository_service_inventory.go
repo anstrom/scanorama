@@ -22,8 +22,8 @@ const (
 	// ServiceSignalCleartext marks remote access or file transfer without
 	// encryption (telnet, ftp, rsh, VNC, ...).
 	ServiceSignalCleartext = "cleartext"
-	// ServiceSignalDatabase marks a service on a port the port catalog files
-	// under the database category.
+	// ServiceSignalDatabase marks a service the port catalog files under the
+	// database category.
 	ServiceSignalDatabase = "database"
 	// ServiceSignalSingleHost marks a service name that runs on one host only.
 	ServiceSignalSingleHost = "single_host"
@@ -100,7 +100,8 @@ type ServiceGroup struct {
 	Service string `json:"service"`
 	Product string `json:"product"`
 	Version string `json:"version"`
-	// Category is the port catalog category of the group's ports.
+	// Category is the port catalog category of the service, whatever port it
+	// runs on.
 	Category string `json:"category"`
 	// Ports lists the distinct "port/protocol" pairs, lowest port first.
 	Ports     []string `json:"ports"`
@@ -225,6 +226,16 @@ func splitScanProductSQL(product, version string) string {
 	) scan_name ON true`
 }
 
+// catalogServiceName gives a recognized service the name the port catalog has
+// for it, where nmap uses another one.
+const catalogServiceName = `CASE LOWER(confirmed.service)
+				WHEN 'cassandra-native' THEN 'cassandra'
+				WHEN 'domain' THEN 'dns'
+				WHEN 'ms-sql-s' THEN 'mssql'
+				WHEN 'ms-wbt-server' THEN 'rdp'
+				WHEN 'oracle-tns' THEN 'oracle'
+				ELSE LOWER(confirmed.service) END`
+
 var inventoryListener = kubernetesService("hosts", "r.protocol", "r.port", "confirmed.service")
 
 // serviceObsCTE yields one row per currently open port, by the latest state that
@@ -240,10 +251,20 @@ var inventoryListener = kubernetesService("hosts", "r.protocol", "r.port", "conf
 // marks the ports it adds. Both facts survive the deletion of old scans: the
 // retention task keeps them in retained_port_states and retained_host_history.
 //
+// The category belongs to the recognized service, not to the port number: HTTPS
+// on a port registered to a database is no database. The catalog entry of the
+// port counts only if the reply names its service, as service or as product
+// (Elasticsearch answers as http). It then picks among the categories of a
+// service that has several.
+//
 // Service replies can label a listener while it belongs to the address
 // and the port has stayed open. Banners and SNMP use the evidence window.
 var serviceObsCTE = `
-	WITH scans AS (
+	WITH service_categories AS (
+		SELECT LOWER(service) AS service, MODE() WITHIN GROUP (ORDER BY category) AS category
+		FROM port_definitions WHERE service <> '' AND category <> '' GROUP BY LOWER(service)
+	),
+	scans AS (
 		SELECT ps.host_id, ps.port, COALESCE(ps.protocol, 'tcp') AS protocol,
 			ps.first_open_at, ps.first_open_job_id,
 			CASE WHEN rh.first_scanned_at <= MIN(ps.scanned_at) OVER (PARTITION BY ps.host_id)
@@ -282,7 +303,7 @@ var serviceObsCTE = `
 			END AS version,
 			COALESCE(NULLIF(confirmed.banner, ''), NULLIF(sb.script_banner, ''), '') AS banner,
 			CASE WHEN ` + inventoryListener + ` IS NOT NULL
-				THEN 'container' ELSE COALESCE(pd.category, '') END AS category,
+				THEN 'container' ELSE COALESCE(NULLIF(pd.category, ''), sc.category, '') END AS category,
 			COALESCE(
 				NOT o.in_first_job AND o.first_seen >= NOW() - MAKE_INTERVAL(days => $1::int),
 				false
@@ -293,7 +314,10 @@ var serviceObsCTE = `
 		LEFT JOIN opened o ON o.host_id = r.host_id AND o.port = r.port AND o.protocol = r.protocol
 		%s
 		%s
-		LEFT JOIN port_definitions pd ON pd.port = r.port AND pd.protocol = r.protocol
+		LEFT JOIN port_definitions pd ON pd.port = r.port AND pd.protocol = r.protocol AND pd.service <> ''
+			AND (LOWER(pd.service) = ` + catalogServiceName + `
+				OR STARTS_WITH(LOWER(confirmed.service_product), LOWER(pd.service)))
+		LEFT JOIN service_categories sc ON sc.service = ` + catalogServiceName + `
 		` + splitServiceProductSQL("confirmed.banner_version", "named") +
 	splitScanProductSQL("confirmed.service_product", "confirmed.service_version") + `
 		WHERE (` + inventoryListener + ` IS NOT NULL OR confirmed.service IS NOT NULL) %s
