@@ -145,7 +145,7 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
           </span>
           <Chevron aria-hidden className="size-4 text-text-muted" />
         </button>
-        <div hidden={!open} className="mb-2 space-y-2 rounded-md border border-border bg-surface-raised/40 p-2.5 sm:ml-8">
+        <div hidden={!open} className={rowDetails}>
           {open && key === "os" && host.address_identity && osGuess &&
             (osGuess.source !== os.shown?.source || osGuess.label !== os.shown?.label) &&
             <p>{explanation(summary.os, osGuess, key)}</p>}
@@ -178,8 +178,15 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
       {!address && row("hardware", "Device", device?.label,
         <AnswerRow kind="hardware" answer={hardware} {...controls} />, device?.state === "description")}
       {row("type", "Type", typeLabel(host.device_type), typeEditor, typeLabel(host.device_type) === "—")}
-      {!address && (omitOS ? (edit?.kind === "os" ? editor : canDecide &&
-        <Button variant="ghost" disabled={disabled} onClick={() => start("os", os)}>Set OS</Button>
+      {!address && (omitOS ? canDecide && (
+        <div className="border-t border-border">
+          <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-2 py-1">
+            <span className="text-text-muted">OS</span>
+            <Button variant="ghost" className="-ml-3 justify-self-start" disabled={disabled}
+              onClick={() => start("os", os)}>Set OS</Button>
+          </div>
+          {edit?.kind === "os" && <div className={rowDetails}>{editor}</div>}
+        </div>
       ) : row("os", "OS", osGuess?.label, <AnswerRow kind="os" answer={os} {...controls} />))}
       {row("software", "Software", names.slice(0, 2).join(", "), <>
         {!software.length && <p>No software detected yet.</p>}
@@ -243,6 +250,9 @@ export function ProductsSection({ hostId, host, readOnly, retry, typeEditor, chi
     </section>
   );
 }
+
+/** The box below an opened row. */
+const rowDetails = "mb-2 space-y-2 rounded-md border border-border bg-surface-raised/40 p-2.5 sm:ml-8";
 
 function explanation(answer: Answer, guess: Answer["shown"], kind: EditableKind) {
   if (answer.state === "unknown") return "You marked this as unknown.";

@@ -275,8 +275,12 @@ it("omits the empty OS row and keeps the fingerprint in technical details", asyn
   expect(screen.queryByText(/Lovebox/)).toBeNull();
   await click(technical);
   expect(screen.getByText(/Nmap guess · Lovebox/)).toBeVisible();
-  await click("Set OS");
+  const setOS = screen.getByRole("button", { name: "Set OS" });
+  expect(setOS.parentElement).toHaveTextContent(/^OSSet OS$/);
+  await user.click(setOS);
   expect(screen.getByLabelText("Catalog product")).toBeVisible();
+  await click("Cancel");
+  await waitFor(() => expect(setOS).toHaveFocus());
 });
 
 it("saves DSM without a kernel family", async () => {
