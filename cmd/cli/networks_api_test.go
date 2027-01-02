@@ -220,9 +220,9 @@ func TestValidateNetworkAdd(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid CIDR 'not-a-cidr'")
 
-	// #1282: the CLI takes the API's method names, and tcp_connect as tcp.
+	// #1282: the CLI takes the API's method names.
 	for method, want := range map[string]string{
-		"ping": "ping", "tcp": "tcp", "arp": "arp", "icmp": "icmp", "dns": "dns", "tcp_connect": "tcp",
+		"ping": "ping", "tcp": "tcp", "arp": "arp", "icmp": "icmp", "dns": "dns",
 	} {
 		opts := networkAddOptions{CIDR: "10.0.0.0/24", Method: method}
 		require.NoError(t, validateNetworkAdd(&opts), method)
@@ -673,9 +673,8 @@ func TestNormalizeDiscoveryMethod(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "dns", got)
 
-	got, err = normalizeDiscoveryMethod("tcp_connect")
-	require.NoError(t, err)
-	assert.Equal(t, "tcp", got)
+	_, err = normalizeDiscoveryMethod("tcp_connect")
+	require.ErrorContains(t, err, "invalid discovery method")
 
 	_, err = normalizeDiscoveryMethod("syn")
 	require.Error(t, err)

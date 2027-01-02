@@ -141,7 +141,6 @@ func TestNetworkService_CreateNetwork_ValidMethodsAccepted(t *testing.T) {
 	// method is what the caller sends, stored what reaches the database.
 	validMethods := map[string]string{
 		"ping": "ping", "tcp": "tcp", "arp": "arp", "icmp": "icmp", "dns": "dns",
-		"tcp_connect": "tcp", // alias (#1282)
 	}
 
 	for method, stored := range validMethods {

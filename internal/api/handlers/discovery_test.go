@@ -84,10 +84,10 @@ func TestDiscoveryHandler_ValidateDiscoveryRequest(t *testing.T) {
 			expectError: false,
 		},
 		{
-			name: "valid request with tcp_connect alias",
+			name: "valid request with tcp method",
 			request: &DiscoveryRequest{
 				Networks: []string{"192.168.1.0/24"},
-				Method:   "tcp_connect",
+				Method:   "tcp",
 			},
 			expectError: false,
 		},
@@ -205,7 +205,6 @@ func TestCanonicalDiscoveryMethod(t *testing.T) {
 		{"arp", "arp"},
 		{"icmp", "icmp"},
 		{"dns", "dns"},
-		{"tcp_connect", "tcp"}, // the discovery API's old name for tcp
 	}
 	for _, tt := range tests {
 		t.Run(tt.method, func(t *testing.T) {

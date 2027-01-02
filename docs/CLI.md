@@ -449,7 +449,8 @@ The API returns 400 for unknown fields in JSON request bodies.
   filter schedules. The response includes the run counts and, when recorded, `last_duration` in
   nanoseconds.
 - **Discovery jobs** — Send `networks` as the target and omit `name`. Use the job ID to
-  identify a run.
+  identify a run. Use `tcp` in place of `tcp_connect` for discovery, networks and schedules,
+  including CLI flags and discovery config files.
 - **Alert rules** — Set either `host_id` or `tag`. Rules can't target a group, so omit `group_id`.
 - **Profiles** — Omit `tags` and `default` on create and update. In responses, `default` means
   the profile is built in. Read `scripts` for the list of scripts. Use `/profiles/{id}/clone` to copy a profile.

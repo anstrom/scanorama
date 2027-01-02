@@ -2041,16 +2041,13 @@ definitions:
       description:
         type: string
       discovery_method:
-        description: |-
-          DiscoveryMethod is ping, tcp, arp, icmp or dns. tcp_connect is accepted
-          as an alias for tcp and stored as tcp.
+        description: DiscoveryMethod is ping, tcp, arp, icmp or dns.
         enum:
         - ping
         - tcp
         - arp
         - icmp
         - dns
-        - tcp_connect
         type: string
       gateway_ip:
         description: |-
@@ -2225,9 +2222,7 @@ definitions:
   handlers.DiscoveryImportRequest:
     properties:
       method:
-        description: |-
-          Method is the discovery method nmap ran. tcp_connect is accepted as an
-          alias for tcp.
+        description: Method is the discovery method nmap ran.
         enum:
         - ping
         - tcp
@@ -2255,16 +2250,13 @@ definitions:
   handlers.DiscoveryRequest:
     properties:
       method:
-        description: |-
-          Method is the discovery method: ping, tcp, arp, icmp or dns. tcp_connect
-          is accepted as an alias for tcp and stored as tcp.
+        description: 'Method is the discovery method: ping, tcp, arp, icmp or dns.'
         enum:
         - ping
         - tcp
         - arp
         - icmp
         - dns
-        - tcp_connect
         type: string
       network_id:
         description: NetworkID links the job to a saved network.
@@ -4422,16 +4414,13 @@ definitions:
       description:
         type: string
       discovery_method:
-        description: |-
-          DiscoveryMethod is ping, tcp, arp, icmp or dns. tcp_connect is accepted
-          as an alias for tcp and stored as tcp.
+        description: DiscoveryMethod is ping, tcp, arp, icmp or dns.
         enum:
         - ping
         - tcp
         - arp
         - icmp
         - dns
-        - tcp_connect
         type: string
       gateway_ip:
         description: |-

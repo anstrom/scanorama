@@ -18,11 +18,7 @@ import (
 	"github.com/anstrom/scanorama/internal/services"
 )
 
-// #1282: networks, discovery jobs and schedules accept the same discovery
-// method names, store the canonical one, and still accept tcp_connect, the
-// discovery API's old name for tcp.
-
-// discoveryMethodCases maps every accepted method name onto what is stored.
+// discoveryMethodCases lists the methods shared by networks, discovery jobs and schedules.
 var discoveryMethodCases = []struct {
 	sent, stored string
 }{
@@ -31,7 +27,6 @@ var discoveryMethodCases = []struct {
 	{"arp", "arp"},
 	{"icmp", "icmp"},
 	{"dns", "dns"},
-	{"tcp_connect", "tcp"},
 }
 
 func TestDiscoveryMethods_CreateDiscoveryJob(t *testing.T) {
@@ -64,7 +59,7 @@ func TestDiscoveryMethods_CreateDiscoveryJob(t *testing.T) {
 		h, _, ctrl := newDiscoveryHandlerWithMock(t)
 		defer ctrl.Finish()
 
-		body := `{"method":"udp","networks":["10.0.0.0/24"]}`
+		body := `{"method":"tcp_connect","networks":["10.0.0.0/24"]}`
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/discovery", bytes.NewBufferString(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -94,6 +89,15 @@ func TestDiscoveryMethods_ListDiscoveryJobsFilter(t *testing.T) {
 			assert.Equal(t, http.StatusOK, w.Code)
 		})
 	}
+
+	t.Run("rejects a retired method", func(t *testing.T) {
+		h, _, ctrl := newDiscoveryHandlerWithMock(t)
+		defer ctrl.Finish()
+		w := httptest.NewRecorder()
+		h.ListDiscoveryJobs(w, httptest.NewRequest(http.MethodGet, "/api/v1/discovery?method=tcp_connect", http.NoBody))
+		require.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Contains(t, decodeErrorBody(t, w), "invalid method")
+	})
 }
 
 func TestListDiscoveryJobs_Unresolved(t *testing.T) {
@@ -150,7 +154,7 @@ func TestDiscoveryMethods_CreateNetwork(t *testing.T) {
 		h, _, ctrl := newNetworkHandlerWithMock(t)
 		defer ctrl.Finish()
 
-		body := `{"name":"Lab","cidr":"10.0.0.0/24","discovery_method":"udp"}`
+		body := `{"name":"Lab","cidr":"10.0.0.0/24","discovery_method":"tcp_connect"}`
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/networks", bytes.NewBufferString(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -203,7 +207,7 @@ func TestDiscoveryMethods_UpdateNetworkRejectsUnknown(t *testing.T) {
 	id := uuid.New()
 	router, _ := routerWithID(http.MethodPut, "/api/v1/networks/{id}", h.UpdateNetwork)
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/networks/"+id.String(),
-		bytes.NewBufferString(`{"discovery_method":"udp"}`))
+		bytes.NewBufferString(`{"discovery_method":"tcp_connect"}`))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
@@ -211,7 +215,7 @@ func TestDiscoveryMethods_UpdateNetworkRejectsUnknown(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	var raw map[string]any
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
-	assert.Equal(t, `invalid discovery_method "udp": must be one of ping, tcp, arp, icmp, dns`, raw["message"])
+	assert.Equal(t, `invalid discovery_method "tcp_connect": must be one of ping, tcp, arp, icmp, dns`, raw["message"])
 }
 
 func TestDiscoveryMethods_ScheduleTargeting(t *testing.T) {
@@ -231,7 +235,7 @@ func TestDiscoveryMethods_ScheduleTargeting(t *testing.T) {
 	})
 
 	t.Run("rejects an unknown method", func(t *testing.T) {
-		err := validateScheduleTargeting(&ScheduleRequest{Method: "udp"})
+		err := validateScheduleTargeting(&ScheduleRequest{Method: "tcp_connect"})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "must be one of ping, tcp, arp, icmp, dns")
 	})

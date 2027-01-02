@@ -30,10 +30,10 @@ var networkDiscoveryMethods = db.DiscoveryMethods
 
 // discoveryMethodUsage describes the --method values for help text.
 const discoveryMethodUsage = "Discovery method: ping (ICMP echo), tcp (TCP SYN ping), arp (ARP scan), " +
-	"icmp (same probe as ping) or dns (reverse-DNS sweep); tcp_connect is accepted for tcp"
+	"icmp (same probe as ping) or dns (reverse-DNS sweep)"
 
 // normalizeDiscoveryMethod checks method against the shared discovery method
-// names and returns its canonical spelling (tcp_connect becomes tcp).
+// names.
 func normalizeDiscoveryMethod(method string) (string, error) {
 	canonical, ok := db.NormalizeDiscoveryMethod(method)
 	if !ok {

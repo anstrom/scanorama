@@ -822,7 +822,7 @@ func TestValidateDiscoveryConfig_InvalidNetworkMethod(t *testing.T) {
 
 // #1282: the config file takes the API's discovery method names.
 func TestValidateDiscoveryConfig_AcceptsEveryDiscoveryMethod(t *testing.T) {
-	for _, method := range []string{"", "ping", "tcp", "arp", "icmp", "dns", "tcp_connect", " TCP "} {
+	for _, method := range []string{"", "ping", "tcp", "arp", "icmp", "dns", " TCP "} {
 		cfg := &DiscoveryConfig{
 			Defaults: DiscoveryDefaults{Method: method, Timeout: "30s"},
 			Networks: []NetworkConfig{{Name: "test", CIDR: "192.168.1.0/24", Method: method}},

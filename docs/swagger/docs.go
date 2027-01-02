@@ -15752,15 +15752,14 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "discovery_method": {
-                    "description": "DiscoveryMethod is ping, tcp, arp, icmp or dns. tcp_connect is accepted\nas an alias for tcp and stored as tcp.",
+                    "description": "DiscoveryMethod is ping, tcp, arp, icmp or dns.",
                     "type": "string",
                     "enum": [
                         "ping",
                         "tcp",
                         "arp",
                         "icmp",
-                        "dns",
-                        "tcp_connect"
+                        "dns"
                     ]
                 },
                 "gateway_ip": {
@@ -15974,7 +15973,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "method": {
-                    "description": "Method is the discovery method nmap ran. tcp_connect is accepted as an\nalias for tcp.",
+                    "description": "Method is the discovery method nmap ran.",
                     "type": "string",
                     "enum": [
                         "ping",
@@ -16010,15 +16009,14 @@ const docTemplate = `{
             ],
             "properties": {
                 "method": {
-                    "description": "Method is the discovery method: ping, tcp, arp, icmp or dns. tcp_connect\nis accepted as an alias for tcp and stored as tcp.",
+                    "description": "Method is the discovery method: ping, tcp, arp, icmp or dns.",
                     "type": "string",
                     "enum": [
                         "ping",
                         "tcp",
                         "arp",
                         "icmp",
-                        "dns",
-                        "tcp_connect"
+                        "dns"
                     ]
                 },
                 "network_id": {
@@ -18801,15 +18799,14 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "discovery_method": {
-                    "description": "DiscoveryMethod is ping, tcp, arp, icmp or dns. tcp_connect is accepted\nas an alias for tcp and stored as tcp.",
+                    "description": "DiscoveryMethod is ping, tcp, arp, icmp or dns.",
                     "type": "string",
                     "enum": [
                         "ping",
                         "tcp",
                         "arp",
                         "icmp",
-                        "dns",
-                        "tcp_connect"
+                        "dns"
                     ]
                 },
                 "gateway_ip": {

@@ -231,10 +231,8 @@ type DiscoveryRequest struct {
 	// Networks holds the one network to discover, as a CIDR or a single IP.
 	// More than one entry is rejected with 400.
 	Networks []string `json:"networks" validate:"required,min=1,max=1"`
-	// Method is the discovery method: ping, tcp, arp, icmp or dns. tcp_connect
-	// is accepted as an alias for tcp and stored as tcp.
-	//nolint:lll // struct tags
-	Method string `json:"method" validate:"required,oneof=ping tcp arp icmp dns tcp_connect" enums:"ping,tcp,arp,icmp,dns,tcp_connect"`
+	// Method is the discovery method: ping, tcp, arp, icmp or dns.
+	Method string `json:"method" validate:"required,oneof=ping tcp arp icmp dns" enums:"ping,tcp,arp,icmp,dns"`
 	// NetworkID links the job to a saved network.
 	NetworkID *uuid.UUID `json:"network_id,omitempty"`
 }
@@ -293,6 +291,12 @@ type DiscoveryResponse struct {
 //	@Router	/discovery [get]
 //	@ID	listDiscoveryJobs
 func (h *DiscoveryHandler) ListDiscoveryJobs(w http.ResponseWriter, r *http.Request) {
+	if method := r.URL.Query().Get("method"); method != "" {
+		if _, err := canonicalDiscoveryMethod("method", method); err != nil {
+			writeError(w, r, http.StatusBadRequest, err)
+			return
+		}
+	}
 	switch status := r.URL.Query().Get("status"); status {
 	case "", db.DiscoveryJobStatusPending, db.DiscoveryJobStatusRunning,
 		db.DiscoveryJobStatusCompleted, db.DiscoveryJobStatusFailed:
@@ -791,14 +795,7 @@ func (h *DiscoveryHandler) getDiscoveryFilters(r *http.Request) db.DiscoveryFilt
 		filters.Status = status
 	}
 
-	if method := r.URL.Query().Get("method"); method != "" {
-		// Match jobs stored under the canonical name when a client filters
-		// by an alias such as tcp_connect.
-		filters.Method = method
-		if canonical, ok := db.NormalizeDiscoveryMethod(method); ok {
-			filters.Method = canonical
-		}
-	}
+	filters.Method = r.URL.Query().Get("method")
 
 	filters.Unresolved, _ = strconv.ParseBool(r.URL.Query().Get("unresolved"))
 
