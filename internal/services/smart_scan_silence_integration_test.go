@@ -41,7 +41,7 @@ func TestSmartRunEndsAfterSilentPortSweep(t *testing.T) {
 	defer svc.Shutdown(ctx)
 
 	hook := make(chan struct{}, 1)
-	scanning.SetPostScanHook(func(database *db.DB, _ []uuid.UUID) {
+	scanning.SetPostScanHook(func(database *db.DB, _ []uuid.UUID, _ *uuid.UUID) {
 		if database == inv.db {
 			hook <- struct{}{}
 		}

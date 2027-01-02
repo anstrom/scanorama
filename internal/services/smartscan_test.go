@@ -845,7 +845,7 @@ func TestReEvaluateHosts_AutoProgressionDisabled(t *testing.T) {
 		knowledgeFn:         testKnowledge(false, false),
 	}
 
-	svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID})
+	svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID}, nil)
 	assert.Equal(t, 0, queued, "no scan should be created when auto-progression is disabled")
 	assert.Equal(t, []uuid.UUID{host.ID}, hostRepo.refreshedDeviceTypes, "post-scan hook re-classifies device types")
 }
@@ -863,7 +863,7 @@ func TestReEvaluateHosts_AutoProgressionScansTheOSOfHighScoreHost(t *testing.T) 
 	}
 	svc.knowledgeFn = testKnowledge(true, true)
 
-	svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID})
+	svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID}, nil)
 	assert.Equal(t, []string{stageOSDetection}, queued)
 }
 
@@ -885,7 +885,7 @@ func TestReEvaluateHosts_AutoProgressionSkipsSkipStage(t *testing.T) {
 	// Force EvaluateHost to return skip by making port and service checks return true.
 	svc.knowledgeFn = testKnowledge(true, true)
 
-	svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID})
+	svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID}, nil)
 	assert.Equal(t, 0, queued, "skip stage must not trigger a re-queue")
 }
 
@@ -903,7 +903,7 @@ func TestReEvaluateHosts_AutoProgressionQueuesNextStage(t *testing.T) {
 	})
 	svc.hostRepo = hostRepo
 
-	svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID})
+	svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID}, nil)
 	assert.Equal(t, 1, queued, "a host with gaps must be re-queued")
 }
 

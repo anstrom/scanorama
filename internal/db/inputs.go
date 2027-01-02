@@ -43,6 +43,10 @@ type CreateScanInput struct {
 	// RunOptions holds the nmap tuning taken from the scan's profile. It is
 	// snapshotted at creation so later profile edits don't change the scan.
 	RunOptions *ScanRunOptions
+	// SmartScanID puts a Smart Scan step into this Smart Scan; FollowsScan into
+	// the one of the scan it follows up. Without either, a step starts a new one.
+	SmartScanID *uuid.UUID
+	FollowsScan *uuid.UUID
 }
 
 // UpdateScanInput holds the optional fields that may be changed on an existing

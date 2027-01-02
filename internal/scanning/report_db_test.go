@@ -387,7 +387,7 @@ func TestImport_FollowUpReachesNoHost(t *testing.T) {
 	// Follow-ups of earlier tests' scans may still be running and call the
 	// hook too, for hosts of their own.
 	hooked := make(chan uuid.UUID, 64)
-	SetPostScanHook(func(_ *db.DB, hostIDs []uuid.UUID) {
+	SetPostScanHook(func(_ *db.DB, hostIDs []uuid.UUID, _ *uuid.UUID) {
 		for _, id := range hostIDs {
 			select {
 			case hooked <- id:

@@ -1231,7 +1231,7 @@ func followStoredResults(
 
 	// Refresh device types after storing scan results. The post-scan
 	// hook waits for enrichment (see enrichThenReEvaluate).
-	enrichThenReEvaluate(database, hostIDs,
+	enrichThenReEvaluate(database, hostIDs, config.ScanID,
 		func() []uuid.UUID {
 			return runPluginEnrichment(ctx, database, config, stored, observations)
 		},
@@ -1286,7 +1286,9 @@ func awaitScanEnd(database *db.DB, scanID *uuid.UUID) {
 // stored: run alongside it, it judged a host on the scan alone, so after an
 // identity scan the name DNS enrichment found was not there yet, and nothing
 // evaluated the host again until some other scan touched it (#1292).
-func enrichThenReEvaluate(database *db.DB, hostIDs []uuid.UUID, identify func() []uuid.UUID, tasks ...func()) {
+func enrichThenReEvaluate(
+	database *db.DB, hostIDs []uuid.UUID, scan *uuid.UUID, identify func() []uuid.UUID, tasks ...func(),
+) {
 	var wg sync.WaitGroup
 	for _, task := range tasks {
 		wg.Go(task)
@@ -1298,7 +1300,7 @@ func enrichThenReEvaluate(database *db.DB, hostIDs []uuid.UUID, identify func() 
 		refreshScanDeviceTypes(database, changed)
 	}
 	if len(hostIDs) > 0 {
-		callPostScanHook(database, hostIDs)
+		callPostScanHook(database, hostIDs, scan)
 	}
 }
 

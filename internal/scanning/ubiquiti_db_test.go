@@ -94,7 +94,7 @@ func TestUbiquitiLocalDiscovery(t *testing.T) {
 		// would also discover the test machine's real DNS and mDNS identity.
 		host, getErr := hosts.GetHost(ctx, id)
 		require.NoError(t, getErr)
-		enrichThenReEvaluate(database, ids, func() []uuid.UUID {
+		enrichThenReEvaluate(database, ids, nil, func() []uuid.UUID {
 			return runPluginEnrichment(ctx, database, cfg, []*db.Host{host}, result.Hosts)
 		}, func() { refreshScanDeviceTypes(database, ids) })
 	}

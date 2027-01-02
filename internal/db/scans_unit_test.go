@@ -857,7 +857,7 @@ func TestCreateScan_Unit(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectExec(`INSERT INTO scan_jobs`).
 			WithArgs(sqlmock.AnyArg(), networkID, nil, sqlmock.AnyArg(),
-				scanTargetsArg{want: []string{"192.0.2.5"}}, nil, "", "", "", 0).
+				scanTargetsArg{want: []string{"192.0.2.5"}}, nil, "", "", "", 0, nil, nil).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectCommit()
 
@@ -879,7 +879,7 @@ func TestCreateScan_Unit(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectExec(`INSERT INTO scan_jobs`).
 			WithArgs(sqlmock.AnyArg(), nil, sqlmock.AnyArg(), sqlmock.AnyArg(),
-				execDetailsName{name: "Range Scan"}, sqlmock.AnyArg(), "", "", "", 0).
+				execDetailsName{name: "Range Scan"}, sqlmock.AnyArg(), "", "", "", 0, nil, nil).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectCommit()
 
@@ -941,7 +941,7 @@ func TestCreateScan_Unit(t *testing.T) {
 		// The targets are stored in execution_details; network_id is NULL.
 		mock.ExpectExec(`INSERT INTO scan_jobs`).
 			WithArgs(sqlmock.AnyArg(), nil, nil, sqlmock.AnyArg(),
-				scanTargetsArg{want: []string{"192.0.2.0/24"}}, nil, "", "", "", 0).
+				scanTargetsArg{want: []string{"192.0.2.0/24"}}, nil, "", "", "", 0, nil, nil).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectCommit()
 
@@ -1025,7 +1025,8 @@ func TestCreateScan_Unit(t *testing.T) {
 		// No SELECT or INSERT into networks — networkID is provided by the caller.
 		mock.ExpectExec(`INSERT INTO scan_jobs`).
 			WithArgs(sqlmock.AnyArg(), netID, sqlmock.AnyArg(), sqlmock.AnyArg(),
-				execDetailsName{name: "Network Scan", description: "ten hosts"}, sqlmock.AnyArg(), "", "", "", 0).
+				execDetailsName{name: "Network Scan", description: "ten hosts"},
+				sqlmock.AnyArg(), "", "", "", 0, nil, nil).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectCommit()
 
@@ -1078,8 +1079,8 @@ func TestDeleteScan_Unit(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 		mock.ExpectQuery(`SELECT status`).
 			WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("pending"))
-		mock.ExpectExec(`DELETE FROM scan_jobs`).
-			WillReturnResult(sqlmock.NewResult(1, 1))
+		mock.ExpectQuery(`DELETE FROM scan_jobs`).
+			WillReturnRows(sqlmock.NewRows([]string{"smart_scan_id"}).AddRow(nil))
 		mock.ExpectCommit()
 
 		require.NoError(t, NewScanRepository(db).DeleteScan(context.Background(), id))

@@ -193,7 +193,7 @@ func TestReEvaluateHosts_AutoFullTCPFollowUp(t *testing.T) {
 			return fastTiming(), nil
 		}
 
-		svc.ReEvaluateHosts(nil, []uuid.UUID{h.ID})
+		svc.ReEvaluateHosts(nil, []uuid.UUID{h.ID}, nil)
 		assert.Equal(t, []string{"Smart Scan: 10.20.1.1 [full_tcp]"}, jobs.queued())
 		assert.WithinDuration(t, time.Now().Add(-30*24*time.Hour), checkedSince, time.Minute,
 			"full_tcp must check the configured 30-day cooldown, not the 24h auto window")
@@ -232,11 +232,11 @@ func TestReEvaluateHosts_AutoFullTCPFollowUp(t *testing.T) {
 			svc.fullTCPTimingFn = func(context.Context, uuid.UUID) (db.HostFullTCPTiming, error) {
 				return timing, nil
 			}
-			svc.ReEvaluateHosts(nil, []uuid.UUID{h.ID})
+			svc.ReEvaluateHosts(nil, []uuid.UUID{h.ID}, nil)
 			assert.Empty(t, jobs.queued(), "the setting is off")
 			settings.bools[SettingAutoFullTCP] = true
-			svc.ReEvaluateHosts(nil, []uuid.UUID{h.ID})
-			svc.ReEvaluateHosts(nil, []uuid.UUID{h.ID})
+			svc.ReEvaluateHosts(nil, []uuid.UUID{h.ID}, nil)
+			svc.ReEvaluateHosts(nil, []uuid.UUID{h.ID}, nil)
 			assert.Equal(t, []string{"Smart Scan: 10.20.1.2 [timing_sample]"}, jobs.queued())
 			assert.WithinDuration(t, time.Now().Add(-30*24*time.Hour), checkedSince, time.Minute)
 			assert.Equal(t, refreshPorts, created.Ports)
@@ -258,7 +258,7 @@ func TestReEvaluateHosts_AutoFullTCPFollowUp(t *testing.T) {
 			return fastTiming(), nil
 		}
 
-		svc.ReEvaluateHosts(nil, []uuid.UUID{h.ID})
+		svc.ReEvaluateHosts(nil, []uuid.UUID{h.ID}, nil)
 		assert.Contains(t, jobs.queued(), "Smart Scan: 192.0.2.3 [full_tcp]")
 	})
 
@@ -276,7 +276,7 @@ func TestReEvaluateHosts_AutoFullTCPFollowUp(t *testing.T) {
 			return fastTiming(), nil
 		}
 
-		svc.ReEvaluateHosts(nil, []uuid.UUID{h.ID})
+		svc.ReEvaluateHosts(nil, []uuid.UUID{h.ID}, nil)
 		assert.NotContains(t, jobs.queued(), "Smart Scan: 192.0.2.4 [full_tcp]")
 	})
 
@@ -293,7 +293,7 @@ func TestReEvaluateHosts_AutoFullTCPFollowUp(t *testing.T) {
 			return fastTiming(), nil
 		}
 
-		svc.ReEvaluateHosts(nil, []uuid.UUID{h.ID})
+		svc.ReEvaluateHosts(nil, []uuid.UUID{h.ID}, nil)
 		assert.Empty(t, jobs.queued())
 	})
 }

@@ -985,7 +985,7 @@ func TestStoreScanResults_CallsPostScanHookAfterEnrichment(t *testing.T) {
 	const ip = "10.48.46.1"
 
 	calls := make(chan []uuid.UUID, 16)
-	SetPostScanHook(func(_ *db.DB, hostIDs []uuid.UUID) {
+	SetPostScanHook(func(_ *db.DB, hostIDs []uuid.UUID, _ *uuid.UUID) {
 		select {
 		case calls <- hostIDs:
 		default:
@@ -1051,7 +1051,7 @@ func TestStoreScanResults_HookWaitsForScanEnd(t *testing.T) {
 	statuses := make(chan string, 1)
 	jobs := db.NewScanJobRepository(database)
 	// The hook is shared: a follow-up left over from another test can call it too.
-	SetPostScanHook(func(_ *db.DB, hosts []uuid.UUID) {
+	SetPostScanHook(func(_ *db.DB, hosts []uuid.UUID, _ *uuid.UUID) {
 		if !slices.Contains(hosts, hostID) {
 			return
 		}

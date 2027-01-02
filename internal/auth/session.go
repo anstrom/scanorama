@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/anstrom/scanorama/internal/db"
@@ -104,8 +105,10 @@ type SessionInfo struct {
 	DisplayName string `json:"display_name"`
 	Role        string `json:"role,omitempty"`
 	// Subject and Username identify an OIDC user (empty for API keys).
-	Subject   string    `json:"oidc_subject,omitempty"`
-	Username  string    `json:"preferred_username,omitempty"`
+	Subject  string `json:"oidc_subject,omitempty"`
+	Username string `json:"preferred_username,omitempty"`
+	// Identity is the same for every session of one user or key; see IdentityOf.
+	Identity  string    `json:"-"`
 	CreatedAt time.Time `json:"created_at"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
@@ -346,6 +349,7 @@ func (a *Authenticator) sessionInfo(s *Session) (SessionInfo, bool) {
 			return info, false
 		}
 		info.Method = SessionMethodOIDC
+		info.Identity = IdentityOf("oidc", s.OIDCIssuer.String, s.OIDCSubject.String)
 		info.DisplayName = s.DisplayName.String
 		info.Role = s.Role.String
 		info.Subject = s.OIDCSubject.String
@@ -356,12 +360,21 @@ func (a *Authenticator) sessionInfo(s *Session) (SessionInfo, bool) {
 			return info, false
 		}
 		info.DisplayName = "Config API key"
+		info.Identity = IdentityOf("config-key", s.ConfigKeyHash.String)
 		return info, true
 	case s.APIKeyID.Valid:
 		info.DisplayName = s.APIKeyName.String
+		info.Identity = IdentityOf("key", s.APIKeyID.String)
 		return info, true
 	}
 	return info, false
+}
+
+// IdentityOf names a user or key by its kind and the identifiers its sessions
+// are stored with, so that other records can tell who made them. Never pass a
+// key itself: a configured key has the identifier from configKeyID.
+func IdentityOf(kind string, ids ...string) string {
+	return kind + " " + strings.Join(ids, " ")
 }
 
 // ListSessions returns the live, valid web UI sessions, newest first.

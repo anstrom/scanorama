@@ -65,7 +65,8 @@ type activeSmartRun struct {
 type smartRunStore interface {
 	Start(context.Context, *db.SmartRun) error
 	Latest(context.Context, uuid.UUID) (db.SmartRun, error)
-	Save(context.Context, uuid.UUID, string, []byte) error
+	Get(ctx context.Context, host, run uuid.UUID) (db.SmartRun, error)
+	Save(ctx context.Context, run uuid.UUID, state string, report []byte, silent bool) error
 	FinishStep(context.Context, uuid.UUID, db.StageKey, string) error
 	CheckOutcomes(context.Context, uuid.UUID) (map[string]string, error)
 	Interrupt(context.Context) error
@@ -170,6 +171,7 @@ func (s *SmartRunService) start(
 		}
 		return SmartRunResponse{}, err
 	}
+	runCtx = db.WithStarter(runCtx, db.StarterFrom(ctx))
 	go s.run(runCtx, *run, active, facts, newSmartRunReport(facts))
 	return smartRunResponse(*run, report), nil
 }
@@ -215,11 +217,23 @@ func (s *SmartRunService) release(id uuid.UUID, active *activeSmartRun) {
 	s.mu.Unlock()
 }
 
+// Latest returns the report of the newest run of a host.
 func (s *SmartRunService) Latest(ctx context.Context, id uuid.UUID) (SmartRunResponse, error) {
+	return s.report(ctx, id, func() (db.SmartRun, error) { return s.store.Latest(ctx, id) })
+}
+
+// Get returns the report of one run of a host while it is stored.
+func (s *SmartRunService) Get(ctx context.Context, id, runID uuid.UUID) (SmartRunResponse, error) {
+	return s.report(ctx, id, func() (db.SmartRun, error) { return s.store.Get(ctx, id, runID) })
+}
+
+func (s *SmartRunService) report(
+	ctx context.Context, id uuid.UUID, read func() (db.SmartRun, error),
+) (SmartRunResponse, error) {
 	if s.smart.database == nil {
 		return SmartRunResponse{}, errors.New("smart scan run service unavailable")
 	}
-	run, err := s.store.Latest(ctx, id)
+	run, err := read()
 	if err != nil {
 		return SmartRunResponse{}, err
 	}
@@ -227,7 +241,7 @@ func (s *SmartRunService) Latest(ctx context.Context, id uuid.UUID) (SmartRunRes
 		if err := s.closeOrphan(ctx, id); err != nil {
 			return SmartRunResponse{}, err
 		}
-		run, err = s.store.Latest(ctx, id)
+		run, err = read()
 		if err != nil {
 			return SmartRunResponse{}, err
 		}
@@ -358,7 +372,7 @@ func (s *SmartRunService) save(ctx context.Context, id uuid.UUID, state string, 
 	if err != nil {
 		return fmt.Errorf("encode Smart Scan report: %w", err)
 	}
-	return retrySmartRun(ctx, func() error { return s.store.Save(ctx, id, state, payload) })
+	return retrySmartRun(ctx, func() error { return s.store.Save(ctx, id, state, payload, report.silent) })
 }
 
 func (s *SmartRunService) runSteps(

@@ -144,7 +144,7 @@ func TestStoreScanResults_NilScanID_Mock_Success(t *testing.T) {
 
 	// jobRepo.Create: NamedQueryContext resolves named params in order:
 	// id, network_id, status, started_at (for created_at), started_at,
-	// completed_at, scan_stats, execution_details, source → 9 args.
+	// completed_at, scan_stats, execution_details, source, started_by → 10 args.
 	mock.ExpectQuery(`INSERT INTO scan_jobs`).
 		WithArgs(
 			sqlmock.AnyArg(), // id
@@ -156,6 +156,7 @@ func TestStoreScanResults_NilScanID_Mock_Success(t *testing.T) {
 			sqlmock.AnyArg(), // scan_stats
 			sqlmock.AnyArg(), // execution_details
 			sqlmock.AnyArg(), // source
+			nil,              // started_by
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"created_at"}).AddRow(now))
 	mock.ExpectQuery(`SELECT count\(\*\) FROM completed`).
@@ -205,6 +206,7 @@ func TestStoreScanResults_NilScanID_Mock_NetworkNotFound(t *testing.T) {
 			sqlmock.AnyArg(), // scan_stats
 			sqlmock.AnyArg(), // execution_details
 			sqlmock.AnyArg(), // source
+			nil,              // started_by
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"created_at"}).AddRow(now))
 	mock.ExpectQuery(`SELECT count\(\*\) FROM completed`).

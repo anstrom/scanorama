@@ -58,7 +58,7 @@ func TestRefreshStoredInventory(t *testing.T) {
 	svc.poll = time.Millisecond
 	svc.Bind(ctx)
 	defer svc.Shutdown(ctx)
-	_, err = svc.Start(ctx, &network.ID)
+	_, err = svc.Start(db.WithStarter(ctx, &db.Starter{Kind: db.StarterUser, Name: "Example User"}), &network.ID)
 	require.NoError(t, err)
 	inv.host("192.0.2.4")
 	close(discovered)
@@ -94,6 +94,50 @@ func TestRefreshStoredInventory(t *testing.T) {
 		case <-deadline:
 			t.Fatalf("refresh did not finish: %+v", svc.Status())
 		}
+	}
+}
+
+// What a refresh scans after a host moved is another Smart Scan.
+func TestRefreshSplitsTheSmartScanOfAMovedHost(t *testing.T) {
+	for name, move := range map[string]string{
+		"to another address": "UPDATE hosts SET ip_address='192.0.2.21' WHERE id=$1",
+		"and came back": `INSERT INTO address_periods AS p (ip_address, period, changed_at)
+			SELECT ip_address, 1, clock_timestamp() FROM hosts WHERE id=$1
+			ON CONFLICT (ip_address) DO UPDATE SET period=p.period+1, changed_at=EXCLUDED.changed_at`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			inv := newStoredInventory(t)
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			host := inv.host("192.0.2.20")
+			dispatcher := refreshDispatcher{db.NewScanRepository(inv.db), make(chan uuid.UUID)}
+			smart := NewSmartScanService(inv.db, profiles.NewManager(inv.db), dispatcher, discardLogger())
+			svc := NewRefreshService(inv.db, smart, nil)
+			svc.poll = time.Millisecond
+			done := make(chan error, 1)
+			go func() { done <- svc.scanBatch(ctx, []uuid.UUID{host}, time.Now()) }()
+			for jobs := 0; ; jobs++ {
+				select {
+				case id := <-dispatcher.queued:
+					if jobs == 1 {
+						inv.exec(move, host)
+					}
+					require.NoError(t, dispatcher.repo.StopScan(ctx, id, "fixture failure"))
+					continue
+				case err := <-done:
+					require.NoError(t, err)
+				}
+				break
+			}
+			var steps, smartScans, mixed int
+			require.NoError(t, inv.db.QueryRowContext(ctx, `
+				SELECT SUM(steps), COUNT(*), COUNT(*) FILTER (WHERE places > 1)
+				FROM (SELECT COUNT(*) AS steps, COUNT(DISTINCT (stage_address, address_period)) AS places
+					FROM scan_jobs GROUP BY smart_scan_id) g`).Scan(&steps, &smartScans, &mixed))
+			assert.Equal(t, 2, smartScans)
+			assert.Zero(t, mixed)
+			assert.Greater(t, steps, 2)
+		})
 	}
 }
 

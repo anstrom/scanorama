@@ -141,7 +141,7 @@ func TestReEvaluateHosts_ConcurrentHooksQueueStageOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID})
+			svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID}, nil)
 		}()
 	}
 	wg.Wait()
@@ -158,7 +158,7 @@ func TestReEvaluateHosts_RepeatedHookQueuesStageOnce(t *testing.T) {
 	svc := newDedupeSvc(t, jobs, host)
 
 	for range 3 {
-		svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID})
+		svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID}, nil)
 	}
 
 	assert.Len(t, jobs.queued(), 1)
@@ -178,7 +178,7 @@ func TestReEvaluateHosts_DedupeIsPerHostAndStage(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			svc.ReEvaluateHosts(nil, []uuid.UUID{h.ID})
+			svc.ReEvaluateHosts(nil, []uuid.UUID{h.ID}, nil)
 		}()
 	}
 	wg.Wait()
@@ -204,7 +204,7 @@ func TestReEvaluateHosts_StageCheckErrorSkipsQueue(t *testing.T) {
 		return false, errors.New("connection reset")
 	}
 
-	svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID})
+	svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID}, nil)
 
 	assert.Empty(t, jobs.queued())
 	assert.Equal(t, db.StageKey{Address: "192.0.2.226", Stage: stagePortExpansion}, gotKey)
@@ -335,7 +335,7 @@ func TestReEvaluateHosts_AfterIdentityScan(t *testing.T) {
 
 			identity := smartScanName("192.0.2.230", stageIdentityEnrichment)
 
-			svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID})
+			svc.ReEvaluateHosts(nil, []uuid.UUID{host.ID}, nil)
 
 			want := []string{identity}
 			if tt.want != "" {
@@ -472,7 +472,7 @@ func TestQueueBatch_ConcurrentBatchesQueueOnce(t *testing.T) {
 			mu.Unlock()
 		})
 	}
-	wg.Go(func() { svc.ReEvaluateHosts(nil, []uuid.UUID{hosts[0].ID, hosts[1].ID}) })
+	wg.Go(func() { svc.ReEvaluateHosts(nil, []uuid.UUID{hosts[0].ID, hosts[1].ID}, nil) })
 	wg.Wait()
 
 	assert.Len(t, jobs.queued(), 2, "each host and stage is queued once")

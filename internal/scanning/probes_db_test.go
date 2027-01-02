@@ -204,7 +204,7 @@ func TestPluginRefreshBeforeHook(t *testing.T) {
 	for _, pluginFirst := range []bool{true, false} {
 		t.Run(fmt.Sprintf("pluginFirst=%t", pluginFirst), func(t *testing.T) {
 			called := false
-			SetPostScanHook(func(d *db.DB, got []uuid.UUID) {
+			SetPostScanHook(func(d *db.DB, got []uuid.UUID, _ *uuid.UUID) {
 				if d != database {
 					return
 				}
@@ -239,7 +239,7 @@ func TestPluginRefreshBeforeHook(t *testing.T) {
 				}
 				return ids
 			}
-			enrichThenReEvaluate(database, ids, identify, task)
+			enrichThenReEvaluate(database, ids, nil, identify, task)
 			assert.True(t, called)
 		})
 	}
