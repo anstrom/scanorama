@@ -2040,12 +2040,12 @@ func hostEqualityConditions(filters *HostFilters) []filterCondition {
 	return conditions
 }
 
-// buildHostFilters creates WHERE clause and args for host filtering.
-func buildHostFilters(filters *HostFilters) (whereClause string, args []interface{}) {
-	return filterScope(false).build(filters, hostTextMatches{})
-}
-
-func (devices filterScope) build(filters *HostFilters, matches hostTextMatches) (whereClause string, args []any) {
+// build creates the WHERE clause and args for host filtering. It returns a
+// validation error when the filter expression cannot be translated; leaving it
+// out would match more hosts than asked for.
+func (devices filterScope) build(
+	filters *HostFilters, matches hostTextMatches,
+) (whereClause string, args []any, err error) {
 	for _, condition := range hostEqualityConditions(filters) {
 		part, value := devices.equality(condition, len(args)+1)
 		args = append(args, value)
@@ -2088,19 +2088,15 @@ func (devices filterScope) build(filters *HostFilters, matches hostTextMatches) 
 
 	// Apply structured filter expression if present.
 	if expr != nil {
-		startIdx := len(args) + 1
-		exprSQL, exprArgs, err := devices.translate(expr, startIdx)
-		if err == nil && exprSQL != "" {
-			if whereClause == "" {
-				whereClause = "WHERE (" + exprSQL + ")"
-			} else {
-				whereClause += " AND (" + exprSQL + ")"
-			}
-			args = append(args, exprArgs...)
+		exprSQL, exprArgs, err := devices.translate(expr, len(args)+1)
+		if err != nil {
+			return "", nil, errors.NewScanError(errors.CodeValidation, fmt.Sprintf("invalid filter: %v", err))
 		}
+		whereClause = appendWhere(whereClause, "("+exprSQL+")")
+		args = append(args, exprArgs...)
 	}
 
-	return whereClause, args
+	return whereClause, args, nil
 }
 
 // unicodeSpace is every character strings.TrimSpace removes. BTRIM alone

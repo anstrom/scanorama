@@ -421,6 +421,16 @@ func TestBuildScanFilters(t *testing.T) {
 	})
 }
 
+// buildHostFilters returns the WHERE clause and args for filters that can be
+// translated.
+func buildHostFilters(filters *HostFilters) (whereClause string, args []any) {
+	whereClause, args, err := filterScope(false).build(filters, hostTextMatches{})
+	if err != nil {
+		panic(err)
+	}
+	return whereClause, args
+}
+
 // TestBuildHostFilters tests the buildHostFilters utility function behavior.
 func TestBuildHostFilters(t *testing.T) {
 	t.Run("empty_filters", func(t *testing.T) {
