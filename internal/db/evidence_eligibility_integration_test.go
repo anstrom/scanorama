@@ -148,8 +148,9 @@ func (f *retentionFixture) observeWeb(id uuid.UUID, ip string, at time.Time) {
 	hosts := NewHostRepository(f.db)
 	snapshot, err := hosts.MDNSSnapshot(f.ctx)
 	require.NoError(f.t, err)
+	// Exercise eligible mDNS model evidence without identifying this NAS as a Mac.
 	_, err = hosts.SaveMDNSServices(f.ctx, ip, snapshot, at,
-		[]MDNSService{{Type: "_airplay._tcp", Port: 7000, Model: macBookCode}})
+		[]MDNSService{{Type: "_airplay._tcp", Port: 7000, Model: "MacBookPro99,3"}})
 	require.NoError(f.t, err)
 	requireHeld(f.t)(hosts.UpdateMDNSInfo(f.ctx, id, IPAddr{IP: net.ParseIP(ip)},
 		MDNSInfo{Name: mdnsNasName, Snapshot: snapshot, ObservedAt: at}))

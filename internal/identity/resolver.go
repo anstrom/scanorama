@@ -155,8 +155,6 @@ type Report struct {
 	ReportedFamily string
 	// ReportedCodeFamily allows the summary to show the table fallback for an unmapped code.
 	ReportedCodeFamily bool
-	// AdvertisedCodeProduct maps an endpoint-only label for comparisons and version decoding.
-	AdvertisedCodeProduct string
 	// ModelCodeMapped marks an explicit mapping, including a family shared
 	// by several models.
 	ModelCodeMapped bool

@@ -64,3 +64,56 @@ func TestAppleReportedModelCodes(t *testing.T) {
 		})
 	}
 }
+
+func TestAppleServiceModelCodes(t *testing.T) {
+	rules := defaultRules(t)
+	now := time.Now().UTC()
+	resolver := (&ResolverPage{At: now}).Resolver(rules.Catalog.ProductInfo)
+	for _, service := range []string{"_airplay._tcp", "_raop._tcp", "_ipp._tcp"} {
+		for _, vendor := range []string{"", "Apple", "Example Networks"} {
+			for _, tc := range []struct{ code, label, id, system string }{
+				{"Mac14,2", "MacBook Air (M2, 2022)", "apple-macbook-air-m2-2022", "macOS"},
+				{"AudioAccessory5,1", "HomePod mini", "apple-homepod-mini", "HomePod Software"},
+				{"Mac99,1", "Apple Mac", "", "macOS"},
+				{"AudioAccessory99,1", "HomePod", "", ""},
+			} {
+				t.Run(service+"/"+vendor+"/"+tc.code, func(t *testing.T) {
+					h := &resolverHost{}
+					h.Host.Address, h.Host.Period = "192.0.2.42", 1
+					addAppleService(h, rules, now, service, tc.code, vendor)
+					got := resolver.Resolve(&h.ResolverInput, now).Identity
+					if service == "_ipp._tcp" || vendor == "Example Networks" {
+						assert.Nil(t, got.Hardware.Shown)
+						assert.Nil(t, got.OS.Shown)
+						return
+					}
+					if tc.id == "" {
+						assert.Equal(t, identity.AnswerReported, got.Hardware.State)
+						assert.Equal(t, &tc.code, got.Hardware.Label)
+					} else {
+						assert.Equal(t, &tc.id, got.Hardware.ProductID)
+					}
+					require.NotNil(t, got.Hardware.Shown)
+					assert.Equal(t, tc.label, got.Hardware.Shown.Label)
+					if tc.system == "" {
+						assert.Nil(t, got.OS.Shown)
+						return
+					}
+					require.NotNil(t, got.OS.Shown)
+					wantSystem := tc.system
+					if service == "_airplay._tcp" {
+						wantSystem += " 15.2"
+					}
+					assert.Equal(t, wantSystem, got.OS.Shown.Label)
+				})
+			}
+		}
+	}
+}
+
+func addAppleService(h *resolverHost, rules ResolverRules, at time.Time, service, code, vendor string) {
+	reply := mdnsReplies([]MDNSService{{Type: service, Port: 7000, Model: code, Version: "15.2"}})[0]
+	h.addReply(&probe.Observation{Source: reply.Source, ObservedAt: at,
+		Target: probe.Target{Endpoint: netip.MustParseAddrPort(h.Host.Address + ":0")}, Facts: reply.Facts,
+	}, AdapterSighting{Vendor: vendor}, rules)
+}

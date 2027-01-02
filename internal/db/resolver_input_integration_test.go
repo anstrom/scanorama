@@ -895,6 +895,8 @@ func TestDeviceAndServiceModelAgreement(t *testing.T) {
 		{"iPhone15,4", "AT&T TV", ""},
 		{"iPhone15,4", "iphone15,4", "apple-iphone-15"},
 		{"AudioAccessory5,1", "AudioAccessorySingle5,1", "apple-homepod-mini"},
+		{"Mac14,2", "mac14,2", "apple-macbook-air-m2-2022"},
+		{"Mac14,2", "Mac14,8", ""},
 	} {
 		ip := fmt.Sprintf("192.0.2.%d", 120+i)
 		id := f.host(ip)
@@ -1065,4 +1067,20 @@ func TestGuestDescriptionOmitsAdapterVendor(t *testing.T) {
 	assert.Equal(t, new("Example Adapter · Server"), got.Hardware.Description)
 	f.exec("UPDATE hosts SET hardware_override='virtual' WHERE id=$1", f.id)
 	assert.Equal(t, new("Server"), f.resolve(f.id).Identity.Hardware.Description)
+}
+
+func TestStoredAirPlayModelResolvesWithoutDeviceRecord(t *testing.T) {
+	f := newMigratedRetentionFixture(t)
+	const ip = "192.0.2.131"
+	id := f.host(ip)
+	f.advertise(ip, time.Now().Add(-time.Hour),
+		MDNSService{Type: "_airplay._tcp", Port: 7000, Model: "Mac14,2", Version: "15.2"})
+
+	replies := f.currentReplies(id)[id]
+	require.Len(t, replies, 1)
+	assert.Equal(t, mdnsServiceSource, replies[0].Source)
+	got := f.resolve(id).Identity
+	assert.Equal(t, "apple-macbook-air-m2-2022", valueOrEmpty(got.Hardware.ProductID))
+	require.NotNil(t, got.OS.Shown)
+	assert.Equal(t, "macOS 15.2", got.OS.Shown.Label)
 }

@@ -798,11 +798,11 @@ func (h *resolverHost) addReply(o *probe.Observation, adapter AdapterSighting, r
 		return
 	}
 	vendor := adapter.Vendor
-	target, advertisedProduct, codeFamily := replyHardwareTarget(o.Source, reply, vendor, rules.Devices)
+	target := rules.Devices.ReplyTarget(reply, vendor)
 	at := replyEndpoint(o, service, reply.Fields["port"])
 	// An unrecognized reply still replaces the previous one from this service.
 	report := hardwareAt(at, target, identity.StrengthHint)
-	report.Service, report.AdvertisedCodeProduct = service, advertisedProduct
+	report.Service = service
 	report.ReportedManufacturer = reply.Fields["manufacturer"]
 	switch {
 	case target.ProductID != "":
@@ -831,11 +831,10 @@ func (h *resolverHost) addReply(o *probe.Observation, adapter AdapterSighting, r
 		}
 	}
 	if report.Strength == identity.StrengthReported {
-		report.ReportedFamily = cmp.Or(codeFamily, rules.Devices.ReportedFamily(reply, vendor))
-		report.ReportedCodeFamily = o.Source == mdnsDeviceSource &&
-			rules.Devices.ReportedCodeFamily(report.ReportedFamily) != ""
+		report.ReportedFamily = rules.Devices.ReportedFamily(reply, vendor)
+		report.ReportedCodeFamily = rules.Devices.ReportedCodeFamily(report.ReportedFamily) != ""
 	}
-	classifyReportedCode(report, reply.Fields["model"], rules.Devices)
+	classifyReportedCode(report, reply, rules.Devices)
 	h.addReplySystem(report, at, reply, vendor, rules)
 	h.add(report)
 	h.addMDNSCode(at, report, reply.Fields["model"], adapter, rules.Devices)
@@ -847,29 +846,13 @@ func (h *resolverHost) addReply(o *probe.Observation, adapter AdapterSighting, r
 	}
 }
 
-func classifyReportedCode(report *identity.Report, model string, devices *identity.DeviceRecognition) {
-	if report.Source != mdnsDeviceSource {
+func classifyReportedCode(report *identity.Report, reply structured.Reply, devices *identity.DeviceRecognition) {
+	if reply.Source != mdnsDeviceSource {
 		return
 	}
 	family := devices.ReportedCodeFamily(cmp.Or(report.Target.ProductID, report.ReportedFamily))
-	matched, mapped := devices.ReportedCodeMapping(family, model)
+	matched, mapped := devices.ReportedCodeMapping(family, reply.Fields["model"])
 	report.ModelCodeMapped, report.ModelCodeFallback = mapped, matched && !mapped
-}
-
-// A service can advertise the model it imitates. Keep a service-only code
-// as a reported label, with the catalog entry available for version decoding.
-func replyHardwareTarget(
-	source string, reply structured.Reply, vendor string, devices *identity.DeviceRecognition,
-) (target identity.Target, advertisedProduct, codeFamily string) {
-	target = devices.ReplyTarget(reply, vendor)
-	if source != mdnsServiceSource {
-		return target, "", ""
-	}
-	family := devices.ReportedCodeFamily(target.ProductID)
-	if family == "" {
-		return target, "", ""
-	}
-	return identity.Target{Label: devicetype.MDNSModelName(reply.Fields["model"])}, target.ProductID, family
 }
 
 func (h *resolverHost) addMDNSCode(

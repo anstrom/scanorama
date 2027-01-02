@@ -196,7 +196,11 @@ func replySignals(reply *probe.Observation) evidencerules.Signals {
 	signals := make(evidencerules.Signals)
 	switch fields.Source {
 	case mdnsServiceSource:
-		signals.AddText(evidencerules.SignalMDNSService, fields.Fields[mdnsServiceType])
+		service, model := fields.Fields[mdnsServiceType], fields.Fields["model"]
+		signals.AddText(evidencerules.SignalMDNSService, service)
+		if devicetype.MDNSHardwareModel(service, model) {
+			signals.AddText(evidencerules.SignalMDNSModel, devicetype.MDNSModelName(model))
+		}
 	case mdnsDeviceSource:
 		signals.AddText(evidencerules.SignalMDNSModel, devicetype.MDNSModelName(fields.Fields["model"]))
 	}

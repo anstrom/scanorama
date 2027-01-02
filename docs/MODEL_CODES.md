@@ -38,7 +38,7 @@ To update the list:
 
 A code in the model field of an eligible mDNS device report can identify a Mac or HomePod. An unknown adapter
 maker, including a private address, is allowed. A known maker must be Apple or one of the Apple names in the table.
-A model code seen only in a service advertisement stays a reported claim.
+The same model code can identify the host when it comes from a reviewed AirPlay or RAOP advertisement.
 For an unmapped code, the host list shows Apple Mac or HomePod and retains the reported code in the details.
 
 The codes come from a [pinned AppleDB extract](../scripts/appledb/upstream.json) under the
