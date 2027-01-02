@@ -3,10 +3,10 @@
 package db
 
 import (
-	"github.com/anstrom/scanorama/internal/identity"
 	"testing"
 	"time"
 
+	"github.com/anstrom/scanorama/internal/identity"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -168,7 +168,7 @@ func TestReportMissingFingerprints(t *testing.T) {
 		groups, _, err := repo.ListReport(v.Context(f.ctx),
 			ReportFilters{Kind: ReportCertificates, Search: "a999.test"}, 0, 25)
 		require.NoError(t, err)
-		require.Len(t, groups, 2)
+		require.Len(t, groups, 1)
 		return groups
 	}
 	devices := func(key string) int64 {
@@ -180,7 +180,8 @@ func TestReportMissingFingerprints(t *testing.T) {
 		return total
 	}
 	groups := list()
-	assert.NotEqual(t, groups[0].Key, groups[1].Key)
+	assert.Equal(t, []int64{443, 8443}, groups[0].Ports)
+	assert.Equal(t, 3000, groups[0].OtherNames)
 	assert.NotContains(t, groups[0].Name, "a999.test")
 
 	f.exec(`UPDATE certificates c SET origin=ROW(h.ip_address,NULL,now(),p.period)::evidence_origin
@@ -230,4 +231,105 @@ func TestReportRedirects(t *testing.T) {
 		assert.Equal(t, "https://site.example/path", endpoints[3+i].Redirect)
 		assert.Empty(t, endpoints[3+i].Announcement)
 	}
+}
+
+func TestCertificateReportGroupsWithoutFingerprint(t *testing.T) {
+	f := newMergeFixture(t)
+	first := f.host("192.0.2.25")
+	second := f.host("192.0.2.26")
+	now := time.Now().UTC().Add(time.Minute).Truncate(time.Second)
+	expires := now.Add(-time.Hour)
+	insert := func(id uuid.UUID, port int, fingerprint, issuer string, expiry time.Time) {
+		f.exec(`INSERT INTO certificates(host_id,port,subject_cn,fingerprint,issuer,not_after,origin)
+ SELECT h.id,$2,'sample.example',$3,$4,$5,
+ ROW(h.ip_address,NULL,now(),p.period)::evidence_origin FROM hosts h JOIN address_periods p USING(ip_address)
+ WHERE h.id=$1`, id, port, fingerprint, issuer, expiry)
+	}
+	insert(first, 443, "", "sample.example", expires)
+	insert(first, 8443, "", "sample.example", expires)
+	insert(second, 443, "", "sample.example", expires)
+	insert(second, 8443, "", "Another Issuer", expires)
+	insert(second, 9443, "", "sample.example", expires.Add(time.Hour*48))
+	insert(first, 9443, "different", "sample.example", expires)
+	insert(first, 10443, "boundary", "Sample CA", now)
+	insert(first, 11443, "window", "Sample CA", now.Add(certificateExpiryWindow))
+	insert(first, 12443, "later", "Sample CA", now.Add(certificateExpiryWindow+time.Microsecond))
+	v := NewIdentityRepository(f.db).PrepareInventory(func() time.Time { return now })
+	require.NoError(t, v.open(f.ctx))
+	defer v.Close()
+	ctx := v.Context(f.ctx)
+	repo := NewServiceInventoryRepository(f.db)
+	filters := ReportFilters{Kind: ReportCertificates}
+	rows, total, counts, err := repo.ListCertificateReport(ctx, filters, 0, 25)
+	require.NoError(t, err)
+	require.EqualValues(t, 7, total)
+	assert.Equal(t, CertificateReportCounts{All: 7, Expired: 4, Next30Days: 2, Hosts: 2}, counts)
+	var grouped ReportGroup
+	for _, row := range rows {
+		if row.HostCount == 2 {
+			grouped = row
+		}
+	}
+	require.NotEmpty(t, grouped.Key)
+	assert.Equal(t, []int64{443, 8443}, grouped.Ports)
+	assert.Equal(t, "Itself", grouped.Issuer)
+	assert.Equal(t, expires, rows[0].Expires.UTC())
+	assert.Equal(t, now, rows[3].Expires.UTC())
+	devices, n, err := repo.ListReportDevices(ctx, ReportCertificates, grouped.Key, 0, 25)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, n)
+	require.Len(t, devices, 2)
+	assert.Len(t, devices[0].Endpoints, 2)
+	assert.Equal(t, first, devices[0].Endpoints[1].HostID)
+
+	filters.Expiry = CertificatesNext30Days
+	rows, total, filteredCounts, err := repo.ListCertificateReport(ctx, filters, 1, 1)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.EqualValues(t, 2, total)
+	assert.Equal(t, counts, filteredCounts)
+	assert.Equal(t, now.Add(certificateExpiryWindow), rows[0].Expires.UTC())
+	rows, total, _, err = repo.ListCertificateReport(ctx, filters, 2, 1)
+	require.NoError(t, err)
+	assert.Empty(t, rows)
+	assert.EqualValues(t, 2, total)
+
+	filters.Expiry, filters.Search = CertificatesExpired, "192.0.2.26"
+	rows, total, _, err = repo.ListCertificateReport(ctx, filters, 0, 25)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, total)
+	require.Len(t, rows, 2)
+	assert.Contains(t, []string{rows[0].Key, rows[1].Key}, grouped.Key)
+}
+
+func TestCertificateReportSearchesJoinedHostNames(t *testing.T) {
+	f := newMergeFixture(t)
+	serving := f.host("192.0.2.35")
+	peer := f.host("192.0.2.36")
+	require.NoError(t, f.hosts.JoinHosts(f.ctx, []uuid.UUID{serving, peer}))
+	f.exec(`INSERT INTO host_snmp_data(host_id,sys_name) VALUES ($1,'  Archive room  ')`, peer)
+	f.exec(`UPDATE hosts SET vendor='Sample maker' WHERE id=$1`, peer)
+	f.exec(`INSERT INTO certificates(host_id,port,subject_cn,fingerprint,issuer,not_after,origin)
+ SELECT h.id,443,'files.example','fixture','Example CA',now()+interval '2 days',
+ ROW(h.ip_address,NULL,now(),p.period)::evidence_origin FROM hosts h JOIN address_periods p USING(ip_address)
+ WHERE h.id=$1`, serving)
+
+	v, err := NewIdentityRepository(f.db).BeginInventory(f.ctx)
+	require.NoError(t, err)
+	defer v.Close()
+	repo := NewServiceInventoryRepository(f.db)
+	ctx := v.Context(f.ctx)
+	for _, search := range []string{"archive room", "192.0.2.36", "192.0.2.35", "files.example", "Example CA"} {
+		t.Run(search, func(t *testing.T) {
+			rows, count, _, err := repo.ListCertificateReport(ctx, ReportFilters{Search: search}, 0, 25)
+			require.NoError(t, err)
+			require.EqualValues(t, 1, count)
+			require.Len(t, rows, 1)
+			assert.Equal(t, "files.example", rows[0].Name)
+		})
+	}
+	rows, count, _, err := repo.ListCertificateReport(ctx, ReportFilters{Search: "Sample maker"}, 0, 25)
+	require.NoError(t, err)
+	assert.Zero(t, count)
+	assert.Empty(t, rows)
 }

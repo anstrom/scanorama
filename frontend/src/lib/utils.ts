@@ -74,6 +74,11 @@ export function formatAbsoluteTime(date: string | Date): string {
   return new Date(date).toLocaleString();
 }
 
+/** Formats an instant as a date in the viewer's locale, with a written month. */
+export function formatCalendarDate(date: string | Date): string {
+  return new Date(date).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
 // formatInZone renders an instant in an IANA zone with its short name, e.g.
 // "12/18/2026, 2:00:00 AM CET". An unknown zone falls back to UTC, labeled.
 export function formatInZone(date: string | Date, timeZone?: string): string {

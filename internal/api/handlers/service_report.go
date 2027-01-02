@@ -17,14 +17,15 @@ import (
 const reportHostCount = "host_count"
 
 type ServiceReportResponse struct {
-	Data       []db.ReportGroup `json:"data" validate:"required"`
-	Pagination PaginationInfo   `json:"pagination" validate:"required"`
+	Data       []db.ReportGroup            `json:"data" validate:"required"`
+	Pagination PaginationInfo              `json:"pagination" validate:"required"`
+	Counts     *db.CertificateReportCounts `json:"counts,omitempty"`
 }
 
 func reportFilters(r *http.Request) (db.ReportFilters, error) {
 	q := r.URL.Query()
 	f := db.ReportFilters{Kind: mux.Vars(r)["kind"], Search: strings.TrimSpace(q.Get("search")),
-		SortBy: q.Get("sort_by"), SortOrder: strings.ToLower(q.Get("sort_order"))}
+		SortBy: q.Get("sort_by"), SortOrder: strings.ToLower(q.Get("sort_order")), Expiry: q.Get("expiry")}
 	columns := []string{"name", reportHostCount}
 	switch f.Kind {
 	case db.ReportCertificates:
@@ -39,6 +40,10 @@ func reportFilters(r *http.Request) (db.ReportFilters, error) {
 		}
 	default:
 		return f, fmt.Errorf("invalid report %q", f.Kind)
+	}
+	if f.Expiry != "" && (f.Kind != db.ReportCertificates ||
+		f.Expiry != db.CertificatesExpired && f.Expiry != db.CertificatesNext30Days) {
+		return f, fmt.Errorf("invalid expiry filter %q", f.Expiry)
 	}
 	if !slices.Contains(columns, f.SortBy) {
 		return f, fmt.Errorf("invalid sort_by %q", f.SortBy)
@@ -62,6 +67,7 @@ func reportFilters(r *http.Request) (db.ReportFilters, error) {
 // @Produce json
 // @Param kind path string true "Report" Enums(web,ssh,certificates)
 // @Param search query string false "Search groups and endpoints"
+// @Param expiry query string false "Certificate expiry filter" Enums(expired,next_30_days)
 // @Param sort_by query string false "Sort column" Enums(name,version,issuer,expires,host_count)
 // @Param sort_order query string false "Sort direction" Enums(asc,desc)
 // @Param page query int false "Page number"
@@ -83,7 +89,17 @@ func (h *ServiceInventoryHandler) ListReport(w http.ResponseWriter, r *http.Requ
 		writeError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	groups, total, err := h.store.ListReport(r.Context(), f, params.Offset, params.PageSize)
+	var (
+		groups []db.ReportGroup
+		total  int64
+		counts *db.CertificateReportCounts
+	)
+	if f.Kind == db.ReportCertificates {
+		counts = &db.CertificateReportCounts{}
+		groups, total, *counts, err = h.store.ListCertificateReport(r.Context(), f, params.Offset, params.PageSize)
+	} else {
+		groups, total, err = h.store.ListReport(r.Context(), f, params.Offset, params.PageSize)
+	}
 	if err != nil {
 		handleInternalError(w, r, h.logger, err, "failed to load service report")
 		return
@@ -91,7 +107,35 @@ func (h *ServiceInventoryHandler) ListReport(w http.ResponseWriter, r *http.Requ
 	if groups == nil {
 		groups = []db.ReportGroup{}
 	}
-	writeJSON(w, r, http.StatusOK, ServiceReportResponse{Data: groups, Pagination: newPaginationInfo(params, total)})
+	if counts != nil {
+		if err := h.nameCertificateHosts(r, groups); err != nil {
+			handleInternalError(w, r, h.logger, err, "failed to name certificate hosts")
+			return
+		}
+	}
+	writeJSON(w, r, http.StatusOK, ServiceReportResponse{
+		Data: groups, Pagination: newPaginationInfo(params, total), Counts: counts,
+	})
+}
+
+func (h *ServiceInventoryHandler) nameCertificateHosts(r *http.Request, groups []db.ReportGroup) error {
+	names := make([]db.HostName, len(groups))
+	named := make([]services.NamedHost, 0, len(groups))
+	for i := range groups {
+		group := &groups[i]
+		if group.HostCount == 1 {
+			named = append(named, services.NamedHost{
+				ID: group.FirstHostID, IPAddress: group.FirstAddress, Name: &names[i],
+			})
+		}
+	}
+	if err := h.names.SetNames(r.Context(), named); err != nil {
+		return err
+	}
+	for i := range groups {
+		groups[i].HostName = names[i].DisplayName
+	}
+	return nil
 }
 
 type ReportDevicesResponse struct {
