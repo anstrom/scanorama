@@ -14,6 +14,7 @@ import { useSessionCache } from "../../api/query-client";
 import { SESSION_CHECK_RETRY_MS, checkSession } from "../../api/session";
 import { Button } from "../button";
 import { useAuth } from "../../lib/auth";
+import { ADMIN_SECTIONS } from "../../lib/admin-sections";
 import { MAIN_SCROLL_ID } from "../../lib/scroll";
 import type { WsMessage } from "../../lib/ws";
 
@@ -33,7 +34,8 @@ const routeTitles: Record<string, string> = {
   "/profiles": "Profiles",
   "/ports": "Port Database",
   "/products": "Products",
-  "/admin": "Admin",
+  "/settings": "Settings",
+  ...Object.fromEntries(ADMIN_SECTIONS.map((s) => [s.path, `Admin / ${s.label}`])),
 };
 
 // ── WS payload for discovery_update messages ───────────────────────────────────

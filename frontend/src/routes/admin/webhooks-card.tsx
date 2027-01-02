@@ -30,7 +30,7 @@ import {
   type WebhookDeliveryLog,
 } from "../../api/hooks/use-webhooks";
 
-// ── Section 5 — Webhooks ──────────────────────────────────────────────────────
+// ── Webhooks ──────────────────────────────────────────────────────
 
 const WEBHOOK_EVENTS = [
   { value: "host.online", label: "Host Online" },
@@ -297,7 +297,11 @@ function GeneratedSecret({ secret, onClose }: { secret: string; onClose: () => v
   }
 
   return (
-    <div className="border-t border-border bg-surface-raised/20 px-4 py-4 space-y-3">
+    <div
+      className="border-t border-border bg-surface-raised/20 px-4 py-4 space-y-3"
+      data-unsaved-draft
+      data-leave-message="The webhook's signing secret is shown only here. Copy it before you leave."
+    >
       <p role="status" className="text-xs text-text-secondary">
         Webhook created. Copy its signing secret now: it is not shown again, and the receiver
         needs it to verify deliveries.
@@ -382,12 +386,23 @@ function AddWebhookForm({ onClose }: { onClose: () => void }) {
     }
   }
 
+  // Also while the request runs: its answer may carry a generated secret.
+  const hasDraft = isPending || url !== "" || secret !== "" || selectedEvents.length > 0;
+
   if (generatedSecret) {
     return <GeneratedSecret secret={generatedSecret} onClose={onClose} />;
   }
 
   return (
-    <div className="border-t border-border bg-surface-raised/20 px-4 py-4">
+    <div
+      className="border-t border-border bg-surface-raised/20 px-4 py-4"
+      data-unsaved-draft={hasDraft || undefined}
+      data-leave-message={
+        isPending
+          ? "The webhook is being created. If you leave now, you will not see its signing secret."
+          : "The new webhook is not saved yet and will be lost."
+      }
+    >
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
         <div className="grid grid-cols-2 gap-3">
           <div>

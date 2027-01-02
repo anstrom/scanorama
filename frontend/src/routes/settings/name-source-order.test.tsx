@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { SettingsCard } from "./settings-card";
+import { SettingsCards } from "./settings-cards";
 
 const mockUpdateSetting = vi.fn();
 const mockUseSettings = vi.fn();
@@ -32,11 +32,7 @@ const shownOrder = () =>
     .getAllByRole("listitem")
     .map((item) => item.querySelector("div > span")?.textContent);
 
-async function openTab() {
-  const view = render(<SettingsCard />);
-  await userEvent.click(screen.getByRole("button", { name: "Host Names" }));
-  return view;
-}
+const openSettings = () => render(<SettingsCards />);
 
 const button = (name: string) => screen.getByRole("button", { name });
 
@@ -50,7 +46,7 @@ describe("NameSourceOrder", () => {
 
   it("shows the saved order, with nothing to save", async () => {
     savedOrder('["ptr", "snmp"]');
-    await openTab();
+    openSettings();
     expect(shownOrder()).toEqual(["PTR", "SNMP", "Cert", "mDNS", "DNS Zone"]);
     expect(button("Save")).toBeDisabled();
     expect(button("Move PTR up")).toBeDisabled();
@@ -58,7 +54,7 @@ describe("NameSourceOrder", () => {
   });
 
   it("saves the order the sources were moved to", async () => {
-    const { rerender } = await openTab();
+    const { rerender } = openSettings();
     await userEvent.click(button("Move mDNS up"));
     await userEvent.click(button("Move SNMP down"));
     expect(shownOrder()).toEqual(["mDNS", "Cert", "DNS Zone", "SNMP", "PTR"]);
@@ -69,14 +65,14 @@ describe("NameSourceOrder", () => {
     expect(toastSuccess).toHaveBeenCalledWith("Setting saved.");
 
     savedOrder(value);
-    rerender(<SettingsCard />);
+    rerender(<SettingsCards />);
     expect(shownOrder()).toEqual(["mDNS", "Cert", "DNS Zone", "SNMP", "PTR"]);
     expect(button("Save")).toBeDisabled();
   });
 
   it("goes back to the default order", async () => {
     savedOrder('["ptr","dns_zone","snmp","mdns","cert"]');
-    await openTab();
+    openSettings();
     await userEvent.click(button("Use default order"));
     expect(shownOrder()).toEqual(["Cert", "mDNS", "SNMP", "DNS Zone", "PTR"]);
     expect(button("Use default order")).toBeDisabled();
@@ -89,7 +85,7 @@ describe("NameSourceOrder", () => {
 
   it("keeps the draft and shows why it was not saved", async () => {
     mockUpdateSetting.mockRejectedValue(new Error("connection lost"));
-    await openTab();
+    openSettings();
     await userEvent.click(button("Move PTR up"));
     await userEvent.click(button("Save"));
     expect(toastError).toHaveBeenCalledWith("connection lost");
@@ -99,7 +95,7 @@ describe("NameSourceOrder", () => {
 
   it("only shows the order to those who may not edit it", async () => {
     mockCanEdit.mockReturnValue(false);
-    await openTab();
+    openSettings();
     expect(shownOrder()).toHaveLength(5);
     expect(screen.queryByRole("button", { name: /move|save|default/i })).toBeNull();
   });

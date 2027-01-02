@@ -17,7 +17,13 @@ import { NetworksPage } from "./routes/networks";
 import { ExclusionsPage } from "./routes/exclusions";
 import { DiscoveryPage } from "./routes/discovery";
 import { ProfilesPage } from "./routes/profiles";
-import { AdminPage } from "./routes/admin";
+import {
+  AdminLogsPage,
+  AdminSessionsPage,
+  AdminStatusPage,
+  AdminWebhooksPage,
+} from "./routes/admin";
+import { SettingsPage } from "./routes/settings";
 import { GroupsPage } from "./routes/groups";
 import { PortsPage } from "./routes/ports";
 import { ProductsPage } from "./routes/products";
@@ -129,7 +135,31 @@ const schedulesRoute = createRoute({
 const adminRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/admin",
-  component: AdminPage,
+  component: AdminStatusPage,
+});
+
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings",
+  component: SettingsPage,
+});
+
+const adminSessionsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin/sessions",
+  component: AdminSessionsPage,
+});
+
+const adminWebhooksRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin/webhooks",
+  component: AdminWebhooksPage,
+});
+
+const adminLogsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin/logs",
+  component: AdminLogsPage,
 });
 
 const groupsRoute = createRoute({
@@ -193,7 +223,11 @@ const routeTree = rootRoute.addChildren([
   reportRoute("certificates"),
   portsRoute,
   productsRoute,
+  settingsRoute,
   adminRoute,
+  adminSessionsRoute,
+  adminWebhooksRoute,
+  adminLogsRoute,
 ]);
 
 const hashHistory = createHashHistory();

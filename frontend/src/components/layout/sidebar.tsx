@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { useRouterState } from "@tanstack/react-router";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { cn } from "../../lib/utils";
 import {
   LayoutDashboard,
   Radar,
   Server,
+  Settings,
   Network,
   SlidersHorizontal,
   Shield,
@@ -20,6 +21,7 @@ import {
   PanelLeftOpen,
   LogOut,
 } from "lucide-react";
+import { ADMIN_SECTIONS, useAdminAccess } from "../../lib/admin-sections";
 import { useAuth } from "../../lib/auth";
 import { signOut } from "../../api/session";
 import { useToast } from "../toast-provider";
@@ -49,7 +51,10 @@ const mainNav: NavItem[] = [
   { label: "Products", href: "#/products", icon: Package },
 ];
 
-const adminNav: NavItem[] = [{ label: "Admin", href: "#/admin", icon: Shield }];
+const systemNav: NavItem[] = [
+  { label: "Settings", href: "#/settings", icon: Settings },
+  { label: "Admin", href: "#/admin", icon: Shield },
+];
 
 function NavLink({
   item,
@@ -61,9 +66,20 @@ function NavLink({
   active: boolean;
 }) {
   const Icon = item.icon;
+  const navigate = useNavigate();
+
+  // Through the router, so that LeaveGuard can hold back the click. Clicks that
+  // open a new tab or window are left to the browser.
+  function handleClick(event: React.MouseEvent) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    void navigate({ to: item.href.replace(/^#/, "") as "/" });
+  }
+
   return (
     <a
       href={item.href}
+      onClick={handleClick}
       aria-label={collapsed ? item.label : undefined}
       aria-current={active ? "page" : undefined}
       title={collapsed ? item.label : undefined}
@@ -88,6 +104,18 @@ export function Sidebar({ collapsible = true }: { collapsible?: boolean }) {
   // no hashchange event, so a hash listener left the old page highlighted.
   const currentPath = useRouterState({ select: (st) => st.location.pathname });
   const { signedIn, signingOut } = useAuth();
+  const adminAccess = useAdminAccess();
+  // The pages listed below an item while one of them, or the item itself, is open.
+  const subNav: Record<string, { label: string; items: NavItem[] }> = {
+    "/services": { label: "Service reports", items: reports },
+    "/admin": {
+      label: "Admin sections",
+      // Admin itself opens Status.
+      items: ADMIN_SECTIONS.filter((s) => s.id !== "status" && adminAccess[s.id] === "allowed").map(
+        ({ label, path, icon }) => ({ label, href: `#${path}`, icon }),
+      ),
+    },
+  };
   const { toast } = useToast();
 
   async function handleSignOut() {
@@ -105,13 +133,14 @@ export function Sidebar({ collapsible = true }: { collapsible?: boolean }) {
             currentPath.startsWith(`${routePath}/`) ||
             (routePath === "/networks" &&
               (currentPath === "/discovery" || currentPath === "/schedules"));
-      if (active && routePath === "/services") {
+      const sub = active ? subNav[routePath] : undefined;
+      if (sub && sub.items.length > 0) {
         return (
           <div key={item.href}>
             <NavLink item={item} collapsed={collapsed} active={currentPath === routePath} />
-            <div role="group" aria-label="Service reports"
+            <div role="group" aria-label={sub.label}
               className={cn("space-y-0.5", !collapsed && "ml-4 border-l border-border pl-2")}>
-              {renderNavItems(reports)}
+              {renderNavItems(sub.items)}
             </div>
           </div>
         );
@@ -145,15 +174,16 @@ export function Sidebar({ collapsible = true }: { collapsible?: boolean }) {
       </div>
 
       {/* Main navigation */}
-      <nav className="flex-1 py-2 px-2 space-y-0.5 overflow-y-auto">
-        {renderNavItems(mainNav)}
+      <nav className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-2 px-2">
+        <div className="space-y-0.5">{renderNavItems(mainNav)}</div>
+        {/* At the bottom, but scrolling with the rest in a low window. */}
+        <div className="mt-auto space-y-0.5 pt-2">
+          <div className="border-t border-border my-1" />
+          {renderNavItems(systemNav)}
+        </div>
       </nav>
 
-      {/* Divider + admin nav */}
-      <div className="px-2 pb-2 space-y-0.5">
-        <div className="border-t border-border my-1" />
-        {renderNavItems(adminNav)}
-
+      <div className="px-2 pt-0.5 pb-2 space-y-0.5">
         {signedIn && (
           <button
             onClick={() => void handleSignOut()}

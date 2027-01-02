@@ -1,7 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { SettingsCard } from "./settings-card";
+import { SettingsCards } from "./settings-cards";
 
 const mockUpdateSetting = vi.fn();
 const mockUseSettings = vi.fn();
@@ -39,7 +39,7 @@ const sampleSettings = [
   },
 ];
 
-describe("SettingsCard", () => {
+describe("SettingsCards", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockUpdateSetting.mockResolvedValue(undefined);
@@ -48,13 +48,14 @@ describe("SettingsCard", () => {
 
   it("shows an error instead of 'no settings' when they fail to load", () => {
     mockUseSettings.mockReturnValue({ data: undefined, isLoading: false, isError: true });
-    render(<SettingsCard />);
+    render(<SettingsCards />);
     expect(screen.getByText("Failed to load settings.")).toBeInTheDocument();
     expect(screen.queryByText(/No settings available/)).not.toBeInTheDocument();
   });
 
-  it("renders Smart Scan full TCP settings in the Scanning tab", () => {
-    render(<SettingsCard />);
+  it("renders Smart Scan full TCP settings under Scanning", () => {
+    render(<SettingsCards />);
+    expect(screen.getByRole("heading", { name: "Scanning" })).toBeVisible();
     expect(screen.getByText("Auto full TCP")).toBeInTheDocument();
     expect(screen.getByText("Full TCP max ms per port")).toBeInTheDocument();
   });
@@ -62,7 +63,7 @@ describe("SettingsCard", () => {
   it.each(["12.5", "-5", "", "99999999999999999999"])(
     "shows an inline error and disables Save for %j",
     async (text) => {
-      render(<SettingsCard />);
+      render(<SettingsCards />);
       const input = screen.getByLabelText("Full TCP max ms per port");
 
       await userEvent.clear(input);
@@ -91,7 +92,7 @@ describe("SettingsCard", () => {
       ],
       isLoading: false,
     });
-    render(<SettingsCard />);
+    render(<SettingsCards />);
     const input = screen.getByRole("spinbutton");
 
     await userEvent.clear(input);
@@ -109,7 +110,7 @@ describe("SettingsCard", () => {
     }
   });
 
-  it("hides retired settings even if an older server returns them", async () => {
+  it("hides retired settings even if an older server returns them", () => {
     const retired = [
       "scan.default_timing",
       "scan.max_concurrent",
@@ -123,15 +124,13 @@ describe("SettingsCard", () => {
       data: retired.map((key) => ({ key, value: "1", type: "int", description: "" })),
       isLoading: false,
     });
-    render(<SettingsCard />);
-    expect(screen.queryByRole("button", { name: "Notifications" })).toBeNull();
-    expect(screen.queryByRole("spinbutton")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Discovery" }));
+    render(<SettingsCards />);
+    expect(screen.queryByRole("heading")).toBeNull();
     expect(screen.queryByRole("spinbutton")).toBeNull();
   });
 
   it("labels every input, selects included", () => {
-    render(<SettingsCard />);
+    render(<SettingsCards />);
     expect(screen.getByRole("combobox", { name: "Auto full TCP" })).toBeVisible();
     expect(
       screen.getByRole("spinbutton", { name: "Full TCP max ms per port" }),
@@ -139,7 +138,7 @@ describe("SettingsCard", () => {
   });
 
   it("saves a valid non-negative integer setting", async () => {
-    render(<SettingsCard />);
+    render(<SettingsCards />);
     const input = screen.getByDisplayValue("20");
 
     await userEvent.clear(input);
@@ -153,7 +152,30 @@ describe("SettingsCard", () => {
     expect(toastSuccess).toHaveBeenCalledWith("Setting saved.");
   });
 
-  it("explains what data retention removes and keeps in the Data Retention tab", async () => {
+  it("keeps what is typed while an earlier value is saved", async () => {
+    let finish!: () => void;
+    mockUpdateSetting.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+    const { rerender } = render(<SettingsCards />);
+    const input = screen.getByDisplayValue("20");
+    const save = screen.getAllByRole("button", { name: /save/i })[1]!;
+    await userEvent.clear(input);
+    await userEvent.type(input, "31");
+    await userEvent.click(save);
+    await userEvent.clear(input);
+    await userEvent.type(input, "32");
+    await act(async () => finish());
+    mockUseSettings.mockReturnValue({
+      data: sampleSettings.map((s) => (s.value === "20" ? { ...s, value: "31" } : s)),
+      isLoading: false,
+    });
+    rerender(<SettingsCards />);
+
+    expect(input).toHaveValue(32);
+    expect(save).toBeEnabled();
+    expect(input.closest("[data-unsaved-draft]")).not.toBeNull();
+  });
+
+  it("explains what data retention removes and keeps", () => {
     mockUseSettings.mockReturnValue({
       data: [
         {
@@ -174,8 +196,8 @@ describe("SettingsCard", () => {
       isLoading: false,
     });
 
-    render(<SettingsCard />);
-    await userEvent.click(screen.getByRole("button", { name: "Data Retention" }));
+    render(<SettingsCards />);
+    expect(screen.getByRole("heading", { name: "Data retention" })).toBeVisible();
 
     expect(screen.getByText(/Cleanup runs at startup and every hour/i)).toBeVisible();
     expect(screen.getByText(/set both to 0 to keep everything/i)).toBeVisible();

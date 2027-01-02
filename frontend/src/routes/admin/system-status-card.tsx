@@ -43,7 +43,7 @@ function NmapValue({ nmap }: { nmap: NmapInfo | undefined }) {
   );
 }
 
-// ── Section 1 — System Status ──────────────────────────────────────────────────
+// ── System Status ──────────────────────────────────────────────────
 
 export function SystemStatusCard() {
   const {

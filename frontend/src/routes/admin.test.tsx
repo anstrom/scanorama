@@ -6,14 +6,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderWithRouter } from "../test/utils";
 import { WorkersCard } from "./admin/workers-card";
 import { WebhooksCard } from "./admin/webhooks-card";
-import { AdminPage } from "./admin";
+import { AdminStatusPage, AdminWebhooksPage } from "./admin";
 import { ApiError } from "../api/errors";
-import { ToastProvider } from "../components/toast-provider";
 import {
   markSessionKnown,
-  markSignedIn,
   resetAuthForTests,
-  type SessionUser,
 } from "../lib/auth";
 
 // Mock WsManager so LogViewer doesn't try to open a real WebSocket.
@@ -152,7 +149,7 @@ beforeEach(() => {
   mockUseDeliveryLogs.mockReturnValue({ data: [], isLoading: false } as any);
 });
 
-describe("AdminPage", () => {
+describe("Admin sections", () => {
   it("pages the worker pool", async () => {
     const workers = Array.from({ length: 32 }, (_, i) => ({ id: String(i), status: "idle" }));
     mockUseWorkers.mockReturnValue({ data: { workers } } as unknown as ReturnType<typeof useWorkers>);
@@ -170,7 +167,7 @@ describe("AdminPage", () => {
   });
 
   it("leaves the page heading to the top bar and shows System Status", async () => {
-    await renderWithRouter(<AdminPage />);
+    await renderWithRouter(<AdminStatusPage />);
     expect(screen.queryByRole("heading", { name: "Admin" })).toBeNull();
     expect(screen.getByText("System Status")).toBeInTheDocument();
   });
@@ -183,33 +180,33 @@ describe("AdminPage", () => {
         isError: false,
       } as any);
 
-    it("shows connected when the database answers", () => {
+    it("shows connected when the database answers", async () => {
       withDatabase({ configured: true, connected: true });
-      render(<AdminPage />);
+      await renderWithRouter(<AdminStatusPage />);
       expect(screen.getByText("connected")).toHaveClass("text-success");
     });
 
-    it("shows disconnected with the error when the ping fails", () => {
+    it("shows disconnected with the error when the ping fails", async () => {
       withDatabase({
         configured: true,
         connected: false,
         error: "connection refused",
       });
-      render(<AdminPage />);
+      await renderWithRouter(<AdminStatusPage />);
       const badge = screen.getByText("disconnected");
       expect(badge).toHaveClass("text-danger");
       expect(badge.parentElement).toHaveAttribute("title", "connection refused");
     });
 
-    it("shows not configured when the server has no database", () => {
+    it("shows not configured when the server has no database", async () => {
       withDatabase({ configured: false, connected: false });
-      render(<AdminPage />);
+      await renderWithRouter(<AdminStatusPage />);
       expect(screen.getByText("not configured")).toHaveClass("text-text-muted");
     });
 
-    it("shows a dash when the response carries no database info", () => {
+    it("shows a dash when the response carries no database info", async () => {
       withDatabase(undefined);
-      render(<AdminPage />);
+      await renderWithRouter(<AdminStatusPage />);
       expect(screen.queryByText("connected")).not.toBeInTheDocument();
       expect(screen.queryByText("disconnected")).not.toBeInTheDocument();
       const label = screen.getByText("Database");
@@ -225,7 +222,7 @@ describe("AdminPage", () => {
         isError: false,
       } as any);
 
-    it("shows the version of a current nmap without a warning", () => {
+    it("shows the version of a current nmap without a warning", async () => {
       withNmap({
         found: true,
         path: "/usr/local/bin/nmap",
@@ -233,7 +230,7 @@ describe("AdminPage", () => {
         outdated: false,
         recommended_minimum: "7.95",
       });
-      render(<AdminPage />);
+      await renderWithRouter(<AdminStatusPage />);
       expect(screen.getByText("7.993")).toHaveAttribute(
         "title",
         "/usr/local/bin/nmap",
@@ -242,7 +239,7 @@ describe("AdminPage", () => {
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
     });
 
-    it("flags an outdated nmap and explains why it matters", () => {
+    it("flags an outdated nmap and explains why it matters", async () => {
       withNmap({
         found: true,
         path: "/usr/bin/nmap",
@@ -250,14 +247,14 @@ describe("AdminPage", () => {
         outdated: true,
         recommended_minimum: "7.95",
       });
-      render(<AdminPage />);
+      await renderWithRouter(<AdminStatusPage />);
       expect(screen.getByText("outdated")).toHaveClass("text-warning");
       expect(screen.getByRole("status")).toHaveTextContent(
         "nmap 7.94SVN is older than the recommended 7.95",
       );
     });
 
-    it("shows not found with the error when nmap is missing", () => {
+    it("shows not found with the error when nmap is missing", async () => {
       withNmap({
         found: false,
         version: null,
@@ -265,13 +262,13 @@ describe("AdminPage", () => {
         recommended_minimum: "7.95",
         error: "nmap not found in PATH",
       });
-      render(<AdminPage />);
+      await renderWithRouter(<AdminStatusPage />);
       const value = screen.getByText("not found");
       expect(value).toHaveClass("text-danger");
       expect(value).toHaveAttribute("title", "nmap not found in PATH");
     });
 
-    it("shows unknown when the version could not be read", () => {
+    it("shows unknown when the version could not be read", async () => {
       withNmap({
         found: true,
         path: "/usr/bin/nmap",
@@ -280,27 +277,27 @@ describe("AdminPage", () => {
         recommended_minimum: "7.95",
         error: "exit status 2",
       });
-      render(<AdminPage />);
+      await renderWithRouter(<AdminStatusPage />);
       expect(screen.getByText("unknown")).toHaveAttribute(
         "title",
         "exit status 2",
       );
     });
 
-    it("shows a dash when the response carries no nmap info", () => {
+    it("shows a dash when the response carries no nmap info", async () => {
       withNmap(undefined);
-      render(<AdminPage />);
+      await renderWithRouter(<AdminStatusPage />);
       const label = screen.getByText("nmap");
       expect(label.parentElement).toHaveTextContent(/^nmap—$/);
     });
   });
 
-  it("renders the Workers section heading", () => {
-    render(<AdminPage />);
+  it("renders the Workers section heading", async () => {
+    await renderWithRouter(<AdminStatusPage />);
     expect(screen.getByText("Workers")).toBeInTheDocument();
   });
 
-  it("shows loading state while data is fetching", () => {
+  it("shows loading state while data is fetching", async () => {
     mockUseAdminStatus.mockReturnValue({
       data: null,
       isLoading: true,
@@ -312,7 +309,7 @@ describe("AdminPage", () => {
       isError: false,
     } as any);
     mockUseVersion.mockReturnValue({ data: null, isLoading: true } as any);
-    render(<AdminPage />);
+    await renderWithRouter(<AdminStatusPage />);
     // Loading skeletons should be present (no error text)
     expect(screen.queryByText(/failed to load/i)).not.toBeInTheDocument();
   });
@@ -340,14 +337,14 @@ describe("AdminPage", () => {
 
     try {
       withTask("2026-12-27T11:55:00Z", 7);
-      const { rerender } = render(<AdminPage />);
+      const { rerender } = render(<WorkersCard />);
       expect(screen.getByRole("columnheader", { name: "Task started" })).toBeInTheDocument();
       const row = screen.getByRole("row", { name: /worker-1/ });
       expect(within(row).getByRole("cell", { name: "5m ago" })).toBeInTheDocument();
       expect(screen.getByText("2 workers · 7 queued")).toBeInTheDocument();
 
       withTask("2026-12-27T11:59:30Z", 0);
-      rerender(<AdminPage />);
+      rerender(<WorkersCard />);
       expect(within(row).getByRole("cell", { name: "just now" })).toBeInTheDocument();
       expect(screen.getByText("2 workers · 0 queued")).toBeInTheDocument();
     } finally {
@@ -359,7 +356,7 @@ describe("AdminPage", () => {
     ["idle", null],
     ["active", { type: "scan" }],
     ["active", { type: "scan", start_time: "invalid" }],
-  ])("shows a dash for a %s worker without a task start time (%j)", (status, current_job) => {
+  ])("shows a dash for a %s worker without a task start time (%j)", async (status, current_job) => {
     mockUseWorkers.mockReturnValue({
       data: {
         workers: [
@@ -374,12 +371,12 @@ describe("AdminPage", () => {
       isLoading: false,
       isError: false,
     } as any);
-    render(<AdminPage />);
+    await renderWithRouter(<AdminStatusPage />);
     const row = screen.getByRole("row", { name: /w1/ });
     expect(within(row).getAllByRole("cell")[3]).toHaveTextContent(/^—$/);
   });
 
-  it("shows the average job duration when jobs have run", () => {
+  it("shows the average job duration when jobs have run", async () => {
     mockUseWorkers.mockReturnValue({
       data: {
         avg_job_duration: 12_400_000_000, // 12.4s in nanoseconds
@@ -388,11 +385,11 @@ describe("AdminPage", () => {
       isLoading: false,
       isError: false,
     } as any);
-    render(<AdminPage />);
+    await renderWithRouter(<AdminStatusPage />);
     expect(screen.getByText(/avg job 12\.4 s/)).toBeInTheDocument();
   });
 
-  it("omits the average job duration before any job has run", () => {
+  it("omits the average job duration before any job has run", async () => {
     mockUseWorkers.mockReturnValue({
       data: {
         avg_job_duration: 0,
@@ -401,45 +398,45 @@ describe("AdminPage", () => {
       isLoading: false,
       isError: false,
     } as any);
-    render(<AdminPage />);
+    await renderWithRouter(<AdminStatusPage />);
     expect(screen.queryByText(/avg job/)).not.toBeInTheDocument();
   });
 
-  it("shows an error instead of 'no workers' when they fail to load", () => {
+  it("shows an error instead of 'no workers' when they fail to load", async () => {
     mockUseWorkers.mockReturnValue({
       data: undefined,
       isLoading: false,
       isError: true,
     } as any);
-    render(<AdminPage />);
+    await renderWithRouter(<AdminStatusPage />);
     expect(screen.getByText("Failed to load workers.")).toBeInTheDocument();
     expect(screen.queryByText("No workers running")).not.toBeInTheDocument();
   });
 
-  it("shows empty state when no workers are running", () => {
+  it("shows empty state when no workers are running", async () => {
     mockUseWorkers.mockReturnValue({
       data: { workers: [], queue_size: 0 },
       isLoading: false,
       isError: false,
     } as any);
-    render(<AdminPage />);
+    await renderWithRouter(<AdminStatusPage />);
     expect(screen.getByText(/no workers running/i)).toBeInTheDocument();
     expect(screen.getByText("0 workers · 0 queued")).toBeInTheDocument();
   });
 
-  it("shows error state when webhooks fail to load", () => {
+  it("shows error state when webhooks fail to load", async () => {
     mockUseWebhooks.mockReturnValue({
       data: undefined,
       isLoading: false,
       isError: true,
       error: new Error("fetch failed"),
     } as any);
-    render(<AdminPage />);
+    await renderWithRouter(<AdminWebhooksPage />);
     expect(screen.getByText(/failed to load webhooks/i)).toBeInTheDocument();
   });
 
   it("explains webhook payloads and failure events in the add form", async () => {
-    render(<AdminPage />);
+    await renderWithRouter(<AdminWebhooksPage />);
     await userEvent.click(screen.getAllByRole("button", { name: "Add webhook" })[0]);
     expect(screen.getByText(/signed JSON POST of \{type, payload, fired_at\}/)).toBeInTheDocument();
     expect(screen.getByText(/also fire when a job fails/)).toHaveTextContent(
@@ -465,7 +462,7 @@ describe("AdminPage", () => {
     it("asks before deleting a webhook and lets the user cancel", async () => {
       const mutateAsync = vi.fn().mockResolvedValue(undefined);
       mockUseDeleteWebhook.mockReturnValue({ mutateAsync, isPending: false } as any);
-      await renderWithRouter(<AdminPage />);
+      await renderWithRouter(<AdminWebhooksPage />);
       await userEvent.click(screen.getByText("Delete"));
       expect(screen.getByText(`Delete webhook for ${endpoint.url}?`)).toBeVisible();
       await userEvent.click(screen.getByText("Cancel"));
@@ -476,7 +473,7 @@ describe("AdminPage", () => {
     });
 
     it("keeps the row and Cancel buttons readable: none has the primary fill", async () => {
-      render(<AdminPage />);
+      await renderWithRouter(<AdminWebhooksPage />);
       await userEvent.click(screen.getAllByRole("button", { name: /add webhook/i })[0]);
 
       for (const name of [/^disable$/i, /^test$/i, /^delete$/i, /^cancel$/i]) {
@@ -485,8 +482,8 @@ describe("AdminPage", () => {
       expect(screen.getByRole("button", { name: /^delete$/i })).toHaveClass("text-danger");
     });
 
-    it("explains what Test does in its tooltip", () => {
-      render(<AdminPage />);
+    it("explains what Test does in its tooltip", async () => {
+      await renderWithRouter(<AdminWebhooksPage />);
       expect(
         screen.getByRole("button", { name: /^test$/i }).parentElement,
       ).toHaveAttribute(
@@ -504,23 +501,23 @@ describe("AdminPage", () => {
       );
       mockUseTestWebhook.mockReturnValue({ mutateAsync, isPending: false } as any);
 
-      render(<AdminPage />);
+      await renderWithRouter(<AdminWebhooksPage />);
       await userEvent.click(screen.getByRole("button", { name: /^test$/i }));
 
       expect(mutateAsync).toHaveBeenCalledWith("ep-1");
-      expect(await screen.findByRole("alert")).toHaveTextContent(
+      expect(within(screen.getByRole("table")).getByRole("alert")).toHaveTextContent(
         "Test delivery failed: http post: dial tcp 127.0.0.1:18099: connect: connection refused",
       );
     });
 
-    it("disables Test for a disabled webhook, which the API refuses", () => {
+    it("disables Test for a disabled webhook, which the API refuses", async () => {
       mockUseWebhooks.mockReturnValue({
         data: [{ ...endpoint, enabled: false }],
         isLoading: false,
         isError: false,
       } as any);
 
-      render(<AdminPage />);
+      await renderWithRouter(<AdminWebhooksPage />);
       const button = screen.getByRole("button", { name: /^test$/i });
       expect(button).toBeDisabled();
       expect(button.parentElement).toHaveAttribute(
@@ -529,8 +526,8 @@ describe("AdminPage", () => {
       );
     });
 
-    it("enables Test for an enabled webhook", () => {
-      render(<AdminPage />);
+    it("enables Test for an enabled webhook", async () => {
+      await renderWithRouter(<AdminWebhooksPage />);
       expect(screen.getByRole("button", { name: /^test$/i })).toBeEnabled();
     });
 
@@ -541,112 +538,35 @@ describe("AdminPage", () => {
         .mockResolvedValueOnce(undefined);
       mockUseTestWebhook.mockReturnValue({ mutateAsync, isPending: false } as any);
 
-      render(<AdminPage />);
+      await renderWithRouter(<AdminWebhooksPage />);
       const button = screen.getByRole("button", { name: /^test$/i });
       await userEvent.click(button);
-      expect(await screen.findByRole("alert")).toHaveTextContent("non-2xx response: 503");
+      expect(within(screen.getByRole("table")).getByRole("alert")).toHaveTextContent("non-2xx response: 503");
 
       await userEvent.click(button);
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(within(screen.getByRole("table")).queryByRole("alert")).not.toBeInTheDocument();
     });
-  });
-});
-
-describe("AdminPage per role", () => {
-  const signInAs = (role?: SessionUser["role"]) =>
-    markSignedIn({
-      display_name: "Ada",
-      auth_method: role ? "oidc" : "api_key",
-      role,
-    });
-  const renderPage = () =>
-    render(
-      <ToastProvider>
-        <AdminPage />
-      </ToastProvider>,
-    );
-  const withSetting = () =>
-    mockUseSettings.mockReturnValue({
-      data: [
-        {
-          key: "smartscan.full_tcp_min_sample_ports",
-          value: "4",
-          type: "int",
-          description: "Minimum sample ports",
-        },
-      ],
-      isLoading: false,
-    } as any);
-
-  it("shows sessions, logs, webhooks and settings edits to an admin", () => {
-    withSetting();
-    signInAs("admin");
-    renderPage();
-    expect(screen.getByText("Sessions")).toBeInTheDocument();
-    expect(screen.getByText("Log Viewer")).toBeInTheDocument();
-    expect(screen.getByText("Webhooks")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /save/i })).toBeInTheDocument();
-  });
-
-  it("shows sessions to an API key session, which has no role", () => {
-    signInAs(undefined);
-    renderPage();
-    expect(screen.getByText("Sessions")).toBeInTheDocument();
-  });
-
-  it("hides sessions when the server does not require sign-in", () => {
-    renderPage();
-    expect(screen.queryByText("Sessions")).toBeNull();
-    expect(useSessions).not.toHaveBeenCalled();
-  });
-
-  it.each(["operator", "readonly"] as const)(
-    "shows %s status and read-only settings, without admin-only sections",
-    (role) => {
-      withSetting();
-      signInAs(role);
-      renderPage();
-      expect(screen.getByText("System Status")).toBeInTheDocument();
-      expect(screen.getByText("Workers")).toBeInTheDocument();
-      expect(screen.getByDisplayValue("4")).toHaveAttribute("readonly");
-      expect(screen.queryByRole("button", { name: /save/i })).toBeNull();
-      expect(screen.queryByText("Sessions")).toBeNull();
-      expect(screen.queryByText("Log Viewer")).toBeNull();
-      expect(screen.queryByText("Webhooks")).toBeNull();
-      expect(useSessions).not.toHaveBeenCalled();
-      expect(useWebhooks).not.toHaveBeenCalled();
-      expect(useSNMPCredentialWarnings).not.toHaveBeenCalled();
-      expect(mockUseLogs).not.toHaveBeenCalled();
-    },
-  );
-
-  it("hides admin-only sections until the session check answers", () => {
-    resetAuthForTests();
-    renderPage();
-    expect(screen.queryByText("Log Viewer")).toBeNull();
-    expect(screen.queryByText("Webhooks")).toBeNull();
-    expect(useWebhooks).not.toHaveBeenCalled();
   });
 });
 
 describe("SNMP credential warnings", () => {
-  it("identifies the affected scope and how to re-enter credentials", () => {
+  it("identifies the affected scope and how to re-enter credentials", async () => {
     vi.mocked(useSNMPCredentialWarnings).mockReturnValue({
       data: [{ id: "id", version: "v2c", credential_error: "Re-enter the credential" }],
     } as any);
-    render(<AdminPage />);
+    await renderWithRouter(<AdminStatusPage />);
     expect(screen.getByRole("alert")).toHaveTextContent("Global (v2c) — Re-enter the credential");
     expect(screen.getByText("PUT /api/v1/admin/snmp/credentials")).toBeInTheDocument();
   });
 
-  it("shows no warning for healthy credentials", () => {
-    render(<AdminPage />);
+  it("shows no warning for healthy credentials", async () => {
+    await renderWithRouter(<AdminStatusPage />);
     expect(screen.queryByText("SNMP credentials")).toBeNull();
   });
 
-  it("reports an unavailable credential check", () => {
+  it("reports an unavailable credential check", async () => {
     vi.mocked(useSNMPCredentialWarnings).mockReturnValue({ isError: true } as any);
-    render(<AdminPage />);
+    await renderWithRouter(<AdminStatusPage />);
     expect(screen.getByText(/Could not check stored SNMP/)).toBeInTheDocument();
   });
 });
