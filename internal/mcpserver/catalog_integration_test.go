@@ -58,6 +58,12 @@ func (i catalogInventory) RuleInputs(ctx context.Context, ids []uuid.UUID, at ti
 	return page, hosts, err
 }
 
+type unnamedHosts struct{}
+
+func (unnamedHosts) ListHostIdentities(context.Context, []uuid.UUID) ([]*db.Host, error) {
+	return nil, nil
+}
+
 func catalogAPI(t *testing.T, dir string, allowWrites bool) http.Handler {
 	t.Helper()
 	store, err := evidencerules.OpenStore(dir, "")
@@ -66,6 +72,7 @@ func catalogAPI(t *testing.T, dir string, allowWrites bool) http.Handler {
 	h := handlers.CatalogHandler{AuthEnabled: true, AllowWrites: allowWrites,
 		Rules:   func() (handlers.LocalRuleServicer, error) { return svc, nil },
 		Catalog: func() (handlers.CatalogReader, error) { return svc.ActiveCatalog() },
+		Names:   services.NewHostNamer(unnamedHosts{}, nil),
 	}
 	a := auth.NewAuthenticator(true, []string{testKey}, nil)
 	r := mux.NewRouter()

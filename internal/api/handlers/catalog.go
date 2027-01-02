@@ -47,6 +47,7 @@ type CatalogHandler struct {
 	Catalog       func() (CatalogReader, error)
 	Rules         func() (LocalRuleServicer, error)
 	Contributions RuleContributionReporter
+	Names         *services.HostNamer
 }
 
 func (h *CatalogHandler) reader(w http.ResponseWriter, r *http.Request) CatalogReader {
@@ -320,11 +321,22 @@ func (h *CatalogHandler) Preview(w http.ResponseWriter, r *http.Request) {
 		input.TargetHost = *body.TargetHost
 	}
 	result, err := svc.Preview(r.Context(), caller, input)
+	if err == nil {
+		err = h.nameHosts(r.Context(), result.Hosts)
+	}
 	if err != nil {
 		writeRuleError(w, r, err)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, result)
+}
+
+func (h *CatalogHandler) nameHosts(ctx context.Context, hosts []services.LocalRuleHost) error {
+	rows := make([]services.NamedHost, len(hosts))
+	for i := range hosts {
+		rows[i] = services.NamedHost{ID: hosts[i].HostID, IPAddress: hosts[i].IPAddress, Name: &hosts[i].HostName}
+	}
+	return h.Names.SetNames(ctx, rows)
 }
 
 type localRuleConfirmRequest struct {

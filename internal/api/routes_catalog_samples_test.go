@@ -126,6 +126,12 @@ func compareCatalogSample(t *testing.T, file string, actual any) {
 	assert.JSONEq(t, string(catalogSample(t, file)), string(data), file)
 }
 
+type unnamedHosts struct{}
+
+func (unnamedHosts) ListHostIdentities(context.Context, []uuid.UUID) ([]*db.Host, error) {
+	return nil, nil
+}
+
 type sampleCall func(path string, input map[string]any) map[string]any
 
 func sampleCatalogRoutes(t *testing.T, inventory *catalogInventory) sampleCall {
@@ -148,6 +154,7 @@ func sampleCatalogRoutes(t *testing.T, inventory *catalogInventory) sampleCall {
 	router := mux.NewRouter()
 	registerCatalogRoutes(router, &handlers.CatalogHandler{AuthEnabled: true,
 		Rules:         func() (handlers.LocalRuleServicer, error) { return rules, nil },
+		Names:         services.NewHostNamer(unnamedHosts{}, nil),
 		Contributions: services.NewRuleContributionService(inventory)})
 	return func(path string, input map[string]any) map[string]any {
 		t.Helper()

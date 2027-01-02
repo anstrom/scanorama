@@ -196,6 +196,18 @@
     "user_decided_affected": 0,
     "new_candidates": 0
   },
+  "hosts": [
+    {
+      "host_id": "00000000-0000-4000-8000-000000000007",
+      "ip_address": "192.0.2.7",
+      "display_name": "192.0.2.7",
+      "display_name_source": "ip",
+      "before": [],
+      "after": [
+        "Aster R2"
+      ]
+    }
+  ],
   "diagnostics": [
     {
       "source": "administrator",

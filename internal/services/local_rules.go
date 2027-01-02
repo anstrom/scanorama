@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/anstrom/scanorama/internal/db"
 	scanerrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/evidencerules"
 	"github.com/anstrom/scanorama/internal/identity"
@@ -69,6 +70,18 @@ type LocalRuleTarget struct {
 	Before      LocalRuleOutcome `json:"before" validate:"required"`
 	After       LocalRuleOutcome `json:"after" validate:"required"`
 	UserDecided bool             `json:"user_decided" validate:"required"`
+	address     string
+}
+
+// LocalRuleHost is a stored host that the change affects. Before and After are
+// the labels shown for each answer that changes. An answer that shows nothing
+// has no label.
+type LocalRuleHost struct {
+	HostID      uuid.UUID `json:"host_id" validate:"required" format:"uuid"`
+	IPAddress   string    `json:"ip_address" validate:"required"`
+	db.HostName           // the API looks up the name
+	Before      []string  `json:"before" validate:"required"`
+	After       []string  `json:"after" validate:"required"`
 }
 
 // LocalRuleImpact counts the stored hosts that get another answer, platform
@@ -93,6 +106,8 @@ type LocalRuleProposal struct {
 	Changes   []LocalRuleChange `json:"changes" validate:"required"`
 	Target    *LocalRuleTarget  `json:"target,omitempty"`
 	Impact    LocalRuleImpact   `json:"impact" validate:"required"`
+	// Hosts has the affected hosts, at most 100. Impact counts all of them.
+	Hosts []LocalRuleHost `json:"hosts" validate:"required"`
 	// Diagnostics describes the catalog after saving. An entry with a recovery
 	// is a rule that would not take effect.
 	Diagnostics []LocalRuleDiagnostic `json:"diagnostics" validate:"required"`
@@ -179,7 +194,7 @@ func (s *LocalRuleService) Preview(
 	return LocalRuleProposal{
 		Handle: handle, ExpiresAt: expires, Revision: request.Revision, Action: request.Action,
 		Changes: localRuleChanges(snapshot.Private, preview.Rules()), Target: effect.target, Impact: effect.impact,
-		Diagnostics: localRuleDiagnostics(preview.Diagnostics()),
+		Hosts: effect.hosts, Diagnostics: localRuleDiagnostics(preview.Diagnostics()),
 	}, nil
 }
 

@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/anstrom/scanorama/internal/db"
 	scanerrors "github.com/anstrom/scanorama/internal/errors"
 	"github.com/anstrom/scanorama/internal/evidencerules"
 	"github.com/anstrom/scanorama/internal/identity"
@@ -24,6 +25,7 @@ const (
 	localRulePreviewTTL        = 5 * time.Minute
 	maxLocalRulePreviews       = 64
 	maxLocalRulePreviewsCaller = 8
+	maxLocalRulePreviewHosts   = 100
 )
 
 var (
@@ -96,6 +98,7 @@ func (p *localRulePreviews) consume(caller, handle string, now time.Time) (*pend
 type localRuleEffect struct {
 	impact LocalRuleImpact
 	target *LocalRuleTarget
+	hosts  []LocalRuleHost
 	digest string
 }
 
@@ -226,7 +229,7 @@ func (p localRulePage) compare(
 	if canSkip && reflect.DeepEqual(a, b) {
 		return nil, nil
 	}
-	d := &LocalRuleTarget{HostID: id, UserDecided: host.UserDecided}
+	d := &LocalRuleTarget{HostID: id, UserDecided: host.UserDecided, address: p.Hosts[id].Host.Address}
 	if d.Before, err = p.outcome(ctx, id, before, &a); err != nil {
 		return nil, err
 	}
@@ -237,7 +240,7 @@ func (p localRulePage) compare(
 func (s *LocalRuleService) effect(
 	ctx context.Context, target uuid.UUID, before, after *evidencerules.Catalog,
 ) (localRuleEffect, error) {
-	var effect localRuleEffect
+	effect := localRuleEffect{hosts: make([]LocalRuleHost, 0)}
 	digest := sha256.New()
 	encoder := json.NewEncoder(digest)
 	ctx, at, closeRead, err := beginRuleRead(ctx, s.evidence, s.now)
@@ -287,6 +290,13 @@ func (e *localRuleEffect) record(encoder *json.Encoder, target uuid.UUID, decisi
 	d.Before, d.After = d.Before.forImpact(), d.After.forImpact()
 	changed := !d.Before.sameOutcome(&d.After)
 	e.impact.record(changed, d.HostID != target, d.UserDecided)
+	if changed && len(e.hosts) < maxLocalRulePreviewHosts {
+		before, after := changedLabels(&d.Before.Identity, &d.After.Identity)
+		e.hosts = append(e.hosts, LocalRuleHost{
+			HostID: d.HostID, IPAddress: d.address, Before: before, After: after,
+			HostName: db.HostName{DisplayName: d.address, DisplayNameSource: string(SourceIP)},
+		})
+	}
 	if slices.ContainsFunc(d.After.Candidates, func(p RuleProduct) bool {
 		return !slices.ContainsFunc(d.Before.Candidates, func(q RuleProduct) bool { return q.ID == p.ID })
 	}) {
@@ -296,6 +306,32 @@ func (e *localRuleEffect) record(encoder *json.Encoder, target uuid.UUID, decisi
 		return encoder.Encode(&d)
 	}
 	return nil
+}
+
+// changedLabels returns what the answers that differ show on each side.
+func changedLabels(before, after *identity.HostIdentity) (old, updated []string) {
+	answers := func(host *identity.HostIdentity) []identity.Answer {
+		const hostAnswers = 2 // the hardware and the OS
+		all := make([]identity.Answer, 0, hostAnswers+len(host.Software))
+		all = append(all, host.Hardware, host.OS.Answer)
+		for i := range host.Software {
+			all = append(all, host.Software[i].Answer)
+		}
+		return all
+	}
+	a, b := answers(before), answers(after)
+	labels := func(from, other []identity.Answer) []string {
+		shown := make([]string, 0)
+		for i := range from {
+			same := func(o identity.Answer) bool { return reflect.DeepEqual(from[i], o) }
+			if from[i].Shown != nil && !slices.ContainsFunc(other, same) &&
+				!slices.Contains(shown, from[i].Shown.Label) {
+				shown = append(shown, from[i].Shown.Label)
+			}
+		}
+		return shown
+	}
+	return labels(a, b), labels(b, a)
 }
 
 func (i *LocalRuleImpact) record(changed, unrelated, userDecided bool) {
