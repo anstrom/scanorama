@@ -19,7 +19,7 @@ const SECS_WEEK = 604800;
 // formatRelativeTime renders a timestamp relative to now: "5m ago" for the
 // past. A future timestamp is clock skew and reads "just now" unless the
 // caller opts in with { future: true } (schedule next runs), which gives
-// "in 5m". An unparseable date renders "—".
+// "in 5m" or "in less than a minute". An unparseable date renders "—".
 export function formatRelativeTime(
   date: string | Date,
   opts: { future?: boolean } = {},
@@ -31,6 +31,7 @@ export function formatRelativeTime(
   const future = delta > 0;
   const seconds = Math.abs(delta);
 
+  if (opts.future && future && seconds < SECS_MINUTE) return "in less than a minute";
   if (seconds < SECS_MINUTE || (future && !opts.future)) return "just now";
   if (seconds >= SECS_WEEK) return then.toLocaleDateString();
   let value: string;

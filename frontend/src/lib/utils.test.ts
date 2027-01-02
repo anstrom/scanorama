@@ -86,9 +86,9 @@ describe("formatRelativeTime", () => {
 
   const FUT = { future: true };
 
-  it('opt-in future: +59 s is "just now", +60 s is "in 1m"', () => {
+  it('opt-in future: +59 s is "in less than a minute", +60 s is "in 1m"', () => {
     freeze("2024-06-01T12:00:00Z");
-    expect(formatRelativeTime("2024-06-01T12:00:59Z", FUT)).toBe("just now");
+    expect(formatRelativeTime("2024-06-01T12:00:59Z", FUT)).toBe("in less than a minute");
     expect(formatRelativeTime("2024-06-01T12:01:00Z", FUT)).toBe("in 1m");
   });
 
