@@ -542,11 +542,11 @@ const consecutiveMissesSQL = `CASE
 // host_status_events and updates previous_status / status_changed_at
 // automatically without any extra work here.
 //
-// A row is also inserted into host_timeout_events for every host that is gone
-// after the run. A discovery's diff and activity list the hosts of these rows
-// as gone, so a host that stays up for now gets none.
+// A row is also inserted into host_timeout_events for every host that became
+// gone in this run. A discovery's diff and activity list the hosts of these rows
+// as gone, so a host that stays up for now, or was gone before, gets none.
 //
-// Returns the number of gone hosts (newly gone + already gone).
+// Returns the number of hosts that became gone.
 func (r *HostRepository) MarkGoneHosts(
 	ctx context.Context,
 	networkCIDR string,
@@ -609,28 +609,29 @@ func (r *HostRepository) markGoneHosts(
 	}
 
 	// A single CTE atomically updates the hosts and inserts one timeout event
-	// per gone host, keyed to the discovery run that triggered the miss.
+	// per host that became gone, keyed to the discovery run that triggered the miss.
 	query := `
 		WITH updated AS (
 			UPDATE hosts
 			   SET status          = CASE WHEN ` + consecutiveMissesSQL + ` >= $7::int THEN $2 ELSE status END,
 			       timeout_count   = ` + consecutiveMissesSQL + `,
 			       last_timeout_at = NOW()
-			 WHERE id IN (
-				SELECT id FROM hosts
+			  FROM (
+				SELECT id AS was_id, status AS was_status FROM hosts
 				WHERE ip_address <<= $3::cidr
 				  AND NOT ip_vacated
 				  AND status IN ($1, $2)
 				  AND NOT (ip_address = ANY($4::inet[]))
 				  AND NOT (ip_address <<= ANY($6::cidr[]))` + unseenSince + `
 				ORDER BY id FOR NO KEY UPDATE
-			 )
-			RETURNING id, status
+			 ) was
+			 WHERE id = was_id
+			RETURNING id, status, was_status
 		)
 		INSERT INTO host_timeout_events (host_id, source, discovery_run_id)
 		SELECT id, 'discovery', $5
 		FROM updated
-		WHERE status = $2`
+		WHERE status = $2 AND was_status <> $2`
 
 	result, err := r.db.ExecContext(ctx, query, args...)
 	if err != nil {
