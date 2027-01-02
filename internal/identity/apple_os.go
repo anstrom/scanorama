@@ -83,7 +83,7 @@ func (v *view) matchesAppleModel(r *Report) bool {
 	switch h.State {
 	case AnswerAccepted:
 		return h.ProductID != nil && (*h.ProductID == r.Target.ProductID ||
-			*h.ProductID == r.ReportedFamily || *h.ProductID == r.AdvertisedCodeProduct)
+			*h.ProductID == r.ReportedFamily)
 	case AnswerReported:
 		return h.Label != nil && strings.EqualFold(*h.Label, r.Target.Label)
 	default:
@@ -93,11 +93,7 @@ func (v *view) matchesAppleModel(r *Report) bool {
 
 func (v *view) appleRelease(r *Report) (id, version string) {
 	version = r.Apple.Version
-	target := r.Target
-	if target.ProductID == "" && r.AdvertisedCodeProduct != "" {
-		target = Target{ProductID: r.AdvertisedCodeProduct}
-	}
-	product := v.Products.product(productcatalog.Hardware, target)
+	product := v.Products.product(productcatalog.Hardware, r.Target)
 	switch {
 	case r.ReportedFamily == macFamily || product.Parent == macFamily:
 		return "apple-macos", cmp.Or(version, macOSGeneration[r.Apple.Generation])

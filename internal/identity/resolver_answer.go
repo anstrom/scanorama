@@ -418,8 +418,7 @@ func (r *Report) disagrees(other *Report) bool {
 }
 
 func (v *view) sameModel(report, other *Report) bool {
-	return report.AdvertisedCodeProduct == other.Target.ProductID ||
-		strings.EqualFold(report.Target.Label, other.ReportedModel) ||
+	return strings.EqualFold(report.Target.Label, other.ReportedModel) ||
 		strings.EqualFold(report.Target.Label, v.Products.product(other.Kind, other.Target).Name)
 }
 

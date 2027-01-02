@@ -184,3 +184,27 @@ func TestOversizedHostSignalDoesNotHideOtherEvidence(t *testing.T) {
 	require.Len(t, observations, 1)
 	assert.Equal(t, evidencerules.Signals{evidencerules.SignalSNMPOID: {".1.3.6"}}, observations[0].Signals)
 }
+
+func TestReviewedServiceModelsReachLocalRules(t *testing.T) {
+	for _, service := range []string{"_airplay._tcp", "_raop._tcp", "_ipp._tcp"} {
+		t.Run(service, func(t *testing.T) {
+			fact := func(key, value string) capability.StoredFact {
+				field, ok := capability.Lookup(key)
+				require.True(t, ok)
+				return capability.StoredFact{Source: key, ParserRef: field.ParserRef, Value: value}
+			}
+			reply := probe.Observation{Source: mdnsServiceSource, Facts: []capability.StoredFact{
+				fact("mdns.service.type", service),
+				fact("mdns.service.port", "7000"),
+				fact("mdns.service.model", "Mac99,1"),
+			}}
+			signals := replySignals(&reply)
+			assert.Equal(t, []string{service}, signals[evidencerules.SignalMDNSService])
+			if service == "_ipp._tcp" {
+				assert.Empty(t, signals[evidencerules.SignalMDNSModel])
+			} else {
+				assert.Equal(t, []string{"Mac99,1"}, signals[evidencerules.SignalMDNSModel])
+			}
+		})
+	}
+}

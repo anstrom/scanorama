@@ -179,11 +179,7 @@ func TestLocalTableRefinesUnknownAppleModelCode(t *testing.T) {
 			h.Host.Address, h.Host.Period = address, 1
 			h.form.MAC, h.form.MDNSModel = "02:00:5e:00:53:42", tc.code
 			h.Form = &h.form
-			h.addReply(&probe.Observation{
-				Source: mdnsDeviceSource, ObservedAt: now,
-				Target: probe.Target{Endpoint: netip.MustParseAddrPort(address + ":0")},
-				Facts:  []capability.StoredFact{mdnsFact("mdns.device.model", tc.code)},
-			}, AdapterSighting{}, rules)
+			addAppleService(h, rules, now, "_airplay._tcp", tc.code, "")
 			h.Reports = append(h.Reports, identity.Report{
 				Kind: productcatalog.Hardware, Endpoint: identity.Endpoint{Address: address}, Period: 1,
 				Source: mdnsDeviceSource, Service: "local-sample", ObservedAt: now,
