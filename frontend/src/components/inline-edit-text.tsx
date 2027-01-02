@@ -268,7 +268,8 @@ export function InlineEditText({
         aria-label="Edit"
         title={title}
         className={cn(
-          "text-left break-all min-w-0 flex-1",
+          "text-left min-w-0 flex-1",
+          multiline ? "whitespace-pre-wrap break-words" : "break-all",
           "text-xs",
           isEmpty
             ? "text-text-muted italic"
