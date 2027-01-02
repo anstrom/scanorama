@@ -669,6 +669,3 @@ export function ScheduleFormModal({
     </>
   );
 }
-
-// Backward-compat alias
-export { ScheduleFormModal as CreateScheduleModal };

@@ -10,10 +10,7 @@ export { AddExclusionModal } from "./add-exclusion-modal";
 export { EditNetworkModal } from "./edit-network-modal";
 export { ScanNetworkModal } from "./scan-network-modal";
 export { ToastProvider, useToast } from "./toast-provider";
-export {
-  ScheduleFormModal,
-  CreateScheduleModal,
-} from "./create-schedule-modal";
+export { ScheduleFormModal } from "./create-schedule-modal";
 export * from "./layout";
 export { SortHeader } from "./sort-header";
 export type { SortOrder, SortHeaderProps } from "./sort-header";
