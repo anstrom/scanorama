@@ -415,9 +415,15 @@ jobs:
   # Stage 3: Integration Tests — every package, with postgres, nmap and the
   # service containers available
   integration-tests:
-    name: Integration Tests
+    name: Integration Tests (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # go test stops a package after 10 minutes. internal/db is one package with
+    # most of the database tests, so it gets a runner of its own.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [database, other]
     # Runs in parallel with Unit Tests rather than after it; CI OK still
     # requires both, so a unit failure blocks the merge either way.
     needs: [changes]
@@ -482,6 +488,7 @@ jobs:
         env:
           TEST_DB_SUPERUSER: postgres
           TEST_DB_SUPERUSER_PASSWORD: postgres
+          PART: ${{ matrix.part }}
         run: |
           set -o pipefail
           # Packages run in parallel like `make test` does locally; the
@@ -489,12 +496,16 @@ jobs:
           # shared database safe. -count=1: the Go cache cannot see database
           # state, so never replay results.
           flags=(-v -count=1 -tags=integration -covermode=atomic)
+          if [ "$PART" = database ]; then
+            go test "${flags[@]}" -coverprofile=integration_coverage.out ./internal/db | tee integration.log
+            exit
+          fi
           # Only the e2e and scanning tests may run the real nmap, against the
           # service containers on loopback; tests never run it without
           # SCANORAMA_TEST_REAL_NMAP=1.
           SCANORAMA_TEST_REAL_NMAP=1 go test "${flags[@]}" -coverprofile=coverage_nmap.out \
             ./test ./internal/scanning | tee integration.log
-          list=$(go list ./... | grep -vxE 'github.com/anstrom/scanorama/(test|internal/scanning)')
+          list=$(go list ./... | grep -vxE 'github.com/anstrom/scanorama/(test|internal/scanning|internal/db)')
           mapfile -t packages <<<"$list"
           go test "${flags[@]}" -coverprofile=coverage_rest.out "${packages[@]}" | tee -a integration.log
           # The packages differ, so the profiles concatenate; drop the second
@@ -536,7 +547,7 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./integration_coverage.out
           disable_search: true
-          name: integration-coverage
+          name: integration-coverage-${{ matrix.part }}
           slug: anstrom/scanorama
           flags: integration
           fail_ci_if_error: false
