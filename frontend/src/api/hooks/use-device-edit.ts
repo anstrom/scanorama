@@ -14,6 +14,8 @@ export function useDeviceEdit() {
       if (error) throw new ApiError(response.status, error);
       return data;
     },
-    onSuccess: () => cache.invalidateQueries(),
+    // Not awaited: the reload can remove the row that asked for the edit, and
+    // with it the callbacks that close its form.
+    onSuccess: () => { void cache.invalidateQueries(); },
   });
 }

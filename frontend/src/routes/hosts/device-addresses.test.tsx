@@ -1,4 +1,4 @@
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,9 +14,17 @@ const addresses = ["192.0.2.1", "198.51.100.1", "203.0.113.1"].map((ip_address, 
 }));
 const host = { ...addresses[0], addresses } as HostResponse;
 
+/** Another list on the page that loads once and then never finishes reloading. */
+const slowList = vi.fn();
+function SlowList() {
+  useQuery({ queryKey: ["slow"], queryFn: slowList });
+  return null;
+}
+
 async function show(canEdit = true) {
   return renderWithRouter(
     <QueryClientProvider client={createTestQueryClient()}>
+      <SlowList />
       <DeviceAddresses host={host} canEdit={canEdit} />
     </QueryClientProvider>, { path: "/hosts" },
   );
@@ -25,6 +33,7 @@ async function show(canEdit = true) {
 describe("Device addresses", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    slowList.mockReset().mockResolvedValue([]);
     vi.mocked(api.POST).mockResolvedValue({ data: { host_id: "0" }, response: new Response() } as never);
   });
 
@@ -62,5 +71,22 @@ describe("Device addresses", () => {
     await user.click(await screen.findByRole("button", { name: "Join" }));
     await user.click(screen.getByRole("button", { name: "Confirm join" }));
     await waitFor(() => expect(api.POST).toHaveBeenCalledWith("/hosts/join", { body: { host_ids: ["0", "4"] } }));
+  });
+
+  it("closes the box after a join while other lists still reload", async () => {
+    const user = userEvent.setup();
+    const answer = (data: object[]) => ({ data: { data }, response: new Response() }) as never;
+    vi.mocked(api.GET).mockResolvedValue(answer([{ id: "4", ip_address: "192.0.2.4" }]));
+    await show();
+    await user.click(screen.getByRole("button", { name: "Join" }));
+    await user.type(screen.getByRole("searchbox"), "4");
+    await user.click(await screen.findByRole("button", { name: "Join" }));
+    // The reload no longer finds the address, which takes its row away.
+    vi.mocked(api.GET).mockResolvedValue(answer([]));
+    slowList.mockReturnValue(new Promise(() => {}));
+    await user.click(screen.getByRole("button", { name: "Confirm join" }));
+    await waitFor(() => expect(screen.queryByRole("searchbox")).toBeNull());
+    expect(screen.getByText("Addresses joined.")).toBeInTheDocument();
+    expect(screen.queryByText("No other addresses found.")).toBeNull();
   });
 });
